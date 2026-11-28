@@ -891,7 +891,7 @@
   flex-shrink: 0;
 }
 
-/* Premier motion foundation, phase 1. No palette, typography or geometry changes. */
+/* Premier motion foundation, phase 1 & 2. Tactile micro-interactions and smooth page transitions. */
 :root {
   --premier-motion-micro: 160ms;
   --premier-motion-navigation: 280ms;
@@ -932,6 +932,59 @@
   from { transform: translateY(2px); }
   to { transform: translateY(0); }
 }
+
+/* Premier Interactive Cards: tactile elevation on hover, crisp press feedback */
+.premier-interactive-card {
+  transition:
+    transform var(--premier-motion-micro) var(--premier-motion-easing),
+    box-shadow var(--premier-motion-micro) ease,
+    border-color var(--premier-motion-micro) ease;
+}
+@media (hover: hover) {
+  .premier-interactive-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--ui-shadow-md);
+  }
+}
+.premier-interactive-card:active {
+  transform: scale(0.985);
+}
+
+/* Premier Motion Utilities */
+.premier-motion-fade-up {
+  animation: premier-content-enter var(--premier-motion-content) var(--premier-motion-easing) both;
+}
+.premier-motion-scale-up {
+  animation: premier-scale-enter var(--premier-motion-micro) var(--premier-motion-easing) both;
+}
+.premier-motion-slide-in {
+  animation: premier-slide-enter var(--premier-motion-navigation) var(--premier-motion-easing) both;
+}
+.premier-motion-pulse {
+  animation: premier-pulse-subtle 2.4s ease-in-out infinite;
+}
+
+@keyframes premier-scale-enter {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes premier-slide-enter {
+  from { opacity: 0; transform: translateX(10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes premier-pulse-subtle {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.02); opacity: 0.92; }
+}
+
+/* Staggered entrances for list/grid items */
+.premier-motion-stagger > :nth-child(1) { animation-delay: 0ms; }
+.premier-motion-stagger > :nth-child(2) { animation-delay: var(--premier-motion-stagger); }
+.premier-motion-stagger > :nth-child(3) { animation-delay: calc(var(--premier-motion-stagger) * 2); }
+.premier-motion-stagger > :nth-child(4) { animation-delay: calc(var(--premier-motion-stagger) * 3); }
+.premier-motion-stagger > :nth-child(5) { animation-delay: calc(var(--premier-motion-stagger) * 4); }
+.premier-motion-stagger > :nth-child(6) { animation-delay: calc(var(--premier-motion-stagger) * 5); }
+
 /* Representative page: content-only entrance; existing dashboard cards stay unchanged. */
 .premier-motion-dashboard {
   animation: premier-content-enter var(--premier-motion-content) var(--premier-motion-easing) both;
@@ -948,13 +1001,21 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .premier-motion-nav-panel,
-  .premier-motion-navigation [data-testid^="nav-item-"] {
+  .premier-motion-navigation [data-testid^="nav-item-"],
+  .premier-interactive-card {
     transition: none !important;
+    transform: none !important;
   }
   .premier-motion-navigation [data-testid^="nav-item-"][aria-current="page"],
   .premier-motion-dashboard,
-  .premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > * {
+  .premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > *,
+  .premier-motion-fade-up,
+  .premier-motion-scale-up,
+  .premier-motion-slide-in,
+  .premier-motion-pulse,
+  .premier-motion-stagger > * {
     animation: none !important;
+    transform: none !important;
   }
 }
 

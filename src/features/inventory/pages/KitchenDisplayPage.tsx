@@ -458,12 +458,12 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
           </div>)}
         </div>}
 
-        {view === 'active' && items.length > 0 && <WorkspaceScrollRow className="workspace-kitchen-cards">
+        {view === 'active' && items.length > 0 && <WorkspaceScrollRow className="workspace-kitchen-cards premier-motion-stagger">
           {items.map(item => {
             const context = orderContext[item.order_id];
             const tableLabel = context?.table_name || (item.table_number ? `Table ${String(item.table_number).padStart(2, '0')}` : null);
             return (
-            <div key={`${item.order_id}-${item.station}`} className={`rounded-2xl border bg-ui-surface p-3 sm:p-4 shadow-ui-sm transition-all ${item.kitchen_status === 'cooking' ? 'border-ui-warning/40 ring-1 ring-ui-warning' : item.kitchen_status === 'ready' ? 'border-ui-success/40 ring-1 ring-ui-success' : 'border-ui-border'}`}>
+            <div key={`${item.order_id}-${item.station}`} className={`rounded-2xl border bg-ui-surface p-3 sm:p-4 shadow-ui-sm premier-interactive-card premier-motion-fade-up transition-all ${item.kitchen_status === 'cooking' ? 'border-ui-warning/40 ring-1 ring-ui-warning' : item.kitchen_status === 'ready' ? 'border-ui-success/40 ring-1 ring-ui-success' : 'border-ui-border'}`}>
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2 flex-wrap min-w-0">
                   <span className="font-black text-ui-text text-base sm:text-lg">#{item.order_number}</span>

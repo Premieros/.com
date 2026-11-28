@@ -283,11 +283,11 @@ export function CustomerOrderPage() {
             <p className="text-xs text-ui-muted mt-1">{isAr ? 'جرب البحث باسم آخر أو اختيار تصنيف مختلف' : 'Try searching for something else'}</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 premier-motion-stagger">
             {filteredProducts.map((p) => (
               <div
                 key={p.id}
-                className="group rounded-2xl border border-ui-border bg-ui-surface p-4 shadow-ui-xs hover:border-ui-primary/50 hover:shadow-ui-sm transition flex flex-col justify-between"
+                className="group rounded-2xl border border-ui-border bg-ui-surface p-4 shadow-ui-xs premier-interactive-card premier-motion-fade-up flex flex-col justify-between"
               >
                 <div>
                   {p.image_url && (

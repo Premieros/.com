@@ -170,7 +170,7 @@ export function CustomerTrackPage() {
         ) : (
           <>
             {/* Order Status Hero Card */}
-            <div className="rounded-3xl border border-ui-border bg-ui-surface p-6 shadow-ui-sm space-y-6">
+            <div className="rounded-3xl border border-ui-border bg-ui-surface p-6 shadow-ui-sm premier-interactive-card premier-motion-fade-up space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ui-border pb-4">
                 <div>
                   <span className="text-xs font-bold text-ui-muted">{isAr ? 'رقم الطلب' : 'Order Number'}</span>
@@ -254,7 +254,7 @@ export function CustomerTrackPage() {
             </div>
 
             {/* Order Items Breakdown */}
-            <div className="rounded-3xl border border-ui-border bg-ui-surface p-6 shadow-ui-sm space-y-4">
+            <div className="rounded-3xl border border-ui-border bg-ui-surface p-6 shadow-ui-sm premier-interactive-card premier-motion-fade-up space-y-4">
               <h3 className="text-sm font-black text-ui-text flex items-center gap-2">
                 <ShoppingBag className="h-4 w-4 text-ui-accent" />
                 {isAr ? 'أصناف الطلب الحالي' : 'Current Order Items'}

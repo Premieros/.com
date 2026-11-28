@@ -223,7 +223,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
               const uploading = uploadingProductId === product.id;
               const imageView = imageViewOverrides[product.id] || { x: Number(product.image_position_x) || 0, y: Number(product.image_position_y) || 0, zoom: Number(product.image_zoom) || 1 };
               return (
-                <article key={product.id} data-testid={`pos-product-card-${product.id}`} className={`group relative flex min-h-[188px] flex-col overflow-hidden rounded-[22px] border bg-ui-surface text-start shadow-ui-sm transition sm:min-h-[182px] ${gated ? 'border-ui-border opacity-55' : 'border-ui-border hover:-translate-y-0.5 hover:border-ui-primary hover:shadow-ui-md'}`}>
+                <article key={product.id} data-testid={`pos-product-card-${product.id}`} className={`group relative flex min-h-[188px] flex-col overflow-hidden rounded-[22px] border bg-ui-surface text-start shadow-ui-sm transition sm:min-h-[182px] ${gated ? 'border-ui-border opacity-55' : 'border-ui-border premier-interactive-card active:scale-[0.985] hover:-translate-y-0.5 hover:border-ui-primary hover:shadow-ui-md'}`}>
                   <button type="button" disabled={gated} onClick={() => selectProduct(product)} className={`relative h-28 w-full overflow-hidden bg-white text-start sm:h-24 ${gated ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
                     <ProductImage src={imageUrl} name={productLabel} category={categoryLabel} className="h-full w-full" imgClassName="h-full w-full bg-white object-contain p-1.5" positionX={imageView.x} positionY={imageView.y} zoom={imageView.zoom} />
                   </button>
