@@ -104,7 +104,7 @@ BEGIN
 END $$;
 
 -- Save the initial address and accept the cart in the same transaction.
-CREATE FUNCTION qr_private.place_delivery(p_token text,p_session text,p_key uuid,p_items jsonb,p_address text)
+CREATE OR REPLACE FUNCTION qr_private.place_delivery(p_token text,p_session text,p_key uuid,p_items jsonb,p_address text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v qr_private.visits; address_value text := trim(COALESCE(p_address,''));
 BEGIN
@@ -124,7 +124,7 @@ BEGIN
  RETURN qr_private.guest_place(p_token,p_session,p_key,p_items,NULL);
 END $$;
 
-CREATE FUNCTION public.qr_guest_place_delivery(p_token text,p_session text,p_key uuid,p_items jsonb,p_address text)
+CREATE OR REPLACE FUNCTION public.qr_guest_place_delivery(p_token text,p_session text,p_key uuid,p_items jsonb,p_address text)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  SELECT qr_private.place_delivery(p_token,p_session,p_key,p_items,p_address)
 $$;

@@ -1,7 +1,7 @@
-ALTER TABLE qr_private.visits ADD COLUMN parent_visit_id uuid REFERENCES qr_private.visits(id) ON DELETE SET NULL;
-CREATE INDEX qr_visits_parent ON qr_private.visits(parent_visit_id) WHERE parent_visit_id IS NOT NULL;
-DROP INDEX qr_private.qr_one_live_visit;
-CREATE INDEX qr_live_visits_by_profile ON qr_private.visits(profile_id,created_at DESC) WHERE status IN ('pending','active');
+ALTER TABLE qr_private.visits ADD COLUMN IF NOT EXISTS parent_visit_id uuid REFERENCES qr_private.visits(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS qr_visits_parent ON qr_private.visits(parent_visit_id) WHERE parent_visit_id IS NOT NULL;
+DROP INDEX IF EXISTS qr_private.qr_one_live_visit;
+CREATE INDEX IF NOT EXISTS qr_live_visits_by_profile ON qr_private.visits(profile_id,created_at DESC) WHERE status IN ('pending','active');
 
 CREATE OR REPLACE FUNCTION qr_private.lookup(p_token text,p_session text,p_phone text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links;p qr_private.customer_profiles;v qr_private.visits;
@@ -103,7 +103,7 @@ END $$;
 
 -- Starting an independent order requires the capability of an already
 -- submitted order. A phone number alone never authorizes another visit.
-CREATE FUNCTION qr_private.start_next_order(p_token text,p_session text,p_next_session text,p_type text,p_table uuid,p_photo text)
+CREATE OR REPLACE FUNCTION qr_private.start_next_order(p_token text,p_session text,p_next_session text,p_type text,p_table uuid,p_photo text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE source qr_private.visits; next_visit qr_private.visits; next_hash text; scope qr_private.table_links;
 BEGIN
@@ -148,7 +148,7 @@ BEGIN
  RETURN qr_private.visit_view(next_visit);
 END $$;
 
-CREATE FUNCTION public.qr_guest_start_next_order(p_token text,p_session text,p_next_session text,p_type text,p_table uuid,p_photo text)
+CREATE OR REPLACE FUNCTION public.qr_guest_start_next_order(p_token text,p_session text,p_next_session text,p_type text,p_table uuid,p_photo text)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  SELECT qr_private.start_next_order(p_token,p_session,p_next_session,p_type,p_table,p_photo)
 $$;

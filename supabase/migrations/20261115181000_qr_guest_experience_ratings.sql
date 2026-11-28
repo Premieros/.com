@@ -3,7 +3,7 @@
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '45s';
 
-CREATE TABLE qr_private.guest_ratings (
+CREATE TABLE IF NOT EXISTS qr_private.guest_ratings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   visit_id uuid NOT NULL UNIQUE REFERENCES qr_private.visits(id) ON DELETE CASCADE,
   branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
@@ -13,11 +13,11 @@ CREATE TABLE qr_private.guest_ratings (
   note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 300),
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX guest_ratings_branch_created ON qr_private.guest_ratings(branch_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS guest_ratings_branch_created ON qr_private.guest_ratings(branch_id, created_at DESC);
 ALTER TABLE qr_private.guest_ratings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON qr_private.guest_ratings FROM PUBLIC, anon, authenticated;
 
-CREATE FUNCTION qr_private.rating_visit(p_token text, p_session text)
+CREATE OR REPLACE FUNCTION qr_private.rating_visit(p_token text, p_session text)
 RETURNS qr_private.visits LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE l qr_private.table_links; v qr_private.visits; h text;
@@ -32,7 +32,7 @@ BEGIN
   RETURN v;
 END $$;
 
-CREATE FUNCTION qr_private.read_guest_rating(p_token text, p_session text)
+CREATE OR REPLACE FUNCTION qr_private.read_guest_rating(p_token text, p_session text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v qr_private.visits; r qr_private.guest_ratings; eligible boolean;
@@ -48,7 +48,7 @@ BEGIN
     'overall',r.overall,'food',r.food,'service',r.service,'note',r.note);
 END $$;
 
-CREATE FUNCTION qr_private.submit_guest_rating(
+CREATE OR REPLACE FUNCTION qr_private.submit_guest_rating(
   p_token text, p_session text, p_overall integer,
   p_food integer, p_service integer, p_note text
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -76,7 +76,7 @@ BEGIN
     'submitted',true,'overall',r.overall,'food',r.food,'service',r.service,'note',r.note);
 END $$;
 
-CREATE FUNCTION qr_private.branch_guest_ratings(p_branch uuid)
+CREATE OR REPLACE FUNCTION qr_private.branch_guest_ratings(p_branch uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE total integer; avg_score numeric; latest jsonb;
@@ -94,13 +94,13 @@ BEGIN
 END $$;
 
 -- Public entry points only, private tables remain completely inaccessible.
-CREATE FUNCTION public.qr_guest_rating(p_token text,p_session text)
+CREATE OR REPLACE FUNCTION public.qr_guest_rating(p_token text,p_session text)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
 AS $$ SELECT qr_private.read_guest_rating(p_token,p_session) $$;
-CREATE FUNCTION public.qr_guest_rate(p_token text,p_session text,p_overall integer,p_food integer,p_service integer,p_note text)
+CREATE OR REPLACE FUNCTION public.qr_guest_rate(p_token text,p_session text,p_overall integer,p_food integer,p_service integer,p_note text)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
 AS $$ SELECT qr_private.submit_guest_rating(p_token,p_session,p_overall,p_food,p_service,p_note) $$;
-CREATE FUNCTION public.qr_branch_ratings(p_branch uuid)
+CREATE OR REPLACE FUNCTION public.qr_branch_ratings(p_branch uuid)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
 AS $$ SELECT qr_private.branch_guest_ratings(p_branch) $$;
 

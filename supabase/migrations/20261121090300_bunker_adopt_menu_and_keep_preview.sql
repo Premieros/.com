@@ -8,11 +8,14 @@ begin
  if not exists(select 1 from public.branches where id=v_branch and name='BUNKER') then
    return; -- fresh empty CI database or unrelated tenant
  end if;
+ select count(*) into v_count from public.products
+ where branch_id=v_branch and is_demo and sku like 'BUNKER-DEMO-%';
+ if v_count = 0 then
+   return;
+ end if;
  if exists(select 1 from qr_private.branch_settings where branch_id=v_branch and enabled) then
    raise exception 'BUNKER_LIVE_ORDERS_MUST_REMAIN_DISABLED_DURING_ADOPTION';
  end if;
- select count(*) into v_count from public.products
- where branch_id=v_branch and is_demo and sku like 'BUNKER-DEMO-%';
  if v_count not in (0,15) then
    raise exception 'BUNKER_PRODUCT_ADOPTION_REQUIRES_REVIEW: %',v_count;
  end if;

@@ -14,6 +14,7 @@ import { uploadProductImage } from '@/features/catalog/services/productImages';
 import { invalidatePosCatalogCache } from '@/core/offline/invalidatePosCatalogCache';
 import type { Category, Product } from '@/lib/types';
 import { MobileStationCategories } from './MobileStationCategories';
+import { ScrollableCardStrip } from '@/components/ScrollableCardStrip';
 
 interface ProductBrowserProps {
   branchId?: string | null;
@@ -129,7 +130,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
   };
 
   const renderCategories = (mobile = false) => (
-    <div className={`flex gap-2 overflow-x-auto scrollbar-none ${mobile ? 'pb-1' : 'mt-3 pb-0.5'}`} data-testid="pos-category-strip">
+    <ScrollableCardStrip className={mobile ? 'pb-1' : 'mt-3 pb-0.5'} testId="pos-category-strip">
       <button type="button" onClick={() => onSelectCategory('')} className={`${mobile ? 'min-h-11 rounded-full px-4 text-[12px]' : 'min-h-11 rounded-xl px-4 text-xs'} flex shrink-0 items-center gap-2 font-black transition ${!selectedCategory ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-surface text-ui-muted hover:border-ui-primary hover:text-ui-text'}`}>
         <span className="text-base">▦</span>{mobile ? (isAr ? 'الكل' : 'All') : t('allCategories')}
       </button>
@@ -139,7 +140,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
           {!mobile && <span className="ms-1 opacity-50">{counts[category.id] || 0}</span>}
         </button>
       ))}
-    </div>
+    </ScrollableCardStrip>
   );
 
   const renderSearch = (mobile = false) => (

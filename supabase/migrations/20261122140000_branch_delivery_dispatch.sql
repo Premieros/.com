@@ -1,4 +1,4 @@
-CREATE TABLE qr_private.delivery_directory (
+CREATE TABLE IF NOT EXISTS qr_private.delivery_directory (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
   kind text NOT NULL CHECK (kind IN ('service','driver')),
@@ -7,8 +7,8 @@ CREATE TABLE qr_private.delivery_directory (
   active boolean NOT NULL DEFAULT true,
   UNIQUE(branch_id,id)
 );
-CREATE UNIQUE INDEX delivery_directory_unique_name ON qr_private.delivery_directory(branch_id,kind,lower(name));
-CREATE TABLE qr_private.delivery_dispatch (
+CREATE UNIQUE INDEX IF NOT EXISTS delivery_directory_unique_name ON qr_private.delivery_directory(branch_id,kind,lower(name));
+CREATE TABLE IF NOT EXISTS qr_private.delivery_dispatch (
   branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
   order_id uuid PRIMARY KEY REFERENCES public.orders(id) ON DELETE CASCADE,
   service_id uuid,
@@ -24,7 +24,7 @@ ALTER TABLE qr_private.delivery_directory ENABLE ROW LEVEL SECURITY;
 ALTER TABLE qr_private.delivery_dispatch ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON qr_private.delivery_directory, qr_private.delivery_dispatch FROM PUBLIC,anon,authenticated;
 
-CREATE FUNCTION public.delivery_workspace(p_branch uuid,p_history boolean DEFAULT false)
+CREATE OR REPLACE FUNCTION public.delivery_workspace(p_branch uuid,p_history boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   PERFORM qr_private.require_staff(p_branch,'pos.view');
@@ -49,7 +49,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.delivery_save_directory(p_branch uuid,p_kind text,p_name text,p_phone text DEFAULT '',
+CREATE OR REPLACE FUNCTION public.delivery_save_directory(p_branch uuid,p_kind text,p_name text,p_phone text DEFAULT '',
   p_id uuid DEFAULT NULL,p_active boolean DEFAULT true)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_id uuid;
@@ -69,7 +69,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.delivery_update_dispatch(p_branch uuid,p_order uuid,p_version integer,
+CREATE OR REPLACE FUNCTION public.delivery_update_dispatch(p_branch uuid,p_order uuid,p_version integer,
   p_status text,p_service uuid DEFAULT NULL,p_driver uuid DEFAULT NULL)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_current qr_private.delivery_dispatch;

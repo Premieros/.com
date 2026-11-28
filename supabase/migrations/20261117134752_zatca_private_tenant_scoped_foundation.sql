@@ -8,7 +8,7 @@ SET LOCAL statement_timeout = '45s';
 CREATE SCHEMA IF NOT EXISTS private;
 
 -- Every new table lives in non-exposed private schema. Access is deny-by-default.
-CREATE TABLE private.zatca_branch_settings (
+CREATE TABLE IF NOT EXISTS private.zatca_branch_settings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE RESTRICT,
   branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE RESTRICT,
@@ -32,7 +32,7 @@ CREATE TABLE private.zatca_branch_settings (
 
 -- Validate branch ownership without adding constraints to existing Premier tables.
 -- Never accept a browser-controlled organization_id as evidence of ownership.
-CREATE FUNCTION private.zatca_check_branch_ownership()
+CREATE OR REPLACE FUNCTION private.zatca_check_branch_ownership()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog AS $$
 BEGIN
@@ -48,12 +48,21 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION private.zatca_check_branch_ownership() FROM PUBLIC, anon, authenticated, service_role;
-CREATE TRIGGER zatca_settings_branch_scope_guard
-  BEFORE INSERT OR UPDATE OF organization_id, branch_id
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+DROP TRIGGER IF EXISTS zatca_settings_branch_scope_guard ON private.zatca_branch_settings;
+CREATE TRIGGER zatca_settings_branch_scope_guard BEFORE INSERT OR UPDATE OF organization_id, branch_id
   ON private.zatca_branch_settings
   FOR EACH ROW EXECUTE FUNCTION private.zatca_check_branch_ownership();
 
-CREATE TABLE private.zatca_egs_devices (
+CREATE TABLE IF NOT EXISTS private.zatca_egs_devices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   settings_id uuid NOT NULL,
   organization_id uuid NOT NULL,
@@ -76,7 +85,7 @@ CREATE TABLE private.zatca_egs_devices (
     UNIQUE (organization_id, branch_id, environment, device_code)
 );
 
-CREATE TABLE private.zatca_documents (
+CREATE TABLE IF NOT EXISTS private.zatca_documents (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL,
   branch_id uuid NOT NULL,
@@ -110,7 +119,7 @@ CREATE TABLE private.zatca_documents (
   CONSTRAINT zatca_invoice_counter_egs_unique UNIQUE (egs_device_id, invoice_counter)
 );
 
-CREATE TABLE private.zatca_submission_outbox (
+CREATE TABLE IF NOT EXISTS private.zatca_submission_outbox (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   document_id uuid NOT NULL,
   organization_id uuid NOT NULL,
@@ -144,7 +153,7 @@ CREATE TABLE private.zatca_submission_outbox (
 );
 
 -- Document identity and signed artefacts can never be overwritten post-issuance.
-CREATE FUNCTION private.zatca_guard_document_identity()
+CREATE OR REPLACE FUNCTION private.zatca_guard_document_identity()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -183,16 +192,34 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION private.zatca_guard_document_identity() FROM PUBLIC, anon, authenticated, service_role;
-CREATE TRIGGER zatca_document_immutable_after_signing
-  BEFORE UPDATE ON private.zatca_documents
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_immutable_after_signing ON private.zatca_documents;
+CREATE TRIGGER zatca_document_immutable_after_signing BEFORE UPDATE ON private.zatca_documents
   FOR EACH ROW EXECUTE FUNCTION private.zatca_guard_document_identity();
 
 -- Disallow erasing documents and outbox events, even as DB owner.
-CREATE TRIGGER zatca_document_no_delete
-  BEFORE DELETE ON private.zatca_documents
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+DROP TRIGGER IF EXISTS zatca_document_no_delete ON private.zatca_documents;
+CREATE TRIGGER zatca_document_no_delete BEFORE DELETE ON private.zatca_documents
   FOR EACH ROW EXECUTE FUNCTION private.zatca_guard_document_identity();
 
-CREATE FUNCTION private.zatca_guard_outbox_audit()
+CREATE OR REPLACE FUNCTION private.zatca_guard_outbox_audit()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -225,13 +252,22 @@ END;
 $$;
 REVOKE ALL ON FUNCTION private.zatca_guard_outbox_audit()
   FROM PUBLIC, anon, authenticated, service_role;
-CREATE TRIGGER zatca_outbox_append_only_audit
-  BEFORE UPDATE OR DELETE ON private.zatca_submission_outbox
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+DROP TRIGGER IF EXISTS zatca_outbox_append_only_audit ON private.zatca_submission_outbox;
+CREATE TRIGGER zatca_outbox_append_only_audit BEFORE UPDATE OR DELETE ON private.zatca_submission_outbox
   FOR EACH ROW EXECUTE FUNCTION private.zatca_guard_outbox_audit();
 
-CREATE INDEX zatca_outbox_work_scan_idx
+CREATE INDEX IF NOT EXISTS zatca_outbox_work_scan_idx
   ON private.zatca_submission_outbox (state, created_at, id);
-CREATE INDEX zatca_document_organization_branch_idx
+CREATE INDEX IF NOT EXISTS zatca_document_organization_branch_idx
   ON private.zatca_documents (organization_id, branch_id, created_at);
 
 -- No browser role is granted any direct access. No permissive RLS policies.

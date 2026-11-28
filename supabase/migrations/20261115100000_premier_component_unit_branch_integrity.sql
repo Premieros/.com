@@ -100,23 +100,59 @@ REVOKE ALL ON FUNCTION public.premier_assert_inventory_unit_branch_move() FROM P
 DO $triggers$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.product_components'::regclass AND tgname='trg_premier_guard_product_component_branch' AND NOT tgisinternal) THEN
-    CREATE TRIGGER trg_premier_guard_product_component_branch
-      BEFORE INSERT OR UPDATE OF product_id, component_product_id ON public.product_components
+    DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_component_branch ON public.product_components;
+CREATE TRIGGER trg_premier_guard_product_component_branch BEFORE INSERT OR UPDATE OF product_id, component_product_id ON public.product_components
       FOR EACH ROW EXECUTE FUNCTION public.premier_assert_product_component_branch();
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.product_unit_links'::regclass AND tgname='trg_premier_guard_product_unit_link_branch' AND NOT tgisinternal) THEN
-    CREATE TRIGGER trg_premier_guard_product_unit_link_branch
-      BEFORE INSERT OR UPDATE OF product_id, unit_id ON public.product_unit_links
+    DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_unit_link_branch ON public.product_unit_links;
+CREATE TRIGGER trg_premier_guard_product_unit_link_branch BEFORE INSERT OR UPDATE OF product_id, unit_id ON public.product_unit_links
       FOR EACH ROW EXECUTE FUNCTION public.premier_assert_product_unit_link_branch();
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.products'::regclass AND tgname='trg_premier_guard_product_branch_move' AND NOT tgisinternal) THEN
-    CREATE TRIGGER trg_premier_guard_product_branch_move
-      BEFORE UPDATE OF branch_id ON public.products
+    DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+DROP TRIGGER IF EXISTS trg_premier_guard_product_branch_move ON public.products;
+CREATE TRIGGER trg_premier_guard_product_branch_move BEFORE UPDATE OF branch_id ON public.products
       FOR EACH ROW EXECUTE FUNCTION public.premier_assert_product_branch_move();
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.inventory_units'::regclass AND tgname='trg_premier_guard_inventory_unit_branch_move' AND NOT tgisinternal) THEN
-    CREATE TRIGGER trg_premier_guard_inventory_unit_branch_move
-      BEFORE UPDATE OF branch_id ON public.inventory_units
+    DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+DROP TRIGGER IF EXISTS trg_premier_guard_inventory_unit_branch_move ON public.inventory_units;
+CREATE TRIGGER trg_premier_guard_inventory_unit_branch_move BEFORE UPDATE OF branch_id ON public.inventory_units
       FOR EACH ROW EXECUTE FUNCTION public.premier_assert_inventory_unit_branch_move();
   END IF;
 END $triggers$;

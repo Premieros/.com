@@ -246,6 +246,17 @@ export function CurrentOrderPanel({
                   : (isAr ? 'تفريغ السلة' : 'Clear cart')}
               </button>
             )}
+            {activeOrderId && (
+              <button
+                type="button"
+                data-testid="pos-new-order-btn"
+                onClick={onClear}
+                className="mt-1 inline-flex items-center gap-1 rounded-lg border border-ui-primary/40 bg-ui-primary-soft px-2.5 py-1 text-[10px] font-black text-ui-accent hover:bg-ui-primary hover:text-ui-primary-fg transition"
+              >
+                <Plus className="h-3 w-3" />
+                {isAr ? '+ طلب جديد' : '+ New Order'}
+              </button>
+            )}
           </div>
         </div>
 

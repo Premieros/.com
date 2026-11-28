@@ -1,7 +1,7 @@
 BEGIN;
-ALTER TABLE qr_private.requests ADD COLUMN guest_hash text;
-CREATE INDEX qr_requests_guest ON qr_private.requests(generation,guest_hash,created_at) WHERE guest_hash IS NOT NULL;
-CREATE TABLE qr_private.service_calls (
+ALTER TABLE qr_private.requests ADD COLUMN IF NOT EXISTS guest_hash text;
+CREATE INDEX IF NOT EXISTS qr_requests_guest ON qr_private.requests(generation,guest_hash,created_at) WHERE guest_hash IS NOT NULL;
+CREATE TABLE IF NOT EXISTS qr_private.service_calls (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
  generation uuid NOT NULL, guest_hash text NOT NULL, request_key uuid NOT NULL,
  table_id uuid NOT NULL REFERENCES public.dining_tables(id) ON DELETE CASCADE, requested_table_id uuid,
@@ -11,13 +11,13 @@ CREATE TABLE qr_private.service_calls (
  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), handled_by uuid,
  UNIQUE(generation,guest_hash,request_key)
 );
-CREATE INDEX qr_calls_inbox ON qr_private.service_calls(branch_id,created_at) WHERE status<>'done';
-CREATE INDEX qr_calls_guest ON qr_private.service_calls(generation,guest_hash,created_at);
-CREATE INDEX qr_calls_table_rate ON qr_private.service_calls(table_id,created_at);
+CREATE INDEX IF NOT EXISTS qr_calls_inbox ON qr_private.service_calls(branch_id,created_at) WHERE status<>'done';
+CREATE INDEX IF NOT EXISTS qr_calls_guest ON qr_private.service_calls(generation,guest_hash,created_at);
+CREATE INDEX IF NOT EXISTS qr_calls_table_rate ON qr_private.service_calls(table_id,created_at);
 ALTER TABLE qr_private.service_calls ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON qr_private.service_calls FROM PUBLIC,anon,authenticated;
 
-CREATE FUNCTION qr_private.guest_scope(p_token text,p_session text) RETURNS qr_private.table_links
+CREATE OR REPLACE FUNCTION qr_private.guest_scope(p_token text,p_session text) RETURNS qr_private.table_links
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links;
 BEGIN
@@ -28,7 +28,7 @@ BEGIN
  RETURN l;
 END $$;
 
-CREATE FUNCTION qr_private.place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION qr_private.place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links; h text; existing qr_private.requests; result jsonb;
 BEGIN
@@ -43,7 +43,7 @@ BEGIN
  RETURN result;
 END $$;
 
-CREATE FUNCTION qr_private.track(p_token text,p_session text) RETURNS jsonb
+CREATE OR REPLACE FUNCTION qr_private.track(p_token text,p_session text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links; h text; requests jsonb; bills jsonb; calls jsonb;
 BEGIN
@@ -77,7 +77,7 @@ BEGIN
  RETURN jsonb_build_object('requests',requests,'bills',bills,'calls',calls);
 END $$;
 
-CREATE FUNCTION qr_private.call_service(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb
+CREATE OR REPLACE FUNCTION qr_private.call_service(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links; h text; target uuid; owned public.orders; c qr_private.service_calls;
 BEGIN
@@ -115,7 +115,7 @@ BEGIN
  RETURN jsonb_build_object('id',c.id,'status',c.status);
 END $$;
 
-CREATE FUNCTION qr_private.calls(p_branch uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION qr_private.calls(p_branch uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE result jsonb;
 BEGIN
@@ -126,7 +126,7 @@ BEGIN
  ) x;
  RETURN result;
 END $$;
-CREATE FUNCTION qr_private.handle_call(p_id uuid,p_status text) RETURNS void
+CREATE OR REPLACE FUNCTION qr_private.handle_call(p_id uuid,p_status text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE c qr_private.service_calls;
 BEGIN
@@ -172,11 +172,11 @@ BEGIN
   result:=qr_private.decide(p_id,p_accept);
   RETURN result;
 END $$;
-CREATE FUNCTION public.qr_place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.place(p_token,p_session,p_key,p_items,p_table) $$;
-CREATE FUNCTION public.qr_track(p_token text,p_session text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.track(p_token,p_session) $$;
-CREATE FUNCTION public.qr_call_service(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.call_service(p_token,p_session,p_key,p_table,p_kind,p_note) $$;
-CREATE FUNCTION public.qr_calls(p_branch uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.calls(p_branch) $$;
-CREATE FUNCTION public.qr_handle_call(p_id uuid,p_status text) RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.handle_call(p_id,p_status) $$;
+CREATE OR REPLACE FUNCTION public.qr_place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.place(p_token,p_session,p_key,p_items,p_table) $$;
+CREATE OR REPLACE FUNCTION public.qr_track(p_token text,p_session text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.track(p_token,p_session) $$;
+CREATE OR REPLACE FUNCTION public.qr_call_service(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.call_service(p_token,p_session,p_key,p_table,p_kind,p_note) $$;
+CREATE OR REPLACE FUNCTION public.qr_calls(p_branch uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.calls(p_branch) $$;
+CREATE OR REPLACE FUNCTION public.qr_handle_call(p_id uuid,p_status text) RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.handle_call(p_id,p_status) $$;
 REVOKE ALL ON FUNCTION qr_private.guest_scope(text,text),qr_private.place(text,text,uuid,jsonb,uuid),qr_private.track(text,text),
  qr_private.call_service(text,text,uuid,uuid,text,text),qr_private.calls(uuid),qr_private.handle_call(uuid,text),
  public.qr_place(text,text,uuid,jsonb,uuid),public.qr_track(text,text),public.qr_call_service(text,text,uuid,uuid,text,text),public.qr_calls(uuid),public.qr_handle_call(uuid,text) FROM PUBLIC,anon,authenticated;

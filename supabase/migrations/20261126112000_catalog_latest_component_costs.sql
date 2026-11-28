@@ -1,5 +1,5 @@
 -- Catalog valuation uses the published price at read time, without rewriting historical sales.
-CREATE FUNCTION private.catalog_product_component_cost(p_product_id uuid, p_branch_id uuid, p_is_unit boolean DEFAULT false)
+CREATE OR REPLACE FUNCTION private.catalog_product_component_cost(p_product_id uuid, p_branch_id uuid, p_is_unit boolean DEFAULT false)
 RETURNS numeric
 LANGUAGE sql STABLE SET search_path = ''
 AS $function$

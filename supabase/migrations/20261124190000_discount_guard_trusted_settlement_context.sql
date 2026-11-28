@@ -5,7 +5,7 @@ SET LOCAL statement_timeout = '30s';
 -- A transaction-local capability backed by a private relation, not a client
 -- settable GUC. Only the already-authorized settlement functions write it.
 -- It is removed immediately after the core call, including false results.
-CREATE TABLE private.discount_settlement_context (
+CREATE TABLE IF NOT EXISTS private.discount_settlement_context (
   transaction_id bigint NOT NULL,
   approval_id uuid NOT NULL,
   actor_id uuid NOT NULL,
@@ -72,7 +72,10 @@ BEGIN
     'public.process_sale(text,uuid,uuid,uuid,uuid,numeric,numeric,text,numeric,numeric,numeric,numeric,text,text,jsonb,uuid,text,uuid,uuid,integer)'::regprocedure,
     'public.process_sale_split(text,uuid,uuid,uuid,uuid,numeric,numeric,text,numeric,numeric,numeric,jsonb,text,jsonb,uuid,text,uuid,uuid,integer)'::regprocedure
   ] LOOP
-    definition := pg_get_functiondef(target);
+    definition := replace(pg_get_functiondef(target), E'\r\n', E'\n');
+    IF strpos(definition, 'private.discount_settlement_context') > 0 THEN
+      CONTINUE;
+    END IF;
     core_anchor := CASE WHEN target::text LIKE 'process_sale_split(%' OR target::text LIKE 'public.process_sale_split(%'
       THEN 'v_core := public._process_sale_core(' ELSE 'v_result := public._process_sale_core(' END;
     IF strpos(definition,core_anchor)=0 OR strpos(definition,cleanup_anchor)=0

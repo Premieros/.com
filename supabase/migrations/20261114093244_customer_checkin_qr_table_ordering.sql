@@ -1,7 +1,7 @@
 BEGIN;
-ALTER TABLE qr_private.branch_settings ADD COLUMN checkin_enabled boolean NOT NULL DEFAULT false;
-CREATE TABLE qr_private.customer_profiles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,phone text NOT NULL,name text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(branch_id,phone));
-CREATE TABLE qr_private.visits(
+ALTER TABLE qr_private.branch_settings ADD COLUMN IF NOT EXISTS checkin_enabled boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS qr_private.customer_profiles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,phone text NOT NULL,name text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(branch_id,phone));
+CREATE TABLE IF NOT EXISTS qr_private.visits(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
  generation uuid NOT NULL,profile_id uuid NOT NULL REFERENCES qr_private.customer_profiles(id) ON DELETE CASCADE,guest_hash text NOT NULL UNIQUE,
  origin_table_id uuid NOT NULL REFERENCES public.dining_tables(id) ON DELETE CASCADE,order_type text NOT NULL CHECK(order_type IN('dine_in','delivery')),
@@ -11,31 +11,31 @@ CREATE TABLE qr_private.visits(
  created_at timestamptz NOT NULL DEFAULT now(),expires_at timestamptz NOT NULL DEFAULT now()+interval '24 hours',closed_at timestamptz,
  CHECK((order_type='dine_in' AND table_id IS NOT NULL) OR (order_type='delivery' AND table_id IS NULL))
 );
-CREATE UNIQUE INDEX qr_one_live_visit ON qr_private.visits(profile_id) WHERE status IN('pending','active');
-CREATE INDEX qr_visits_branch_created ON qr_private.visits(branch_id,created_at);
-CREATE INDEX qr_visits_order ON qr_private.visits(order_id) WHERE order_id IS NOT NULL;
-CREATE INDEX qr_visits_origin ON qr_private.visits(origin_table_id);
-CREATE INDEX qr_visits_table ON qr_private.visits(table_id) WHERE table_id IS NOT NULL;
-ALTER TABLE qr_private.requests ADD COLUMN visit_id uuid REFERENCES qr_private.visits(id) ON DELETE CASCADE,ADD COLUMN order_type text NOT NULL DEFAULT 'dine_in';
+CREATE UNIQUE INDEX IF NOT EXISTS qr_one_live_visit ON qr_private.visits(profile_id) WHERE status IN('pending','active');
+CREATE INDEX IF NOT EXISTS qr_visits_branch_created ON qr_private.visits(branch_id,created_at);
+CREATE INDEX IF NOT EXISTS qr_visits_order ON qr_private.visits(order_id) WHERE order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS qr_visits_origin ON qr_private.visits(origin_table_id);
+CREATE INDEX IF NOT EXISTS qr_visits_table ON qr_private.visits(table_id) WHERE table_id IS NOT NULL;
+ALTER TABLE qr_private.requests ADD COLUMN IF NOT EXISTS visit_id uuid REFERENCES qr_private.visits(id) ON DELETE CASCADE,ADD COLUMN IF NOT EXISTS order_type text NOT NULL DEFAULT 'dine_in';
 ALTER TABLE qr_private.requests ALTER COLUMN table_id DROP NOT NULL,ALTER COLUMN requested_table_id DROP NOT NULL;
-ALTER TABLE qr_private.service_calls ADD COLUMN visit_id uuid REFERENCES qr_private.visits(id) ON DELETE CASCADE;
+ALTER TABLE qr_private.service_calls ADD COLUMN IF NOT EXISTS visit_id uuid REFERENCES qr_private.visits(id) ON DELETE CASCADE;
 ALTER TABLE qr_private.service_calls ALTER COLUMN table_id DROP NOT NULL,ALTER COLUMN requested_table_id DROP NOT NULL;
-CREATE INDEX qr_requests_visit ON qr_private.requests(visit_id);
-CREATE INDEX qr_calls_visit ON qr_private.service_calls(visit_id);
+CREATE INDEX IF NOT EXISTS qr_requests_visit ON qr_private.requests(visit_id);
+CREATE INDEX IF NOT EXISTS qr_calls_visit ON qr_private.service_calls(visit_id);
 ALTER TABLE qr_private.customer_profiles ENABLE ROW LEVEL SECURITY;ALTER TABLE qr_private.visits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON qr_private.customer_profiles,qr_private.visits FROM PUBLIC,anon,authenticated;
 
-CREATE FUNCTION qr_private.phone(p_phone text) RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.phone(p_phone text) RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$
 DECLARE p text;
 BEGIN
  p:=regexp_replace(translate(COALESCE(p_phone,''),'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789'),'[[:space:]()-]','','g');
  IF p ~ '^01[0-9]{9}$' THEN p:='+20'||substring(p FROM 2); ELSIF p LIKE '00%' THEN p:='+'||substring(p FROM 3); ELSIF p ~ '^[1-9][0-9]{9,14}$' THEN p:='+'||p; END IF;
  IF p !~ '^\+[1-9][0-9]{9,14}$' THEN RAISE EXCEPTION 'QR_PHONE_INVALID'; END IF; RETURN p;
 END $$;
-CREATE FUNCTION qr_private.checkin_enabled(p_token text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.checkin_enabled(p_token text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links;
 BEGIN l:=qr_private.guest_scope(p_token,repeat('0',64));RETURN COALESCE((SELECT checkin_enabled FROM qr_private.branch_settings WHERE branch_id=l.branch_id),false);END $$;
-CREATE FUNCTION qr_private.visit(p_token text,p_session text) RETURNS qr_private.visits LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.visit(p_token text,p_session text) RETURNS qr_private.visits LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links; v qr_private.visits;
 BEGIN
  l:=qr_private.guest_scope(p_token,p_session);
@@ -43,11 +43,11 @@ BEGIN
  IF v.id IS NULL THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED'; END IF;
  IF v.status='closed' OR v.expires_at<=now() THEN RAISE EXCEPTION 'QR_VISIT_CLOSED'; END IF;RETURN v;
 END $$;
-CREATE FUNCTION qr_private.visit_view(v qr_private.visits) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.visit_view(v qr_private.visits) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT jsonb_build_object('id',v.id,'order_type',v.order_type,'table_id',v.table_id,'status',v.status,'pin_set',v.pin_hash IS NOT NULL,
  'has_request',EXISTS(SELECT 1 FROM qr_private.requests WHERE visit_id=v.id),'table_name',(SELECT name FROM public.dining_tables WHERE id=v.table_id),'phone',(SELECT phone FROM qr_private.customer_profiles WHERE id=v.profile_id))
 $$;
-CREATE FUNCTION qr_private.entry(p_token text,p_session text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.entry(p_token text,p_session text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links;v qr_private.visits;
 BEGIN
  l:=qr_private.guest_scope(p_token,p_session);
@@ -56,7 +56,7 @@ BEGIN
  RETURN jsonb_build_object('enabled',true,'branch_name',(SELECT name FROM public.branches WHERE id=l.branch_id),'tables',qr_private.tables(l.branch_id),
   'visit',CASE WHEN v.status IN('pending','active') AND v.expires_at>now() THEN qr_private.visit_view(v) END,'closed',v.id IS NOT NULL AND (v.status='closed' OR v.expires_at<=now()));
 END $$;
-CREATE FUNCTION qr_private.lookup(p_token text,p_session text,p_phone text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.lookup(p_token text,p_session text,p_phone text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links;p qr_private.customer_profiles;v qr_private.visits;
 BEGIN
  l:=qr_private.guest_scope(p_token,p_session); SELECT * INTO p FROM qr_private.customer_profiles WHERE branch_id=l.branch_id AND phone=qr_private.phone(p_phone);
@@ -64,7 +64,7 @@ BEGIN
  IF v.guest_hash=encode(sha256(convert_to(p_session,'UTF8')),'hex') AND v.generation=l.generation THEN RETURN jsonb_build_object('registered',true,'visit',qr_private.visit_view(v)); END IF;
  RETURN jsonb_build_object('registered',p.id IS NOT NULL,'needs_pin',v.id IS NOT NULL AND EXISTS(SELECT 1 FROM qr_private.requests WHERE visit_id=v.id),'pin_set',v.pin_hash IS NOT NULL);
 END $$;
-CREATE FUNCTION qr_private.begin_visit(p_token text,p_session text,p_phone text,p_name text,p_type text,p_table uuid,p_photo text,p_address text) RETURNS jsonb
+CREATE OR REPLACE FUNCTION qr_private.begin_visit(p_token text,p_session text,p_phone text,p_name text,p_type text,p_table uuid,p_photo text,p_address text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links;p qr_private.customer_profiles;v qr_private.visits;v_phone text;h text;
 BEGIN
@@ -104,7 +104,7 @@ BEGIN
  VALUES(l.branch_id,l.generation,p.id,h,l.table_id,p_type,CASE WHEN p_type='dine_in' THEN p_table END,CASE WHEN p_type='delivery' THEN trim(p_address) END,CASE WHEN p_type='dine_in' THEN p_photo END) RETURNING * INTO v;
  RETURN qr_private.visit_view(v);
 END $$;
-CREATE FUNCTION qr_private.resume_visit(p_token text,p_session text,p_phone text,p_pin text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.resume_visit(p_token text,p_session text,p_phone text,p_pin text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links;v qr_private.visits;h text;locked_table uuid;
 BEGIN
  l:=qr_private.guest_scope(p_token,p_session);h:=encode(sha256(convert_to(p_session,'UTF8')),'hex');
@@ -128,27 +128,33 @@ BEGIN
  UPDATE qr_private.requests SET guest_hash=h WHERE visit_id=v.id;UPDATE qr_private.service_calls SET guest_hash=h WHERE visit_id=v.id;
  RETURN jsonb_build_object('success',true,'visit',qr_private.visit_view(v));
 END $$;
-CREATE FUNCTION qr_private.new_pin(p_visit uuid) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.new_pin(p_visit uuid) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE code text;salt text;
 BEGIN
  code:=lpad((('x'||substr(replace(gen_random_uuid()::text,'-',''),1,8))::bit(32)::bigint % 100)::text,2,'0');salt:=gen_random_uuid()::text;
  UPDATE qr_private.visits SET pin_salt=salt,pin_hash=encode(sha256(convert_to(salt||code,'UTF8')),'hex'),pin_failures=0 WHERE id=p_visit AND status<>'closed' AND expires_at>now();
  IF NOT FOUND THEN RAISE EXCEPTION 'QR_VISIT_CLOSED'; END IF;RETURN code;
 END $$;
-ALTER FUNCTION qr_private.menu(text) RENAME TO menu_core;
-ALTER FUNCTION qr_private.submit_selected(text,uuid,jsonb,uuid) RENAME TO submit_selected_core;
-ALTER FUNCTION qr_private.place(text,text,uuid,jsonb,uuid) RENAME TO place_core;
-ALTER FUNCTION qr_private.track(text,text) RENAME TO track_core;
-ALTER FUNCTION qr_private.call_service(text,text,uuid,uuid,text,text) RENAME TO call_service_core;
-ALTER FUNCTION qr_private.review(uuid,boolean,uuid) RENAME TO review_core;
+DO $rename$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = 'qr_private' AND p.proname = 'menu')
+     AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = 'qr_private' AND p.proname = 'menu_core') THEN
+    ALTER FUNCTION qr_private.menu(text) RENAME TO menu_core;
+    ALTER FUNCTION qr_private.submit_selected(text,uuid,jsonb,uuid) RENAME TO submit_selected_core;
+    ALTER FUNCTION qr_private.place(text,text,uuid,jsonb,uuid) RENAME TO place_core;
+    ALTER FUNCTION qr_private.track(text,text) RENAME TO track_core;
+    ALTER FUNCTION qr_private.call_service(text,text,uuid,uuid,text,text) RENAME TO call_service_core;
+    ALTER FUNCTION qr_private.review(uuid,boolean,uuid) RENAME TO review_core;
+  END IF;
+END $rename$;
 REVOKE ALL ON FUNCTION qr_private.menu_core(text),qr_private.submit_selected_core(text,uuid,jsonb,uuid),qr_private.place_core(text,text,uuid,jsonb,uuid),qr_private.track_core(text,text),qr_private.call_service_core(text,text,uuid,uuid,text,text),qr_private.review_core(uuid,boolean,uuid) FROM PUBLIC,anon,authenticated;
-CREATE FUNCTION qr_private.menu(p_token text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.menu_core(p_token);END $$;
-CREATE FUNCTION qr_private.submit_selected(p_token text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.submit_selected_core(p_token,p_key,p_items,p_table);END $$;
-CREATE FUNCTION qr_private.place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.place_core(p_token,p_session,p_key,p_items,p_table);END $$;
-CREATE FUNCTION qr_private.track(p_token text,p_session text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.track_core(p_token,p_session);END $$;
-CREATE FUNCTION qr_private.call_service(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.call_service_core(p_token,p_session,p_key,p_table,p_kind,p_note);END $$;
-CREATE FUNCTION qr_private.guest_menu(p_token text,p_session text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN PERFORM qr_private.visit(p_token,p_session);END IF;RETURN qr_private.menu_core(p_token);END $$;
-CREATE FUNCTION qr_private.guest_track(p_token text,p_session text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.menu(p_token text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.menu_core(p_token);END $$;
+CREATE OR REPLACE FUNCTION qr_private.submit_selected(p_token text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.submit_selected_core(p_token,p_key,p_items,p_table);END $$;
+CREATE OR REPLACE FUNCTION qr_private.place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.place_core(p_token,p_session,p_key,p_items,p_table);END $$;
+CREATE OR REPLACE FUNCTION qr_private.track(p_token text,p_session text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.track_core(p_token,p_session);END $$;
+CREATE OR REPLACE FUNCTION qr_private.call_service(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN RAISE EXCEPTION 'QR_CHECKIN_REQUIRED';END IF;RETURN qr_private.call_service_core(p_token,p_session,p_key,p_table,p_kind,p_note);END $$;
+CREATE OR REPLACE FUNCTION qr_private.guest_menu(p_token text,p_session text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN IF qr_private.checkin_enabled(p_token) THEN PERFORM qr_private.visit(p_token,p_session);END IF;RETURN qr_private.menu_core(p_token);END $$;
+CREATE OR REPLACE FUNCTION qr_private.guest_track(p_token text,p_session text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v qr_private.visits;l qr_private.table_links;data jsonb;calls jsonb;
 BEGIN
  IF NOT qr_private.checkin_enabled(p_token) THEN RETURN qr_private.track_core(p_token,p_session); END IF;
@@ -164,7 +170,7 @@ BEGIN
   data:=jsonb_set(data,'{bills}',COALESCE((SELECT jsonb_agg(value||jsonb_build_object('table_name','طلب توصيل','order_type','delivery')) FROM jsonb_array_elements(data->'bills')),'[]'));
  END IF;RETURN data;
 END $$;
-CREATE FUNCTION qr_private.guest_place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.guest_place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l qr_private.table_links;v qr_private.visits;r qr_private.requests;i jsonb;p public.products;canonical jsonb;snapshot jsonb:='[]';result jsonb;code text;
 BEGIN
  IF NOT qr_private.checkin_enabled(p_token) THEN RETURN qr_private.place_core(p_token,p_session,p_key,p_items,p_table); END IF;
@@ -219,7 +225,7 @@ BEGIN
  IF v.pin_hash IS NULL THEN code:=qr_private.new_pin(v.id);END IF;
  RETURN result||jsonb_build_object('recovery_code',code);
 END $$;
-CREATE FUNCTION qr_private.guest_call(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.guest_call(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v qr_private.visits;c qr_private.service_calls;l qr_private.table_links;
 BEGIN
  IF NOT qr_private.checkin_enabled(p_token) THEN RETURN qr_private.call_service_core(p_token,p_session,p_key,p_table,p_kind,p_note);END IF;
@@ -244,8 +250,8 @@ BEGIN
  VALUES(v.branch_id,v.generation,v.guest_hash,p_key,v.table_id,v.table_id,v.order_id,p_kind,p_note,v.id) RETURNING * INTO c;
  RETURN jsonb_build_object('id',c.id,'status',c.status);
 END $$;
-ALTER TABLE qr_private.visits ADD COLUMN photo_verified_at timestamptz,ADD COLUMN photo_verified_by uuid;
-CREATE FUNCTION qr_private.photo(p_visit uuid,p_verify boolean) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+ALTER TABLE qr_private.visits ADD COLUMN IF NOT EXISTS photo_verified_at timestamptz,ADD COLUMN IF NOT EXISTS photo_verified_by uuid;
+CREATE OR REPLACE FUNCTION qr_private.photo(p_visit uuid,p_verify boolean) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v qr_private.visits;
 BEGIN
  SELECT * INTO v FROM qr_private.visits WHERE id=p_visit;
@@ -257,7 +263,7 @@ BEGIN
   UPDATE qr_private.visits SET photo_verified_at=now(),photo_verified_by=auth.uid() WHERE id=v.id;
  END IF;RETURN v.photo_data;
 END $$;
-CREATE FUNCTION qr_private.staff_visits(p_branch uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.staff_visits(p_branch uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE result jsonb;
 BEGIN
  PERFORM qr_private.require_staff(p_branch,'pos.view');
@@ -267,20 +273,20 @@ BEGIN
   WHERE v.branch_id=p_branch AND v.status<>'closed' AND v.expires_at>now() ORDER BY v.created_at LIMIT 200
  )x;RETURN result;
 END $$;
-CREATE FUNCTION qr_private.reset_pin(p_visit uuid) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.reset_pin(p_visit uuid) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v qr_private.visits;
 BEGIN
  SELECT * INTO v FROM qr_private.visits WHERE id=p_visit;PERFORM qr_private.require_staff(v.branch_id,'pos.order.edit');
  IF NOT qr_private.may_review(v.branch_id) THEN RAISE EXCEPTION 'QR_PERMISSION_DENIED';END IF;RETURN qr_private.new_pin(v.id);
 END $$;
-CREATE FUNCTION qr_private.end_visit(p_visit uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.end_visit(p_visit uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v qr_private.visits;
 BEGIN
  SELECT * INTO v FROM qr_private.visits WHERE id=p_visit;PERFORM qr_private.require_staff(v.branch_id,'pos.order.edit');
  IF NOT qr_private.may_review(v.branch_id) THEN RAISE EXCEPTION 'QR_PERMISSION_DENIED';END IF;
  UPDATE qr_private.visits SET status='closed',closed_at=COALESCE(closed_at,now()),photo_data=NULL WHERE id=v.id;
 END $$;
-CREATE FUNCTION qr_private.order_visit_lifecycle() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.order_visit_lifecycle() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  IF TG_OP='DELETE' THEN
   UPDATE qr_private.visits SET status='closed',closed_at=now(),photo_data=NULL WHERE order_id=OLD.id AND status<>'closed';RETURN OLD;
@@ -291,10 +297,42 @@ BEGIN
   UPDATE qr_private.visits SET table_id=NEW.table_id WHERE order_id=NEW.id AND order_type='dine_in' AND NEW.table_id IS NOT NULL AND status<>'closed';
  END IF;RETURN NEW;
 END $$;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_lifecycle ON public.orders;
 CREATE TRIGGER qr_visit_order_lifecycle AFTER UPDATE OF status,table_id ON public.orders FOR EACH ROW EXECUTE FUNCTION qr_private.order_visit_lifecycle();
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
+DROP TRIGGER IF EXISTS qr_visit_order_delete ON public.orders;
 CREATE TRIGGER qr_visit_order_delete BEFORE DELETE ON public.orders FOR EACH ROW EXECUTE FUNCTION qr_private.order_visit_lifecycle();
 
-CREATE FUNCTION qr_private.decide_delivery(p_id uuid, p_accept boolean)
+CREATE OR REPLACE FUNCTION qr_private.decide_delivery(p_id uuid, p_accept boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE r qr_private.requests; t public.dining_tables; o public.orders;
   i jsonb; p public.products; result jsonb; new_items jsonb; n integer; actual_price numeric;
@@ -362,7 +400,7 @@ BEGIN
     order_id=o.id,decided_by=auth.uid(),decided_at=now() WHERE id=p_id RETURNING * INTO r;
   RETURN jsonb_build_object('status',r.status,'order_id',r.order_id);
 END $$;
-CREATE FUNCTION qr_private.review(p_id uuid,p_accept boolean,p_table uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.review(p_id uuid,p_accept boolean,p_table uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE r qr_private.requests;v qr_private.visits;result jsonb;target uuid;actual uuid;
 BEGIN
  SELECT * INTO r FROM qr_private.requests WHERE id=p_id;
@@ -416,16 +454,22 @@ BEGIN
  WHERE c.branch_id=p_branch AND c.status<>'done' AND c.created_at>now()-interval '24 hours' AND(v.id IS NULL OR(v.status<>'closed' AND v.expires_at>now())) ORDER BY c.created_at LIMIT 200
  )x;RETURN result;
 END $$;
-CREATE FUNCTION qr_private.save_customer_settings(p_branch uuid,p_enabled boolean,p_appearance jsonb,p_roles text[],p_checkin boolean) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION qr_private.save_customer_settings(p_branch uuid,p_enabled boolean,p_appearance jsonb,p_roles text[],p_checkin boolean) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  PERFORM qr_private.save_settings(p_branch,p_enabled,p_appearance,p_roles);
  IF p_checkin IS NULL THEN RAISE EXCEPTION 'QR_SETTINGS_INVALID';END IF;
  UPDATE qr_private.branch_settings SET checkin_enabled=p_checkin WHERE branch_id=p_branch;
 END $$;
-ALTER FUNCTION qr_private.settings(uuid) RENAME TO settings_core;
-CREATE FUNCTION qr_private.settings(p_branch uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN RETURN qr_private.settings_core(p_branch)||jsonb_build_object('checkin_enabled',COALESCE((SELECT checkin_enabled FROM qr_private.branch_settings WHERE branch_id=p_branch),false));END $$;
+DO $rename_settings$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = 'qr_private' AND p.proname = 'settings')
+     AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = 'qr_private' AND p.proname = 'settings_core') THEN
+    ALTER FUNCTION qr_private.settings(uuid) RENAME TO settings_core;
+  END IF;
+END $rename_settings$;
+CREATE OR REPLACE FUNCTION qr_private.settings(p_branch uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN RETURN qr_private.settings_core(p_branch)||jsonb_build_object('checkin_enabled',COALESCE((SELECT checkin_enabled FROM qr_private.branch_settings WHERE branch_id=p_branch),false));END $$;
 
-CREATE FUNCTION qr_private.save_service(p_revision bigint,p_payload jsonb,p_details jsonb)
+CREATE OR REPLACE FUNCTION qr_private.save_service(p_revision bigint,p_payload jsonb,p_details jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE o public.orders; result jsonb;
 BEGIN
@@ -444,46 +488,46 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION qr_private.settings_core(uuid) FROM PUBLIC,anon,authenticated;
-CREATE FUNCTION public.qr_guest_entry(p_token text,p_session text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.entry(p_token,p_session) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_entry(p_token text,p_session text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.entry(p_token,p_session) $$;
 REVOKE ALL ON FUNCTION qr_private.entry(text,text),public.qr_guest_entry(text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.entry(text,text),public.qr_guest_entry(text,text) TO anon,authenticated;
-CREATE FUNCTION public.qr_guest_lookup(p_token text,p_session text,p_phone text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.lookup(p_token,p_session,p_phone) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_lookup(p_token text,p_session text,p_phone text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.lookup(p_token,p_session,p_phone) $$;
 REVOKE ALL ON FUNCTION qr_private.lookup(text,text,text),public.qr_guest_lookup(text,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.lookup(text,text,text),public.qr_guest_lookup(text,text,text) TO anon,authenticated;
-CREATE FUNCTION public.qr_guest_begin(p_token text,p_session text,p_phone text,p_name text,p_type text,p_table uuid,p_photo text,p_address text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.begin_visit(p_token,p_session,p_phone,p_name,p_type,p_table,p_photo,p_address) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_begin(p_token text,p_session text,p_phone text,p_name text,p_type text,p_table uuid,p_photo text,p_address text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.begin_visit(p_token,p_session,p_phone,p_name,p_type,p_table,p_photo,p_address) $$;
 REVOKE ALL ON FUNCTION qr_private.begin_visit(text,text,text,text,text,uuid,text,text),public.qr_guest_begin(text,text,text,text,text,uuid,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.begin_visit(text,text,text,text,text,uuid,text,text),public.qr_guest_begin(text,text,text,text,text,uuid,text,text) TO anon,authenticated;
-CREATE FUNCTION public.qr_guest_resume(p_token text,p_session text,p_phone text,p_pin text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.resume_visit(p_token,p_session,p_phone,p_pin) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_resume(p_token text,p_session text,p_phone text,p_pin text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.resume_visit(p_token,p_session,p_phone,p_pin) $$;
 REVOKE ALL ON FUNCTION qr_private.resume_visit(text,text,text,text),public.qr_guest_resume(text,text,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.resume_visit(text,text,text,text),public.qr_guest_resume(text,text,text,text) TO anon,authenticated;
-CREATE FUNCTION public.qr_guest_menu(p_token text,p_session text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.guest_menu(p_token,p_session) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_menu(p_token text,p_session text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.guest_menu(p_token,p_session) $$;
 REVOKE ALL ON FUNCTION qr_private.guest_menu(text,text),public.qr_guest_menu(text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.guest_menu(text,text),public.qr_guest_menu(text,text) TO anon,authenticated;
-CREATE FUNCTION public.qr_guest_track(p_token text,p_session text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.guest_track(p_token,p_session) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_track(p_token text,p_session text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.guest_track(p_token,p_session) $$;
 REVOKE ALL ON FUNCTION qr_private.guest_track(text,text),public.qr_guest_track(text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.guest_track(text,text),public.qr_guest_track(text,text) TO anon,authenticated;
-CREATE FUNCTION public.qr_guest_place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.guest_place(p_token,p_session,p_key,p_items,p_table) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_place(p_token text,p_session text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.guest_place(p_token,p_session,p_key,p_items,p_table) $$;
 REVOKE ALL ON FUNCTION qr_private.guest_place(text,text,uuid,jsonb,uuid),public.qr_guest_place(text,text,uuid,jsonb,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.guest_place(text,text,uuid,jsonb,uuid),public.qr_guest_place(text,text,uuid,jsonb,uuid) TO anon,authenticated;
-CREATE FUNCTION public.qr_guest_call(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.guest_call(p_token,p_session,p_key,p_table,p_kind,p_note) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_call(p_token text,p_session text,p_key uuid,p_table uuid,p_kind text,p_note text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.guest_call(p_token,p_session,p_key,p_table,p_kind,p_note) $$;
 REVOKE ALL ON FUNCTION qr_private.guest_call(text,text,uuid,uuid,text,text),public.qr_guest_call(text,text,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.guest_call(text,text,uuid,uuid,text,text),public.qr_guest_call(text,text,uuid,uuid,text,text) TO anon,authenticated;
-CREATE FUNCTION public.qr_guest_visits(p_branch uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.staff_visits(p_branch) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_visits(p_branch uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.staff_visits(p_branch) $$;
 REVOKE ALL ON FUNCTION qr_private.staff_visits(uuid),public.qr_guest_visits(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.staff_visits(uuid),public.qr_guest_visits(uuid) TO authenticated;
-CREATE FUNCTION public.qr_guest_photo(p_visit uuid,p_verify boolean) RETURNS text LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.photo(p_visit,p_verify) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_photo(p_visit uuid,p_verify boolean) RETURNS text LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.photo(p_visit,p_verify) $$;
 REVOKE ALL ON FUNCTION qr_private.photo(uuid,boolean),public.qr_guest_photo(uuid,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.photo(uuid,boolean),public.qr_guest_photo(uuid,boolean) TO authenticated;
-CREATE FUNCTION public.qr_guest_reset_pin(p_visit uuid) RETURNS text LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.reset_pin(p_visit) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_reset_pin(p_visit uuid) RETURNS text LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.reset_pin(p_visit) $$;
 REVOKE ALL ON FUNCTION qr_private.reset_pin(uuid),public.qr_guest_reset_pin(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.reset_pin(uuid),public.qr_guest_reset_pin(uuid) TO authenticated;
-CREATE FUNCTION public.qr_guest_end(p_visit uuid) RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.end_visit(p_visit) $$;
+CREATE OR REPLACE FUNCTION public.qr_guest_end(p_visit uuid) RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.end_visit(p_visit) $$;
 REVOKE ALL ON FUNCTION qr_private.end_visit(uuid),public.qr_guest_end(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.end_visit(uuid),public.qr_guest_end(uuid) TO authenticated;
-CREATE FUNCTION public.qr_save_customer_settings(p_branch uuid,p_enabled boolean,p_appearance jsonb,p_roles text[],p_checkin boolean) RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.save_customer_settings(p_branch,p_enabled,p_appearance,p_roles,p_checkin) $$;
+CREATE OR REPLACE FUNCTION public.qr_save_customer_settings(p_branch uuid,p_enabled boolean,p_appearance jsonb,p_roles text[],p_checkin boolean) RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.save_customer_settings(p_branch,p_enabled,p_appearance,p_roles,p_checkin) $$;
 REVOKE ALL ON FUNCTION qr_private.save_customer_settings(uuid,boolean,jsonb,text[],boolean),public.qr_save_customer_settings(uuid,boolean,jsonb,text[],boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.save_customer_settings(uuid,boolean,jsonb,text[],boolean),public.qr_save_customer_settings(uuid,boolean,jsonb,text[],boolean) TO authenticated;
-CREATE FUNCTION public.qr_save_service_order(p_revision bigint,p_payload jsonb,p_details jsonb) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.save_service(p_revision,p_payload,p_details) $$;
+CREATE OR REPLACE FUNCTION public.qr_save_service_order(p_revision bigint,p_payload jsonb,p_details jsonb) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.save_service(p_revision,p_payload,p_details) $$;
 REVOKE ALL ON FUNCTION qr_private.save_service(bigint,jsonb,jsonb),public.qr_save_service_order(bigint,jsonb,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.save_service(bigint,jsonb,jsonb),public.qr_save_service_order(bigint,jsonb,jsonb) TO authenticated;
 REVOKE ALL ON FUNCTION qr_private.phone(text),qr_private.checkin_enabled(text),qr_private.visit(text,text),qr_private.visit_view(qr_private.visits),qr_private.new_pin(uuid),qr_private.decide_delivery(uuid,boolean),qr_private.order_visit_lifecycle() FROM PUBLIC,anon,authenticated;

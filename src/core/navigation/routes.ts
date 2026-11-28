@@ -81,6 +81,8 @@ export const APP_ROUTES = {
   basicSettings: '/settings/basic',
   systemHealth: '/system-health',
   importExport: '/import-export',
+  customerOrder: '/order',
+  customerTrack: '/track',
 } as const;
 
 export type AppRoute = (typeof APP_ROUTES)[keyof typeof APP_ROUTES];

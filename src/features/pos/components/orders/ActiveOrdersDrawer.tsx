@@ -11,6 +11,7 @@ import { OrderTypePill } from '../order/OrderTypePill';
 import { OrderStageBadge } from '../order/OrderStageBadge';
 import { orderOperatorName } from '../../utils/operatorName';
 import { usePosPermissions } from '../../hooks/usePosPermissions';
+import { ScrollableCardStrip } from '@/components/ScrollableCardStrip';
 
 interface ActiveOrdersDrawerProps {
   open: boolean;
@@ -122,7 +123,7 @@ export function ActiveOrdersDrawer({
         </div>
 
         <div className="px-3 py-2.5 space-y-2 border-b border-ui-border flex-shrink-0">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <ScrollableCardStrip className="pb-0.5">
             {filterChips.map((c) => (
               <button
                 key={c.id}
@@ -140,7 +141,7 @@ export function ActiveOrdersDrawer({
                 )}
               </button>
             ))}
-          </div>
+          </ScrollableCardStrip>
           <div className="relative">
             <Search className="absolute top-1/2 -translate-y-1/2 start-3 w-4 h-4 text-ui-subtle" />
             <input

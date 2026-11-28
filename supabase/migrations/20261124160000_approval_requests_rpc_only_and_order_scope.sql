@@ -27,6 +27,9 @@ BEGIN
   ] LOOP
     definition := pg_get_functiondef(target);
     IF position(old_predicate IN definition) = 0 THEN
+      IF position(new_predicate IN definition) > 0 THEN
+        CONTINUE;
+      END IF;
       RAISE EXCEPTION 'Expected discount scope predicate not found in %', target;
     END IF;
     EXECUTE replace(definition, old_predicate, new_predicate);

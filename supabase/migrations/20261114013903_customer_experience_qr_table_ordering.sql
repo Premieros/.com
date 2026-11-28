@@ -1,6 +1,6 @@
 BEGIN;
 -- Branch-owned settings and immutable customer choice; assignment is audited separately.
-CREATE TABLE qr_private.branch_settings (
+CREATE TABLE IF NOT EXISTS qr_private.branch_settings (
   branch_id uuid PRIMARY KEY REFERENCES public.branches(id) ON DELETE CASCADE,
   enabled boolean NOT NULL DEFAULT true,
   appearance jsonb NOT NULL DEFAULT '{}',
@@ -10,14 +10,14 @@ CREATE TABLE qr_private.branch_settings (
 );
 ALTER TABLE qr_private.branch_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON qr_private.branch_settings FROM PUBLIC,anon,authenticated;
-ALTER TABLE qr_private.requests ADD COLUMN requested_table_id uuid REFERENCES public.dining_tables(id) ON DELETE CASCADE,
-  ADD COLUMN assigned_table_id uuid REFERENCES public.dining_tables(id) ON DELETE SET NULL;
+ALTER TABLE qr_private.requests ADD COLUMN IF NOT EXISTS requested_table_id uuid REFERENCES public.dining_tables(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS assigned_table_id uuid REFERENCES public.dining_tables(id) ON DELETE SET NULL;
 UPDATE qr_private.requests SET requested_table_id=table_id,
   assigned_table_id=CASE WHEN status='accepted' THEN table_id END;
 ALTER TABLE qr_private.requests ALTER COLUMN requested_table_id SET NOT NULL;
-CREATE UNIQUE INDEX qr_request_generation_key ON qr_private.requests(generation,request_key);
+CREATE UNIQUE INDEX IF NOT EXISTS qr_request_generation_key ON qr_private.requests(generation,request_key);
 
-CREATE FUNCTION qr_private.require_settings(p_branch uuid) RETURNS void
+CREATE OR REPLACE FUNCTION qr_private.require_settings(p_branch uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   IF COALESCE(public.can_permission('settings.manage'),false) THEN
@@ -28,7 +28,7 @@ BEGIN
 END $$;
 
 -- Availability is advisory for guests; review checks it again under table locks.
-CREATE FUNCTION qr_private.tables(p_branch uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION qr_private.tables(p_branch uuid) RETURNS jsonb
 LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
   SELECT COALESCE(jsonb_agg(jsonb_build_object('id',d.id,'name',d.name,'busy',
     d.status::text<>'vacant' OR EXISTS(SELECT 1 FROM public.orders o WHERE o.table_id=d.id AND o.status IN ('open','held')
@@ -36,7 +36,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
   FROM public.dining_tables d WHERE d.branch_id=p_branch AND d.is_active
 $$;
 
-CREATE FUNCTION qr_private.settings(p_branch uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION qr_private.settings(p_branch uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE result jsonb;
 BEGIN
@@ -46,7 +46,7 @@ BEGIN
   RETURN COALESCE(result,'{"enabled":true,"appearance":{},"reviewer_roles":[]}'::jsonb);
 END $$;
 
-CREATE FUNCTION qr_private.save_settings(p_branch uuid,p_enabled boolean,p_appearance jsonb,p_roles text[]) RETURNS void
+CREATE OR REPLACE FUNCTION qr_private.save_settings(p_branch uuid,p_enabled boolean,p_appearance jsonb,p_roles text[]) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE clean jsonb;
 BEGIN
@@ -66,7 +66,7 @@ BEGIN
       reviewer_roles=excluded.reviewer_roles,updated_by=excluded.updated_by,updated_at=now();
 END $$;
 
-CREATE FUNCTION qr_private.may_review(p_branch uuid) RETURNS boolean
+CREATE OR REPLACE FUNCTION qr_private.may_review(p_branch uuid) RETURNS boolean
 LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
   SELECT COALESCE(public.can_permission('pos.order.edit'),false) AND EXISTS(
     SELECT 1 FROM public.users u WHERE u.id=auth.uid() AND u.is_active AND
@@ -74,14 +74,14 @@ LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
         OR u.role::text=ANY((SELECT reviewer_roles FROM qr_private.branch_settings WHERE branch_id=p_branch)::text[])))
 $$;
 
-CREATE FUNCTION qr_private.routing(p_branch uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION qr_private.routing(p_branch uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   PERFORM qr_private.require_staff(p_branch,'pos.view');
   RETURN jsonb_build_object('tables',qr_private.tables(p_branch),'can_review',qr_private.may_review(p_branch));
 END $$;
 
-CREATE FUNCTION qr_private.review(p_id uuid,p_accept boolean,p_table uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION qr_private.review(p_id uuid,p_accept boolean,p_table uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE r qr_private.requests; target uuid; result jsonb;
 BEGIN
@@ -110,7 +110,7 @@ BEGIN
   RETURN result;
 END $$;
 
-CREATE FUNCTION qr_private.submit_selected(p_token text, p_key uuid, p_items jsonb, p_table uuid)
+CREATE OR REPLACE FUNCTION qr_private.submit_selected(p_token text, p_key uuid, p_items jsonb, p_table uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE t public.dining_tables; l qr_private.table_links; r qr_private.requests;
   i jsonb; p public.products; snapshot jsonb := '[]'; canonical jsonb; origin_id uuid;
@@ -232,15 +232,15 @@ CREATE OR REPLACE FUNCTION qr_private.submit(p_token text,p_key uuid,p_items jso
 LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$ SELECT qr_private.submit_selected(p_token,p_key,p_items,NULL) $$;
 CREATE OR REPLACE FUNCTION public.qr_decide(p_id uuid,p_accept boolean) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.review(p_id,p_accept,NULL) $$;
-CREATE FUNCTION public.qr_submit_selected(p_token text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.qr_submit_selected(p_token text,p_key uuid,p_items jsonb,p_table uuid) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.submit_selected(p_token,p_key,p_items,p_table) $$;
-CREATE FUNCTION public.qr_review(p_id uuid,p_accept boolean,p_table uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.qr_review(p_id uuid,p_accept boolean,p_table uuid) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.review(p_id,p_accept,p_table) $$;
-CREATE FUNCTION public.qr_routing(p_branch uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.qr_routing(p_branch uuid) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.routing(p_branch) $$;
-CREATE FUNCTION public.qr_settings(p_branch uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.qr_settings(p_branch uuid) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.settings(p_branch) $$;
-CREATE FUNCTION public.qr_save_settings(p_branch uuid,p_enabled boolean,p_appearance jsonb,p_roles text[]) RETURNS void
+CREATE OR REPLACE FUNCTION public.qr_save_settings(p_branch uuid,p_enabled boolean,p_appearance jsonb,p_roles text[]) RETURNS void
 LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.save_settings(p_branch,p_enabled,p_appearance,p_roles) $$;
 REVOKE ALL ON FUNCTION qr_private.require_settings(uuid),qr_private.tables(uuid),qr_private.settings(uuid),
   qr_private.save_settings(uuid,boolean,jsonb,text[]),qr_private.may_review(uuid),qr_private.routing(uuid),

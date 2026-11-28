@@ -6,7 +6,7 @@
 -- Existing invoker/RLS contract; create_product owns its existing permission checks.
 -- No exception handler swallows downstream failures: one RPC transaction rolls back all writes.
 -- Reuse the product creation contract and recipe RLS in one transaction.
-CREATE FUNCTION public.create_product_operational(p_product jsonb, p_items jsonb)
+CREATE OR REPLACE FUNCTION public.create_product_operational(p_product jsonb, p_items jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
@@ -107,7 +107,7 @@ GRANT EXECUTE ON FUNCTION public.create_product_operational(jsonb,jsonb) TO auth
 
 
 -- Controlled deletion of legacy BOM rows; public direct deletion remains denied by RLS.
-CREATE FUNCTION private.replace_legacy_product_components(p_product_id uuid,p_branch_id uuid,p_expected jsonb,p_components jsonb)
+CREATE OR REPLACE FUNCTION private.replace_legacy_product_components(p_product_id uuid,p_branch_id uuid,p_expected jsonb,p_components jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $legacy_bom$
 DECLARE v_current jsonb; v_desired jsonb;
 BEGIN
@@ -145,7 +145,7 @@ REVOKE ALL ON FUNCTION private.replace_legacy_product_components(uuid,uuid,jsonb
 GRANT EXECUTE ON FUNCTION private.replace_legacy_product_components(uuid,uuid,jsonb,jsonb) TO authenticated;
 
 -- Atomic edit of metadata, units and all supported component kinds.
-CREATE FUNCTION public.edit_product_operational_composition(
+CREATE OR REPLACE FUNCTION public.edit_product_operational_composition(
   p_product_id uuid,p_branch_id uuid,p_expected_version integer,p_expected_links jsonb,
   p_product jsonb,p_units jsonb,p_items jsonb,p_links jsonb,p_expected_legacy jsonb DEFAULT NULL,p_legacy jsonb DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
@@ -249,7 +249,7 @@ GRANT EXECUTE ON FUNCTION public.edit_product_operational_composition(uuid,uuid,
 -- Row-level locks require UPDATE privilege, which is deliberately revoked from clients.
 -- Keep the privileged operation in a non-exposed schema, lock only an authorized draft,
 -- never change data or return protected rows, and retain the existing client table ACLs.
-CREATE FUNCTION private.lock_stock_count_draft_for_edit(p_count_id uuid)
+CREATE OR REPLACE FUNCTION private.lock_stock_count_draft_for_edit(p_count_id uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $count_lock$
 DECLARE v_branch uuid; v_status text;
 BEGIN
@@ -265,7 +265,7 @@ END; $count_lock$;
 REVOKE ALL ON FUNCTION private.lock_stock_count_draft_for_edit(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION private.lock_stock_count_draft_for_edit(uuid) TO authenticated;
 
-CREATE FUNCTION public.edit_stock_count_draft(p_count_id uuid,p_expected jsonb,p_items jsonb)
+CREATE OR REPLACE FUNCTION public.edit_stock_count_draft(p_count_id uuid,p_expected jsonb,p_items jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE v_count public.stock_counts%ROWTYPE; v_snapshot jsonb; v_item record; v_result jsonb;
 BEGIN
@@ -309,7 +309,7 @@ GRANT EXECUTE ON FUNCTION public.edit_stock_count_draft(uuid,jsonb,jsonb) TO aut
 
 -- Atomic edit for raw-material, product and mixed draft counts.
 -- No direct client table grants: the private function may write only scoped draft lines.
-CREATE FUNCTION private.edit_stock_count_draft_items_internal(p_count_id uuid,p_expected jsonb,p_items jsonb)
+CREATE OR REPLACE FUNCTION private.edit_stock_count_draft_items_internal(p_count_id uuid,p_expected jsonb,p_items jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $count_items$
 DECLARE v_count public.stock_counts%ROWTYPE; v_snapshot jsonb; v_line record; v_result jsonb; v_qty numeric; v_cost numeric;
 BEGIN
@@ -370,7 +370,7 @@ END; $count_items$;
 REVOKE ALL ON FUNCTION private.edit_stock_count_draft_items_internal(uuid,jsonb,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION private.edit_stock_count_draft_items_internal(uuid,jsonb,jsonb) TO authenticated;
 
-CREATE FUNCTION public.edit_stock_count_draft_items(p_count_id uuid,p_expected jsonb,p_items jsonb)
+CREATE OR REPLACE FUNCTION public.edit_stock_count_draft_items(p_count_id uuid,p_expected jsonb,p_items jsonb)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $count_api$
   SELECT private.edit_stock_count_draft_items_internal(p_count_id,p_expected,p_items);
 $count_api$;

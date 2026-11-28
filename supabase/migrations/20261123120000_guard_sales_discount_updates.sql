@@ -28,7 +28,11 @@ $function$;
 REVOKE ALL ON FUNCTION public.guard_sale_discount_update() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS trg_sales_discount_update_guard ON public.sales;
-CREATE TRIGGER trg_sales_discount_update_guard
-BEFORE UPDATE OF discount_amount ON public.sales
+DROP TRIGGER IF EXISTS trg_sales_discount_update_guard ON public.sales;
+DROP TRIGGER IF EXISTS trg_sales_discount_update_guard ON public.sales;
+DROP TRIGGER IF EXISTS trg_sales_discount_update_guard ON public.sales;
+DROP TRIGGER IF EXISTS trg_sales_discount_update_guard ON public.sales;
+DROP TRIGGER IF EXISTS trg_sales_discount_update_guard ON public.sales;
+CREATE TRIGGER trg_sales_discount_update_guard BEFORE UPDATE OF discount_amount ON public.sales
 FOR EACH ROW
 EXECUTE FUNCTION public.guard_sale_discount_update();

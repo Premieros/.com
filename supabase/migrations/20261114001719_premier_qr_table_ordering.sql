@@ -5,18 +5,18 @@ CREATE SCHEMA IF NOT EXISTS qr_private;
 REVOKE ALL ON SCHEMA qr_private FROM PUBLIC;
 GRANT USAGE ON SCHEMA qr_private TO anon, authenticated;
 
-CREATE TABLE qr_private.table_links (
+CREATE TABLE IF NOT EXISTS qr_private.table_links (
   table_id uuid PRIMARY KEY REFERENCES public.dining_tables(id) ON DELETE CASCADE,
   branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
   token_hash text NOT NULL UNIQUE,
   enabled boolean NOT NULL DEFAULT true,
   generation uuid NOT NULL DEFAULT gen_random_uuid()
 );
-CREATE TABLE qr_private.menu_products (
+CREATE TABLE IF NOT EXISTS qr_private.menu_products (
   product_id uuid PRIMARY KEY REFERENCES public.products(id) ON DELETE CASCADE,
   branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE
 );
-CREATE TABLE qr_private.requests (
+CREATE TABLE IF NOT EXISTS qr_private.requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   table_id uuid NOT NULL REFERENCES public.dining_tables(id) ON DELETE CASCADE,
   branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
@@ -33,17 +33,17 @@ CREATE TABLE qr_private.requests (
   decided_at timestamptz,
   UNIQUE(table_id, generation, request_key)
 );
-CREATE INDEX qr_requests_inbox ON qr_private.requests(branch_id, created_at) WHERE status='pending';
-CREATE INDEX qr_requests_rate ON qr_private.requests(table_id, created_at);
-CREATE INDEX qr_requests_pending_table ON qr_private.requests(table_id) WHERE status='pending';
-ALTER TABLE public.orders ADD COLUMN qr_revision bigint NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS qr_requests_inbox ON qr_private.requests(branch_id, created_at) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS qr_requests_rate ON qr_private.requests(table_id, created_at);
+CREATE INDEX IF NOT EXISTS qr_requests_pending_table ON qr_private.requests(table_id) WHERE status='pending';
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS qr_revision bigint NOT NULL DEFAULT 0;
 ALTER TABLE qr_private.table_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE qr_private.menu_products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE qr_private.requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON ALL TABLES IN SCHEMA qr_private FROM PUBLIC, anon, authenticated;
 
 -- Private definers, public invoker wrappers. No table privileges for API roles.
-CREATE FUNCTION qr_private.require_staff(p_branch uuid, p_permission text)
+CREATE OR REPLACE FUNCTION qr_private.require_staff(p_branch uuid, p_permission text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   IF auth.uid() IS NULL OR NOT COALESCE(public.user_may_access_branch(p_branch),false)
@@ -53,7 +53,7 @@ BEGIN
   END IF;
 END $$;
 
-CREATE FUNCTION qr_private.menu(p_token text)
+CREATE OR REPLACE FUNCTION qr_private.menu(p_token text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE t public.dining_tables; result jsonb;
 BEGIN
@@ -73,7 +73,7 @@ BEGIN
   RETURN jsonb_build_object('table_name',t.name,'products',result);
 END $$;
 
-CREATE FUNCTION qr_private.submit(p_token text, p_key uuid, p_items jsonb)
+CREATE OR REPLACE FUNCTION qr_private.submit(p_token text, p_key uuid, p_items jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE t public.dining_tables; l qr_private.table_links; r qr_private.requests;
   i jsonb; p public.products; snapshot jsonb := '[]'; canonical jsonb;
@@ -126,7 +126,7 @@ BEGIN
   RETURN jsonb_build_object('id',r.id,'status',r.status);
 END $$;
 
-CREATE FUNCTION qr_private.configure(p_branch uuid, p_products uuid[])
+CREATE OR REPLACE FUNCTION qr_private.configure(p_branch uuid, p_products uuid[])
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   PERFORM qr_private.require_staff(p_branch,'floor_plan.manage');
@@ -138,7 +138,7 @@ BEGIN
   INSERT INTO qr_private.menu_products SELECT DISTINCT id,p_branch FROM unnest(p_products) id;
 END $$;
 
-CREATE FUNCTION qr_private.rotate(p_table uuid, p_enabled boolean)
+CREATE OR REPLACE FUNCTION qr_private.rotate(p_table uuid, p_enabled boolean)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE t public.dining_tables; token text;
 BEGIN
@@ -152,7 +152,7 @@ BEGIN
   RETURN CASE WHEN p_enabled THEN token ELSE NULL END;
 END $$;
 
-CREATE FUNCTION qr_private.inbox(p_branch uuid)
+CREATE OR REPLACE FUNCTION qr_private.inbox(p_branch uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE result jsonb;
 BEGIN
@@ -165,7 +165,7 @@ BEGIN
   RETURN result;
 END $$;
 
-CREATE FUNCTION qr_private.decide(p_id uuid, p_accept boolean)
+CREATE OR REPLACE FUNCTION qr_private.decide(p_id uuid, p_accept boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE r qr_private.requests; t public.dining_tables; o public.orders;
   i jsonb; p public.products; result jsonb; new_items jsonb; n integer; actual_price numeric;
@@ -237,12 +237,12 @@ BEGIN
   RETURN jsonb_build_object('status',r.status,'order_id',r.order_id);
 END $$;
 
-CREATE FUNCTION public.qr_menu(p_token text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.menu(p_token) $$;
-CREATE FUNCTION public.qr_submit(p_token text,p_key uuid,p_items jsonb) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.submit(p_token,p_key,p_items) $$;
-CREATE FUNCTION public.qr_configure(p_branch uuid,p_products uuid[]) RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.configure(p_branch,p_products) $$;
-CREATE FUNCTION public.qr_rotate(p_table uuid,p_enabled boolean) RETURNS text LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.rotate(p_table,p_enabled) $$;
-CREATE FUNCTION public.qr_inbox(p_branch uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.inbox(p_branch) $$;
-CREATE FUNCTION public.qr_decide(p_id uuid,p_accept boolean) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.decide(p_id,p_accept) $$;
+CREATE OR REPLACE FUNCTION public.qr_menu(p_token text) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.menu(p_token) $$;
+CREATE OR REPLACE FUNCTION public.qr_submit(p_token text,p_key uuid,p_items jsonb) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.submit(p_token,p_key,p_items) $$;
+CREATE OR REPLACE FUNCTION public.qr_configure(p_branch uuid,p_products uuid[]) RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.configure(p_branch,p_products) $$;
+CREATE OR REPLACE FUNCTION public.qr_rotate(p_table uuid,p_enabled boolean) RETURNS text LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.rotate(p_table,p_enabled) $$;
+CREATE OR REPLACE FUNCTION public.qr_inbox(p_branch uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.inbox(p_branch) $$;
+CREATE OR REPLACE FUNCTION public.qr_decide(p_id uuid,p_accept boolean) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.decide(p_id,p_accept) $$;
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA qr_private FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.qr_menu(text),public.qr_submit(text,uuid,jsonb),public.qr_configure(uuid,uuid[]),public.qr_rotate(uuid,boolean),public.qr_inbox(uuid),public.qr_decide(uuid,boolean) FROM PUBLIC,anon,authenticated;
@@ -250,7 +250,7 @@ GRANT EXECUTE ON FUNCTION qr_private.menu(text),qr_private.submit(text,uuid,json
 GRANT EXECUTE ON FUNCTION qr_private.configure(uuid,uuid[]),qr_private.rotate(uuid,boolean),qr_private.inbox(uuid),qr_private.decide(uuid,boolean),public.qr_configure(uuid,uuid[]),public.qr_rotate(uuid,boolean),public.qr_inbox(uuid),public.qr_decide(uuid,boolean) TO authenticated;
 
 -- Keep ordinary POS full-cart saves from silently dropping newly accepted lines.
-CREATE FUNCTION qr_private.save_order(p_revision bigint,p_payload jsonb)
+CREATE OR REPLACE FUNCTION qr_private.save_order(p_revision bigint,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE o public.orders; result jsonb;
 BEGIN
@@ -267,7 +267,7 @@ BEGIN
   PERFORM set_config('app.qr_revision','',true);
   RETURN result;
 END $$;
-CREATE FUNCTION public.qr_save_order(p_revision bigint,p_payload jsonb) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.save_order(p_revision,p_payload) $$;
+CREATE OR REPLACE FUNCTION public.qr_save_order(p_revision bigint,p_payload jsonb) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.save_order(p_revision,p_payload) $$;
 REVOKE ALL ON FUNCTION qr_private.save_order(bigint,jsonb),public.qr_save_order(bigint,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.save_order(bigint,jsonb),public.qr_save_order(bigint,jsonb) TO authenticated;
 
@@ -291,13 +291,13 @@ $guard$);
   EXECUTE replace(def,anchor,E'    PERFORM 1 FROM public.dining_tables WHERE id=p_table_id FOR UPDATE;\n'||anchor);
 END $patch$;
 
-CREATE FUNCTION qr_private.configuration(p_branch uuid)
+CREATE OR REPLACE FUNCTION qr_private.configuration(p_branch uuid)
 RETURNS uuid[] LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   PERFORM qr_private.require_staff(p_branch,'floor_plan.manage');
   RETURN ARRAY(SELECT product_id FROM qr_private.menu_products WHERE branch_id=p_branch);
 END $$;
-CREATE FUNCTION public.qr_configuration(p_branch uuid) RETURNS uuid[] LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.configuration(p_branch) $$;
+CREATE OR REPLACE FUNCTION public.qr_configuration(p_branch uuid) RETURNS uuid[] LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT qr_private.configuration(p_branch) $$;
 REVOKE ALL ON FUNCTION qr_private.configuration(uuid),public.qr_configuration(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION qr_private.configuration(uuid),public.qr_configuration(uuid) TO authenticated;
 COMMIT;

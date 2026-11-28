@@ -127,16 +127,43 @@ BEGIN
 END $function$
 ;
 drop trigger if exists bunker_live_menu_gate on qr_private.branch_settings;
-create trigger bunker_live_menu_gate before insert or update of enabled
- on qr_private.branch_settings for each row
+DROP TRIGGER IF EXISTS bunker_live_menu_gate ON qr_private.branch_settings;
+DROP TRIGGER IF EXISTS bunker_live_menu_gate ON qr_private.branch_settings;
+DROP TRIGGER IF EXISTS bunker_live_menu_gate ON qr_private.branch_settings;
+DROP TRIGGER IF EXISTS bunker_live_menu_gate ON qr_private.branch_settings;
+DROP TRIGGER IF EXISTS bunker_live_menu_gate ON qr_private.branch_settings;
+DROP TRIGGER IF EXISTS bunker_live_menu_gate ON qr_private.branch_settings;
+DROP TRIGGER IF EXISTS bunker_live_menu_gate ON qr_private.branch_settings;
+DROP TRIGGER IF EXISTS bunker_live_menu_gate ON qr_private.branch_settings;
+DROP TRIGGER IF EXISTS bunker_live_menu_gate ON qr_private.branch_settings;
+CREATE TRIGGER bunker_live_menu_gate before insert or update of enabled
+ ON qr_private.branch_settings for each row
  execute function qr_private.bunker_live_menu_gate();
 drop trigger if exists bunker_live_menu_item_gate on qr_private.menu_products;
-create trigger bunker_live_menu_item_gate before insert or update
- on qr_private.menu_products for each row
+DROP TRIGGER IF EXISTS bunker_live_menu_item_gate ON qr_private.menu_products;
+DROP TRIGGER IF EXISTS bunker_live_menu_item_gate ON qr_private.menu_products;
+DROP TRIGGER IF EXISTS bunker_live_menu_item_gate ON qr_private.menu_products;
+DROP TRIGGER IF EXISTS bunker_live_menu_item_gate ON qr_private.menu_products;
+DROP TRIGGER IF EXISTS bunker_live_menu_item_gate ON qr_private.menu_products;
+DROP TRIGGER IF EXISTS bunker_live_menu_item_gate ON qr_private.menu_products;
+DROP TRIGGER IF EXISTS bunker_live_menu_item_gate ON qr_private.menu_products;
+DROP TRIGGER IF EXISTS bunker_live_menu_item_gate ON qr_private.menu_products;
+DROP TRIGGER IF EXISTS bunker_live_menu_item_gate ON qr_private.menu_products;
+CREATE TRIGGER bunker_live_menu_item_gate before insert or update
+ ON qr_private.menu_products for each row
  execute function qr_private.bunker_live_menu_item_gate();
 drop trigger if exists bunker_product_live_gate on public.products;
-create trigger bunker_product_live_gate before update of is_demo
- on public.products for each row
+DROP TRIGGER IF EXISTS bunker_product_live_gate ON public.products;
+DROP TRIGGER IF EXISTS bunker_product_live_gate ON public.products;
+DROP TRIGGER IF EXISTS bunker_product_live_gate ON public.products;
+DROP TRIGGER IF EXISTS bunker_product_live_gate ON public.products;
+DROP TRIGGER IF EXISTS bunker_product_live_gate ON public.products;
+DROP TRIGGER IF EXISTS bunker_product_live_gate ON public.products;
+DROP TRIGGER IF EXISTS bunker_product_live_gate ON public.products;
+DROP TRIGGER IF EXISTS bunker_product_live_gate ON public.products;
+DROP TRIGGER IF EXISTS bunker_product_live_gate ON public.products;
+CREATE TRIGGER bunker_product_live_gate before update of is_demo
+ ON public.products for each row
  execute function qr_private.bunker_product_live_gate();
 revoke all on function public.bunker_demo_menu_preview() from public;
 grant execute on function public.bunker_demo_menu_preview() to anon,authenticated,service_role;

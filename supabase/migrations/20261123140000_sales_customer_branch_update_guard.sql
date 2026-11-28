@@ -25,6 +25,10 @@ REVOKE ALL ON FUNCTION public.guard_sale_customer_branch_update()
   FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS trg_sales_customer_branch_update_guard ON public.sales;
-CREATE TRIGGER trg_sales_customer_branch_update_guard
-BEFORE INSERT OR UPDATE OF customer_id, branch_id ON public.sales
+DROP TRIGGER IF EXISTS trg_sales_customer_branch_update_guard ON public.sales;
+DROP TRIGGER IF EXISTS trg_sales_customer_branch_update_guard ON public.sales;
+DROP TRIGGER IF EXISTS trg_sales_customer_branch_update_guard ON public.sales;
+DROP TRIGGER IF EXISTS trg_sales_customer_branch_update_guard ON public.sales;
+DROP TRIGGER IF EXISTS trg_sales_customer_branch_update_guard ON public.sales;
+CREATE TRIGGER trg_sales_customer_branch_update_guard BEFORE INSERT OR UPDATE OF customer_id, branch_id ON public.sales
 FOR EACH ROW EXECUTE FUNCTION public.guard_sale_customer_branch_update();

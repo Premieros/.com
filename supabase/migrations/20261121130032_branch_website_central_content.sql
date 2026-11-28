@@ -1,5 +1,5 @@
 -- Review required before hosted execution. No existing business data changes.
-create table public.branch_website_content (
+CREATE TABLE IF NOT EXISTS public.branch_website_content (
  branch_id uuid primary key references public.branches(id),
  content jsonb not null default '{}'::jsonb check(jsonb_typeof(content)='object'),
  revision integer not null default 0,
@@ -8,7 +8,7 @@ create table public.branch_website_content (
 alter table public.branch_website_content enable row level security;
 revoke all on public.branch_website_content from public,anon,authenticated;
 
-create function public.branch_website_content_settings(p_branch uuid)
+CREATE OR REPLACE FUNCTION public.branch_website_content_settings(p_branch uuid)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare v jsonb;
 begin
@@ -19,7 +19,7 @@ begin
  return coalesce(v,'{"content":{},"revision":0}'::jsonb);
 end $$;
 
-create function public.branch_website_content_save(p_branch uuid,p_content jsonb,p_revision integer)
+CREATE OR REPLACE FUNCTION public.branch_website_content_save(p_branch uuid,p_content jsonb,p_revision integer)
 returns integer language plpgsql security definer set search_path='' as $$
 declare k text; v jsonb; current_revision integer;
 begin
@@ -47,7 +47,7 @@ begin
  return current_revision;
 end $$;
 
-create function public.branch_website_content_public(p_branch uuid)
+CREATE OR REPLACE FUNCTION public.branch_website_content_public(p_branch uuid)
 returns jsonb language sql stable security definer set search_path='' as $$
  select coalesce((select w.content from public.branch_website_content w
  join public.branches b on b.id=w.branch_id and b.is_active

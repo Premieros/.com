@@ -1,5 +1,5 @@
 -- Reuse the product creation contract and recipe RLS in one transaction.
-CREATE FUNCTION public.create_product_with_raw_components(p_product jsonb, p_items jsonb)
+CREATE OR REPLACE FUNCTION public.create_product_with_raw_components(p_product jsonb, p_items jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER

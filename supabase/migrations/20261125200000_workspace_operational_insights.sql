@@ -1,5 +1,5 @@
 -- Bounded branch read models for the workspace. Existing table RLS stays in effect.
-CREATE FUNCTION public.get_workspace_order_hours(p_branch uuid, p_days integer)
+CREATE OR REPLACE FUNCTION public.get_workspace_order_hours(p_branch uuid, p_days integer)
 RETURNS TABLE(weekday integer, hour integer, order_type text, channel text, orders bigint)
 LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = ''
 AS $$
@@ -30,7 +30,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.get_workspace_stock_health(p_branch uuid, p_view text, p_offset integer DEFAULT 0)
+CREATE OR REPLACE FUNCTION public.get_workspace_stock_health(p_branch uuid, p_view text, p_offset integer DEFAULT 0)
 RETURNS TABLE(
   item_type text, item_id uuid, item_name text, quantity numeric,
   usage_quantity numeric, cover_days numeric, batch_id uuid,

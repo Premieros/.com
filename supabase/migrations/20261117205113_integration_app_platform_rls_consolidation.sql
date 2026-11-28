@@ -1,8 +1,8 @@
 -- Consolidate the scoped platform-admin allowance into existing RLS policies.
 -- Keeps one permissive policy per command (P-A baseline) and forced RLS intact.
-drop policy integration_app_platform_read on public.integration_app_installations;
-drop policy integration_app_platform_insert on public.integration_app_installations;
-drop policy integration_app_platform_delete on public.integration_app_installations;
+DROP POLICY IF EXISTS integration_app_platform_read ON public.integration_app_installations;
+DROP POLICY IF EXISTS integration_app_platform_insert ON public.integration_app_installations;
+DROP POLICY IF EXISTS integration_app_platform_delete ON public.integration_app_installations;
 
 alter policy integration_app_read on public.integration_app_installations
 using (

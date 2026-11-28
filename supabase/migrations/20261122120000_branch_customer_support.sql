@@ -1,29 +1,29 @@
-CREATE TABLE qr_private.customer_support_threads (
+CREATE TABLE IF NOT EXISTS qr_private.customer_support_threads (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   branch_id uuid NOT NULL REFERENCES public.branches(id),
   code_hash text NOT NULL UNIQUE,
   kind text NOT NULL CHECK (kind IN ('complaint','inquiry')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX customer_support_branch_created ON qr_private.customer_support_threads(branch_id,created_at DESC);
-CREATE TABLE qr_private.customer_support_messages (
+CREATE INDEX IF NOT EXISTS customer_support_branch_created ON qr_private.customer_support_threads(branch_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS qr_private.customer_support_messages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   thread_id uuid NOT NULL REFERENCES qr_private.customer_support_threads(id),
   from_staff boolean NOT NULL,
   body text NOT NULL CHECK (char_length(trim(body)) BETWEEN 1 AND 2000),
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX customer_support_thread_messages ON qr_private.customer_support_messages(thread_id,created_at);
+CREATE INDEX IF NOT EXISTS customer_support_thread_messages ON qr_private.customer_support_messages(thread_id,created_at);
 ALTER TABLE qr_private.customer_support_threads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE qr_private.customer_support_messages ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON qr_private.customer_support_threads, qr_private.customer_support_messages FROM PUBLIC, anon, authenticated;
 
-CREATE FUNCTION public.customer_support_qr_branch(p_token text) RETURNS uuid
+CREATE OR REPLACE FUNCTION public.customer_support_qr_branch(p_token text) RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT (qr_private.guest_scope(p_token,repeat('0',64))).branch_id
 $$;
 
-CREATE FUNCTION public.customer_support_start(p_branch uuid,p_kind text,p_body text,p_code text DEFAULT NULL) RETURNS text
+CREATE OR REPLACE FUNCTION public.customer_support_start(p_branch uuid,p_kind text,p_body text,p_code text DEFAULT NULL) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
   v_code text := coalesce(p_code,replace(gen_random_uuid()::text,'-',''));
@@ -57,7 +57,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.customer_support_follow(p_branch uuid,p_code text,p_body text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.customer_support_follow(p_branch uuid,p_code text,p_body text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_thread uuid;
 BEGIN
@@ -82,7 +82,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.customer_support_staff_list(p_branch uuid,p_before uuid DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.customer_support_staff_list(p_branch uuid,p_before uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   PERFORM qr_private.require_staff(p_branch,'customers.manage');
@@ -97,7 +97,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.customer_support_staff_thread(p_branch uuid,p_thread uuid,p_body text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.customer_support_staff_thread(p_branch uuid,p_thread uuid,p_body text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_thread uuid;
 BEGIN
@@ -124,7 +124,7 @@ GRANT EXECUTE ON FUNCTION public.customer_support_qr_branch(text), public.custom
 GRANT EXECUTE ON FUNCTION public.customer_support_staff_list(uuid,uuid),
   public.customer_support_staff_thread(uuid,uuid,text) TO authenticated;
 
-CREATE FUNCTION public.branch_contact_links(p_branch uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.branch_contact_links(p_branch uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT coalesce((SELECT jsonb_build_object('facebook',l.facebook_url,'instagram',l.instagram_url,
     'whatsapp',l.whatsapp_url,'tiktok',l.tiktok_url,'website',l.website_url)

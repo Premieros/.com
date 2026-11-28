@@ -1,7 +1,10 @@
 -- Pickup shares the private non-table intake path and creates a POS takeaway order.
 ALTER TABLE qr_private.visits
-  DROP CONSTRAINT visits_order_type_check,
-  DROP CONSTRAINT visits_check,
+  DROP CONSTRAINT IF EXISTS visits_order_type_check,
+  DROP CONSTRAINT IF EXISTS visits_check,
+  DROP CONSTRAINT IF EXISTS visits_table_by_type;
+
+ALTER TABLE qr_private.visits
   ADD CONSTRAINT visits_order_type_check CHECK (order_type IN ('dine_in','delivery','pickup')),
   ADD CONSTRAINT visits_table_by_type CHECK ((order_type='dine_in') = (table_id IS NOT NULL));
 

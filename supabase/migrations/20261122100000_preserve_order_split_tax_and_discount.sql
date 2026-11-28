@@ -34,6 +34,7 @@ $old$;
     v_source_tax := round(COALESCE(v_order.tax_amount, 0) * v_order_ratio, 2);
 $new$;
 BEGIN
+  IF strpos(v_definition, 'v_target_order.discount_amount') > 0 THEN RETURN; END IF;
   IF strpos(v_definition, v_old) = 0 OR strpos(v_definition, v_ratio_old) = 0 THEN
     RAISE EXCEPTION 'POS order split definition differs from the expected version';
   END IF;

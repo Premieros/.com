@@ -1,4 +1,4 @@
-CREATE TABLE qr_private.delivery_fees (
+CREATE TABLE IF NOT EXISTS qr_private.delivery_fees (
   order_id uuid PRIMARY KEY REFERENCES public.orders(id) ON DELETE CASCADE,
   amount numeric(14,2) NOT NULL CHECK (amount >= 0),
   sale_id uuid UNIQUE REFERENCES public.sales(id) ON DELETE SET NULL,
@@ -6,9 +6,9 @@ CREATE TABLE qr_private.delivery_fees (
 );
 ALTER TABLE qr_private.delivery_fees ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON qr_private.delivery_fees FROM PUBLIC, anon, authenticated;
-ALTER TABLE public.sales ADD COLUMN delivery_fee_amount numeric(14,2) NOT NULL DEFAULT 0 CHECK (delivery_fee_amount >= 0);
+ALTER TABLE public.sales ADD COLUMN IF NOT EXISTS delivery_fee_amount numeric(14,2) NOT NULL DEFAULT 0 CHECK (delivery_fee_amount >= 0);
 
-CREATE FUNCTION qr_private.order_delivery_fee(p_order uuid)
+CREATE OR REPLACE FUNCTION qr_private.order_delivery_fee(p_order uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE o public.orders; f qr_private.delivery_fees;
 BEGIN
@@ -19,7 +19,7 @@ BEGIN
  RETURN jsonb_build_object('amount',f.amount,'collected',f.sale_id IS NOT NULL);
 END $$;
 
-CREATE FUNCTION qr_private.save_order_delivery_fee(p_order uuid,p_amount numeric)
+CREATE OR REPLACE FUNCTION qr_private.save_order_delivery_fee(p_order uuid,p_amount numeric)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE o public.orders; f qr_private.delivery_fees; previous_amount numeric;
 BEGIN
@@ -44,11 +44,11 @@ BEGIN
  RETURN jsonb_build_object('amount',p_amount,'collected',false);
 END $$;
 
-CREATE FUNCTION public.order_delivery_fee(p_order uuid)
+CREATE OR REPLACE FUNCTION public.order_delivery_fee(p_order uuid)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  SELECT qr_private.order_delivery_fee(p_order)
 $$;
-CREATE FUNCTION public.save_order_delivery_fee(p_order uuid,p_amount numeric)
+CREATE OR REPLACE FUNCTION public.save_order_delivery_fee(p_order uuid,p_amount numeric)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  SELECT qr_private.save_order_delivery_fee(p_order,p_amount)
 $$;
@@ -57,7 +57,7 @@ REVOKE ALL ON FUNCTION public.order_delivery_fee(uuid),public.save_order_deliver
 GRANT EXECUTE ON FUNCTION public.order_delivery_fee(uuid),public.save_order_delivery_fee(uuid,numeric),
  qr_private.order_delivery_fee(uuid),qr_private.save_order_delivery_fee(uuid,numeric) TO authenticated;
 
-CREATE FUNCTION qr_private.pending_delivery_fee(p_order uuid)
+CREATE OR REPLACE FUNCTION qr_private.pending_delivery_fee(p_order uuid)
 RETURNS numeric LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT COALESCE((SELECT f.amount FROM qr_private.delivery_fees f
  JOIN public.orders o ON o.id=f.order_id AND o.order_type='delivery'
@@ -65,7 +65,7 @@ RETURNS numeric LANGUAGE sql STABLE SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION qr_private.pending_delivery_fee(uuid) FROM PUBLIC,anon,authenticated;
 
-CREATE FUNCTION qr_private.delivery_fee_required(p_order uuid,p_branch uuid)
+CREATE OR REPLACE FUNCTION qr_private.delivery_fee_required(p_order uuid,p_branch uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT EXISTS (SELECT 1 FROM public.orders o JOIN qr_private.requests r ON r.order_id=o.id
    WHERE o.id=p_order AND o.branch_id=p_branch AND o.order_type='delivery'
@@ -81,6 +81,9 @@ DECLARE target regprocedure; definition text; old text; replacement text;
 BEGIN
  target:='public._build_order_settlement_preview(uuid)'::regprocedure;
  definition:=pg_get_functiondef(target);
+ IF strpos(definition,'delivery_fee_required') > 0 THEN
+   RETURN;
+ END IF;
  old:='  v_total := ROUND(v_subtotal - v_discount + v_tax, 2);';
  IF strpos(definition,old)=0 THEN RAISE EXCEPTION 'Delivery preview validation contract changed'; END IF;
  definition:=replace(definition,old,$new$  IF qr_private.delivery_fee_required(p_order_id,v_order.branch_id) THEN

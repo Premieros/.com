@@ -21,7 +21,7 @@ create index if not exists integration_app_installations_branch_idx
 
 -- Check tenant consistency even for privileged insert paths. Organization membership
 -- must never be inferred from browser-supplied organization_id.
-create function public.integration_app_validate_branch_v1()
+CREATE OR REPLACE FUNCTION public.integration_app_validate_branch_v1()
 returns trigger
 language plpgsql
 security invoker
@@ -38,14 +38,24 @@ begin
 end;
 $$;
 
-create trigger integration_app_validate_branch
-before insert or update on public.integration_app_installations
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+DROP TRIGGER IF EXISTS integration_app_validate_branch ON public.integration_app_installations;
+CREATE TRIGGER integration_app_validate_branch before insert or update ON public.integration_app_installations
 for each row execute function public.integration_app_validate_branch_v1();
 
 alter table public.integration_app_installations enable row level security;
 alter table public.integration_app_installations force row level security;
 
 -- Reading is limited to active organization members with explicit branch scope.
+drop policy if exists integration_app_read on public.integration_app_installations;
 create policy integration_app_read on public.integration_app_installations
 for select to authenticated
 using (
@@ -66,6 +76,7 @@ using (
 );
 
 -- Managing shared installations is restricted to active tenant admins.
+drop policy if exists integration_app_insert on public.integration_app_installations;
 create policy integration_app_insert on public.integration_app_installations
 for insert to authenticated
 with check (
@@ -87,6 +98,7 @@ with check (
   )
 );
 
+drop policy if exists integration_app_delete on public.integration_app_installations;
 create policy integration_app_delete on public.integration_app_installations
 for delete to authenticated
 using (

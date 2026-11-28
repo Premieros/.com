@@ -33,6 +33,9 @@ DECLARE
   normal_amount constant text := 'AND abs(COALESCE((payload->>''discount_amount'')::numeric,-1) - v_header_discount) < 0.0001';
 BEGIN
   definition := pg_get_functiondef(normal_target);
+  IF strpos(definition, 'v_result->>''success''') > 0 THEN
+    RETURN;
+  END IF;
   IF strpos(definition,normal_consume)=0 OR strpos(definition,normal_end)=0 OR strpos(definition,normal_amount)=0 THEN
     RAISE EXCEPTION 'Normal settlement approval contract changed';
   END IF;

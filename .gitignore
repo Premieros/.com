@@ -29,6 +29,12 @@ test-results
 # eslint cache
 .eslintcache
 
+# Large build artifacts
+branch-hub/release/
+electron/release/
+*.asar
+*.exe
+
 .env
 .env.*
 !.env.example

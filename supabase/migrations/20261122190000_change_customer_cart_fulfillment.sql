@@ -1,5 +1,5 @@
 -- An unsent cart can change fulfillment without creating a new customer visit.
-CREATE FUNCTION qr_private.change_guest_fulfillment(p_token text,p_session text,p_type text,p_table uuid,p_photo text)
+CREATE OR REPLACE FUNCTION qr_private.change_guest_fulfillment(p_token text,p_session text,p_type text,p_table uuid,p_photo text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v qr_private.visits;
 BEGIN
@@ -33,7 +33,7 @@ BEGIN
    address=NULL,photo_verified_at=NULL,photo_verified_by=NULL WHERE id=v.id RETURNING * INTO v;
  RETURN qr_private.visit_view(v);
 END $$;
-CREATE FUNCTION public.qr_guest_change_fulfillment(p_token text,p_session text,p_type text,p_table uuid,p_photo text)
+CREATE OR REPLACE FUNCTION public.qr_guest_change_fulfillment(p_token text,p_session text,p_type text,p_table uuid,p_photo text)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  SELECT qr_private.change_guest_fulfillment(p_token,p_session,p_type,p_table,p_photo)
 $$;

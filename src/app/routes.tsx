@@ -13,6 +13,8 @@ const DeliveryWorkspacePage = lazy(() => import('../features/operations/delivery
 const LoginPage = lazy(() => import('../features/auth/pages/LoginPage').then(m => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('../features/auth/pages/RegisterPage').then(m => ({ default: m.RegisterPage })));
 const PublicSupportPage = lazy(() => import('../features/support/PublicSupportPage').then(m => ({ default: m.PublicSupportPage })));
+const CustomerOrderPage = lazy(() => import('../features/customer/pages/CustomerOrderPage').then(m => ({ default: m.CustomerOrderPage })));
+const CustomerTrackPage = lazy(() => import('../features/customer/pages/CustomerTrackPage').then(m => ({ default: m.CustomerTrackPage })));
 const BranchWebsiteContactEditor = lazy(() => import('../features/support/BranchWebsiteContactEditor').then(m => ({ default: m.BranchWebsiteContactEditor })));
 const WebsiteEditorBridgePage = lazy(() => import('../features/qr/WebsiteEditorBridgePage').then(m => ({ default: m.WebsiteEditorBridgePage })));
 const DashboardPage = lazy(() => import('../features/dashboard/pages/DashboardEnhancedPage').then(m => ({ default: m.DashboardEnhancedPage })));
@@ -194,6 +196,9 @@ export function AppRoutes() {
         <Route path={APP_ROUTES.register} element={<PublicRoute><RegisterPage /></PublicRoute>} />
         <Route path="/website-editor" element={<WebsiteEditorBridgePage />} />
         <Route path="/customer-support/:branchId" element={<PublicSupportPage />} />
+        <Route path={APP_ROUTES.customerOrder} element={<CustomerOrderPage />} />
+        <Route path="/track" element={<CustomerTrackPage />} />
+        <Route path="/track/:orderId" element={<CustomerTrackPage />} />
         <Route path="/website-contact/:branchId" element={<ProtectedRoute permissionsAny={["website.edit", "settings.manage"]} fullscreen><BranchWebsiteContactEditor /></ProtectedRoute>} />
         <Route path={APP_ROUTES.frontendV2} element={<ProtectedRoute fullscreen><V2GatewayPage /></ProtectedRoute>} />
         <Route path={`${APP_ROUTES.frontendV2}/pos`} element={<ProtectedRoute permission="pos.view" fullscreen><Navigate to={APP_ROUTES.pos} replace /></ProtectedRoute>} />

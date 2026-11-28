@@ -5,7 +5,7 @@
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '45s';
 
-CREATE FUNCTION private.zatca_claim_queued_v1(p_event_id uuid)
+CREATE OR REPLACE FUNCTION private.zatca_claim_queued_v1(p_event_id uuid)
 RETURNS TABLE (
   event_id uuid,
   fence_token uuid,
@@ -82,7 +82,7 @@ BEGIN
 END;
 $zatca$;
 
-CREATE FUNCTION private.zatca_complete_claim_v1(
+CREATE OR REPLACE FUNCTION private.zatca_complete_claim_v1(
   p_event_id uuid,
   p_fence_token uuid,
   p_state text,
