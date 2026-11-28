@@ -35,7 +35,15 @@ export function CustomerOrderPage() {
   // Cart & Order state
   const [cart, setCart] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
-  const [orderType, setOrderType] = useState<OrderType>('dine_in');
+  const [orderType, setOrderType] = useState<OrderType>(() => {
+    try {
+      const saved = sessionStorage.getItem('premier_last_order_type') as OrderType;
+      return (saved && ['dine_in', 'takeaway', 'delivery', 'drive_thru'].includes(saved)) ? saved : 'dine_in';
+    } catch {
+      // Default to dine_in on storage read error
+      return 'dine_in';
+    }
+  });
 
   // Customer Delivery Info
   const [customerName, setCustomerName] = useState('');
@@ -157,8 +165,13 @@ export function CustomerOrderPage() {
 
       await supabase.from('order_items').insert(orderItemsPayload);
 
-      // Save active order ID in session storage for current tracking
-      sessionStorage.setItem('premier_current_order_id', newOrder.id);
+      // Save active order ID and order type in session storage for current tracking
+      try {
+        sessionStorage.setItem('premier_current_order_id', newOrder.id);
+        sessionStorage.setItem('premier_last_order_type', orderType);
+      } catch {
+        // Storage access may be restricted
+      }
 
       navigate(`/track/${newOrder.id}`);
     } catch (err: unknown) {

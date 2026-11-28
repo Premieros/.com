@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   CheckCircle2, Clock, ChefHat, Truck, ShoppingBag,
   RefreshCw, PlusCircle, AlertCircle,
@@ -13,6 +13,7 @@ import type { Order, OrderItem } from '@/lib/types';
 
 export function CustomerTrackPage() {
   const { orderId: paramOrderId } = useParams<{ orderId?: string }>();
+  const navigate = useNavigate();
   const { lang, setLang } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const isAr = lang === 'ar';
@@ -126,13 +127,21 @@ export function CustomerTrackPage() {
             >
               {theme === 'dark' ? '☀️' : '🌙'}
             </button>
-            <Link
-              to="/order"
-              className="flex items-center gap-1.5 rounded-xl bg-ui-primary px-3 py-1.5 text-xs font-black text-ui-primary-fg shadow-ui-xs hover:bg-ui-primary-hover transition"
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  sessionStorage.removeItem('premier_current_order_id');
+                } catch {
+                  // Ignore storage error
+                }
+                navigate('/order');
+              }}
+              className="flex items-center gap-1.5 rounded-xl bg-ui-primary px-3 py-1.5 text-xs font-black text-ui-primary-fg shadow-ui-xs hover:bg-ui-primary-hover active:scale-95 transition"
             >
               <PlusCircle className="h-3.5 w-3.5" />
               <span>{isAr ? 'طلب جديد' : 'New Order'}</span>
-            </Link>
+            </button>
           </div>
         </div>
       </header>
@@ -283,6 +292,24 @@ export function CustomerTrackPage() {
                   <span>{isAr ? 'الإجمالي المدفوع:' : 'Total Amount:'}</span>
                   <span className="text-ui-accent">{formatCurrency(order.total, currency, lang)}</span>
                 </div>
+              </div>
+
+              <div className="pt-3 border-t border-ui-border">
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      sessionStorage.removeItem('premier_current_order_id');
+                    } catch {
+                      // Ignore storage error
+                    }
+                    navigate('/order');
+                  }}
+                  className="w-full flex items-center justify-center gap-2 rounded-2xl border border-ui-border bg-ui-page-alt hover:bg-ui-surface py-3 text-xs font-black text-ui-text shadow-ui-xs active:scale-98 transition"
+                >
+                  <PlusCircle className="h-4 w-4 text-ui-primary" />
+                  <span>{isAr ? 'بدء طلب جديد بنوع مختلف' : 'Start a New Order with Different Type'}</span>
+                </button>
               </div>
             </div>
           </>

@@ -621,6 +621,15 @@ export function PosWorkspacePage() {
       setMobileOrderOpen(false);
       return;
     }
+    // Protect unsaved draft cart when switching orders
+    if (!pos.activeOrderId && pos.cart.length > 0) {
+      const ok = window.confirm(
+        isAr
+          ? 'توجد أصناف غير محفوظة في السلة الحالية. الانتقال إلى طلب آخر سيؤدي إلى تفريغ السلة غير المحفوظة. هل تريد المتابعة؟'
+          : 'There are unsaved items in your current cart. Switching to another order will discard the unsaved cart. Continue?'
+      );
+      if (!ok) return;
+    }
     navigate(`/pos/${orderId}`, { state: { branchId: effectiveBranch, ...(opts.pay ? { pay: 1 } : {}) } });
   };
 

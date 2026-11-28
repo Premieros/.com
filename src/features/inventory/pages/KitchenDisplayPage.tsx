@@ -1,6 +1,6 @@
 import { WorkspaceScrollRow } from '@/components/WorkspaceToolbar';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { RefreshCw, ChefHat, CheckCircle2, UtensilsCrossed, Volume2, VolumeX, AlertTriangle, User } from 'lucide-react';
+import { RefreshCw, ChefHat, CheckCircle2, UtensilsCrossed, Volume2, VolumeX, AlertTriangle, User, Clock, ShoppingBag, Truck } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useBranchFilter } from '@/lib/useBranchFilter';
@@ -31,9 +31,53 @@ function formatElapsed(seconds: number): string {
 }
 
 function statusBadge(s: string, ar: boolean) {
-  if (s === 'cooking') return <span className="rounded-full bg-ui-warning-soft px-2 py-0.5 text-xs font-bold text-ui-warning">{ar ? 'جاري التحضير' : 'Cooking'}</span>;
-  if (s === 'ready') return <span className="rounded-full bg-ui-success-soft px-2 py-0.5 text-xs font-bold text-ui-success">{ar ? 'جاهز' : 'Ready'}</span>;
-  return <span className="rounded-full bg-ui-info-soft px-2 py-0.5 text-xs font-bold text-ui-info">{ar ? 'جديد' : 'New'}</span>;
+  if (s === 'cooking') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-ui-warning-soft px-2 py-0.5 text-xs font-bold text-ui-warning">
+        <ChefHat className="h-3 w-3" />
+        {ar ? 'جاري التحضير' : 'Cooking'}
+      </span>
+    );
+  }
+  if (s === 'ready') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-ui-success-soft px-2 py-0.5 text-xs font-bold text-ui-success">
+        <CheckCircle2 className="h-3 w-3" />
+        {ar ? 'جاهز للتقديم' : 'Ready'}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-ui-info-soft px-2 py-0.5 text-xs font-bold text-ui-info">
+      <Clock className="h-3 w-3" />
+      {ar ? 'جديد' : 'New'}
+    </span>
+  );
+}
+
+function orderTypeBadge(type: string | null | undefined, ar: boolean) {
+  if (type === 'delivery') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-xs font-bold text-sky-700 dark:text-sky-300">
+        <Truck className="h-3 w-3" />
+        {ar ? 'توصيل' : 'Delivery'}
+      </span>
+    );
+  }
+  if (type === 'takeaway') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+        <ShoppingBag className="h-3 w-3" />
+        {ar ? 'سفري' : 'Takeaway'}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-ui-primary-soft px-2 py-0.5 text-xs font-bold text-ui-primary">
+      <UtensilsCrossed className="h-3 w-3" />
+      {ar ? 'صالة' : 'Dine-In'}
+    </span>
+  );
 }
 
 function modifierText(value: unknown, ar: boolean): string {
@@ -90,7 +134,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   currentQueueScope.current = queueScope;
   useEffect(() => () => { loadSequence.current++; }, []);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [orderContext, setOrderContext] = useState<Record<string, { table_name: string | null; operator_name: string | null }>>({});
+  const [orderContext, setOrderContext] = useState<Record<string, { table_name: string | null; operator_name: string | null; order_type?: string | null }>>({});
   const previousKitchenOrders = useRef<Set<string> | null>(null);
   const previousQueueReadAt = useRef<number | null>(null);
   const [transferNotices, setTransferNotices] = useState<KitchenTransferNotice[]>([]);
@@ -210,9 +254,28 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
         return;
       }
 
-      const nextContext: Record<string, { table_name: string | null; operator_name: string | null }> = {};
+      const orderTypeMap = new Map<string, string>();
+      try {
+        const { data: ords } = await supabase
+          .from('orders')
+          .select('id, order_type')
+          .in('id', orderIds);
+        if (ords) {
+          for (const o of (ords as { id: string; order_type: string }[])) {
+            orderTypeMap.set(o.id, o.order_type);
+          }
+        }
+      } catch {
+        // Supplementary order_type fetch is non-critical
+      }
+
+      const nextContext: Record<string, { table_name: string | null; operator_name: string | null; order_type: string | null }> = {};
       for (const row of (contextRows ?? []) as { order_id: string; table_name: string | null; operator_name: string | null }[]) {
-        nextContext[row.order_id] = { table_name: row.table_name, operator_name: row.operator_name };
+        nextContext[row.order_id] = {
+          table_name: row.table_name,
+          operator_name: row.operator_name,
+          order_type: orderTypeMap.get(row.order_id) || null,
+        };
       }
       setOrderContext(nextContext);
       setLoadError('');
@@ -402,8 +465,15 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
             return (
             <div key={`${item.order_id}-${item.station}`} className={`rounded-2xl border bg-ui-surface p-3 sm:p-4 shadow-ui-sm transition-all ${item.kitchen_status === 'cooking' ? 'border-ui-warning/40 ring-1 ring-ui-warning' : item.kitchen_status === 'ready' ? 'border-ui-success/40 ring-1 ring-ui-success' : 'border-ui-border'}`}>
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="font-bold text-ui-text text-base sm:text-lg">#{item.order_number}</span>
-                <div className="flex items-center gap-1.5">{statusBadge(item.kitchen_status, ar)}<span className={`text-xs sm:text-sm ${elapsedColor(item.elapsed_seconds)}`}>{formatElapsed(item.elapsed_seconds)}</span>{item.elapsed_seconds >= 2400 && <span data-testid="kds-overdue" className="rounded-full bg-ui-warning-soft px-2 py-0.5 text-[11px] font-bold text-ui-warning">{ar ? 'متأخر' : 'Overdue'}</span>}</div>
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  <span className="font-black text-ui-text text-base sm:text-lg">#{item.order_number}</span>
+                  {orderTypeBadge(context?.order_type, ar)}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {statusBadge(item.kitchen_status, ar)}
+                  <span className={`text-xs sm:text-sm ${elapsedColor(item.elapsed_seconds)}`}>{formatElapsed(item.elapsed_seconds)}</span>
+                  {item.elapsed_seconds >= 2400 && <span data-testid="kds-overdue" className="rounded-full bg-ui-warning-soft px-2 py-0.5 text-[11px] font-bold text-ui-warning">{ar ? 'متأخر' : 'Overdue'}</span>}
+                </div>
               </div>
               <div className="flex items-center gap-2 mb-3 text-xs sm:text-sm text-ui-muted flex-wrap">
                 <span className="rounded bg-ui-primary-soft px-2 py-0.5 text-ui-primary font-semibold">{stationName(item.station)}</span>
@@ -424,11 +494,19 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
               <ul className="space-y-1.5 mb-3">
                 {item.items.map((it, idx) => {
                   const mods = modifierText(it.modifiers, ar);
+                  const isLateAddition = Boolean(it.sent_at && item.created_at && (new Date(it.sent_at).getTime() - new Date(item.created_at).getTime() > 45000));
                   return (
                     <li key={idx} className="rounded-lg bg-ui-page-alt px-2.5 py-2">
                       <div className="flex items-center justify-between gap-2 text-sm">
-                        <span className="min-w-0 break-words text-ui-text font-bold">{it.product_name}</span>
-                        <span className="shrink-0 text-ui-muted font-bold text-base">×{it.quantity}</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="min-w-0 break-words text-ui-text font-bold">{it.product_name}</span>
+                          {isLateAddition && (
+                            <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black text-amber-600 dark:text-amber-400">
+                              {ar ? 'مضاف لاحقاً' : 'Added later'}
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 rounded-md bg-ui-surface px-1.5 py-0.5 text-ui-text font-black text-sm border border-ui-border">×{it.quantity}</span>
                       </div>
                       {mods && <div data-testid="kds-item-modifiers" className="mt-1 break-words text-[11px] font-semibold text-ui-primary sm:text-xs">{mods}</div>}
                       {it.notes && <div data-testid="kds-item-note" className="mt-1 break-words text-[11px] font-bold text-ui-danger sm:text-xs">{ar ? 'ملاحظة' : 'Note'}: {it.notes}</div>}
