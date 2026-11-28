@@ -1,6 +1,7 @@
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useState } from 'react';
 import { Download, Pencil, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -60,17 +61,19 @@ export function ExpensesPage() {
   const { show } = useToast();
   const can = useCan();
   const history = useHistoryAccess();
+  const [search, setSearch] = useState('');
+  const searchTerm = useDebouncedValue(search, 250);
   const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadExpenses, fetchAll: fetchAllExpenses } = usePaginatedRows<Expense>({
     table: 'expenses',
     order: { column: 'expense_date', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     min: history.minDate ? { column: 'expense_date', value: history.minDate } : undefined,
+    search: { term: searchTerm, columns: ['category', 'description', 'payment_method'] },
     pageSize: 100,
   });
   const { effectiveSettings } = useSettings();
   const { branches } = useBranches();
   const currency = effectiveSettings(branchScope.selectedBranchIds.length === 1 ? branchScope.selectedBranchIds[0] : branchFilter)?.currency || 'EGP';
-  const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [editReason, setEditReason] = useState('');
