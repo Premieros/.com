@@ -48,7 +48,7 @@ export function StockCountsPage() {
   const searchTerm = useDebouncedValue(search, 250);
   const { rows: counts, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadCounts } = usePaginatedRows<StockCount>({
     table: 'stock_counts',
-    select: '*, branch:branches(*), warehouse:warehouses(*), items:stock_count_items(*, product:products(*), raw_material:raw_materials(*)), created_user:users!stock_counts_created_by_fkey(id, full_name, email), search_branch:branches(), search_warehouse:warehouses()',
+    select: '*, branch:branches(*), warehouse:warehouses!stock_counts_warehouse_id_fkey(*), items:stock_count_items(*, product:products(*), raw_material:raw_materials(*)), created_user:users!stock_counts_created_by_fkey(id, full_name, email), search_branch:branches(), search_warehouse:warehouses!stock_counts_warehouse_id_fkey()',
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     or: history.minIso ? `created_at.gte.${history.minIso},status.in.(draft,submitted,approved)` : undefined,
