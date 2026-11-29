@@ -96,10 +96,11 @@ export function RawMaterialsPage() {
 
   const branchLabel = (id: string | null | undefined) => branches.find((br) => br.id === id)?.name || '-';
   const unitForId = (id: string | null | undefined) => units.find((u) => u.id === id);
+  const savedUnitId = materials.find((material) => material.id === form.id)?.unit_id;
   const unitForMaterial = (material: RawMaterial | null | undefined) => unitForId(material?.unit_id);
   const unitLabel = (id: string | null | undefined) => {
     const unit = unitForId(id);
-    return unit ? (measurementUnitLabel(unit) || unit.name) : '-';
+    return unit ? (measurementUnitLabel(unit) || unit.name) : (isAr ? 'غير محددة' : 'Not set');
   };
 
   const filteredMaterials = materials.filter((m) => {
@@ -131,8 +132,8 @@ export function RawMaterialsPage() {
       show(isAr ? 'أدخل اسم الخامة وكودها قبل الحفظ.' : 'Enter the raw material name and code before saving.', 'error');
       return;
     }
-    if (!form.id && !form.unit_id) {
-      show(isAr ? 'وحدة قياس الخامة مطلوبة عند الإنشاء' : 'Raw-material measurement unit is required on creation', 'error');
+    if (!form.unit_id) {
+      show(isAr ? 'حدد وحدة قياس الخامة قبل الحفظ' : 'Set the raw-material measurement unit before saving', 'error');
       return;
     }
     const commonPayload = {
@@ -146,7 +147,14 @@ export function RawMaterialsPage() {
       is_active: form.is_active,
     };
     if (form.id) {
-      const { error } = await supabase.from('raw_materials').update(commonPayload).eq('id', form.id);
+      const update = supabase.from('raw_materials')
+        .update(savedUnitId ? commonPayload : { ...commonPayload, unit_id: form.unit_id })
+        .eq('id', form.id);
+      const { data: updated, error } = await (savedUnitId ? update : update.is('unit_id', null)).select('id').maybeSingle();
+      if (!error && !updated) {
+        show(isAr ? 'تغيّرت بيانات الخامة. حدّث القائمة وحاول مرة أخرى.' : 'The material changed. Refresh and try again.', 'error');
+        return;
+      }
       if (error) { show(error.message, 'error'); return; }
       await logAudit('update', 'raw_materials', form.id);
       show(t('saveSuccess'), 'success');
@@ -311,7 +319,7 @@ export function RawMaterialsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input label={t('materialName')} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <Input label={t('code')} required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="RM-001" />
-          {form.id ? (
+          {form.id && savedUnitId ? (
             <div data-testid="raw-material-measurement-unit-locked"><label className="block text-sm font-medium text-ui-muted mb-1">{isAr ? 'وحدة القياس' : 'Measurement unit'}</label><div className="min-h-11 flex items-center rounded-lg border border-ui-border bg-ui-page-alt px-3 text-sm font-semibold text-ui-text">{unitLabel(form.unit_id)}<span className="ms-2 text-xs font-normal text-ui-subtle">{isAr ? 'ثابتة' : 'locked'}</span></div></div>
           ) : (
             <Select data-testid="raw-material-measurement-unit-create" label={isAr ? 'وحدة القياس' : 'Measurement unit'} value={form.unit_id} onChange={(e) => setForm({ ...form, unit_id: e.target.value })} required>
