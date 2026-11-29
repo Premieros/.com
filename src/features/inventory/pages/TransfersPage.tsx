@@ -75,7 +75,10 @@ export function TransfersPage() {
       supabase.from('branches').select('*').eq('is_active', true).order('name'),
     ]);
     setWarehouses((w.data as Warehouse[]) || []);
-    setRawMaterials((rm.data as RawMaterialChoice[]) || []);
+    setRawMaterials((rm.data ?? []).map((raw) => ({
+        ...raw,
+        unit: Array.isArray(raw.unit) ? raw.unit[0] ?? null : raw.unit,
+      })));
     setBranches((br.data as Branch[]) || []);
   }
   useEffect(() => { void loadMeta(); }, []);
