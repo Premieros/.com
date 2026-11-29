@@ -744,7 +744,7 @@ export function PurchasesPage() {
                       <div className="flex gap-1">
                         <select value={l.raw_material_id} onChange={(e) => updateRawMaterial(i, e.target.value)} className="min-w-0 flex-1 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">
                           <option value="">--</option>
-                          {rawMaterials.map((rm) => <option key={rm.id} value={rm.id}>{rm.name}</option>)}
+                          {rawMaterials.map((rm) => <option key={rm.id} value={rm.id}>{rm.name} · {rm.unit?.symbol || rm.unit?.name || (lang === 'ar' ? 'وحدة المخزون غير محددة' : 'Stock unit not set')}</option>)}
                         </select>
                         {can('raw_materials.manage') && (
                           <button
