@@ -1,6 +1,6 @@
 import type { KitchenSendItem, KitchenStationDispatchSummary } from '../types';
 import { enqueueCloudKitchenPrintJobs } from './cloudPrint';
-import { useCloudPrintForBranch } from './printMode';
+import { isCloudPrintConfiguredForBranch } from './printMode';
 import { openBrowserPrintDocument } from './browserPrint';
 import {
   groupKitchenItemsByStation,
@@ -28,7 +28,7 @@ export async function dispatchKitchenStations(params: {
   const cloudQueuedStations = new Set<string>();
   const branchId = String(params.branchId || '').trim();
 
-  const cloudMode = useCloudPrintForBranch(branchId);
+  const cloudMode = isCloudPrintConfiguredForBranch(branchId);
   if (cloudMode && branchId && allStations.length > 0) {
     try {
       const cloud = await enqueueCloudKitchenPrintJobs({
