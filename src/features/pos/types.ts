@@ -32,7 +32,7 @@ export interface KitchenSendItem {
 }
 
 
-export type KitchenStationDispatchState = 'queued' | 'local_printed' | 'failed';
+export type KitchenStationDispatchState = 'queued' | 'local_printed' | 'browser_requested' | 'failed';
 
 export interface KitchenStationDispatchResult {
   station_code: string;
