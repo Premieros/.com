@@ -64,16 +64,16 @@ async function probeRpc(name, params, headers) {
 }
 
 async function probeTable(name, headers) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${name}?select=id&limit=1`, {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${name}?select=*&limit=0`, {
     method: 'GET',
     headers,
   });
   const { text, code } = await readResponse(res);
 
   if (res.status === 404 && (code === 'PGRST205' || text.includes('PGRST205'))) return 'missing';
-  // 400 can mean the table exists but does not expose an `id` column. The
-  // exact PostgREST table route has still resolved, so it proves presence.
-  if (res.ok || res.status === 400 || res.status === 401 || res.status === 403) return 'present';
+  // A zero-row projection verifies the relation without assuming an id column
+  // or returning any data. Unexpected 400 responses must fail closed.
+  if (res.ok || res.status === 401 || res.status === 403) return 'present';
   return 'unverifiable';
 }
 
