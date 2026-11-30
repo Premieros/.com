@@ -12,7 +12,7 @@ import type { OrderSettlementPreview } from '../services/settlementPreview';
 import { useScopedSettlementPreview } from './useScopedSettlementPreview';
 import { APPROVED_FIXED_THERMAL_WIDTH_MM, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, openPrintWindow, type ReceiptData } from '../utils/printing';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
-import { useCloudPrintForBranch } from '../services/printMode';
+import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { ORDER_TYPE_KEY } from '../utils/orderTypes';
 import { resolveOrderBindingForSave } from '../utils/orderBinding';
 import { usePosPermissions } from './usePosPermissions';
@@ -463,7 +463,7 @@ export function usePosOrder(input: UsePosOrderInput) {
 
     const receipt = buildSettlementReceipt(preview, base.activeOrderNumber || `ORDER-${Date.now()}`, 0);
     receipt.isOpenOrder = true;
-    if (!useCloudPrintForBranch(input.branchId)) {
+    if (!isCloudPrintConfiguredForBranch(input.branchId)) {
       const html = await buildReceiptHtml(receipt, input.effSettings, lang, isAr, { authorize: false });
       if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
         show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وأعد المحاولة.' : 'Print popup blocked. Allow popups and try again.', 'warning');
