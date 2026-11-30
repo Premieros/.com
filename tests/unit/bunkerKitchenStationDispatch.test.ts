@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/features/pos/services/cloudPrint', () => ({
   enqueueCloudKitchenPrintJobs: mocks.enqueue,
 }));
-vi.mock('@/features/pos/services/printMode', () => ({ useCloudPrintForBranch: mocks.cloudMode }));
+vi.mock('@/features/pos/services/printMode', () => ({ isCloudPrintConfiguredForBranch: mocks.cloudMode }));
 vi.mock('@/features/pos/services/browserPrint', () => ({ openBrowserPrintDocument: mocks.browser }));
 vi.mock('@/features/pos/services/localPrintAgent', () => ({
   buildKitchenFixedTemplate: (station: string) => ({ station }),
