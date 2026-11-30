@@ -73,7 +73,7 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
   const delivery = identity?.order_type === 'delivery';
   const pickup = identity?.order_type === 'pickup';
   const withoutTable = delivery || pickup;
-  const visit = useGuestVisit(token, secure, session);
+  const visit = useGuestVisit(token, secure, session, !browseOnly);
   const [recoveryCode, setRecoveryCode] = useState(() => { try { return sessionStorage.getItem(`premier_qr_pin_${session}`) || ''; } catch { return ''; } });
   useEffect(() => { if (visit.tracking.visit?.closed) onClosed?.(); }, [visit.tracking.visit?.closed, onClosed]);
   const [menu, setMenu] = useState<Menu | null>(null);
