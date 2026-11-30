@@ -1000,7 +1000,9 @@ export function usePosOrder(input: UsePosOrderInput) {
       }
       if (!lastReceipt) return;
       const html = await buildReceiptHtml(lastReceipt, effSettings, lang, isAr);
-      openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM);
+      if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
+        show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
+      }
     } catch (error) {
       showReceiptPrintError(error);
     }
