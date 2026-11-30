@@ -26,7 +26,7 @@ import { buildThermalZReportHtml, buildThermalZReportText, buildA4ZReportHtml } 
 import { fetchShiftClosingReportServer } from '../services/shiftClosingFinancials';
 import { buildA4DayClosingReportHtml, fetchDayClosingReportServer } from '../services/dayClosingReport';
 import { enqueueCloudReportPrint } from '../../pos/services/cloudPrint';
-import { useCloudPrintForBranch } from '../../pos/services/printMode';
+import { isCloudPrintConfiguredForBranch } from '../../pos/services/printMode';
 import { openBrowserPrintDocument } from '../../pos/services/browserPrint';
 import { enqueueAutomaticShiftZReport } from '../services/automaticShiftPrint';
 
@@ -296,7 +296,7 @@ export function ShiftsPage() {
     try {
       const summary = await fetchShiftClosingReportServer(shift.id);
       if (format === 'thermal') {
-        if (!useCloudPrintForBranch(shift.branch_id)) {
+        if (!isCloudPrintConfiguredForBranch(shift.branch_id)) {
           if (!openBrowserPrintDocument(buildThermalZReportHtml(summary, currency, lang), 80)) {
             show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
           }
