@@ -2,6 +2,8 @@ import type { Language, Settings } from '@/lib/types';
 import { escapeHtml } from '@/lib/format';
 import { supabase } from '@/api';
 import { enqueueCloudReceiptPrint } from '../services/cloudPrint';
+import { useCloudPrintForBranch } from '../services/printMode';
+import { openBrowserPrintDocument } from '../services/browserPrint';
 import {
   buildFixedThermalTemplateHtml,
   executeSilentPrint,
@@ -48,6 +50,7 @@ type PrintAuthorizationResult = {
 
 type ReceiptPrintAuthorization = {
   saleId: string;
+  branchId: string;
   approvalRequestId: string | null;
 };
 
@@ -83,7 +86,7 @@ async function authorizeReceiptPrint(receipt: ReceiptData): Promise<ReceiptPrint
 
   const { data: sale, error: saleError } = await supabase
     .from('sales')
-    .select('id')
+    .select('id,branch_id')
     .eq('invoice_number', invoice)
     .maybeSingle();
 
@@ -102,7 +105,7 @@ async function authorizeReceiptPrint(receipt: ReceiptData): Promise<ReceiptPrint
   };
 
   const initial = await tryAuthorize(null);
-  if (initial.success) return { saleId: sale.id, approvalRequestId: null };
+  if (initial.success) return { saleId: sale.id, branchId: sale.branch_id, approvalRequestId: null };
   if (initial.error !== 'MANAGER_APPROVAL_REQUIRED') {
     throw new ReceiptPrintApprovalError(initial.error || 'PRINT_NOT_AUTHORIZED', initial.error || 'Receipt print is not authorized');
   }
@@ -125,7 +128,7 @@ async function authorizeReceiptPrint(receipt: ReceiptData): Promise<ReceiptPrint
 
   if (request?.status === 'approved') {
     const authorized = await tryAuthorize(request.id);
-    if (authorized.success) return { saleId: sale.id, approvalRequestId: request.id };
+    if (authorized.success) return { saleId: sale.id, branchId: sale.branch_id, approvalRequestId: request.id };
     throw new ReceiptPrintApprovalError(authorized.error || 'INVALID_APPROVAL', authorized.error || 'Reprint approval is invalid');
   }
 
@@ -407,65 +410,30 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
   return Array.from({ length: copies }, () => one).join('\r\n\f\r\n');
 }
 
-function openBrowserFallback(html: string, widthMm: number): boolean {
-  const win = window.open('', '_blank', `width=${Math.min(500, widthMm + 140)},height=600`);
-  if (!win) return false;
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  win.print();
-  window.setTimeout(() => {
-    if (!win.closed) win.close();
-  }, 300);
-  return true;
-}
-
 export function openPrintWindow(html: string, widthMm: number): boolean {
   const token = receiptPrintToken(html);
   const pending = token ? pendingReceiptPrints.get(token) ?? null : null;
   if (token) pendingReceiptPrints.delete(token);
 
-  // Browser/mobile clients should not need a local network connection to the
-  // branch PC. Queue the authorized receipt first; the Windows Print Agent will
-  // confirm the physical print and only then persist the sale print event.
-  if (pending && !isRunningInElectron()) {
+  if (!pending) {
+    // Do not release an expired or already-used authorized receipt token.
+    if (token) return false;
+    return openBrowserPrintDocument(html, widthMm);
+  }
+
+  if (useCloudPrintForBranch(pending.authorization.branchId) && !isRunningInElectron()) {
     void (async () => {
       try {
         const cloud = await enqueueCloudReceiptPrint({
           saleId: pending.authorization.saleId,
           approvalRequestId: pending.authorization.approvalRequestId,
-          payload: {
-            text: pending.plainText,
-            template: pending.template,
-            paperWidthMm: widthMm,
-            copies: 1,
-          },
+          payload: { text: pending.plainText, template: pending.template, paperWidthMm: widthMm, copies: 1 },
           idempotencyKey: token ? `receipt-ui:${token}` : undefined,
         });
-        if (cloud.accepted) return;
-
-        // Compatibility fallback for installations that have not applied the
-        // cloud queue migration yet: keep the proven localhost agent path.
-        const routes = getLocalPrinterRoutes();
-        const printerName = routes.cashier || routes.receipt || routes.main || '';
-        if (printerName && isSilentPrintEnabled()) {
-          const accepted = await executeSilentPrint({
-            printerName,
-            text: pending.plainText,
-            template: pending.template,
-            paperWidthMm: widthMm,
-          });
-          if (accepted) {
-            await recordReceiptPrint(pending.authorization);
-            return;
-          }
-        }
-
-        console.warn('[receipt-print] cloud/local print not confirmed; browser fallback is not recorded as printed');
-        openBrowserFallback(html, widthMm);
+        if (!cloud.accepted) console.warn('[receipt-print] queue not accepted; check queue before retry', cloud.error);
       } catch (error) {
-        console.error('[receipt-print] remote print failed', error);
-        openBrowserFallback(html, widthMm);
+        // Outcome may be ambiguous; do not automatically print a second copy.
+        console.error('[receipt-print] queue outcome unknown', error);
       }
     })();
     return true;
@@ -485,7 +453,7 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
       const routes = getLocalPrinterRoutes();
       const printerName = routes.cashier || routes.receipt || routes.main || '';
       let accepted = false;
-      if (printerName && isSilentPrintEnabled()) {
+      if (useCloudPrintForBranch(pending.authorization.branchId) && printerName && isSilentPrintEnabled()) {
         accepted = await executeSilentPrint({
           printerName,
           html,
@@ -500,12 +468,12 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
         return;
       }
 
-      console.warn('[receipt-print] local print not confirmed; browser fallback is not recorded as printed');
+      // Browser print is an execution attempt, not proof of paper output.
+      // Record it for existing print-once/reprint control, even if the user cancels.
+      // Do not retry silently after a submitted print request.
       win.focus();
       win.print();
-      window.setTimeout(() => {
-        if (!win.closed) win.close();
-      }, 300);
+      await recordReceiptPrint(pending.authorization);
     } catch (error) {
       console.error('[receipt-print] confirmed print record failed', error);
       if (!win.closed) {
@@ -525,6 +493,7 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
 
 export async function enqueueAutomaticReceiptPrint(params: {
   saleId: string;
+  branchId?: string | null;
   receipt: ReceiptData;
   settings: Settings;
   lang: Language;
@@ -533,6 +502,12 @@ export async function enqueueAutomaticReceiptPrint(params: {
   const saleId = params.saleId?.trim();
   if (!saleId) return { accepted: false, error: 'SALE_ID_REQUIRED' };
 
+  if (!useCloudPrintForBranch(params.branchId)) {
+    const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);
+    return openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)
+      ? { accepted: true }
+      : { accepted: false, error: 'BROWSER_PRINT_BLOCKED' };
+  }
   return enqueueCloudReceiptPrint({
     saleId,
     approvalRequestId: null,
