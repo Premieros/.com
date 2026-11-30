@@ -200,6 +200,18 @@
     }
   </style>
 <style>
+  .bunker-header-social{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;color:var(--text)}
+  .bunker-header-social:empty{display:none}
+  .bunker-header-social a{display:inline-grid;place-items:center;width:36px;height:36px;border:1px solid currentColor;border-radius:50%;color:inherit;transition:background .2s,color .2s}
+  .bunker-header-social a:hover,.bunker-header-social a:focus-visible{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .bunker-header-social a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+  .bunker-header-social svg{width:18px;height:18px;display:block}
+  @media (min-width:981px) and (max-width:1120px){.nav-links{gap:12px}}
+  @media (max-width:640px){
+    .nav{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:0}
+    .bunker-header-social{grid-column:1/-1;padding:4px 0 10px}
+    .bunker-header-social a{width:34px;height:34px}
+  }
   .bunker-social-row{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:14px;margin:28px auto 8px}
   .bunker-social-row:empty{display:none}
   .bunker-social-row a{display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border:1px solid rgba(241,225,195,.3);border-radius:999px;color:#f1e1c3;text-decoration:none;font-size:12px;font-weight:700}
@@ -284,6 +296,7 @@ html[data-bunker-theme="light"] .field textarea{background:#fffaf0;color:#35281d
         <a href="#order" data-editable-text="navOrder">Order</a>
         <a class="btn" href="https://premieros-sage.vercel.app/?bunker_order=1#/qr/3236a6be44494d89ba2b2a4e7c55fb140564f5a6ae5f4db7bcd7ace6eadeaf62" data-editable-text="orderButton">Order now</a>
       </div>
+      <div class="bunker-header-social" data-premier-social-links data-social-variant="header" role="group" aria-label="Follow BUNKER"></div>
     </div>
   </header>
 

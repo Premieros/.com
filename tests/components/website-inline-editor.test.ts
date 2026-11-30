@@ -66,3 +66,32 @@ it('uploads the image bytes before publishing the photo URL',async()=>{
  expect(mock.rpc).toHaveBeenLastCalledWith('branch_website_photo_save_one',expect.objectContaining({p_key:'gallery1',p_url:url}));
  expect(upload.mock.invocationCallOrder[0]).toBeLessThan(mock.rpc.mock.invocationCallOrder[1]);
 });
+
+it('loads social links only through the authorized settings RPC',async()=>{
+ mock.rpc.mockResolvedValueOnce({data:{content:{},revision:1},error:null})
+  .mockResolvedValueOnce({data:{},error:null})
+  .mockResolvedValueOnce({data:{instagram:'https://example.com/ig'},error:null});
+ await expect(executeWebsiteEdit({op:'load'})).resolves.toMatchObject({social:{instagram:'https://example.com/ig'}});
+ expect(mock.rpc).toHaveBeenCalledWith('branch_website_links_settings',expect.any(Object));
+});
+
+it('updates or removes one social link while preserving the other networks',async()=>{
+ const current={facebook:'https://example.com/fb',instagram:'https://example.com/old'};
+ mock.rpc.mockResolvedValueOnce({data:current,error:null}).mockResolvedValueOnce({data:null,error:null});
+ await expect(executeWebsiteEdit({op:'social',key:'instagram',value:'https://example.com/new',previous:current.instagram})).resolves.toMatchObject({key:'instagram',value:'https://example.com/new',social:{facebook:current.facebook,instagram:'https://example.com/new'}});
+ expect(mock.rpc).toHaveBeenLastCalledWith('branch_website_links_save',expect.objectContaining({p_links:{facebook:current.facebook,instagram:'https://example.com/new',whatsapp:'',tiktok:'',website:''}}));
+ mock.rpc.mockResolvedValueOnce({data:current,error:null}).mockResolvedValueOnce({data:null,error:null});
+ await expect(executeWebsiteEdit({op:'social',key:'instagram',value:'',previous:current.instagram})).resolves.toMatchObject({value:'',social:{facebook:current.facebook,instagram:''}});
+});
+
+it('rejects unsafe links, unknown keys, missing permission and stale social edits',async()=>{
+ await expect(executeWebsiteEdit({op:'social',key:'instagram',value:'javascript:alert(1)'})).rejects.toThrow('HTTPS');
+ await expect(executeWebsiteEdit({op:'social',key:'instagram',value:'https://user:pass@example.com'})).rejects.toThrow('HTTPS');
+ await expect(executeWebsiteEdit({op:'social',key:'__proto__',value:''})).rejects.toThrow('غير صالح');
+ expect(mock.rpc).not.toHaveBeenCalled();
+ mock.rpc.mockResolvedValueOnce({data:null,error:{message:'QR_PERMISSION_DENIED'}});
+ await expect(executeWebsiteEdit({op:'social',key:'instagram',value:''})).rejects.toThrow('QR_PERMISSION_DENIED');
+ mock.rpc.mockResolvedValueOnce({data:{instagram:'https://example.com/changed'},error:null});
+ await expect(executeWebsiteEdit({op:'social',key:'instagram',value:''})).rejects.toThrow('تغير');
+ expect(mock.rpc.mock.calls.every(([name])=>name==='branch_website_links_settings')).toBe(true);
+});

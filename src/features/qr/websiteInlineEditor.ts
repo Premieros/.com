@@ -18,6 +18,8 @@ export function isWebsiteEditorMessage(event: Pick<MessageEvent,'origin'|'source
   typeof event.data?.id==='string' && event.data.id.length<100;
 }
 
+export const SOCIAL_KEYS = ['facebook','instagram','whatsapp','tiktok','website'] as const;
+
 type EditorRequest = {op:string;key?:string;value?:unknown;revision?:number;file?:File;previous?:string};
 function checked<T>({data,error}:{data:T;error:{message:string}|null}):T {
  if(error)throw new Error(error.message);
@@ -30,11 +32,15 @@ async function loadPhotos() {
  return (checked(await supabase.rpc('branch_website_photos_settings',{p_branch:BUNKER_BRANCH}))||{}) as Record<string,string>;
 }
 
+async function loadSocial() {
+ return (checked(await supabase.rpc('branch_website_links_settings',{p_branch:BUNKER_BRANCH}))||{}) as Record<string,string>;
+}
+
 // Only these branch-scoped operations are available. Credentials stay on Premier's origin.
 export async function executeWebsiteEdit(request:EditorRequest) {
  if(request.op==='load') {
-  const [text,photos]=await Promise.all([loadText(),loadPhotos()]);
-  return {...text,photos};
+  const [text,photos,social]=await Promise.all([loadText(),loadPhotos(),loadSocial()]);
+  return {...text,photos,social};
  }
  if(request.op==='text') {
   if(!TEXT_KEYS.includes(request.key as typeof TEXT_KEYS[number]) || typeof request.value!=='string' || request.value.length>3000) throw new Error('نص غير صالح.');
@@ -44,6 +50,21 @@ export async function executeWebsiteEdit(request:EditorRequest) {
    p_branch:BUNKER_BRANCH,p_content:{...current.content,[request.key!]:request.value},p_revision:current.revision,
   }));
   return {revision,key:request.key,value:request.value};
+ }
+ if(request.op==='social') {
+  if(!SOCIAL_KEYS.includes(request.key as typeof SOCIAL_KEYS[number]) || typeof request.value!=='string' || request.value.length>500)throw new Error('رابط غير صالح.');
+  let value=request.value.trim();
+  if(value) {
+   let parsed:URL;
+   try {parsed=new URL(value);} catch {throw new Error('أدخل رابط HTTPS صالحًا.');}
+   if(parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href.length>500)throw new Error('أدخل رابط HTTPS صالحًا.');
+   value=parsed.href;
+  }
+  const current=await loadSocial();
+  if((current[request.key!]||'')!==(request.previous||''))throw new Error('تغير هذا الرابط. أعد فتح وضع التعديل.');
+  const links=Object.fromEntries(SOCIAL_KEYS.map(key=>[key,key===request.key?value:current[key]||'']));
+  checked(await supabase.rpc('branch_website_links_save',{p_branch:BUNKER_BRANCH,p_links:links}));
+  return {key:request.key,value,social:links};
  }
  if(request.op==='image') {
   if(!IMAGE_KEYS.includes(request.key as typeof IMAGE_KEYS[number]))throw new Error('صورة غير صالحة.');

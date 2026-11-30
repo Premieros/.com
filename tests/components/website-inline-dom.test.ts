@@ -47,3 +47,43 @@ it('enables double-click editing and per-image controls only after an authentica
  expect(toggle).not.toHaveClass('show');
  Reflect.deleteProperty(window,'opener');
 });
+
+it('opens a social link dialog by double click, saves through the authenticated bridge, and restores visitor mode',async()=>{
+ document.body.innerHTML='<button id="editToggle"></button><div class="bunker-header-social"><button class="bunker-social-edit" data-network="instagram">Instagram</button></div>';
+ const popup={closed:false,postMessage:vi.fn()} as unknown as Window;
+ const nonce='b'.repeat(32);
+ Object.defineProperty(window,'opener',{configurable:true,value:popup});
+ window.history.replaceState(null,'','/?editor='+nonce);
+ const states: Array<{editing:boolean;links:Record<string,string>}>=[];
+ const record=(event:Event)=>states.push((event as CustomEvent).detail);
+ document.addEventListener('bunker-social-state',record);
+ const script=readFileSync('public/bunker/inline-editor.js','utf8');
+ window.eval(`{const content={}; const render=()=>{}; ${script}}`);
+ const dialog=document.querySelector<HTMLDialogElement>('dialog[aria-label="تعديل رابط التواصل"]')!;
+ Object.defineProperty(dialog,'showModal',{value:()=>dialog.setAttribute('open','')});
+ Object.defineProperty(dialog,'close',{value:()=>dialog.removeAttribute('open')});
+ const icon=document.querySelector('.bunker-social-edit')!;
+ fireEvent.doubleClick(icon);
+ expect(dialog.open).toBe(false);
+ const send=(payload:object)=>window.dispatchEvent(new MessageEvent('message',{
+  origin:'https://premieros-sage.vercel.app',source:popup,data:{channel:'bunker-editor-v1',nonce,...payload},
+ }));
+ const load=(popup.postMessage as ReturnType<typeof vi.fn>).mock.calls[0][0];
+ send({id:load.id,ok:true,result:{content:{},photos:{},social:{},revision:3}});
+ await waitFor(()=>expect(document.body.classList.contains('website-editing')).toBe(true));
+ expect(states[states.length-1]).toEqual({editing:true,links:{}});
+ fireEvent.doubleClick(icon);
+ expect(dialog.open).toBe(true);
+ const input=dialog.querySelector<HTMLInputElement>('[name="social-url"]')!;
+ fireEvent.change(input,{target:{value:'https://example.com/instagram'}});
+ fireEvent.click(dialog.querySelector('[data-social-save]')!);
+ const save=(popup.postMessage as ReturnType<typeof vi.fn>).mock.calls[1][0];
+ expect(save).toMatchObject({op:'social',key:'instagram',value:'https://example.com/instagram',previous:''});
+ send({id:save.id,ok:true,result:{key:'instagram',value:'https://example.com/instagram',social:{instagram:'https://example.com/instagram'}}});
+ await waitFor(()=>expect(dialog.open).toBe(false));
+ expect(states[states.length-1]).toEqual({editing:true,links:{instagram:'https://example.com/instagram'}});
+ fireEvent.click(document.getElementById('editToggle')!);
+ expect(states[states.length-1]).toEqual({editing:false,links:{instagram:'https://example.com/instagram'}});
+ document.removeEventListener('bunker-social-state',record);
+ Reflect.deleteProperty(window,'opener');
+});

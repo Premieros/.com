@@ -6,24 +6,18 @@
  const bridge=window.opener;
  if(!bridge||!/^[a-f0-9]{32}$/.test(nonce||''))return;
  const toggle=document.getElementById('editToggle');
- const socialEdit=document.createElement('a');
- socialEdit.href=origin+'/#/website-contact/d56aae83-f1b3-4153-9224-87594500368d';
- socialEdit.target='_blank';socialEdit.rel='noopener noreferrer';
- socialEdit.textContent='تعديل روابط التواصل';
- socialEdit.hidden=true;
- document.getElementById('bunkerSocial')?.after(socialEdit);
-
  const status=document.createElement('div');
  status.id='inlineEditorStatus';status.setAttribute('role','status');status.dir='rtl';document.body.append(status);
  const instructions=document.createElement('p');instructions.id='inlineEditorInstructions';
- instructions.textContent='اضغط مرتين على النص لتعديله، أو استخدم زر تغيير الصورة. احفظ كل تعديل أو ألغِه.';
+ instructions.textContent='اضغط مرتين على النص أو أيقونة التواصل لتعديلها، أو استخدم زر تغيير الصورة. احفظ كل تعديل أو ألغِه.';
  instructions.className='inline-editor-instructions';instructions.dir='rtl';document.body.append(instructions);
- let active=false,busy=false,revision=0,photos={},edited=null,connecting=true;
+ let active=false,busy=false,revision=0,photos={},social={},socialLoaded=false,edited=null,connecting=true;
  const pending=new Map();
  let closeTimer=null;
  const tell=message=>{status.textContent=message;};
  function stop(){
-  socialEdit.hidden=true;active=false;connecting=false;document.body.classList.remove('website-editing');
+  active=false;connecting=false;document.body.classList.remove('website-editing');
+  if(socialLoaded)publishSocialState();if(socialDialog.open)socialDialog.close();
   toggle.classList.remove('show');
   if(closeTimer)clearInterval(closeTimer);
   for(const request of pending.values()){clearTimeout(request.timer);request.reject(new Error('انقطع اتصال التحرير. افتح وضع التعديل مجددًا.'));}pending.clear();
@@ -52,11 +46,11 @@
   if(loadInFlight||!connecting)return;loadInFlight=true;
   try{
    const result=await request('load');if(!connecting)return;
-   revision=result.revision;photos=result.photos||{};
+   revision=result.revision;photos=result.photos||{};social=result.social||{};socialLoaded=true;
    Object.assign(content,result.content,photos);render();
-   socialEdit.hidden=false;active=true;connecting=false;document.body.classList.add('website-editing');
+   active=true;connecting=false;document.body.classList.add('website-editing');publishSocialState();
    document.querySelectorAll('[data-editable-text]').forEach(node=>node.tabIndex=0);
-   toggle.textContent='إنهاء التعديل';tell('وضع التعديل متاح. اضغط مرتين على النص أو غيّر الصورة من زرها.');
+   toggle.textContent='إنهاء التعديل';tell('وضع التعديل متاح. اضغط مرتين على النص أو أيقونة التواصل، أو غيّر الصورة من زرها.');
    toggle.classList.add('show');
    window.focus();
   }catch(error){tell(error.message);stop();}finally{loadInFlight=false;}
@@ -104,6 +98,62 @@
    else if(event.key==='Enter'&&!edited){event.preventDefault();editText(node);}
   });
  });
+ function publishSocialState(){
+  document.dispatchEvent(new CustomEvent('bunker-social-state',{detail:{links:social,editing:active}}));
+ }
+ const socialNames={facebook:'Facebook',instagram:'Instagram',whatsapp:'WhatsApp',tiktok:'TikTok',website:'Website'};
+ const socialDialog=document.createElement('dialog');socialDialog.className='inline-image-dialog';socialDialog.dir='rtl';
+ socialDialog.setAttribute('aria-label','تعديل رابط التواصل');
+ socialDialog.innerHTML='<form method="dialog"><h2 data-social-title>تعديل رابط التواصل</h2><label>رابط الحساب<input name="social-url" type="url" dir="ltr" maxlength="500" placeholder="https://..." autocomplete="off"></label><p>اترك الرابط فارغًا لإخفاء الأيقونة عن الزوار.</p><div><button type="button" data-social-save>حفظ الرابط</button><button value="cancel">إلغاء</button></div><p role="status" data-social-status></p></form>';
+ document.body.append(socialDialog);
+ let socialKey='';
+ function editSocial(node){
+  if(!active||busy||socialDialog.open)return;
+  if(edited){tell('احفظ النص الحالي أو ألغِ تعديله أولًا.');return;}
+  const key=node.dataset.network;
+  if(!Object.hasOwn(socialNames,key))return;
+  socialKey=key;
+  socialDialog.querySelector('[data-social-title]').textContent='تعديل رابط '+socialNames[key];
+  socialDialog.querySelector('[name="social-url"]').value=social[key]||'';
+  socialDialog.querySelector('[data-social-status]').textContent='';
+  socialDialog.showModal();
+  socialDialog.querySelector('[name="social-url"]').focus();
+ }
+ function socialTarget(event){return event.target instanceof Element?event.target.closest('.bunker-social-edit[data-network]'):null;}
+ document.addEventListener('dblclick',event=>{
+  const node=socialTarget(event);if(!active||!node)return;
+  event.preventDefault();editSocial(node);
+ });
+ document.addEventListener('click',event=>{
+  const node=socialTarget(event);if(!active||!node)return;
+  event.preventDefault();
+  if(event.detail===0||event.pointerType==='touch')editSocial(node);
+ });
+ document.addEventListener('touchend',event=>{
+  const node=socialTarget(event);if(!active||!node)return;
+  event.preventDefault();editSocial(node);
+ },{passive:false});
+ socialDialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+ socialDialog.querySelector('form').addEventListener('submit',event=>{
+  if(event.submitter?.value==='cancel')return;
+  event.preventDefault();socialDialog.querySelector('[data-social-save]').click();
+ });
+ socialDialog.querySelector('[data-social-save]').onclick=async()=>{
+  if(!active||busy)return;
+  const value=socialDialog.querySelector('[name="social-url"]').value.trim();
+  const feedback=socialDialog.querySelector('[data-social-status]');
+  if(value){
+   try{const parsed=new URL(value);if(parsed.protocol!=='https:'||parsed.username||parsed.password||parsed.href.length>500)throw Error();}
+   catch{feedback.textContent='أدخل رابط HTTPS صالحًا.';return;}
+  }
+  busy=true;socialDialog.querySelectorAll('button,input').forEach(node=>node.disabled=true);feedback.textContent='جار حفظ الرابط…';
+  try{
+   const result=await request('social',{key:socialKey,value,previous:social[socialKey]||''});
+   social=result.social||{...social,[result.key]:result.value};publishSocialState();
+   socialDialog.close();tell('تم حفظ الرابط ونشره للجميع.');
+  }catch(error){feedback.textContent=error.message;}
+  finally{busy=false;socialDialog.querySelectorAll('button,input').forEach(node=>node.disabled=false);}
+ };
  const dialog=document.createElement('dialog');dialog.className='inline-image-dialog';dialog.dir='rtl';
  dialog.setAttribute('aria-label','تغيير صورة الموقع');
  dialog.innerHTML='<form method="dialog"><h2>تغيير الصورة</h2><label>ارفع صورة من جهازك<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label><p>أو ألصق رابط صورة</p><label>رابط الصورة<input name="url" type="url" placeholder="https://..."></label><p>JPG أو PNG أو WebP، حتى ٥ ميجابايت.</p><div><button type="button" data-save>حفظ الصورة</button><button value="cancel">إلغاء</button></div><p role="status" data-status></p></form>';
