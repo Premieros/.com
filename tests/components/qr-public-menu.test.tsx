@@ -11,6 +11,15 @@ describe('public QR mobile order intake', () => {
     cleanup(); window.sessionStorage.clear(); window.localStorage.clear(); mocks.rpc.mockReset();
     mocks.rpc.mockImplementation((name: string) => Promise.resolve(name === 'qr_menu' ? { data: menu, error: null } : { data: { id: 'r1', status: 'pending' }, error: null }));
   });
+  it('browses the catalog without invoking legacy or secure visit tracking before checkout', async () => {
+    mocks.rpc.mockImplementation((name: string) => Promise.resolve(name === 'qr_public_catalog' ? { data: menu, error: null } : { data: null, error: null }));
+    const checkout = vi.fn();
+    render(<PublicQrMenu token={token} onGuestCheckout={checkout} />);
+    expect(await screen.findByRole('heading', { name: 'Tea' })).toBeInTheDocument();
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'qr_public_catalog')).toBe(true);
+    expect(mocks.rpc.mock.calls.filter(([name]) => name === 'qr_track' || name === 'qr_guest_track')).toHaveLength(0);
+    expect(checkout).not.toHaveBeenCalled();
+  });
   it('uses a nonpersistent anonymous client and renders the table without login', async () => {
     render(<PublicQrMenu token={token} />);
     expect(await screen.findByRole('heading', { name: 'Tea' })).toBeInTheDocument();
