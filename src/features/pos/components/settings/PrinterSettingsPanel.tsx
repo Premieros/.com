@@ -290,16 +290,22 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
   };
 
   const save = async () => {
-    if (cloudAgentEnabled && isRunningInElectron()) {
-      if (!selectedBranchId || !branches.some((branch) => branch.id === selectedBranchId)) {
+    if (cloudAgentEnabled) {
+      if (!selectedBranchId || !branches.some((branch) => branch.id === selectedBranchId && branch.is_active !== false)) {
         show(isAr ? 'اختر فرعًا مسموحًا لهذا المستخدم أولاً' : 'Choose an allowed branch first', 'error');
+        return;
+      }
+      if (!silentPrint) {
+        show(isAr ? 'فعّل الطباعة الصامتة أولًا قبل تشغيل وكيل الطباعة السحابية.' : 'Enable silent printing before enabling the cloud print agent.', 'error');
         return;
       }
     }
     setSilentPrintEnabled(silentPrint);
     setAutoDrawerKick(autoDrawer);
     saveLocalPrinterRoutes(routes);
-    saveCloudPrintAgentConfig({ enabled: isRunningInElectron() && cloudAgentEnabled, branchId: selectedBranchId });
+    // Both Electron and browser/localhost transports are supported by CloudPrintAgent.
+    // Persist only the operator's explicit selection; the agent independently checks transport availability.
+    saveCloudPrintAgentConfig({ enabled: cloudAgentEnabled, branchId: selectedBranchId });
     const agentSynced = await applyLocalPrinterRoutes(routes);
     show(
       agentSynced
@@ -383,8 +389,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
         </div>
       </div>
 
-      {isRunningInElectron() && (
-        <div className="rounded-2xl border border-ui-border bg-ui-surface p-4">
+      <div className="rounded-2xl border border-ui-border bg-ui-surface p-4">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500/10 text-brand-600"><Cloud className="h-5 w-5" /></div>
             <div className="min-w-0 flex-1">
@@ -399,8 +404,9 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
               {branches.filter((branch) => branch.is_active !== false).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </Select>
           </div>
+          <p className="mt-3 text-xs text-ui-subtle">{isAr ? 'يعمل الوكيل عبر تطبيق Windows أو خدمة Local Print Agent من المتصفح. يجب أن تبقى خدمة الطباعة والجلسة متصلتين؛ لن يستلم الوكيل مهامًا دون اكتشاف طابعة.' : 'The agent supports Windows desktop or browser with the Local Print Agent. Keep the session and print service available; no jobs are claimed without a detected printer.'}</p>
+          {cloudAgentEnabled && <p role="status" className="mt-2 text-xs text-ui-warning">{isAr ? 'قبل الحفظ، راجع التذاكر المعلقة لهذا الفرع. عند اتصال الوكيل يمكن إرسال التذاكر القديمة الموجودة في الطابور؛ لا تفعّل الجهاز قبل مراجعتها.' : 'Before saving, review this branch’s pending tickets. Connecting the agent may submit old queued tickets; do not enable until they have been reviewed.'}</p>}
         </div>
-      )}
 
       <div className="rounded-2xl border border-ui-border bg-ui-surface p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
