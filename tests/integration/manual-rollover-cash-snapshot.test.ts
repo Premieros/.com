@@ -65,6 +65,14 @@ const disposable=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url
    await db.query("insert into public.business_day_state(branch_id,business_date,started_at) values($1,$2,now()-interval '10 minutes')",[branch,day]);
    await db.query("insert into public.shifts(id,branch_id,cashier_id,status,opened_at,opening_amount) values($1,$2,$3,'open',now()-interval '10 minutes',0)",[shift,branch,admin]);
    await db.query("insert into public.orders(id,branch_id,order_number,status,payment_status,order_type,subtotal,total) values($1,$2,$3,'open','unpaid','takeaway',40,40)",[order,branch,`CI-MANUAL-${tag}`]);
+   // Historic backlog must remain untouched even with the setting enabled.
+   await db.query('SAVEPOINT historical');
+   await db.query("update public.business_day_state set business_date=$2::date-3 where branch_id=$1",[branch,day]);
+   const blocked=await db.query<{result:{success:boolean;error:string}}>('select public.rollover_business_day($1) result',[branch]);
+   expect(blocked.rows[0].result).toMatchObject({success:false,error:'HISTORICAL_SHIFT_CUTOFF_REQUIRES_REVIEW'});
+   const unchanged=await db.query<{status:string;closes:string}>('select status,(select count(*)::text from public.daily_closes where branch_id=$2) closes from public.shifts where id=$1',[shift,branch]);
+   expect(unchanged.rows[0]).toEqual({status:'open',closes:'0'});
+   await db.query('ROLLBACK TO SAVEPOINT historical');
    const result=await db.query<{result:{success:boolean,error?:string,report:Record<string,unknown>,daily_close_id:string,rolled_over:boolean,shift_preserved:boolean}}>(
     'select public.rollover_business_day($1) result',[branch]);
    expect(result.rows[0].result?.success,JSON.stringify(result.rows[0].result)).toBe(true);
