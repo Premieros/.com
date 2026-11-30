@@ -67,7 +67,7 @@ const disposable = Boolean(dbUrl && (dbUrl.includes('localhost') || dbUrl.includ
       // Replace only the occupancy implementation inside the disposable transaction
       // to prove the catalog never invokes it, even through a nested function.
       await db.query('SAVEPOINT occupancy_guard');
-      await db.query("CREATE OR REPLACE FUNCTION qr_private.tables(p_branch uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $ BEGIN RAISE EXCEPTION 'OCCUPANCY_TEST_SENTINEL'; END; $");
+      await db.query("CREATE OR REPLACE FUNCTION qr_private.tables(p_branch uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $sentinel$ BEGIN RAISE EXCEPTION 'OCCUPANCY_TEST_SENTINEL'; END; $sentinel$");
       expect((await db.query('select public.qr_public_catalog($1) data',[token])).rows[0].data).toEqual(catalog.rows[0].data);
       await db.query('ROLLBACK TO SAVEPOINT occupancy_guard');
       await db.query('SAVEPOINT invalid_catalog');
