@@ -70,7 +70,8 @@
       font-size:32px;letter-spacing:.08em;font-weight:900;
     }
     .nav-links{display:flex;align-items:center;gap:24px}
-    .nav-links a{font-size:13px;font-weight:700;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}
+    .nav-links a:not(.btn){font-size:13px;font-weight:700;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}
+    .nav-links .btn{font-size:13px;font-weight:800;letter-spacing:.12em}
     .hero{
       position:relative;min-height:92svh;display:grid;align-items:stretch;
       border-bottom:1px solid var(--line);
