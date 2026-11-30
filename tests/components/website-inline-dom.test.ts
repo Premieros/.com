@@ -71,7 +71,7 @@ it('opens a social link dialog by double click, saves through the authenticated 
  const load=(popup.postMessage as ReturnType<typeof vi.fn>).mock.calls[0][0];
  send({id:load.id,ok:true,result:{content:{},photos:{},social:{},revision:3}});
  await waitFor(()=>expect(document.body.classList.contains('website-editing')).toBe(true));
- expect(states.at(-1)).toEqual({editing:true,links:{}});
+ expect(states[states.length-1]).toEqual({editing:true,links:{}});
  fireEvent.doubleClick(icon);
  expect(dialog.open).toBe(true);
  const input=dialog.querySelector<HTMLInputElement>('[name="social-url"]')!;
@@ -81,9 +81,9 @@ it('opens a social link dialog by double click, saves through the authenticated 
  expect(save).toMatchObject({op:'social',key:'instagram',value:'https://example.com/instagram',previous:''});
  send({id:save.id,ok:true,result:{key:'instagram',value:'https://example.com/instagram',social:{instagram:'https://example.com/instagram'}}});
  await waitFor(()=>expect(dialog.open).toBe(false));
- expect(states.at(-1)).toEqual({editing:true,links:{instagram:'https://example.com/instagram'}});
+ expect(states[states.length-1]).toEqual({editing:true,links:{instagram:'https://example.com/instagram'}});
  fireEvent.click(document.getElementById('editToggle')!);
- expect(states.at(-1)).toEqual({editing:false,links:{instagram:'https://example.com/instagram'}});
+ expect(states[states.length-1]).toEqual({editing:false,links:{instagram:'https://example.com/instagram'}});
  document.removeEventListener('bunker-social-state',record);
  Reflect.deleteProperty(window,'opener');
 });
