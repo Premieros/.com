@@ -53,6 +53,27 @@ const disposable = Boolean(dbUrl && (dbUrl.includes('localhost') || dbUrl.includ
       expect(visibleTableIds).toContain(table2);
       expect(visibleTableIds).not.toContain(foreignTable);
 
+      // Browse-only catalog must keep exactly the same public product/branch fields
+      // without exposing table identities or calling the live occupancy function.
+      const catalog = await db.query<{data:Record<string,unknown>}>(
+        'select public.qr_public_catalog($1) data',[token]);
+      const expected = await db.query<{data:Record<string,unknown>}>(
+        "select qr_private.menu_core($1) - ARRAY['tables','table_id','table_name']::text[] data",[token]);
+      expect(catalog.rows[0].data).toEqual(expected.rows[0].data);
+      expect(catalog.rows[0].data).not.toHaveProperty('tables');
+      const acl = await db.query<{anon_execute:boolean;auth_execute:boolean}>(
+        "select has_function_privilege('anon','qr_private.menu_core_scoped(text,boolean)','EXECUTE') anon_execute,has_function_privilege('authenticated','qr_private.menu_core_scoped(text,boolean)','EXECUTE') auth_execute");
+      expect(acl.rows[0]).toEqual({anon_execute:false,auth_execute:false});
+      // Replace only the occupancy implementation inside the disposable transaction
+      // to prove the catalog never invokes it, even through a nested function.
+      await db.query('SAVEPOINT occupancy_guard');
+      await db.query("CREATE OR REPLACE FUNCTION qr_private.tables(p_branch uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $sentinel$ BEGIN RAISE EXCEPTION 'OCCUPANCY_TEST_SENTINEL'; END; $sentinel$");
+      expect((await db.query('select public.qr_public_catalog($1) data',[token])).rows[0].data).toEqual(catalog.rows[0].data);
+      await db.query('ROLLBACK TO SAVEPOINT occupancy_guard');
+      await db.query('SAVEPOINT invalid_catalog');
+      await expect(db.query('select public.qr_public_catalog($1)', ['x'])).rejects.toThrow('QR_LINK_INVALID');
+      await db.query('ROLLBACK TO SAVEPOINT invalid_catalog');
+
       // Legacy per-table tokens remain independent of the permanent branch QR.
       const legacy = await db.query<{token:string}>('select public.qr_rotate($1,true) token',[table1]);
       expect(legacy.rows[0].token).not.toBe(token);
