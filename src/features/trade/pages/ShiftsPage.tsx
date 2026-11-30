@@ -94,6 +94,7 @@ export function ShiftsPage() {
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
   const targetBranchId = branchFilter || user?.branch_id || '';
   const targetBusinessDaySettings = targetBranchId ? branchSettingsMap[targetBranchId] : null;
+  const closesShiftWithDay = targetBusinessDaySettings?.business_day_mode === 'fixed_time' && targetBusinessDaySettings?.auto_close_shift_at_day_end === true;
   const [users, setUsers] = useState<ShiftUserRow[]>([]);
   const [liveExpectedByShift, setLiveExpectedByShift] = useState<Record<string, number>>({});
 
@@ -375,6 +376,18 @@ export function ShiftsPage() {
           show(isAr ? 'وقت نهاية اليوم المالي المحدد لم يأتِ بعد.' : 'The configured business-day end time has not been reached yet.', 'error');
           return;
         }
+        if (res?.error === 'HISTORICAL_SHIFT_CUTOFF_REQUIRES_REVIEW' || res?.error === 'SHIFT_DAY_BOUNDARY_REVIEW_REQUIRED') {
+          show(isAr ? 'تحتاج الوردية أو الفترة التاريخية إلى مراجعة وتسوية قبل الإغلاق.' : 'The shift or historical period requires reconciliation before closing.', 'error');
+          return;
+        }
+        if (res?.error === 'SCHEDULED_DAY_CLOSE_DUE') {
+          show(isAr ? 'حان موعد الإغلاق المجدول. حدّث البيانات للتحقق من النتيجة.' : 'Scheduled close is due. Refresh to check the result.', 'error');
+          return;
+        }
+        if (res?.error === 'SHIFT_CLOSE_DENIED') {
+          show(isAr ? 'تحتاج صلاحية إغلاق الوردية لإغلاقها مع اليوم.' : 'Shift close permission is required to close both.', 'error');
+          return;
+        }
         show(res?.detail || res?.error || t('error'), 'error');
         return;
       }
@@ -390,12 +403,13 @@ export function ShiftsPage() {
       if (res.next_business_date) setDayDate(res.next_business_date);
       show(res.rolled_over
         ? (isAr
-          ? `تم إغلاق يوم العمل ${closedBusinessDate} وبدء يوم جديد مع استمرار الشفت الحالي بدون إغلاقه`
-          : `Business day ${closedBusinessDate} closed; a new day started while the current shift stayed open`)
+          ? (res.shift_preserved === false ? `تم إغلاق يوم العمل ${closedBusinessDate} والوردية وبدء يوم جديد` : `تم إغلاق يوم العمل ${closedBusinessDate} وبدء يوم جديد مع استمرار الشفت الحالي بدون إغلاقه`)
+          : (res.shift_preserved === false ? `Business day ${closedBusinessDate} and shift closed; a new day started` : `Business day ${closedBusinessDate} closed; a new day started while the current shift stayed open`))
         : res.already_closed
           ? (isAr ? 'اليوم مغلق بالفعل وتم تحميل نسخة الإغلاق الثابتة' : 'Day was already closed; immutable snapshot loaded')
           : (isAr ? 'تم إغلاق اليوم وحفظ التقرير الثابت' : 'Day closed and immutable snapshot saved'), 'success');
       setDayCloseModal(false);
+      await reloadShifts();
       await printDayReport(closedBusinessDate);
     } finally {
       setDayClosing(false);
@@ -436,7 +450,7 @@ export function ShiftsPage() {
     <DesignSurface testId="shifts-page">
       <DesignPageHeader
         title={isAr ? 'إدارة الورديات واليومية' : t('shifts')}
-        subtitle={isAr ? 'إدارة الورديات وتقارير الإغلاق؛ إغلاق اليوم المالي يبقى منفصلًا عن إغلاق الوردية' : 'Manage shifts and closing reports; financial day close remains separate from shift close'}
+        subtitle={isAr ? 'إدارة الورديات وتقارير الإغلاق وفق إعدادات نهاية يوم العمل' : 'Manage shifts and closing reports according to the branch day-end settings'}
         actions={<div className="flex flex-wrap gap-2">
           {(can('shifts.day_close') || can('shifts.report.shift')) && targetBranchId && (
             <Button variant="outline" onClick={() => { void printDayReport(); }}><FileText className="w-4 h-4" /> {isAr ? 'تقرير اليومية الكامل' : 'Full Day Report'}</Button>
@@ -486,10 +500,10 @@ export function ShiftsPage() {
           <div className="rounded-lg border border-ui-border bg-ui-page-alt p-4 text-sm text-ui-muted">
             {isAr
               ? (targetOpenShift
-                ? 'يمكن إغلاق يوم العمل الآن بدون إغلاق الشفت. سيتم حفظ التقرير حتى لحظة الإغلاق وبدء يوم جديد فورًا مع استمرار نفس الشفت والطلبات المفتوحة.'
+                ? (closesShiftWithDay ? 'سيتم إغلاق الوردية واليوم معًا وحفظ التقرير حتى لحظة الإغلاق. تبقى الطلبات المفتوحة دون تسوية، والنقدية الفعلية تحتاج جردًا.' : 'يمكن إغلاق يوم العمل الآن بدون إغلاق الشفت. سيتم حفظ التقرير حتى لحظة الإغلاق وبدء يوم جديد فورًا مع استمرار نفس الشفت والطلبات المفتوحة.')
                 : 'إغلاق اليوم يحفظ نسخة ثابتة من الشفتات والمبيعات والمصروفات والمستخدمين ومشتريات الكاش.')
               : (targetOpenShift
-                ? 'You can close the business day without closing the shift. The report is frozen at the rollover boundary and a new day starts immediately with the same shift and open orders.'
+                ? (closesShiftWithDay ? 'The shift and day close together, preserving the report boundary and open orders. Actual cash remains uncounted.' : 'You can close the business day without closing the shift. The report is frozen at the rollover boundary and a new day starts immediately with the same shift and open orders.')
                 : 'Day close stores an immutable snapshot of shifts, sales, expenses, users and cash purchases.')}
           </div>
           <Input type="date" label={isAr ? 'تاريخ العمل' : 'Business Date'} value={dayDate} onChange={(e) => setDayDate(e.target.value)} />
@@ -499,7 +513,7 @@ export function ShiftsPage() {
             </div>
             {targetOpenShift && (
               <div><span className="text-ui-muted">{isAr ? 'اليوم الحالي:' : 'Current workday:'}</span>{' '}
-                <strong>{isAr ? 'سيستمر نفس الشفت عند إغلاق اليومية وبدء اليوم التالي' : 'The same shift continues when this day rolls into the next one'}</strong>
+                <strong>{closesShiftWithDay ? (isAr ? 'سيتم إغلاق الوردية مع اليومية' : 'The shift closes with the business day') : (isAr ? 'سيستمر نفس الشفت عند إغلاق اليومية وبدء اليوم التالي' : 'The same shift continues when this day rolls into the next one')}</strong>
               </div>
             )}
             <div><span className="text-ui-muted">{isAr ? 'إعداد نهاية اليوم:' : 'Day-boundary setting:'}</span>{' '}
@@ -511,7 +525,7 @@ export function ShiftsPage() {
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" disabled={dayClosing} onClick={() => setDayCloseModal(false)}>{t('cancel')}</Button>
             <Button variant="outline" disabled={dayClosing} onClick={() => { void printDayReport(); }}><FileText className="w-4 h-4" /> {isAr ? 'معاينة التقرير الكامل' : 'Preview Full Report'}</Button>
-            <Button variant="danger" disabled={dayClosing} onClick={() => { void closeDay(); }}><CalendarCheck className="w-4 h-4" /> {targetOpenShift ? (isAr ? 'إغلاق اليوم وبدء يوم جديد مع استمرار الشفت' : 'Close Day & Continue Shift') : (isAr ? 'تأكيد إغلاق اليوم وطباعة التقرير' : 'Close Day & Print')}</Button>
+            <Button variant="danger" disabled={dayClosing} onClick={() => { void closeDay(); }}><CalendarCheck className="w-4 h-4" /> {targetOpenShift ? (closesShiftWithDay ? (isAr ? 'إغلاق اليوم والوردية' : 'Close Day & Shift') : (isAr ? 'إغلاق اليوم وبدء يوم جديد مع استمرار الشفت' : 'Close Day & Continue Shift')) : (isAr ? 'تأكيد إغلاق اليوم وطباعة التقرير' : 'Close Day & Print')}</Button>
           </div>
         </div>
       </Modal>
