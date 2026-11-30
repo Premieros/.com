@@ -35,30 +35,52 @@
     return svg;
   }
   const networks = {facebook:['f','Facebook'], instagram:['◎','Instagram'], whatsapp:['◉','WhatsApp'], tiktok:['♪','TikTok'], website:['↗','Website']};
+  let editorStateReceived=false;
+  function renderLinks(links,editing=false) {
+    for (const area of areas) {
+      const header=area.dataset.socialVariant==='header';
+      const bunker=header||area.id==='bunkerSocial';
+      area.replaceChildren();
+      for (const [key,[icon,label]] of Object.entries(networks)) {
+        let url;
+        try {
+          const parsed=new URL(links?.[key]);
+          if(parsed.protocol==='https:'&&!parsed.username&&!parsed.password)url=parsed.href;
+        } catch { /* Missing or invalid links are not public. */ }
+        const editable=editing&&bunker;
+        if(!url&&!editable)continue;
+        const link=document.createElement(editable?'button':'a');
+        link.dataset.network=key;
+        if(editable){
+          link.type='button';
+          link.className='bunker-social-edit';
+          link.dataset.empty=url?'false':'true';
+          link.setAttribute('aria-label',(url?'تعديل رابط ':'إضافة رابط ')+label);
+          link.title=(url?'تعديل رابط ':'إضافة رابط ')+label;
+        }else{
+          link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+          link.setAttribute('aria-label',label);link.title=label;
+        }
+        if(header)link.append(makeSocialIcon(key));
+        else {
+          link.textContent=area.id==='bunkerSocial'?label:icon;
+          if(!bunker)link.style.cssText='display:inline-grid;place-items:center;width:38px;height:38px;border:1px solid currentColor;border-radius:50%;margin:3px;text-decoration:none';
+        }
+        area.append(link);
+      }
+    }
+  }
+  if([...areas].some(area=>area.dataset.socialVariant==='header')) {
+    document.addEventListener('bunker-social-state',event=>{
+      editorStateReceived=true;
+      renderLinks(event.detail?.links||{},event.detail?.editing===true);
+    });
+  }
   fetch('https://hvqlkapynjfjikqithvd.supabase.co/rest/v1/rpc/branch_contact_links', {
     method:'POST',
     headers:{apikey:'sb_publishable_9W6651rcdIsyBoegwGe_qw_MvCPRIPK','Content-Type':'application/json'},
     body:JSON.stringify({p_branch:branch}),
   }).then(response => response.ok ? response.json() : null).then(links => {
-    if (!links) return;
-    for (const [key,[icon,label]] of Object.entries(networks)) {
-      if (!links[key]) continue;
-      try {
-        const url = new URL(links[key]);
-        if (url.protocol !== 'https:' || url.username || url.password) continue;
-        for (const area of areas) {
-          const link = document.createElement('a');
-          link.href=url.href; link.target='_blank'; link.rel='noopener noreferrer';
-          link.setAttribute('aria-label',label); link.title=label; link.dataset.network=key;
-          if (area.dataset.socialVariant === 'header') {
-            link.append(makeSocialIcon(key));
-          } else {
-            link.textContent=area.id==='bunkerSocial' ? label : icon;
-            if (area.id!=='bunkerSocial') link.style.cssText='display:inline-grid;place-items:center;width:38px;height:38px;border:1px solid currentColor;border-radius:50%;margin:3px;text-decoration:none';
-          }
-          area.append(link);
-        }
-      } catch { /* Invalid URLs stay hidden. */ }
-    }
+    if(links&&!editorStateReceived)renderLinks(links);
   }).catch(() => {});
 })();
