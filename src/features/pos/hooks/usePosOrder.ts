@@ -444,12 +444,18 @@ export function usePosOrder(input: UsePosOrderInput) {
   }, [base, buildSettlementReceipt, clearSettlementPreview, input.activeShift?.id, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, offlineCompleting, show, t]);
 
   const printReceipt = useCallback(async () => {
+    if (!perms.canPrint) {
+      show(isAr ? 'لا توجد صلاحية طباعة الإيصال.' : 'Receipt printing permission is required.', 'error');
+      return;
+    }
     if (!input.effSettings) return;
 
     if (!base.activeOrderId) {
       if (settlementReceipt) {
         const html = await buildReceiptHtml(settlementReceipt, input.effSettings, lang, isAr);
-        openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM);
+        if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
+          show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
+        }
         return;
       }
       await base.printReceipt();
@@ -492,7 +498,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       return;
     }
     show(isAr ? 'تم إرسال الحساب إلى محطة طباعة الكاشير.' : 'Open check queued to the cashier print station.', 'success');
-  }, [base, buildSettlementReceipt, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, settlementReceipt]);
+  }, [base, buildSettlementReceipt, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, perms.canPrint, settlementReceipt, show]);
 
   const settlementTotals = base.checkoutOpen && base.activeOrderId && settlementPreview
     ? {
