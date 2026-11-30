@@ -16,7 +16,7 @@ import { fetchOrderForWorkspace } from '../services/posOrders';
 import { qrError } from '@/features/qr/service';
 import { sendOrderToKitchen } from '../services/kitchen';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
-import { useCloudPrintForBranch } from '../services/printMode';
+import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { processSaleForOrder, nextInvoiceNumber, fetchBranchWarehouseId, createSaleOperationKey, type ProcessSalePayload } from '../services/payment';
 import type { KitchenSendItem, KitchenStationDispatchSummary, PosItemTransferResult } from '../types';
 
@@ -967,7 +967,7 @@ export function usePosOrder(input: UsePosOrderInput) {
           operatorName: user?.full_name || user?.username || user?.email || null,
           isOpenOrder: true,
         };
-        if (!useCloudPrintForBranch(branchId)) {
+        if (!isCloudPrintConfiguredForBranch(branchId)) {
           const html = await buildReceiptHtml(openOrderReceipt, effSettings, lang, isAr, { authorize: false });
           if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
             show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وأعد المحاولة.' : 'Print popup blocked. Allow popups and try again.', 'warning');
