@@ -16,6 +16,7 @@ import { fetchOrderForWorkspace } from '../services/posOrders';
 import { qrError } from '@/features/qr/service';
 import { sendOrderToKitchen } from '../services/kitchen';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
+import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { processSaleForOrder, nextInvoiceNumber, fetchBranchWarehouseId, createSaleOperationKey, type ProcessSalePayload } from '../services/payment';
 import type { KitchenSendItem, KitchenStationDispatchSummary, PosItemTransferResult } from '../types';
 
@@ -730,7 +731,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         } else {
           show(`${t('sendToKitchen')} (${sentCount})`, 'success');
         }
-        if (effSettings) {
+        if (effSettings && !res.dispatch) {
           const html = buildKitchenTicketHtml({
             orderNumber: targetOrderNumber || activeOrderNumber,
             tableName: activeTable?.name || null,
@@ -903,6 +904,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         try {
           const queued = await enqueueAutomaticReceiptPrint({
             saleId,
+            branchId: branchId,
             receipt: receiptPayload,
             settings: effSettings,
             lang,
@@ -965,6 +967,13 @@ export function usePosOrder(input: UsePosOrderInput) {
           operatorName: user?.full_name || user?.username || user?.email || null,
           isOpenOrder: true,
         };
+        if (!isCloudPrintConfiguredForBranch(branchId)) {
+          const html = await buildReceiptHtml(openOrderReceipt, effSettings, lang, isAr, { authorize: false });
+          if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
+            show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وأعد المحاولة.' : 'Print popup blocked. Allow popups and try again.', 'warning');
+          }
+          return;
+        }
         const text = buildReceiptThermalText(openOrderReceipt, effSettings, lang, isAr);
         const template = buildReceiptFixedTemplate(openOrderReceipt, effSettings, lang, isAr);
         const queued = await enqueueCloudOpenOrderPrint({
@@ -991,11 +1000,13 @@ export function usePosOrder(input: UsePosOrderInput) {
       }
       if (!lastReceipt) return;
       const html = await buildReceiptHtml(lastReceipt, effSettings, lang, isAr);
-      openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM);
+      if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
+        show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
+      }
     } catch (error) {
       showReceiptPrintError(error);
     }
-  }, [cart, lastReceipt, effSettings, activeOrderNumber, branchName, subtotal, discountValue, taxAmount, total, customers, customerId, activeTable, orderType, guestCount, user, t, lang, isAr, showReceiptPrintError, persistCart, show, orderLoading]);
+  }, [cart, lastReceipt, effSettings, activeOrderNumber, branchId, branchName, subtotal, discountValue, taxAmount, total, customers, customerId, activeTable, orderType, guestCount, user, t, lang, isAr, showReceiptPrintError, persistCart, show, orderLoading]);
 
   const closeReceipt = useCallback(() => setReceiptSaleId(null), []);
 

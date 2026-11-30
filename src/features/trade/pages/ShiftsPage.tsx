@@ -22,10 +22,12 @@ import { BranchBadge } from '@/components/BranchBadge';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
 import type { Shift, RpcResult } from '@/lib/types';
-import { buildThermalZReportText, buildA4ZReportHtml } from '../services/shiftClosingReport';
+import { buildThermalZReportHtml, buildThermalZReportText, buildA4ZReportHtml } from '../services/shiftClosingReport';
 import { fetchShiftClosingReportServer } from '../services/shiftClosingFinancials';
 import { buildA4DayClosingReportHtml, fetchDayClosingReportServer } from '../services/dayClosingReport';
 import { enqueueCloudReportPrint } from '../../pos/services/cloudPrint';
+import { isCloudPrintConfiguredForBranch } from '../../pos/services/printMode';
+import { openBrowserPrintDocument } from '../../pos/services/browserPrint';
 import { enqueueAutomaticShiftZReport } from '../services/automaticShiftPrint';
 
 interface ShiftUserRow { id: string; full_name: string | null; email: string | null; }
@@ -294,6 +296,12 @@ export function ShiftsPage() {
     try {
       const summary = await fetchShiftClosingReportServer(shift.id);
       if (format === 'thermal') {
+        if (!isCloudPrintConfiguredForBranch(shift.branch_id)) {
+          if (!openBrowserPrintDocument(buildThermalZReportHtml(summary, currency, lang), 80)) {
+            show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
+          }
+          return;
+        }
         const text = buildThermalZReportText(summary, currency, lang);
         const queued = await enqueueCloudReportPrint({
           branchId: shift.branch_id,

@@ -1,9 +1,12 @@
 import type { KitchenSendItem, KitchenStationDispatchSummary } from '../types';
 import { enqueueCloudKitchenPrintJobs } from './cloudPrint';
+import { isCloudPrintConfiguredForBranch } from './printMode';
+import { openBrowserPrintDocument } from './browserPrint';
 import {
   groupKitchenItemsByStation,
   printKitchenStationsLocally,
-  suppressNextKitchenBrowserPopup,
+  buildKitchenFixedTemplate,
+  buildFixedThermalTemplateHtml,
   type LocalKitchenPrintContext,
 } from './localPrintAgent';
 
@@ -25,7 +28,8 @@ export async function dispatchKitchenStations(params: {
   const cloudQueuedStations = new Set<string>();
   const branchId = String(params.branchId || '').trim();
 
-  if (branchId && allStations.length > 0) {
+  const cloudMode = isCloudPrintConfiguredForBranch(branchId);
+  if (cloudMode && branchId && allStations.length > 0) {
     try {
       const cloud = await enqueueCloudKitchenPrintJobs({
         branchId,
@@ -53,6 +57,10 @@ export async function dispatchKitchenStations(params: {
       };
     }
 
+    if (!cloudMode && branchId) {
+      const opened = openBrowserPrintDocument(buildFixedThermalTemplateHtml(buildKitchenFixedTemplate(station, items, params.context)), 80);
+      return { station_code: station, item_count: items.length, state: opened ? 'browser_requested' as const : 'failed' as const, detail: opened ? undefined : 'BROWSER_PRINT_BLOCKED' };
+    }
     const localPrinted = await printKitchenStationsLocally(items, params.context);
     return {
       station_code: station,
@@ -65,7 +73,7 @@ export async function dispatchKitchenStations(params: {
   const successfulStations = results.filter((entry) => entry.state !== 'failed').length;
   const failedStations = results.filter((entry) => entry.state === 'failed').map((entry) => entry.station_code);
 
-  if (successfulStations > 0) suppressNextKitchenBrowserPopup();
+  // The caller uses the per-station dispatch result; never monkey-patch window.open.
 
   let status: KitchenStationDispatchSummary['status'] = 'complete';
   if (failedStations.length > 0 || missingStationItems > 0) {

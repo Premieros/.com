@@ -12,6 +12,7 @@ import type { OrderSettlementPreview } from '../services/settlementPreview';
 import { useScopedSettlementPreview } from './useScopedSettlementPreview';
 import { APPROVED_FIXED_THERMAL_WIDTH_MM, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, openPrintWindow, type ReceiptData } from '../utils/printing';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
+import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { ORDER_TYPE_KEY } from '../utils/orderTypes';
 import { resolveOrderBindingForSave } from '../utils/orderBinding';
 import { usePosPermissions } from './usePosPermissions';
@@ -412,6 +413,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         try {
           const queued = await enqueueAutomaticReceiptPrint({
             saleId: extended.sale_id || '',
+            branchId: input.branchId,
             receipt,
             settings: input.effSettings,
             lang,
@@ -442,12 +444,18 @@ export function usePosOrder(input: UsePosOrderInput) {
   }, [base, buildSettlementReceipt, clearSettlementPreview, input.activeShift?.id, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, offlineCompleting, show, t]);
 
   const printReceipt = useCallback(async () => {
+    if (!perms.canPrint) {
+      show(isAr ? 'لا توجد صلاحية طباعة الإيصال.' : 'Receipt printing permission is required.', 'error');
+      return;
+    }
     if (!input.effSettings) return;
 
     if (!base.activeOrderId) {
       if (settlementReceipt) {
         const html = await buildReceiptHtml(settlementReceipt, input.effSettings, lang, isAr);
-        openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM);
+        if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
+          show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
+        }
         return;
       }
       await base.printReceipt();
@@ -461,6 +469,13 @@ export function usePosOrder(input: UsePosOrderInput) {
 
     const receipt = buildSettlementReceipt(preview, base.activeOrderNumber || `ORDER-${Date.now()}`, 0);
     receipt.isOpenOrder = true;
+    if (!isCloudPrintConfiguredForBranch(input.branchId)) {
+      const html = await buildReceiptHtml(receipt, input.effSettings, lang, isAr, { authorize: false });
+      if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
+        show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وأعد المحاولة.' : 'Print popup blocked. Allow popups and try again.', 'warning');
+      }
+      return;
+    }
     const text = buildReceiptThermalText(receipt, input.effSettings, lang, isAr);
     const template = buildReceiptFixedTemplate(receipt, input.effSettings, lang, isAr);
     const queued = await enqueueCloudOpenOrderPrint({
@@ -483,7 +498,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       return;
     }
     show(isAr ? 'تم إرسال الحساب إلى محطة طباعة الكاشير.' : 'Open check queued to the cashier print station.', 'success');
-  }, [base, buildSettlementReceipt, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, settlementReceipt]);
+  }, [base, buildSettlementReceipt, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, perms.canPrint, settlementReceipt, show]);
 
   const settlementTotals = base.checkoutOpen && base.activeOrderId && settlementPreview
     ? {
