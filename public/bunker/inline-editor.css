@@ -17,3 +17,20 @@
 .inline-image-dialog input{display:block;width:100%;padding:12px;margin-top:6px;border:1px solid #bb9b60;border-radius:10px;background:#fff8ea;color:#261b11;box-sizing:border-box}
 .inline-image-dialog form>div{display:flex;gap:10px}
 @media(max-width:600px){.website-editing .inline-editor-instructions{display:none}.website-editing .inline-image-change{padding:8px;font-size:12px}}
+
+/* Social controls are buttons only after the authorized editing handshake. */
+.website-editing .bunker-header-social .bunker-social-edit,
+.website-editing .bunker-social-row .bunker-social-edit{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px dashed currentColor;border-radius:999px;
+ background:transparent;color:var(--text);cursor:pointer;font:700 12px system-ui;touch-action:manipulation;
+}
+.website-editing .bunker-header-social .bunker-social-edit{width:36px;height:36px;padding:0;position:relative}
+.website-editing .bunker-social-row .bunker-social-edit{padding:10px 15px}
+.website-editing .bunker-social-edit[data-empty="true"]{opacity:.72}
+.website-editing .bunker-header-social .bunker-social-edit[data-empty="true"]::after{
+ content:'+';position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;display:grid;place-items:center;
+ background:var(--accent);color:var(--accent-ink);font:bold 11px system-ui;
+}
+.website-editing .bunker-social-row .bunker-social-edit[data-empty="true"]::after{content:'+'}
+.website-editing .bunker-social-edit:hover,.website-editing .bunker-social-edit:focus-visible{opacity:1;background:var(--accent);color:var(--accent-ink);outline:2px solid currentColor;outline-offset:2px}
+@media(max-width:640px){.website-editing .bunker-header-social .bunker-social-edit{width:34px;height:34px}}
