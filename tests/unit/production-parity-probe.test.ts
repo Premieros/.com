@@ -1,7 +1,9 @@
+// @vitest-environment node
 import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 import {describe,expect,it} from 'vitest';
 
-const source=readFileSync(new URL('../../scripts/db/check-production-parity.js',import.meta.url),'utf8');
+const source=readFileSync(resolve(process.cwd(),'scripts/db/check-production-parity.js'),'utf8');
 describe('production parity table probes',()=>{
  it('does not assume a universal primary-key name or request any row data',()=>{
   expect(source).toContain('/rest/v1/${name}?select=*&limit=0');
