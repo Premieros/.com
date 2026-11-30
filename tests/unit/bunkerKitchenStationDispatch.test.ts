@@ -5,11 +5,17 @@ const mocks = vi.hoisted(() => ({
   enqueue: vi.fn(),
   local: vi.fn(),
   suppress: vi.fn(),
+  cloudMode: vi.fn(),
+  browser: vi.fn(),
 }));
 vi.mock('@/features/pos/services/cloudPrint', () => ({
   enqueueCloudKitchenPrintJobs: mocks.enqueue,
 }));
+vi.mock('@/features/pos/services/printMode', () => ({ useCloudPrintForBranch: mocks.cloudMode }));
+vi.mock('@/features/pos/services/browserPrint', () => ({ openBrowserPrintDocument: mocks.browser }));
 vi.mock('@/features/pos/services/localPrintAgent', () => ({
+  buildKitchenFixedTemplate: (station: string) => ({ station }),
+  buildFixedThermalTemplateHtml: (template: { station: string }) => template.station,
   groupKitchenItemsByStation: (items: KitchenSendItem[]) => items.reduce<Record<string, KitchenSendItem[]>>((groups, item) => {
     if (item.station_code) (groups[item.station_code] ??= []).push(item);
     return groups;
@@ -29,7 +35,7 @@ const context = { isAr: false, orderNumber: 'BUNKER-ACCEPTANCE' };
 const args = { orderId: 'order-demo', branchId: 'bunker', context };
 
 describe('BUNKER kitchen/barista dispatch safety', () => {
-  beforeEach(() => { vi.clearAllMocks(); mocks.local.mockResolvedValue(true); });
+  beforeEach(() => { vi.clearAllMocks(); mocks.local.mockResolvedValue(true); mocks.cloudMode.mockReturnValue(true); mocks.browser.mockReturnValue(true); });
   it('queues mixed food and coffee to distinct stations without local duplicates', async () => {
     mocks.enqueue.mockResolvedValue({ queuedStations: ['kitchen','barista'] });
     const result = await dispatchKitchenStations({ ...args,
@@ -91,6 +97,22 @@ describe('BUNKER kitchen/barista dispatch safety', () => {
       items: [item('kitchen','burger'), item(null,'unassigned')] });
     expect(result.status).toBe('partial');
     expect(result.missing_station_items).toBe(1);
+  });
+  it('opens station browser print requests without creating cloud jobs when disabled', async () => {
+    mocks.cloudMode.mockReturnValue(false);
+    const result = await dispatchKitchenStations({ ...args, items: [item('kit','burger'), item('بار','coffee')] });
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(mocks.local).not.toHaveBeenCalled();
+    expect(mocks.browser).toHaveBeenCalledTimes(2);
+    expect(result.stations.every(s => s.state === 'browser_requested')).toBe(true);
+  });
+  it('reports a blocked browser popup without queueing or retrying the order', async () => {
+    mocks.cloudMode.mockReturnValue(false);
+    mocks.browser.mockReturnValue(false);
+    const result = await dispatchKitchenStations({ ...args, items: [item('kit','burger')] });
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(result.status).toBe('failed');
+    expect(result.stations[0].detail).toBe('BROWSER_PRINT_BLOCKED');
   });
   it('does not dispatch an empty send', async () => {
     const result = await dispatchKitchenStations({ ...args, items: [] });
