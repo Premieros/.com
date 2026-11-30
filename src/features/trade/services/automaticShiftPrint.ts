@@ -1,6 +1,6 @@
 import type { Language } from '@/lib/types';
 import { enqueueCloudReportPrint } from '@/features/pos/services/cloudPrint';
-import { useCloudPrintForBranch } from '@/features/pos/services/printMode';
+import { isCloudPrintConfiguredForBranch } from '@/features/pos/services/printMode';
 import { openBrowserPrintDocument } from '@/features/pos/services/browserPrint';
 import { buildThermalZReportHtml, buildThermalZReportText } from './shiftClosingReport';
 import { fetchShiftClosingReportServer } from './shiftClosingFinancials';
@@ -13,7 +13,7 @@ export async function enqueueAutomaticShiftZReport(params: {
 }): Promise<{ accepted: boolean; jobId?: string; stationCode?: string; error?: string }> {
   try {
     const summary = await fetchShiftClosingReportServer(params.shiftId);
-    if (!useCloudPrintForBranch(params.branchId)) {
+    if (!isCloudPrintConfiguredForBranch(params.branchId)) {
       return openBrowserPrintDocument(buildThermalZReportHtml(summary, params.currency, params.lang), 80)
         ? { accepted: true }
         : { accepted: false, error: 'BROWSER_PRINT_BLOCKED' };
