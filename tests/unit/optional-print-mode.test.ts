@@ -1,0 +1,29 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+const mocks = vi.hoisted(() => ({ enabled: vi.fn(), branch: vi.fn(), silent: vi.fn() }));
+vi.mock('@/features/pos/services/cloudPrint', () => ({
+  isCloudPrintAgentEnabled: mocks.enabled,
+  getCloudPrintAgentBranchId: mocks.branch,
+}));
+vi.mock('@/features/pos/services/localPrintAgent', () => ({ isSilentPrintEnabled: mocks.silent }));
+import { isCloudPrintConfiguredForBranch } from '@/features/pos/services/printMode';
+
+describe('optional cloud print mode', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.enabled.mockReturnValue(false);
+    mocks.branch.mockReturnValue('');
+    mocks.silent.mockReturnValue(true);
+  });
+  it('uses browser mode on a new unconfigured device', () => {
+    expect(isCloudPrintConfiguredForBranch('branch-a')).toBe(false);
+  });
+  it('queues only when explicitly enabled for the exact branch', () => {
+    mocks.enabled.mockReturnValue(true);
+    mocks.branch.mockReturnValue('branch-a');
+    expect(isCloudPrintConfiguredForBranch('branch-a')).toBe(true);
+    expect(isCloudPrintConfiguredForBranch('branch-b')).toBe(false);
+    expect(isCloudPrintConfiguredForBranch(null)).toBe(false);
+    mocks.silent.mockReturnValue(false);
+    expect(isCloudPrintConfiguredForBranch('branch-a')).toBe(false);
+  });
+});
