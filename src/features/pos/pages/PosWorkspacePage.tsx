@@ -1056,6 +1056,7 @@ export function PosWorkspacePage() {
         <div data-testid="pos-catalog-shell" className="flex min-h-0 min-w-0 flex-1 flex-col bg-ui-page">
           {posSurface.showRestaurantOrderControls ? (
           <PosOrderHeaderBar
+            branchName={branches.find((branch) => branch.id === effectiveBranch)?.name}
             orderNumber={pos.activeOrderNumber}
             orderId={pos.activeOrderId}
             activeTable={pos.activeTable}

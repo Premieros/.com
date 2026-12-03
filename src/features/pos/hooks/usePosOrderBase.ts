@@ -91,7 +91,14 @@ export function usePosOrder(input: UsePosOrderInput) {
   const orderLoading = !!orderId && settledOrderId !== orderId;
   const [kitchenSending, setKitchenSending] = useState(false);
   const [kitchenSentItems, setKitchenSentItems] = useState<KitchenSendItem[]>([]);
-  const [kitchenDispatch, setKitchenDispatch] = useState<KitchenStationDispatchSummary | null>(null);
+  const [lastKitchenDispatch, setKitchenDispatch] = useState<{
+    branchId: string;
+    orderId: string;
+    summary: KitchenStationDispatchSummary;
+  } | null>(null);
+  const kitchenDispatch = lastKitchenDispatch && lastKitchenDispatch.branchId === branchId && lastKitchenDispatch.orderId === activeOrderId
+    ? lastKitchenDispatch.summary
+    : null;
   const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
   const [receiptSaleId, setReceiptSaleId] = useState<string | null>(null);
 
@@ -715,8 +722,10 @@ export function usePosOrder(input: UsePosOrderInput) {
         return false;
       }
       setKitchenSentItems(res.sent || []);
-      setKitchenDispatch(res.dispatch || null);
       const sentCount = res.items_sent_count || 0;
+      if (sentCount > 0) {
+        setKitchenDispatch(res.dispatch ? { branchId, orderId: targetOrderId, summary: res.dispatch } : null);
+      }
       if (sentCount > 0) {
         onInventoryChanged?.();
         const dispatchStatus = res.dispatch?.status;
