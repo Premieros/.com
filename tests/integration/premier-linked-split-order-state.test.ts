@@ -36,18 +36,21 @@ const isLocal=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hos
 
    const q=(sql:string,params:unknown[]=[])=>db.query(sql,params);
    const rpc=async(sql:string,params:unknown[]=[]) => (await q(sql,params)).rows[0].result;
-   const storedOrder=(await q("insert into public.orders(order_number,branch_id,order_type,status,cashier_id,subtotal,total) values($1,$2,'takeaway','open',$3,20,20) returning id",['ORDER-'+tag,branch,user])).rows[0].id;
+   const table=(await q("insert into public.dining_tables(branch_id,name,status) values($1,'CI split table','occupied') returning id",[branch])).rows[0].id;
+   const storedOrder=(await q("insert into public.orders(order_number,branch_id,order_type,status,cashier_id,subtotal,total,table_id) values($1,$2,'dine_in','open',$3,20,20,$4) returning id",['ORDER-'+tag,branch,user,table])).rows[0].id;
+   const tableState=async()=>(await q("select status from public.dining_tables where id=$1",[table])).rows[0].status;
    const addItem=(notes:string)=>q("insert into public.order_items(order_id,product_id,quantity,unit_price,total,notes) values($1,$2,1,20,20,$3)",[storedOrder,product,notes]);
    await addItem('First saved line');
    expect(await rpc('select public.send_to_kitchen($1,$2) result',[storedOrder,warehouse])).toMatchObject({success:true});
    await addItem('Still unsent');
    const header=async()=>(await q("select status,payment_status,payment_at from public.orders where id=$1",[storedOrder])).rows[0];
    const preview=()=>rpc('select public.get_order_settlement_preview($1) result',[storedOrder]);
-   const sql=`select public.process_sale_split_idempotent($1,$2,$3,$4,null,$5,20,0,'amount',0,0,20,$6::jsonb,'completed',$7::jsonb,$8,'takeaway',null,$9,1) result`;
+   const splitSql=(amount:number)=>`select public.process_sale_split_idempotent($1,$2,$3,$4,null,$5,${amount},0,'amount',0,0,${amount},$6::jsonb,'completed',$7::jsonb,$8,'dine_in',$10,$9,1) result`;
+   const sql=splitSql(20);
    const payment=JSON.stringify([{payment_method:'cash',amount:8},{payment_method:'card',amount:12}]);
    const firstPreview=await preview();
    expect(firstPreview).toMatchObject({success:true,total:20});
-   const params=['sale:'+randomUUID(),'BILL-ONE-'+tag,branch,warehouse,user,payment,JSON.stringify(firstPreview.items),shift,storedOrder];
+   const params=['sale:'+randomUUID(),'BILL-ONE-'+tag,branch,warehouse,user,payment,JSON.stringify(firstPreview.items),shift,storedOrder,table];
    const deniedForeign=randomUUID(),foreignShift=randomUUID();
    await q("insert into public.branches(id,name,organization_id) values($1,'Foreign test branch',$2)",[deniedForeign,org]);
    await q("insert into public.shifts(id,branch_id,cashier_id,status,opening_amount) values($1,$2,$3,'open',0)",[foreignShift,deniedForeign,user]);
@@ -83,14 +86,14 @@ const isLocal=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hos
     await q('ROLLBACK TO SAVEPOINT late_header_failure');
    }
 
-   const bad=await rpc(sql,[...params.slice(0,7),foreignShift,storedOrder]);
+   const bad=await rpc(sql,[...params.slice(0,7),foreignShift,storedOrder,table]);
    expect(bad).toMatchObject({success:false,error:'NO_OPEN_SHIFT'});
    expect(await header()).toEqual(before);
    expect((await q("select count(*)::int n from public.sales where branch_id=$1 and invoice_number=$2",[branch,params[1]])).rows[0].n).toBe(0);
    const failed=await rpc(sql,[...params.slice(0,5),JSON.stringify([{payment_method:'cash',amount:8},{payment_method:'card',amount:9}]),...params.slice(6)]);
    expect(failed).toMatchObject({success:false,error:'SPLIT_PAYMENT_TOTAL_MISMATCH'});
    expect(await header()).toEqual(before);
-   const normalSql=`select public.process_sale_idempotent($1,$2,$3,$4,null,$5,20,0,'amount',0,0,20,20,'cash','completed',$6::jsonb,$7,'takeaway',null,$8,1) result`;
+   const normalSql=`select public.process_sale_idempotent($1,$2,$3,$4,null,$5,20,0,'amount',0,0,20,20,'cash','completed',$6::jsonb,$7,'dine_in',$9,$8,1) result`;
    const normalParams=[...params.slice(0,5), ...params.slice(6)];
    const firstSql=firstMethod==='split'?sql:normalSql;
    const firstParams=firstMethod==='split'?params:normalParams;
@@ -98,27 +101,52 @@ const isLocal=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hos
    expect(first,JSON.stringify(first)).toMatchObject({success:true});
    expect(await header()).toMatchObject({payment_status:'partial',payment_at:expect.any(Date)});
    expect(await rpc(firstSql,firstParams)).toMatchObject({success:true,idempotent_replay:true,sale_id:first.sale_id});
-   if(firstMethod==='split') {
-    // Existing split core lifecycle remains out of scope: although it closes
-    // the order, the header may not claim payment for unserved lines.
-    expect((await q("select count(*)::int n from public.order_items i where i.order_id=$1 and not exists(select 1 from public.order_kitchen_sends s where s.order_item_id=i.id)",[storedOrder])).rows[0].n).toBe(1);
-    return;
-   }
    expect(await header()).toMatchObject({status:'open'});
+   expect((await q("select source_order_id from public.sales where id=$1",[first.sale_id])).rows[0].source_order_id).toBe(storedOrder);
+   expect(await tableState()).toBe('occupied');
+   const appended=['First saved line','Still unsent','Added after first bill'].map(notes=>({
+    product_id:product,unit_name:'piece',quantity:1,unit_price:20,discount_amount:0,bonus_quantity:0,total:20,notes,
+   }));
+   expect(await rpc("select public.update_order(p_order_id=>$1,p_order_type=>'dine_in',p_table_id=>$2,p_items=>$3::jsonb,p_subtotal=>60,p_total=>60,p_status=>'open') result",[storedOrder,table,JSON.stringify(appended)])).toMatchObject({success:true});
+   expect((await q("select count(*)::int n from public.order_items where order_id=$1",[storedOrder])).rows[0].n).toBe(3);
    expect(await rpc('select public.send_to_kitchen($1,$2) result',[storedOrder,warehouse])).toMatchObject({success:true});
    const nextPreview=await preview();
-   expect(nextPreview).toMatchObject({success:true,total:20});
-   const finalParams=['sale:'+randomUUID(),'BILL-TWO-'+tag,branch,warehouse,user,payment,JSON.stringify(nextPreview.items),shift,storedOrder];
-   const final=await rpc(sql,finalParams);
+   expect(nextPreview).toMatchObject({success:true,total:40});
+   const finalPayment=JSON.stringify([{payment_method:'cash',amount:16},{payment_method:'card',amount:24}]);
+   const finalSql=splitSql(40);
+   const finalParams=['sale:'+randomUUID(),'BILL-TWO-'+tag,branch,warehouse,user,finalPayment,JSON.stringify(nextPreview.items),shift,storedOrder,table];
+   if(firstMethod==='cash') {
+    // Another bill at the same table must stay occupied when this order closes.
+    const peer=(await q("insert into public.orders(order_number,branch_id,order_type,status,cashier_id,subtotal,total,table_id) values($1,$2,'dine_in','open',$3,20,20,$4) returning id",['PEER-'+tag,branch,user,table])).rows[0].id;
+    await q("insert into public.order_items(order_id,product_id,quantity,unit_price,total) values($1,$2,1,20,20)",[peer,product]);
+   } else {
+    // Force an error at the paid-header write, after the candidate already
+    // tried to complete/vacate. Both updates and the final bill must roll back.
+    await q('SAVEPOINT final_header_failure');
+    await q(`create function pg_temp.ci_fail_paid_split_header() returns trigger language plpgsql
+      as $body$ begin raise exception 'CI_FINAL_SPLIT_HEADER_FAILURE'; end $body$`);
+    await q(`create trigger ci_fail_paid_split_header before update of payment_status on public.orders
+      for each row when (old.id='${storedOrder}'::uuid and new.payment_status='paid')
+      execute function pg_temp.ci_fail_paid_split_header()`);
+    expect(await rpc(finalSql,finalParams)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'CI_FINAL_SPLIT_HEADER_FAILURE'});
+    expect(await header()).toMatchObject({status:'open',payment_status:'partial'});
+    expect(await tableState()).toBe('occupied');
+    expect((await q("select count(*)::int n from public.sales where invoice_number=$1",[finalParams[1]])).rows[0].n).toBe(0);
+    expect((await q("select count(distinct settled_sale_id)::int n from public.order_kitchen_inventory_events where order_id=$1",[storedOrder])).rows[0].n).toBe(1);
+    await q('ROLLBACK TO SAVEPOINT final_header_failure');
+   }
+   const final=await rpc(finalSql,finalParams);
    expect(final,JSON.stringify(final)).toMatchObject({success:true});
    const completed=await header();
    expect(completed).toMatchObject({status:'completed',payment_status:'paid',payment_at:expect.any(Date)});
+   expect((await q("select source_order_id from public.sales where id=$1",[final.sale_id])).rows[0].source_order_id).toBe(storedOrder);
    // Replaying the first served bill after finishing another bill must not downgrade the header.
    expect(await rpc(firstSql,firstParams)).toMatchObject({success:true,idempotent_replay:true,sale_id:first.sale_id});
-   expect(await rpc(sql,finalParams)).toMatchObject({success:true,idempotent_replay:true,sale_id:final.sale_id});
+   expect(await rpc(finalSql,finalParams)).toMatchObject({success:true,idempotent_replay:true,sale_id:final.sale_id});
    expect(await header()).toEqual(completed);
+   expect(await tableState()).toBe(firstMethod==='split'?'vacant':'occupied');
    expect((await q("select count(distinct settled_sale_id)::int n from public.order_kitchen_inventory_events where order_id=$1 and branch_id=$2",[storedOrder,branch])).rows[0].n).toBe(2);
-   expect((await q("select count(*)::int n, sum(amount)::float8 total from public.sale_payments where sale_id=any($1::uuid[])",[[first.sale_id,final.sale_id]])).rows[0]).toEqual({n:2,total:20});
+   expect((await q("select count(*)::int n, sum(amount)::float8 total from public.sale_payments where sale_id=any($1::uuid[])",[[first.sale_id,final.sale_id]])).rows[0]).toEqual(firstMethod==='split'?{n:4,total:60}:{n:2,total:40});
   } finally {await db.query('ROLLBACK');}
  });
 });
