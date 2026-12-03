@@ -3,7 +3,12 @@ import { expect, test, type Page } from '@playwright/test';
 const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
 const uid = '00000000-0000-0000-0000-000000000081';
 const branch = '00000000-0000-0000-0000-000000000082';
-async function login(page: Page, financial = true) {
+const savedCloses = [
+  { business_date: '2026-11-01', closed_at: '2026-11-01T20:00:00Z', snapshot_available: true, net_sales: 128.25 },
+  { business_date: '2026-11-02', closed_at: '2026-11-02T20:00:00Z', snapshot_available: false, net_sales: null },
+];
+
+async function login(page: Page, financial = true, evidence: () => unknown = () => savedCloses) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const email = 'period-close-fixture@example.test';
   const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
@@ -35,10 +40,7 @@ async function login(page: Page, financial = true) {
     if (url.pathname.endsWith('/organizations')) return json({ business_type: 'restaurant', business_profile: null });
     if (url.pathname.endsWith('/get_period_close_recorded_evidence')) {
       calls.push(route.request().postDataJSON() as Record<string, unknown>);
-      return json([
-        { business_date: '2026-11-01', closed_at: '2026-11-01T20:00:00Z', snapshot_available: true, net_sales: 128.25 },
-        { business_date: '2026-11-02', closed_at: '2026-11-02T20:00:00Z', snapshot_available: false, net_sales: null },
-      ]);
+      return json(evidence());
     }
     return json([]);
   });
@@ -70,4 +72,32 @@ test('a limited-history user cannot load a full-month evidence report from a dir
   await expect(page.getByRole('alert')).toContainText('outside permitted history');
   await expect(page.getByRole('button', { name: 'Load close evidence' })).toHaveCount(0);
   expect(calls).toEqual([]);
+});
+
+test('invalid financial evidence stays hidden and can be retried', async ({ page }) => {
+  let response: unknown = [
+    { ...savedCloses[0], net_sales: '128.25' },
+    savedCloses[1],
+  ];
+  await login(page, true, () => response);
+  await page.goto('/#/reports/period-documents?month=2026-11&type=recorded_closes');
+  const load = page.getByRole('button', { name: 'Load close evidence' });
+  await load.click();
+  await expect(page.getByRole('alert')).toContainText('Could not load close evidence');
+  await expect(page.getByRole('row', { name: /2026-11-01/ })).toHaveCount(0);
+
+  response = [{ ...savedCloses[0], closed_at: 'invalid' }];
+  await load.click();
+  await expect(page.getByRole('alert')).toContainText('Could not load close evidence');
+  await expect(page.getByRole('row', { name: /2026-11-01/ })).toHaveCount(0);
+
+  response = [savedCloses[0], savedCloses[0]];
+  await load.click();
+  await expect(page.getByRole('alert')).toContainText('Could not load close evidence');
+  await expect(page.getByRole('row', { name: /2026-11-01/ })).toHaveCount(0);
+
+  response = savedCloses;
+  await load.click();
+  await expect(page.getByRole('row', { name: /2026-11-01/ })).toContainText('128.25');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
