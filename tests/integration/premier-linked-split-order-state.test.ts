@@ -41,7 +41,13 @@ const isLocal=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hos
    const tableState=async()=>(await q("select status from public.dining_tables where id=$1",[table])).rows[0].status;
    const addItem=(notes:string)=>q("insert into public.order_items(order_id,product_id,quantity,unit_price,total,notes) values($1,$2,1,20,20,$3)",[storedOrder,product,notes]);
    await addItem('First saved line');
-   expect(await rpc('select public.send_to_kitchen($1,$2) result',[storedOrder,warehouse])).toMatchObject({success:true});
+   const send = () => rpc('select public.send_to_kitchen($1,null::uuid) result',[storedOrder]);
+   const events = async () => (await q("select count(*)::int n from public.order_kitchen_inventory_events where order_id=$1",[storedOrder])).rows[0].n;
+   expect(await send()).toMatchObject({success:true,sent:[expect.objectContaining({quantity:1})]});
+   // Ignore the first response, as a caller would after its request timed out.
+   expect(await send()).toMatchObject({success:true,sent:[]});
+   expect(await events()).toBe(1);
+   await q("select public.set_kitchen_status($1,'served')",[storedOrder]);
    await addItem('Still unsent');
    const header=async()=>(await q("select status,payment_status,payment_at from public.orders where id=$1",[storedOrder])).rows[0];
    const preview=()=>rpc('select public.get_order_settlement_preview($1) result',[storedOrder]);
@@ -109,7 +115,11 @@ const isLocal=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hos
    }));
    expect(await rpc("select public.update_order(p_order_id=>$1,p_order_type=>'dine_in',p_table_id=>$2,p_items=>$3::jsonb,p_subtotal=>60,p_total=>60,p_status=>'open') result",[storedOrder,table,JSON.stringify(appended)])).toMatchObject({success:true});
    expect((await q("select count(*)::int n from public.order_items where order_id=$1",[storedOrder])).rows[0].n).toBe(3);
-   expect(await rpc('select public.send_to_kitchen($1,$2) result',[storedOrder,warehouse])).toMatchObject({success:true});
+   const additions = await send();
+   expect(additions).toMatchObject({success:true});
+   expect(additions.sent.map((item: { notes: string }) => item.notes).sort()).toEqual(['Added after first bill','Still unsent']);
+   expect(await send()).toMatchObject({success:true,sent:[]});
+   expect(await events()).toBe(3);
    const nextPreview=await preview();
    expect(nextPreview).toMatchObject({success:true,total:40});
    const finalPayment=JSON.stringify([{payment_method:'cash',amount:16},{payment_method:'card',amount:24}]);
