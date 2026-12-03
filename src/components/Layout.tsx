@@ -275,7 +275,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell">
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-refresh-topbar-glass fixed top-2.5 inset-x-2.5 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-3 shadow-ui transition-all duration-200 sm:px-5"

@@ -4,7 +4,7 @@ import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { CustomerSupportInbox } from '@/features/support/CustomerSupportInbox';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus, Edit2, Trash2, Users, UserCheck, QrCode, Wallet, MapPin, Mail, Phone, LayoutGrid, List, Rows3, X, ArrowUpDown, ArrowUpRight } from 'lucide-react';
+import { Plus, Edit2, Trash2, Users, UserCheck, QrCode, Wallet, MapPin, Mail, Phone, LayoutGrid, List, Rows3, X, ArrowUpDown, ArrowUpRight, FileText } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -24,6 +24,8 @@ import { BranchBadge } from '@/components/BranchBadge';
 import { BusinessAttributesFields } from '@/features/shared/BusinessAttributesFields';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { formatCurrency, formatNumber } from '@/lib/format';
+import { addIsoDays, businessDateISO } from '@/lib/businessTime';
+import { businessFinancialViewAllowed } from '@/core/organizations/businessRuntime';
 import { importFromExcel } from '@/lib/excel';
 import { logAudit } from '@/lib/audit';
 import { useBranchFilter } from '@/lib/useBranchFilter';
@@ -95,8 +97,19 @@ export function CustomersPage() {
   const record = useRecordFocus();
   const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
-  const { runtime } = useOrganizationModules();
+  const { runtime, canAccessPath } = useOrganizationModules();
   const customerLabel = runtime.terminology.customer[lang === 'ar' ? 'ar' : 'en'];
+  const statementHref = (customer: CustomerViewRow): string | null => {
+    if (isQrGuest(customer) || !branchFilter || customer.branch_id !== branchFilter
+      || branchScope.selectedBranchIds.length !== 1 || branchScope.selectedBranchIds[0] !== branchFilter
+      || !can('reports.financial') || !canAccessPath(APP_ROUTES.reportView)
+      || !businessFinancialViewAllowed(runtime, 'party_statement')) return null;
+    const to = businessDateISO();
+    const params = new URLSearchParams({ section: 'financial', view: 'party_statement', customer: customer.id, from: addIsoDays(to, -6), to });
+    return `${APP_ROUTES.reportView}?${params}`;
+  };
+  const statementLabel = lang === 'ar' ? 'كشف حساب العميل' : 'Customer statement';
+
   const [search, setSearch] = useState('');
   const searchTerm = useDebouncedValue(search, 250);
   const { rows: items, loading, total, hasMore, loadMore, loadingMore, refresh: reloadCustomers, fetchAll: fetchAllCustomers } = usePaginatedRows<Customer>({
@@ -314,16 +327,24 @@ export function CustomersPage() {
       const balance = balanceFor(c);
       return <span className={balance > 0 ? 'text-ui-danger font-medium' : ''}>{formatCurrency(balance, currency, lang)}</span>;
     } },
-    { key: 'actions', header: t('actions'), filterable: false, render: (c) => (
-      <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-        {!isQrGuest(c) && can('customers.manage') && (
-          <button onClick={() => openEdit(c)} className="ui-icon-action ui-icon-action-info"><Edit2 className="w-4 h-4" /></button>
-        )}
-        {!isQrGuest(c) && can('customers.manage') && (
-          <button onClick={() => setDeleteId(c.id)} className="ui-icon-action ui-icon-action-danger"><Trash2 className="w-4 h-4" /></button>
-        )}
-      </div>
-    )},
+    { key: 'actions', header: t('actions'), filterable: false, render: (c) => {
+      const href = statementHref(c);
+      return (
+        <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+          {href && (
+            <Link to={href} aria-label={statementLabel} title={statementLabel} data-testid={`customer-statement-${c.id}`} className="ui-icon-action ui-icon-action-info">
+              <FileText className="h-4 w-4" />
+            </Link>
+          )}
+          {!isQrGuest(c) && can('customers.manage') && (
+            <button onClick={() => openEdit(c)} className="ui-icon-action ui-icon-action-info"><Edit2 className="w-4 h-4" /></button>
+          )}
+          {!isQrGuest(c) && can('customers.manage') && (
+            <button onClick={() => setDeleteId(c.id)} className="ui-icon-action ui-icon-action-danger"><Trash2 className="w-4 h-4" /></button>
+          )}
+        </div>
+      );
+    }},
   ];
 
   const registeredCount = useMemo(() => allRows.filter((row) => !isQrGuest(row)).length, [allRows]);
@@ -334,6 +355,7 @@ export function CustomersPage() {
     [outstandingRows, balanceFor],
   );
   const ar = lang === 'ar';
+  const focusedStatementHref = selectedCustomer ? statementHref(selectedCustomer) : null;
 
   return (
     <DesignSurface testId="customers-page">
@@ -789,6 +811,13 @@ export function CustomersPage() {
                   </div>
                 );
               })()}
+
+              {focusedStatementHref && (
+                <Link to={focusedStatementHref} onClick={() => setSelectedCustomer(null)} data-testid="customer-detail-statement"
+                  className="flex items-center gap-2 rounded-[14px] border border-ui-border bg-ui-page-alt px-3.5 py-2.5 text-sm font-semibold text-ui-text hover:border-ui-primary/40">
+                  <FileText className="h-4 w-4 text-ui-primary" /> {statementLabel}
+                </Link>
+              )}
 
               {can('sales.view') && customerSales.length > 0 && (
                 <div className="space-y-2">
