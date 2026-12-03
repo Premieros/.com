@@ -1,0 +1,172 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  price: vi.fn(), process: vi.fn(), show: vi.fn(), allowPrice: true,
+  filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(),
+}));
+vi.mock('@/api', () => {
+  const fixtures = {
+    suppliers: [{ id: 'vendor', name: 'Vendor', branch_id: 'branch-a' }],
+    products: [{ id: 'product', name: 'Product', branch_id: 'branch-a' }],
+    raw_materials: [
+      { id: 'rice', name: 'أرز أبيض', code: 'R-100', default_cost: 999, branch_id: 'branch-a', unit: { symbol: 'kg' } },
+      { id: 'salt', name: 'ملح', code: 'S-200', default_cost: 333, branch_id: 'branch-a', unit: { symbol: 'g' } },
+      { id: 'sugar', name: 'سكر', code: 'S-300', branch_id: 'branch-a', unit: { symbol: 'g' } },
+      { id: 'elsewhere', name: 'Rice elsewhere', code: 'R-900', branch_id: 'branch-b', unit: { symbol: 'kg' } },
+    ],
+    warehouses: [{ id: 'warehouse', name: 'Warehouse', branch_id: 'branch-a' }],
+    measurement_units: [],
+  };
+  function from(table: string) {
+    const filters: Record<string, string> = {};
+    const isPrice = table === 'raw_material_price_events';
+    const builder = {
+      select: (columns: string) => { if (isPrice) mocks.select(columns); return builder; },
+      eq: (column: string, value: string) => { filters[column] = value; if (isPrice) mocks.filters(column, value); return builder; },
+      lte: (...args: unknown[]) => { mocks.lte(...args); return builder; },
+      order: (...args: unknown[]) => { if (isPrice) mocks.order(...args); return builder; },
+      limit: (size: number) => { mocks.limit(size); return builder; },
+      maybeSingle: () => mocks.price(filters.branch_id, filters.raw_material_id),
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: fixtures[table as keyof typeof fixtures] ?? [], error: null }).then(resolve),
+    };
+    return builder;
+  }
+  return {
+    supabase: { from },
+    trade: {
+      processPurchase: mocks.process,
+      nextDocumentNumber: async () => ({ data: { success: true, number: 'PUR-MOCK' }, error: null }),
+    },
+  };
+});
+vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'ar', t: (key: string) => key }) }));
+vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'operator', branch_id: 'branch-a' } }) }));
+vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => null }));
+vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [], selectedBranchIds: ['branch-a'] }) }));
+vi.mock('@/lib/useHistoryAccess', () => ({ useHistoryAccess: () => ({ minIso: null }) }));
+vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mocks.show }) }));
+vi.mock('@/lib/audit', () => ({ logAudit: async () => {} }));
+vi.mock('@/lib/permissions', () => ({ useCan: () => (key: string) => key === 'purchases.manage' || (key === 'raw_materials.view' && mocks.allowPrice) }));
+vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }) }));
+vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: [{ id: 'branch-a', name: 'A' }, { id: 'branch-b', name: 'B' }] }) }));
+vi.mock('@/hooks/usePaginatedRows', () => ({ usePaginatedRows: () => ({
+  rows: [], loading: false, error: null, total: 0, hasMore: false, refresh: () => {}, fetchAll: async () => [],
+}) }));
+vi.mock('@/core/guard', () => ({
+  useOperationalGuard: () => ({ guardPurchase: () => true }),
+  PrerequisiteAlertBanner: () => null,
+  PREREQUISITE_STEPS: {},
+}));
+
+import { PurchasesPage } from '@/features/trade/pages/PurchasesPage';
+
+async function openInvoice() {
+  render(<MemoryRouter><PurchasesPage /></MemoryRouter>);
+  await screen.findByTestId('purchases-page');
+  fireEvent.click(screen.getByRole('button', { name: /^add$/ }));
+  const invoice = within(await screen.findByRole('dialog'));
+  const search = invoice.getByRole('searchbox', { name: 'ابحث عن خامة بالاسم أو الكود' });
+  const find = (value: string) => fireEvent.change(search, { target: { value } });
+  const add = (value: string) => { find(value); fireEvent.keyDown(search, { key: 'Enter' }); };
+  return { invoice, search, find, add };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.allowPrice = true;
+  mocks.price.mockReset().mockImplementation(async (_branch: string, raw: string) => ({
+    data: raw === 'sugar' ? null : { unit_cost: raw === 'rice' ? '12.5' : '0' }, error: null,
+  }));
+  mocks.process.mockResolvedValue({ data: { success: true, purchase_id: 'purchase' }, error: null });
+});
+
+describe('Premier purchase quick entry', () => {
+  it('searches by Arabic name/code with no reads while typing, prevents repeat/foreign choices, and uses bounded approved prices including zero', async () => {
+    const { invoice, search, find, add } = await openInvoice();
+    find('ارز');
+    expect(mocks.price).not.toHaveBeenCalled();
+    find('r-900');
+    expect(invoice.queryByRole('button', { name: /R-900/ })).not.toBeInTheDocument();
+    find('ar');
+    expect(mocks.price).not.toHaveBeenCalled();
+    add('r-100');
+    expect(search).toHaveFocus();
+    await waitFor(() => expect(invoice.getByLabelText('cost 1')).toHaveValue(12.5));
+    expect(invoice.queryByRole('button', { name: /R-100/ })).not.toBeInTheDocument();
+    add('s-200');
+    add('s-300');
+    await waitFor(() => expect(invoice.getByLabelText('cost 3')).toHaveValue(0));
+    expect(invoice.getByLabelText('cost 2')).toHaveValue(0);
+    expect(invoice.getByLabelText('branch')).toBeDisabled();
+    expect(mocks.price.mock.calls).toEqual([['branch-a', 'rice'], ['branch-a', 'salt'], ['branch-a', 'sugar']]);
+    expect(mocks.select).toHaveBeenCalledWith('unit_cost');
+    expect(mocks.limit).toHaveBeenCalledWith(1);
+    expect(mocks.order.mock.calls.slice(0, 2)).toEqual([['priced_at', { ascending: false }], ['id', { ascending: false }]]);
+    expect(mocks.lte).toHaveBeenCalledWith('priced_at', expect.any(String));
+    expect(mocks.process).not.toHaveBeenCalled();
+  });
+
+  it('moves only between selected raw quantity fields and saves the original RPC payload without UI metadata', async () => {
+    const { invoice, add } = await openInvoice();
+    add('r-100');
+    fireEvent.click(invoice.getByRole('button', { name: /^add$/ }));
+    add('s-200');
+    await waitFor(() => expect(invoice.getByLabelText('cost 3')).toHaveValue(0));
+    fireEvent.click(invoice.getByRole('button', { name: 'إدخال الكميات' }));
+    const first = invoice.getByLabelText('quantity 1');
+    const third = invoice.getByLabelText('quantity 3');
+    expect(first).toHaveFocus();
+    expect(fireEvent.keyDown(first, { key: 'ArrowDown' })).toBe(false);
+    expect(third).toHaveFocus();
+    expect(fireEvent.keyDown(third, { key: 'ArrowDown' })).toBe(false);
+    expect(third).toHaveFocus();
+    expect(fireEvent.keyDown(third, { key: 'ArrowUp' })).toBe(false);
+    expect(first).toHaveFocus();
+    expect(fireEvent.keyDown(invoice.getByLabelText('cost 1'), { key: 'ArrowDown' })).toBe(true);
+    fireEvent.change(first, { target: { value: '2' } });
+    fireEvent.change(third, { target: { value: '3' } });
+    fireEvent.change(invoice.getByLabelText('cost 1'), { target: { value: '15.25' } });
+    fireEvent.click(invoice.getByRole('button', { name: 'save' }));
+    await waitFor(() => expect(mocks.process).toHaveBeenCalledWith(expect.objectContaining({
+      p_branch_id: 'branch-a',
+      p_total: 30.5,
+      p_items: [
+        { raw_material_id: 'rice', unit_name: 'kg', quantity: 2, unit_cost: 15.25 },
+        { raw_material_id: 'salt', unit_name: 'جم', quantity: 3, unit_cost: 0 },
+      ],
+    })));
+  });
+
+  it('ignores late approved prices after removal or a manual override and keeps branch scope', async () => {
+    let resolveRice!: (value: unknown) => void;
+    let resolveSalt!: (value: unknown) => void;
+    mocks.price.mockImplementation((_branch, raw) => new Promise((resolve) => {
+      if (raw === 'rice') resolveRice = resolve;
+      else resolveSalt = resolve;
+    }));
+    const { invoice, add } = await openInvoice();
+    add('r-100'); add('s-200');
+    await waitFor(() => expect(mocks.price).toHaveBeenCalledTimes(2));
+    fireEvent.change(invoice.getByLabelText('cost 2'), { target: { value: '23' } });
+    fireEvent.click(invoice.getByRole('button', { name: 'حذف البند 1' }));
+    resolveRice({ data: { unit_cost: 44 }, error: null });
+    resolveSalt({ data: { unit_cost: 99 }, error: null });
+    await waitFor(() => expect(invoice.getByLabelText('cost 1')).toHaveValue(23));
+    expect(invoice.queryByLabelText('cost 2')).not.toBeInTheDocument();
+  });
+
+  it('asks for an explicit invoice price when price permission is missing; never fetches restricted prices', async () => {
+    mocks.allowPrice = false;
+    const { invoice, add } = await openInvoice();
+    add('r-100');
+    fireEvent.change(invoice.getByLabelText('quantity 1'), { target: { value: '2' } });
+    fireEvent.click(invoice.getByRole('button', { name: 'save' }));
+    expect(mocks.price).not.toHaveBeenCalled();
+    expect(mocks.process).not.toHaveBeenCalled();
+    fireEvent.change(invoice.getByLabelText('cost 1'), { target: { value: '0' } });
+    fireEvent.click(invoice.getByRole('button', { name: 'save' }));
+    await waitFor(() => expect(mocks.process).toHaveBeenCalledWith(expect.objectContaining({ p_total: 0 })));
+  });
+});
