@@ -84,6 +84,7 @@ const IntegrationsHubPage = lazy(() => import('../features/integrations/pages/In
 const SuperAdminConsolePage = lazy(() => import('../features/admin/pages/SuperAdminConsolePage').then(m => ({ default: m.SuperAdminConsolePage })));
 const SystemHealthPage = lazy(() => import('../features/admin/pages/SystemHealthPage').then(m => ({ default: m.SystemHealthPage })));
 const ImportExportCenterPage = lazy(() => import('../features/import-export/pages/ImportExportCenterPage').then(m => ({ default: m.ImportExportCenterPage })));
+const BusinessRuntimePreviewPage = lazy(() => import('../testing/BusinessRuntimePreviewPage').then(m => ({ default: m.BusinessRuntimePreviewPage })));
 
 function PageLoader() {
   return <PageLoadFallback />;
@@ -192,6 +193,9 @@ export function AppRoutes() {
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes>
+        {import.meta.env.VITE_BUSINESS_RUNTIME_PREVIEW === 'true' && (
+          <Route path="/__runtime-preview/:profile" element={<BusinessRuntimePreviewPage />} />
+        )}
         <Route path={APP_ROUTES.login} element={<PublicRoute><LoginPage /></PublicRoute>} />
         <Route path={APP_ROUTES.register} element={<PublicRoute><RegisterPage /></PublicRoute>} />
         <Route path="/website-editor" element={<WebsiteEditorBridgePage />} />
