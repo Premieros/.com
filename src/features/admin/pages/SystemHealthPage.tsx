@@ -4,12 +4,13 @@ import { admin, catalog } from '@/api';
 import { Card } from '@/components/PageHeader';
 import { Button } from '@/components/Button';
 import { useLanguage } from '@/context/LanguageContext';
-import { useBranchFilter } from '@/lib/useBranchFilter';
+import { useAuth } from '@/context/AuthContext';
+import { readBranchBatches } from '@/features/reporting/readBranchBatches';
 import { useBranchScope } from '@/lib/branchScope';
 import { getAllOfflineSales } from '@/core/offline/offlineStorage';
 import { formatNumber } from '@/lib/format';
 import { AdminDataManagementPanel } from './AdminDataManagementPanel';
-import { BranchHealthPulsePanel } from '../components/BranchHealthPulsePanel';
+import { BranchHealthPulsePanel, type BranchHealthResult } from '../components/BranchHealthPulsePanel';
 import { PosOperationalTrendPanel } from '../components/PosOperationalTrendPanel';
 
 type Status = 'ok' | 'warning' | 'error' | 'checking';
@@ -68,48 +69,57 @@ function zeroCheck(
 }
 
 export function SystemHealthPage() {
+  const { user } = useAuth();
+  const { selectedBranchIds, scopeKey } = useBranchScope();
+  return <ScopedSystemHealth key={JSON.stringify([user?.id, user?.role, scopeKey])} branchIds={selectedBranchIds} />;
+}
+
+function ScopedSystemHealth({ branchIds }: { branchIds: string[] }) {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
-  const branchFilter = useBranchFilter();
-  const branchScope = useBranchScope();
   const [checks, setChecks] = useState<Check[]>([]);
   const [running, setRunning] = useState(false);
+  const [branchRows, setBranchRows] = useState<BranchHealthResult[] | null>(null);
   const [finishedAt, setFinishedAt] = useState<string | null>(null);
 
   const runChecks = useCallback(async () => {
+    if (branchIds.length === 0) return;
     setRunning(true);
     setChecks([{ key: 'loading', ar: 'فحص التشغيل', en: 'Operational health', status: 'checking', detail: ar ? 'جارٍ الفحص...' : 'Checking...' }]);
 
-    const targetBranchIds = branchScope.selectedBranchIds.length > 0
-      ? branchScope.selectedBranchIds
-      : (branchFilter ? [branchFilter] : []);
     const [remoteResults, offline, canonicalReconciliation] = await Promise.all([
-      Promise.all(
-        (targetBranchIds.length > 0 ? targetBranchIds : [null]).map((branchId) =>
-          admin.getSystemHealthSnapshot({ p_branch_id: branchId }),
-        ),
-      ),
+      readBranchBatches(branchIds, async (branchId) => {
+        try {
+          const { data, error } = await admin.getSystemHealthSnapshot({ p_branch_id: branchId });
+          const snapshot = data as HealthSnapshot | null;
+          if (!error && snapshot?.success === true && snapshot.branch_id === branchId) {
+            return { branchId, snapshot };
+          }
+          return { branchId, error: error?.message || snapshot?.error };
+        } catch {
+          return { branchId };
+        }
+      }),
       getAllOfflineSales().catch(() => []),
-      catalog.listCanonicalItemReconciliation({
-        branch_ids: targetBranchIds.length > 0 ? targetBranchIds : undefined,
-      }).catch(() => null),
+      catalog.listCanonicalItemReconciliation({ branch_ids: branchIds }).catch(() => null),
     ]);
 
-    const failedRemote = remoteResults.find((result) => result.error || !result.data || typeof result.data !== 'object');
+    setBranchRows(remoteResults);
+    const failedRemote = remoteResults.find(result => !result.snapshot);
     if (failedRemote) {
       setChecks([{
         key: 'database',
         ar: 'قاعدة البيانات',
         en: 'Database',
         status: 'error',
-        detail: failedRemote.error?.message || (ar ? 'تعذر تنفيذ فحص التشغيل' : 'Operational health check failed'),
+        detail: failedRemote.error || (ar ? 'تعذر تنفيذ فحص التشغيل' : 'Operational health check failed'),
       }]);
       setFinishedAt(new Date().toLocaleString());
       setRunning(false);
       return;
     }
 
-    const snapshots = remoteResults.map((result) => result.data as HealthSnapshot);
+    const snapshots = remoteResults.flatMap(result => result.snapshot ? [result.snapshot] : []);
     const numericKeys: (keyof HealthSnapshot)[] = [
       'active_shifts',
       'duplicate_open_shift_branches',
@@ -258,9 +268,9 @@ export function SystemHealthPage() {
     setChecks(next);
     setFinishedAt(new Date(snapshot.generated_at || Date.now()).toLocaleString());
     setRunning(false);
-  }, [ar, branchFilter, branchScope.scopeKey, branchScope.selectedBranchIds]);
+  }, [ar, branchIds]);
 
-  useEffect(() => { void runChecks(); }, [runChecks]);
+  useEffect(() => { if (branchIds.length === 1) void runChecks(); }, [branchIds.length, runChecks]);
 
   const summary = useMemo(() => ({
     ok: checks.filter((c) => c.status === 'ok').length,
@@ -279,7 +289,7 @@ export function SystemHealthPage() {
               {ar ? 'فحص قراءة فقط لدورة التشغيل الفعلية: الورديات والطلبات والطاولات والمحاسبة والمخزون والطباعة والمزامنة.' : 'Read-only operational checks across shifts, orders, tables, accounting, inventory, printing and offline sync.'}
             </p>
           </div>
-          <Button onClick={() => void runChecks()} disabled={running}><RefreshCw className={`h-4 w-4 ${running ? 'animate-spin' : ''}`} />{ar ? 'إعادة الفحص' : 'Run again'}</Button>
+          <Button onClick={() => void runChecks()} disabled={running || branchIds.length === 0}><RefreshCw className={`h-4 w-4 ${running ? 'animate-spin' : ''}`} />{ar ? 'فحص الفروع المحددة' : 'Check selected branches'}</Button>
         </div>
       </div>
 
@@ -304,7 +314,7 @@ export function SystemHealthPage() {
 
       <PosOperationalTrendPanel />
 
-      <BranchHealthPulsePanel />
+      <BranchHealthPulsePanel rows={branchRows} loading={running} />
 
       <AdminDataManagementPanel />
 

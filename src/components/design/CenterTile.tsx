@@ -15,6 +15,7 @@ export type CenterTileItem = {
   descriptionAr?: string;
   descriptionEn?: string;
   route: string;
+  inlineSearch?: Readonly<Record<string, string>>;
   permission?: boolean;
   icon: LucideIcon;
   badge?: string;
@@ -34,11 +35,12 @@ export function CenterTile({ item, testIdPrefix, inline = false, selected = fals
   const Icon = item.icon;
   const label = (ar ? item.ar ?? item.en : item.en ?? item.ar) || item.id;
   const description = ar ? item.descriptionAr : item.descriptionEn;
+  const inlineParams = inline ? new URLSearchParams({ ...item.inlineSearch, page: item.route }) : null;
 
   return (
     <NavLink
       data-testid={`${testIdPrefix}-${item.id}`}
-      to={inline ? `?page=${encodeURIComponent(item.route)}` : item.route}
+      to={inlineParams ? `?${inlineParams.toString()}` : item.route}
       title={description || label}
       className={() =>
         `inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-ring ${selected

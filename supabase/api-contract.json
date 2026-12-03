@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-03T07:23:29.663Z",
+  "generated_at": "2026-12-03T13:17:04.249Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -590,6 +590,14 @@
       ]
     },
     {
+      "name": "get_employee_receivables_recorded_period",
+      "params": [
+        "branch_id",
+        "from_date",
+        "to_date"
+      ]
+    },
+    {
       "name": "get_erp_agent_readiness_context_v2",
       "params": [
         "branch_id"
@@ -727,6 +735,14 @@
         "from_date",
         "party_id",
         "side",
+        "to_date"
+      ]
+    },
+    {
+      "name": "get_period_close_recorded_evidence",
+      "params": [
+        "branch_id",
+        "from_date",
         "to_date"
       ]
     },

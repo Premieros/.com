@@ -9,19 +9,24 @@ import { useCan } from '@/lib/permissions';
 import { businessDateISO } from '@/lib/businessTime';
 import { exportToExcelAdvanced } from '@/lib/excel';
 import { userFacingErrorMessage } from '@/lib/userFacingError';
+import type { MonthReviewPeriod } from '../monthCloseReview';
 
 const pageSize=100;
 const exportLimit=5000;
 type Snapshot={key:string;page:number;report:RecordedRawConsumption};
 const validDate=(date?:string|null)=>date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : businessDateISO();
 
-export function RecordedRawConsumptionPage({initialFrom,initialTo}:{initialFrom?:string|null;initialTo?:string|null}) {
- const {lang}=useLanguage(); const {user}=useAuth(); const branch=useBranchFilter();
+export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence}:{
+ initialFrom?:string|null; initialTo?:string|null;
+ evidence?: { branchId:string; period:MonthReviewPeriod };
+}) {
+ const {lang}=useLanguage(); const {user}=useAuth(); const activeBranch=useBranchFilter(); const branch=evidence?.branchId ?? activeBranch;
  const {effectiveSettings}=useSettings(); const currency=effectiveSettings(branch)?.currency || 'EGP';
  const can=useCan();
  const fullHistory=can('history.unlimited');
- const allowed=can('reports.view')&&can('reports.costing'); const canExport=can('reports.export');
- const [from,setFrom]=useState(()=>validDate(initialFrom)); const [to,setTo]=useState(()=>validDate(initialTo));
+ const allowed=can('reports.view')&&can('reports.costing')&&(!evidence||fullHistory); const canExport=can('reports.export');
+ const [fromInput,setFrom]=useState(()=>validDate(initialFrom)); const [toInput,setTo]=useState(()=>validDate(initialTo));
+ const from=evidence?.period.from ?? fromInput; const to=evidence?.period.to ?? toInput;
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const [pending,setPending]=useState<string|null>(null);
  const [error,setError]=useState<{key:string;text:string}|null>(null);
@@ -48,6 +53,7 @@ export function RecordedRawConsumptionPage({initialFrom,initialTo}:{initialFrom?
   const {data,error}=await reporting.getRecordedRawConsumptionReport({p_branch_id:branch,p_from_date:from,p_to_date:to,p_page:page,p_page_size:size});
   if(error)throw error;
   if(!data||data.branch_id!==branch||data.pricing_basis!=='recorded_ledger'||!Array.isArray(data.rows)||!Number.isSafeInteger(data.summary?.count)||data.summary.count<0||!Number.isFinite(data.summary.total)||typeof data.summary.fingerprint!=='string'||!/^[a-f0-9]{32}$/.test(data.summary.fingerprint)) throw new Error('REPORT_SOURCE_INVALID');
+  if(evidence&&(!data.history_unlimited||data.from!==from||data.to!==to))throw new Error('REPORT_SOURCE_INVALID');
   if(data.rows.length!==Math.max(0,Math.min(size,data.summary.count-page*size))) throw new Error('REPORT_SOURCE_INVALID');
   return data;
  }
@@ -80,8 +86,8 @@ export function RecordedRawConsumptionPage({initialFrom,initialTo}:{initialFrom?
  return <section className="space-y-3" data-testid="recorded-raw-consumption">
   <p role="note" className="text-sm text-ui-muted">{sourceNote}</p>
   <form onSubmit={e=>{e.preventDefault();void run();}} className="flex flex-wrap items-end gap-3">
-   <label>{tr('من','From')} <input type="date" value={from} onChange={e=>setFrom(e.target.value)} /></label>
-   <label>{tr('إلى','To')} <input type="date" value={to} onChange={e=>setTo(e.target.value)} /></label>
+   {!evidence&&<><label>{tr('من','From')} <input type="date" value={from} onChange={e=>setFrom(e.target.value)} /></label>
+   <label>{tr('إلى','To')} <input type="date" value={to} onChange={e=>setTo(e.target.value)} /></label></>}
    <button type="submit" disabled={!valid||busy} className="rounded bg-ui-primary px-3 py-2 text-ui-primary-fg disabled:opacity-40">{busy?tr('جارٍ التحميل…','Loading…'):tr('عرض التقرير','Run report')}</button>
    {canExport&&<button type="button" disabled={!result||busy||!result.report.summary.count} aria-label="Excel" onClick={()=>void run(0,true)} className="rounded border px-3 py-2 disabled:opacity-40">Excel</button>}
   </form>

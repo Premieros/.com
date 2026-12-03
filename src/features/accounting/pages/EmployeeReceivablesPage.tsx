@@ -18,6 +18,7 @@ import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
 import type { ArAgingRow } from '@/lib/types';
 import { EmployeeReceivableDetailPage } from './EmployeeReceivableDetailPage';
+import { EmployeeReceivablesPeriodPanel } from '../components/EmployeeReceivablesPeriodPanel';
 import { EmployeeReceivablesAsOfPanel } from '../components/EmployeeReceivablesAsOfPanel';
 
 type EmployeeCustomer = {
@@ -63,6 +64,7 @@ export function EmployeeReceivablesPage() {
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [showHistoricalBalances, setShowHistoricalBalances] = useState(false);
+  const [showPeriod, setShowPeriod] = useState(false);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
   const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -238,6 +240,13 @@ export function EmployeeReceivablesPage() {
             : (showHistoricalBalances ? 'Hide historical balances' : 'Employee balances as of date')}
         </button>
         {showHistoricalBalances && <EmployeeReceivablesAsOfPanel key={effectiveBranchId} branchId={effectiveBranchId} />}
+        {can('history.unlimited') && <>
+          <button type="button" aria-expanded={showPeriod} onClick={() => setShowPeriod(value => !value)}
+            className="rounded-lg border border-ui-border bg-ui-surface px-4 py-2 text-sm font-semibold text-ui-primary">
+            {ar ? 'حركة ذمم الموظفين خلال فترة' : 'Employee receivables by period'}
+          </button>
+          {showPeriod && <EmployeeReceivablesPeriodPanel key={effectiveBranchId} branchId={effectiveBranchId} currency={currency} onStatement={setSelectedEmployeeId} />}
+        </>}
       </>}
       {!effectiveBranchId ? <DesignPanel><div className="py-8 text-center text-sm text-ui-muted">{ar ? 'اختر الفرع لعرض ذمم الموظفين.' : 'Select a branch to view employee receivables.'}</div></DesignPanel> : <DesignPanel><DataTable columns={columns} data={filtered} columnTotals={receivableTotals} loading={loading} emptyMessage={ar ? 'لا توجد حسابات موظفين' : 'No employee accounts'} /></DesignPanel>}
 

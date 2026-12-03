@@ -1,0 +1,68 @@
+import { useState } from 'react';
+import { reporting } from '@/api';
+import type { PeriodCloseEvidenceRow } from '@/api/domains/reporting';
+import { useLanguage } from '@/context/LanguageContext';
+import type { MonthReviewPeriod } from '../monthCloseReview';
+
+export function RecordedPeriodCloseEvidence({ branchId, period }: { branchId: string; period: MonthReviewPeriod }) {
+  const { lang } = useLanguage();
+  const ar = lang === 'ar';
+  const [rows, setRows] = useState<PeriodCloseEvidenceRow[] | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  const snapshotCount = rows?.filter(row => row.snapshot_available).length ?? 0;
+  const calendarDays = 1 + Number(period.to.slice(-2)) - Number(period.from.slice(-2));
+  const money = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const closeTime = new Intl.DateTimeFormat(lang, { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
+
+  async function load() {
+    setPending(true);
+    setError(false);
+    setRows(null);
+    try {
+      const response = await reporting.getPeriodCloseRecordedEvidence({
+        p_branch_id: branchId, p_from_date: period.from, p_to_date: period.to,
+      });
+      if (response.error || !Array.isArray(response.data)) throw new Error('PERIOD_EVIDENCE_UNAVAILABLE');
+      setRows(response.data);
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <section className="space-y-3 rounded-xl border border-ui-border bg-ui-surface p-4">
+    <p className="text-sm text-ui-muted">
+      {ar ? 'تعرض هذه الصفحة أدلة إقفال الأيام المحفوظة للفرع المختار. راجع المستندات وصافي الاستهلاك من التبويبات للفترة نفسها.'
+        : 'Review the selected branch’s saved daily closes. Use the tabs for documents and recorded consumption for the same month.'}
+    </p>
+    <button type="button" disabled={pending} onClick={() => void load()}
+      className="rounded-lg border border-ui-border px-3 py-2 text-sm font-semibold disabled:opacity-50">
+      {pending ? (ar ? 'جارٍ تحميل الأدلة…' : 'Loading evidence…') : (ar ? 'عرض أدلة الإقفال' : 'Load close evidence')}
+    </button>
+    {error && <p role="alert" className="text-ui-danger">{ar ? 'تعذر تحميل أدلة الإقفال.' : 'Could not load close evidence.'}</p>}
+    {rows && <>
+      <dl className="flex flex-wrap gap-4 text-sm">
+        <div><dt>{ar ? 'أيام بلقطة إقفال' : 'Days with a close snapshot'}</dt><dd className="font-bold">{snapshotCount}</dd></div>
+        <div><dt>{ar ? 'أيام مقفلة ببيانات ناقصة' : 'Closed days with missing snapshot data'}</dt><dd className="font-bold">{rows.length - snapshotCount}</dd></div>
+        <div><dt>{ar ? 'تواريخ بلا إقفال مسجل' : 'Dates without a recorded close'}</dt><dd className="font-bold">{calendarDays - rows.length}</dd></div>
+      </dl>
+      {rows.length === 0 ? <p role="status">{ar ? 'لا يوجد إقفال مسجل لهذا الشهر.' : 'No closes were recorded for this month.'}</p> :
+        <div className="overflow-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="border-b border-ui-border">
+              <th scope="col" className="p-2 text-start">{ar ? 'يوم العمل' : 'Business day'}</th>
+              <th scope="col" className="p-2 text-start">{ar ? 'وقت الإقفال' : 'Closed at'}</th>
+              <th scope="col" className="p-2 text-start">{ar ? 'صافي المبيعات عند الإقفال' : 'Net sales at close'}</th>
+            </tr></thead>
+            <tbody>{rows.map(row => <tr key={row.business_date} className="border-b border-ui-border">
+              <th scope="row" className="p-2 text-start">{row.business_date}</th>
+              <td className="p-2">{closeTime.format(new Date(row.closed_at))}</td>
+              <td className="p-2 tabular-nums">{row.net_sales === null ? (ar ? 'غير متاح' : 'Unavailable') : money.format(row.net_sales)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+    </>}
+  </section>;
+}

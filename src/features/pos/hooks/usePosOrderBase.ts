@@ -691,6 +691,12 @@ export function usePosOrder(input: UsePosOrderInput) {
     try {
       const { ok, orderId: targetOrderId, orderNumber: targetOrderNumber } = await persistCart('open');
       if (!ok || !targetOrderId) return false;
+      if (transferScopeRef.current.branchId !== branchId || transferScopeRef.current.orderId !== activeOrderId) return false;
+
+      // The save and kitchen send are separate requests. Keep the confirmed
+      // order even if the send times out, so a retry cannot create another one.
+      setActiveOrderId(targetOrderId);
+      if (targetOrderNumber) setActiveOrderNumber(targetOrderNumber);
 
       const res = await sendOrderToKitchen({ p_order_id: targetOrderId, p_sent_by: null, p_branch_id: branchId });
       if (!res.success) {
@@ -708,8 +714,6 @@ export function usePosOrder(input: UsePosOrderInput) {
         }
         return false;
       }
-      setActiveOrderId(targetOrderId);
-      if (targetOrderNumber) setActiveOrderNumber(targetOrderNumber);
       setKitchenSentItems(res.sent || []);
       setKitchenDispatch(res.dispatch || null);
       const sentCount = res.items_sent_count || 0;
@@ -752,7 +756,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       mutationLockRef.current = false;
       setKitchenSending(false);
     }
-  }, [cart.length, completing, orderLoading, kitchenSending, branchId, orderType, tableId, activeOrderNumber, persistCart, effSettings, activeTable, guestCount, orderNotes, t, isAr, onInventoryChanged, show]);
+  }, [cart.length, completing, orderLoading, kitchenSending, branchId, orderType, tableId, activeOrderId, activeOrderNumber, persistCart, effSettings, activeTable, guestCount, orderNotes, t, isAr, onInventoryChanged, show]);
 
   const printKitchenTicket = useCallback(() => {
     if (cart.length === 0 || !effSettings) return;

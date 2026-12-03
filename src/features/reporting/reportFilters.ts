@@ -37,6 +37,7 @@ export type ReportFilterKey =
   | 'status';
 
 export interface ReportFilters {
+  recorded_modifier_combinations?: boolean;
   warehouse?: string;
   cashier?: string;
   customer?: string;

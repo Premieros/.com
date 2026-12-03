@@ -1,3 +1,4 @@
+import { loadRecordedModifierSales, summarizeRecordedModifierSales } from '../services/recordedModifierSales';
 import { readBranchBatches } from '../readBranchBatches';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -74,11 +75,12 @@ interface ReportsPageProps {
   onReportTypeChange?: (type: ReportType) => void;
   controlledFrom?: string;
   controlledTo?: string;
+  lockDateRange?: boolean;
   onActionsReady?: (actions: ReportsPageActions | null) => void;
   standalone?: boolean;
 }
 
-export function ReportsPage({ controlledReportType, onReportTypeChange, controlledFrom, controlledTo, onActionsReady, standalone = false }: ReportsPageProps = {}) {
+export function ReportsPage({ controlledReportType, onReportTypeChange, controlledFrom, controlledTo, onActionsReady, standalone = false, lockDateRange = false }: ReportsPageProps = {}) {
   /* REPORT-BRANCH-AUDIT-2026 */
   const { t, lang } = useLanguage();
   const can = useCan();
@@ -91,10 +93,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const location = useLocation();
   const [params] = useSearchParams();
   const returnKey = `${user?.id ?? ''}:${branchScope.scopeKey}:${location.key}:${controlledReportType ?? ''}`;
-  const [restored] = useState(() => standalone && user?.id ? takeReportReturnView(returnKey) : undefined);
+  const [restored] = useState(() => !lockDateRange && standalone && user?.id ? takeReportReturnView(returnKey) : undefined);
   const [reportType, setReportType] = useState<ReportType>(controlledReportType || 'sales');
-  const [from, setFrom] = useState(() => restored?.from || controlledFrom || history.minDate || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10));
-  const [to, setTo] = useState(() => restored?.to || controlledTo || todayISO());
+  const [from, setFrom] = useState(() => (lockDateRange ? controlledFrom : restored?.from || controlledFrom) || history.minDate || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10));
+  const [to, setTo] = useState(() => (lockDateRange ? controlledTo : restored?.to || controlledTo) || todayISO());
   const [period, setPeriod] = useState<PeriodKey>('custom');
   const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [tableSearch, setTableSearch] = useState(restored?.search ?? '');
@@ -122,6 +124,13 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       && REPORT_FILTER_DIMS[reportType].includes('order_type') ? { order_type: orderType } : {};
   });
   const appliedReport = useRef({ from, to, filters });
+  const generation = useRef(0);
+  const activeReportScope = useRef('');
+  activeReportScope.current = JSON.stringify([user?.id, branchScope.scopeKey, reportType]);
+  const modifierSourceNote = lang === 'ar'
+    ? 'القيم من بنود الفواتير المحفوظة بعد المرتجعات، بدون توزيع ضريبة الفاتورة أو خصمها أو رسومها.'
+    : 'Values come from saved invoice lines after returns, without allocating invoice-level tax, discount, or fees.';
+
   const initialScroll = useRef(restored?.scrollY);
   const [filtersDirty, setFiltersDirty] = useState(false);
   const [detailFiltersOpen, setDetailFiltersOpen] = useState(false);
@@ -332,6 +341,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   }, [reportType, branchScope.scopeKey, branches, history.unlimited, queryVersion, reportBranchIds]);
 
   async function loadReport() {
+    const request = ++generation.current;
+    const scope = activeReportScope.current;
+    const current = () => request === generation.current && scope === activeReportScope.current;
+    if (reportType === 'sales_by_product') { setData([]); setChartData([]); setSummary({total:0,count:0}); }
     appliedReport.current = { from, to, filters };
     setLoading(true);
     setReportError(false);
@@ -577,12 +590,26 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         setData(rows);
         setChartData(Array.from(empMap.values()).sort((a, b) => b.total - a.total).slice(0, 10).map((employee) => ({ name: employee.name, value: employee.total })));
         setSummary({ total: sales.reduce((sum: number, sale: Record<string, unknown>) => sum + netSaleAmount(sale), 0), count: sales.length });
+      } else if (reportType === 'sales_by_product' && filters.recorded_modifier_combinations) {
+        const products = summarizeRecordedModifierSales(await loadRecordedModifierSales({ branchIds: reportBranchIds, fromTs, toExclusiveTs, filters }),lang);
+        if (!current()) return;
+        const rows = products.map(product => withBranch(product.branchId, {
+          [lang === 'ar' ? 'المنتج' : 'Product']: product.name,
+          [lang === 'ar' ? 'الوحدة' : 'Unit']: product.unit,
+          [lang === 'ar' ? 'الإضافات المسجلة' : 'Recorded Modifiers']: product.options,
+          [lang === 'ar' ? 'صافي الكمية' : 'Net Quantity']: product.quantity,
+          [lang === 'ar' ? 'صافي البنود المسجل' : 'Recorded Line Net']: product.total,
+        }));
+        setData(rows);
+        setChartData([]);
+        setSummary({ total: products.reduce((sum, product) => sum + product.total, 0), count: rows.length });
       } else if (reportType === 'sales_by_product') {
         const items = await loadSalesByProductItems({
           branchId: effectiveBranchFilter || null,
           branchIds: reportBranchIds,
           filters,
         });
+        if (!current()) return;
         const filtered = items.filter((item: Record<string, unknown>) => {
           const sale = item.sale as { created_at: string } | null;
           return !!sale && sale.created_at >= fromTs && sale.created_at < toExclusiveTs;
@@ -1171,6 +1198,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         setSummary({ total: rows.reduce((sum, row) => sum + Number(row[lang === 'ar' ? 'التكلفة الإجمالية' : 'Total Cost'] || 0), 0), count: rows.length });
       }
     } catch (cause) {
+      if (!current()) return;
       // Never expose prior-branch data or misleading partial financial totals.
       const failure = classifyReportFailure(cause, reportBranchIds);
       setReportFailure(failure);
@@ -1180,7 +1208,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       setSummary({ total: 0, count: 0 });
       setReportError(true);
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }
 
@@ -1231,7 +1259,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       integerColumns: excelProfile.integerColumns,
       columns,
       columnWidths: excelProfile.columnWidths,
-      sourceNote: excelProfile.sourceNote,
+      sourceNote: reportType === 'sales_by_product' && appliedReport.current.filters.recorded_modifier_combinations ? modifierSourceNote : excelProfile.sourceNote,
       lang,
     });
   };
@@ -1285,7 +1313,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     lang === 'ar' ? 'الإجمالي الأصلي' : 'Original Total', lang === 'ar' ? 'المرتجع' : 'Refunded',
     lang === 'ar' ? 'صافي المبيعات' : 'Net Sales', lang === 'ar' ? 'مرتجع المشتريات' : 'Returned',
     lang === 'ar' ? 'صافي المشتريات' : 'Net Purchases', lang === 'ar' ? 'صافي المدفوع' : 'Net Paid',
-    lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue', lang === 'ar' ? 'تكلفة البضاعة المباعة' : 'COGS',
+    lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue', lang === 'ar' ? 'صافي البنود المسجل' : 'Recorded Line Net', lang === 'ar' ? 'تكلفة البضاعة المباعة' : 'COGS',
     lang === 'ar' ? 'مجمل الربح' : 'Gross Profit', lang === 'ar' ? 'المصروفات' : 'Expenses',
     lang === 'ar' ? 'صافي الربح' : 'Net Profit', lang === 'ar' ? 'صافي الفاتورة' : 'Net Total',
     lang === 'ar' ? 'متوسط الفاتورة' : 'Avg Invoice', lang === 'ar' ? 'متوسط الفاتورة' : 'Avg Order',
@@ -1319,8 +1347,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     lang === 'ar' ? 'فرق القيمة' : 'Value Difference',
   ];
 
-  const summaryPresentation = reportSummaryPresentation(reportType, lang === 'ar' ? 'ar' : 'en');
-  const showDate = DATE_DRIVEN_REPORTS.has(reportType);
+  const summaryPresentation = reportType === 'sales_by_product' && appliedReport.current.filters.recorded_modifier_combinations
+    ? { totalLabel: lang === 'ar' ? 'صافي البنود المسجل' : 'Recorded Line Net', countLabel: lang === 'ar' ? 'المجموعات' : 'Groups', totalIsQuantity: false, note: undefined }
+    : reportSummaryPresentation(reportType, lang === 'ar' ? 'ar' : 'en');
+  const showDate = !lockDateRange && DATE_DRIVEN_REPORTS.has(reportType);
   const allColumns = orderReportColumns(data.length > 0 ? Object.keys(data[0]) : [], columnOrder);
   const columns = visibleColumns ? allColumns.filter((column) => visibleColumns.includes(column)) : allColumns;
   const hiddenCount = visibleColumns ? allColumns.length - columns.length : 0;
@@ -1441,7 +1471,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
 
   const filterPanel = (
     <div data-testid="detail-filters-popup" className="space-y-2">
-      <CustomReportBar
+      {!lockDateRange && <CustomReportBar
         savedReports={savedReports}
         currentReportType={reportType}
         currentVisibleColumns={visibleColumns}
@@ -1450,8 +1480,15 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         onSave={handleSaveCustomReport}
         onDelete={deleteReport}
         lang={lang}
-      />
+      />}
 
+      {reportType === 'sales_by_product' && <label className="flex items-center gap-2">
+        <input type="checkbox" checked={filters.recorded_modifier_combinations === true} onChange={event => {
+          setFilters(prev => ({ ...prev, recorded_modifier_combinations: event.target.checked }));
+          setFiltersDirty(true);
+        }} />
+        {lang === 'ar' ? 'تجميع حسب الإضافات المسجلة' : 'Group by recorded modifiers'}
+      </label>}
       <ReportFilterBar
         reportType={reportType}
         filters={filters}
@@ -1522,6 +1559,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         </p>
       )}
 
+      {reportType === 'sales_by_product' && appliedReport.current.filters.recorded_modifier_combinations && <p role="note" className="mb-3 text-sm text-ui-muted">
+        {modifierSourceNote} {lang === 'ar' ? 'لعرض نتيجة تتجاوز ٥٠٠٠ بند، ضيّق الفترة أو استخدم مرشحًا إضافيًا.' : 'Over 5,000 lines: narrow the period or add a filter.'}
+      </p>}
       {!history.unlimited && (
         <div className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-4 py-3 text-sm text-ui-warning">
           {lang === 'ar'
