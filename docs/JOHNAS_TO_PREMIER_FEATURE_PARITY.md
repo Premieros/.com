@@ -1,6 +1,6 @@
 # Johna’s → Premier OS feature parity checkpoint
 
-Compared `Premieros/johna-s@f33d8d1` and `Premieros/.com@e82f074` on 2026-12-03. The former is read-only reference. Target is Premier OS and its existing Supabase project `hvqlkapynjfjikqithvd`. No connection, secrets, records, migrations, or identifiers were copied from Johna’s.
+Compared the Johna’s source snapshot `f33d8d1` and `Premieros/.com@e82f074` on 2026-12-03. The former is read-only reference. Target is Premier OS and its existing Supabase project `hvqlkapynjfjikqithvd`. No connection, secrets, records, migrations, or identifiers were copied from Johna’s.
 
 | Surface | Evidence and disposition |
 | --- | --- |
