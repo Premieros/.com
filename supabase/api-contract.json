@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-26T11:45:28.080Z",
+  "generated_at": "2026-12-03T06:56:13.632Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -1972,6 +1972,7 @@
     "purchases",
     "raw_material_batches",
     "raw_material_inventory",
+    "raw_material_price_events",
     "raw_material_warehouse_inventory",
     "raw_materials",
     "recipe_items",
