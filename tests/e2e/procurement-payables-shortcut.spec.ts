@@ -87,3 +87,20 @@ test('without accounting permission payables is hidden and direct URL does not r
   expect(calls).toEqual([]);
   expect(histories).toEqual([]);
 });
+
+test('finance opens each payment ledger in its own view and administration links directly to system health', async ({ page }) => {
+  const { calls } = await login(page);
+  await page.goto('/#/finance');
+  await page.getByTestId('finance-center-supplier-payments').click();
+  await expect(page.getByTestId('payments-ap-table-panel')).toBeVisible();
+  await expect.poll(() => calls.length).toBeGreaterThan(0);
+  expect(calls.every(call => call.rpc === 'get_ap_aging' && call.p_branch_id === branch)).toBe(true);
+
+  await page.goto('/#/finance');
+  await page.getByTestId('finance-center-collections').click();
+  await expect(page.getByTestId('payments-ar-table-panel')).toBeVisible();
+
+  await page.goto('/#/administration');
+  await page.getByTestId('admin-center-system-health').click();
+  await expect(page.getByRole('heading', { name: 'Operational System Health' })).toBeVisible();
+});
