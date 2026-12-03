@@ -4,6 +4,26 @@ import type { PeriodCloseEvidenceRow } from '@/api/domains/reporting';
 import { useLanguage } from '@/context/LanguageContext';
 import type { MonthReviewPeriod } from '../monthCloseReview';
 
+function isPeriodCloseEvidence(
+  data: unknown, period: MonthReviewPeriod,
+): data is PeriodCloseEvidenceRow[] {
+  if (!Array.isArray(data)) return false;
+  const dates = new Set<string>();
+  return data.every((row: Partial<PeriodCloseEvidenceRow> | null) => {
+    if (!row || typeof row.business_date !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}$/.test(row.business_date)
+      || row.business_date < period.from || row.business_date > period.to
+      || dates.has(row.business_date)
+      || typeof row.closed_at !== 'string' || !Number.isFinite(Date.parse(row.closed_at))) return false;
+
+    dates.add(row.business_date);
+    if (row.snapshot_available === true) {
+      return typeof row.net_sales === 'number' && Number.isFinite(row.net_sales);
+    }
+    return row.snapshot_available === false && row.net_sales === null;
+  });
+}
+
 export function RecordedPeriodCloseEvidence({ branchId, period }: { branchId: string; period: MonthReviewPeriod }) {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
@@ -23,7 +43,7 @@ export function RecordedPeriodCloseEvidence({ branchId, period }: { branchId: st
       const response = await reporting.getPeriodCloseRecordedEvidence({
         p_branch_id: branchId, p_from_date: period.from, p_to_date: period.to,
       });
-      if (response.error || !Array.isArray(response.data)) throw new Error('PERIOD_EVIDENCE_UNAVAILABLE');
+      if (response.error || !isPeriodCloseEvidence(response.data, period)) throw new Error('PERIOD_EVIDENCE_UNAVAILABLE');
       setRows(response.data);
     } catch {
       setError(true);
