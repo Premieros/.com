@@ -5,7 +5,7 @@ import { SystemHealthPage } from '@/features/admin/pages/SystemHealthPage';
 const fixture = vi.hoisted(() => ({
   ids: ['a', 'b'],
   health: vi.fn(),
-  reconciliation: vi.fn(async (_params: { branch_ids?: string[] }) => []),
+  reconciliation: vi.fn(async () => []),
 }));
 vi.mock('@/api', () => ({
   admin: { getSystemHealthSnapshot: fixture.health },
