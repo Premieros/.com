@@ -2,6 +2,25 @@
 
 This workflow applies to Premieros/.com.
 
+## Verify a change from a clean checkout
+
+Use Node 22, the version used by CI. Run these from the repository root
+in a checkout with no environment files or database credentials:
+
+```sh
+npm ci
+npm run verify
+npm run typecheck:all
+VITE_SUPABASE_URL=https://pilot-fixture.invalid VITE_SUPABASE_ANON_KEY=dummy_anon_key_for_ci_build npm run build
+```
+
+`npm run verify` runs project identity validation, application type checking,
+lint, and unit and component tests. The build uses a placeholder API endpoint.
+For browser checks, use fixture responses or a disposable database. For SQL
+changes, use the isolated PostgreSQL setup in the
+[Fast Verify workflow](../.github/workflows/fast-verify.yml). Record the tested
+SHA and separate local build, browser, and database results in the PR.
+
 ## First phase
 
 Use the repository skill `premier-change-review` for impact analysis, module
@@ -38,9 +57,9 @@ and zero unresolved or page-import warnings in their scope.
 
 `ActiveOrdersPage.tsx` imports design primitives through `components/design/index.ts`.
 The index exports `CenterTile.tsx`, which imports `CenterPageContent.tsx`.
-`CenterPageContent.tsx` lazy-loads `ActiveOrdersPage.tsx`. Review a direct import
-of the existing primitives and verify the active-orders route and embedded
-center before adopting that change.
+`CenterPageContent.tsx` lazy-loads `ActiveOrdersPage.tsx`. [PR #378](https://github.com/Premieros/.com/pull/378) uses direct imports for
+the existing primitives. The advisory report then showed zero warnings across
+478 modules, and Chromium verified both entry points with fixture responses.
 
 ### Candidate cleanup
 
