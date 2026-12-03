@@ -60,6 +60,8 @@ The index exports `CenterTile.tsx`, which imports `CenterPageContent.tsx`.
 `CenterPageContent.tsx` lazy-loads `ActiveOrdersPage.tsx`. [PR #378](https://github.com/Premieros/.com/pull/378) uses direct imports for
 the existing primitives. The advisory report then showed zero warnings across
 478 modules, and Chromium verified both entry points with fixture responses.
+The same rules reported 2,909 imports, zero warnings and zero errors on
+merged `main` at `68182438a77b5511876a5b7bc3b33a788a08301d`.
 
 ### Candidate cleanup
 
@@ -70,11 +72,31 @@ candidates, 105 exports and 118 types at the same source commit. These are
 tool findings for triage. Review dynamic and secondary entries before removing
 anything. Keep exploratory runs read-only.
 
+## Frontend size baseline
+
+The fixture build at `68182438` reported the following sizes. The first two files
+are linked directly from `dist/index.html`. The other rows are individual
+generated chunks. Their sizes cannot be added to calculate a page's download.
+
+| Build artifact | Built size | Gzip size |
+| --- | ---: | ---: |
+| Entry JavaScript | 462.46 kB | 137.61 kB |
+| Entry CSS | 204.83 kB | 35.59 kB |
+| App chunk | 427.06 kB | 129.51 kB |
+| POS workspace chunk | 314.09 kB | 88.08 kB |
+| Spreadsheet chunk | 429.03 kB | 143.08 kB |
+| Chart chunk | 341.25 kB | 101.27 kB |
+
+For a frontend performance change, compare the same build and record which
+chunks the login and POS routes actually request in Chromium with a cold cache.
+Check offline startup separately before changing chunk boundaries, since the
+service worker precaches built route assets.
+
 ## Later phases
 
 | Area | Planned application |
 | --- | --- |
-| Frontend size | Measure the current Vite assets and choose paths and thresholds before adding [Size Limit](https://github.com/ai/size-limit). |
+| Frontend size | Measure route requests and choose thresholds before adding [Size Limit](https://github.com/ai/size-limit). |
 | PostgreSQL | Reuse Premier's isolated integration suite. Add [pgTAP](https://supabase.com/docs/guides/local-development/testing/overview#database-unit-testing-with-pgtap) for SQL-specific cases when the current suite does not cover them. |
 | UI components | Consider [21st MCP](https://github.com/21st-dev/magic-mcp) for prototypes when a new component is needed. Match Vessa and verify Arabic RTL, mobile layout and accessibility. |
 | Defensive verification | Review permission checks in source and exercise branch isolation and RLS with isolated fixtures. Keep live penetration-testing workflows outside this project workflow. |
