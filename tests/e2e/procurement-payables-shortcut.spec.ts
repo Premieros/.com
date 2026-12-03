@@ -37,7 +37,7 @@ async function login(page: Page, accounting = true) {
     if (url.pathname.endsWith('/roles')) return json([{ role: 'fixture_directory', name_ar: 'موظف', name_en: 'Directory Clerk', is_active: true, scope: 'global', permissions: ['dashboard.view', 'purchases.view'] }]);
     if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Payables Test Branch', is_active: true }]);
     if (url.pathname.endsWith('/get_ar_aging') || url.pathname.endsWith('/get_ap_aging')) {
-      calls.push({ ...route.request().postDataJSON(), rpc: url.pathname.split('/').at(-1) });
+      calls.push({ ...route.request().postDataJSON(), rpc: url.pathname.slice(url.pathname.lastIndexOf('/') + 1) });
       return json([]);
     }
     if (url.pathname.endsWith('/supplier_payments')) histories.push(url);
