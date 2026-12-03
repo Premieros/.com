@@ -4,10 +4,10 @@ import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 
 // A disposable CI PostgreSQL transaction only, never the customer production DB.
 const url=process.env.SUPABASE_DB_URL;
-const isLocal=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url);
+const isLocal=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname);
 (isLocal ? describe : describe.skip)('Delivery fee settlement', () => {
  const db = new Client({ connectionString: url });
- beforeAll(async () => { await db.connect(); });
+ beforeAll(async () => { await db.connect(); expect((await db.query('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true); });
  afterAll(async () => { await db.end(); });
  it.each(['cash', 'split'])('collects and posts a tax-free fee once through %s', async (method) => {
   const org=randomUUID(),branch=randomUUID(),warehouse=randomUUID(),user=randomUUID(),product=randomUUID();
@@ -65,11 +65,12 @@ const isLocal=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url);
      ? JSON.stringify([{ payment_method: 'cash', amount: 10 }, { payment_method: 'card', amount: 17.8 }])
      : 27.8;
    const sql = method === 'split'
-     ? `select public.process_sale_split($1,$2,$3,null,$4,20,0,'amount',2.8,0,27.8,$5::jsonb,'completed',$6::jsonb,$7,'delivery',null,$8,1) result`
-     : `select public.process_sale($1,$2,$3,null,$4,20,0,'amount',2.8,0,27.8,$5::numeric,'cash','completed',$6::jsonb,$7,'delivery',null,$8,1) result`;
+     ? `select public.process_sale_split_idempotent($9,$1,$2,$3,null,$4,20,0,'amount',2.8,0,27.8,$5::jsonb,'completed',$6::jsonb,$7,'delivery',null,$8,1) result`
+     : `select public.process_sale_idempotent($9,$1,$2,$3,null,$4,20,0,'amount',2.8,0,27.8,$5::numeric,'cash','completed',$6::jsonb,$7,'delivery',null,$8,1) result`;
    const readShift = async () => (await db.query('select public.get_shift_closing_report($1) result', [shift])).rows[0].result;
    const openingCash = (await readShift()).expected_cash;
-   const sale = (await db.query(sql, [invoice, branch, warehouse, user, payment, JSON.stringify(preview.items), shift, orderId])).rows[0].result;
+   const params=[invoice,branch,warehouse,user,payment,JSON.stringify(preview.items),shift,orderId,'sale:'+randomUUID()];
+   const sale = (await db.query(sql,params)).rows[0].result;
    expect(sale, JSON.stringify(sale)).toMatchObject({ success: true });
    expect((await db.query(`select total::float8, tax_amount::float8, paid_amount::float8, delivery_fee_amount::float8
      from public.sales where id=$1`, [sale.sale_id])).rows[0]).toMatchObject({ total: 27.8, tax_amount: 2.8, paid_amount: 27.8, delivery_fee_amount: 5 });
@@ -80,6 +81,20 @@ const isLocal=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url);
      from public.journal_entry_lines l join public.journal_entries j on j.id=l.journal_entry_id
      where j.reference_id=$1`, [sale.sale_id]);
    expect(journal.rows[0].delta).toBe(0);
+   const linkedFacts=async()=> (await db.query(`
+    select
+      (select jsonb_build_object('status',status,'payment_status',payment_status,'payment_at',payment_at) from public.orders where id=$1) order_state,
+      (select count(*)::int from public.sales where branch_id=$2 and invoice_number=$3) sale_count,
+      (select coalesce(jsonb_agg(jsonb_build_object('method',payment_method,'amount',amount) order by payment_method),'[]') from public.sale_payments where sale_id=$4) tenders,
+      (select count(*)::int from public.journal_entries where branch_id=$2 and reference_id=$4 and reference_type='sale_split_tender_reclass') reclass_count,
+      (select count(*)::int from public.journal_entries where branch_id=$2 and reference_id=$4 and reference_type='sale') original_journal_count
+   `,[orderId,branch,invoice,sale.sale_id])).rows[0];
+   const beforeReplay=await linkedFacts();
+   expect(beforeReplay).toMatchObject({order_state:{status:'completed',payment_status:'paid',payment_at:expect.any(String)},sale_count:1,original_journal_count:1,reclass_count:method==='split'?1:0});
+   expect(beforeReplay.tenders).toEqual(method==='split'?[{method:'card',amount:17.8},{method:'cash',amount:10}]:[]);
+   expect((await db.query(sql,params)).rows[0].result).toMatchObject({success:true,idempotent_replay:true,sale_id:sale.sale_id});
+   expect(await linkedFacts()).toEqual(beforeReplay);
+
    const stock = async () => (await db.query(
      'select quantity::float8 qty from public.inventory where warehouse_id=$1 and product_id=$2',
      [warehouse, product],
