@@ -45,6 +45,10 @@ describe('POS kitchen send after a confirmed new order save', () => {
       expect(result.current.activeOrderNumber).toBe('ORDER-42');
       expect(result.current.cart).toHaveLength(1);
       await act(async () => { expect(await result.current.sendToKitchen()).toBe(true); });
+      expect(show).toHaveBeenLastCalledWith(
+        'No new items were sent on this attempt. If the ticket is missing, check the kitchen screen and printer.',
+        'info',
+      );
 
       expect(createOrder).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         p_branch_id: 'pilot', p_order_type: orderType, p_table_id: tableId,

@@ -643,7 +643,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     const r = data as RpcResult | null;
     if (!r?.success) { show(r?.detail || r?.error || t('error'), 'error'); return { ok: false, orderId: null, orderNumber: null }; }
     return { ok: true, orderId: r.order_id || null, orderNumber: (r as RpcResult & { order_number?: string }).order_number || null };
-  }, [branchId, activeOrderId, activeOrderNumber, orderType, tableId, customerId, guestCount, orderNotes, cart, subtotal, discountValue, discountType, taxAmount, total, user?.id, show, t]);
+  }, [branchId, activeOrderId, activeOrderNumber, orderType, tableId, activeTable?.id, customerId, guestCount, orderNotes, cart, subtotal, discountValue, discountType, taxAmount, total, user?.id, show, t]);
 
   const holdOrder = useCallback(async (): Promise<boolean> => {
     if (mutationLockRef.current || cart.length === 0 || completing || orderLoading) return false;
@@ -749,7 +749,12 @@ export function usePosOrder(input: UsePosOrderInput) {
           openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM);
         }
       } else {
-        show(isAr ? 'تم إرسال جميع الأصناف مسبقاً' : 'All items already sent to kitchen', 'success');
+        show(
+          isAr
+            ? 'لم يُرسل أي صنف جديد في هذه المحاولة. لو التذكرة لم تظهر، راجع شاشة المطبخ والطابعة.'
+            : 'No new items were sent on this attempt. If the ticket is missing, check the kitchen screen and printer.',
+          'info',
+        );
       }
       return true;
     } finally {
