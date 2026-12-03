@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan, type Permission } from '@/lib/permissions';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useLanguage } from '@/context/LanguageContext';
@@ -22,14 +22,15 @@ export function MonthCloseReviewPage() {
   const can = useCan();
   const history = useHistoryAccess();
   const { runtime } = useOrganizationModules();
-  const [month, setMonth] = useState(() => businessDateISO().slice(0, 7));
+  const [params] = useSearchParams();
+  const [month, setMonth] = useState(() => params.get('month') || businessDateISO().slice(0, 7));
   const [reviewed, setReviewed] = useState<ReviewState>({});
 
   let period: { from: string; to: string } | null = null;
   try { period = monthReviewPeriod(month); } catch { /* An invalid month must never be queried. */ }
 
   const allowedPeriod = period ? history.clampRange(period.from, period.to) : null;
-  const completeHistory = !!period && allowedPeriod?.from === period.from && allowedPeriod.to === period.to;
+  const completeHistory = history.unlimited && !!period && allowedPeriod?.from === period.from && allowedPeriod.to === period.to;
   const availableSteps = MONTH_REVIEW_STEPS.filter(step => {
     const report = REPORT_REGISTRY.find(item => item.key === step.key);
     return !!report && report.permissions.every(permission => can(permission as Permission))
@@ -58,7 +59,7 @@ export function MonthCloseReviewPage() {
           {can('reports.view') && <button type="button" onClick={() => navigate(`/reports/period-documents?month=${encodeURIComponent(month)}`)}
             disabled={!completeHistory}
             className="rounded-lg border border-ui-border px-3 py-2 text-xs font-bold text-ui-primary disabled:opacity-40">
-            {ar ? 'مستندات مراجعة الشهر' : 'Monthly review documents'}
+            {ar ? 'أدلة إقفال الفترة' : 'Period close evidence'}
           </button>}
           {mayReadRecorded && <button type="button" disabled={!completeHistory} onClick={() => {
             if(period&&completeHistory) navigate(`/reports/consumption?type=recorded_raw_consumption&from=${period.from}&to=${period.to}`);

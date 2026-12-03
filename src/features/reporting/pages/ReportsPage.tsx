@@ -75,11 +75,12 @@ interface ReportsPageProps {
   onReportTypeChange?: (type: ReportType) => void;
   controlledFrom?: string;
   controlledTo?: string;
+  lockDateRange?: boolean;
   onActionsReady?: (actions: ReportsPageActions | null) => void;
   standalone?: boolean;
 }
 
-export function ReportsPage({ controlledReportType, onReportTypeChange, controlledFrom, controlledTo, onActionsReady, standalone = false }: ReportsPageProps = {}) {
+export function ReportsPage({ controlledReportType, onReportTypeChange, controlledFrom, controlledTo, onActionsReady, standalone = false, lockDateRange = false }: ReportsPageProps = {}) {
   /* REPORT-BRANCH-AUDIT-2026 */
   const { t, lang } = useLanguage();
   const can = useCan();
@@ -92,10 +93,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const location = useLocation();
   const [params] = useSearchParams();
   const returnKey = `${user?.id ?? ''}:${branchScope.scopeKey}:${location.key}:${controlledReportType ?? ''}`;
-  const [restored] = useState(() => standalone && user?.id ? takeReportReturnView(returnKey) : undefined);
+  const [restored] = useState(() => !lockDateRange && standalone && user?.id ? takeReportReturnView(returnKey) : undefined);
   const [reportType, setReportType] = useState<ReportType>(controlledReportType || 'sales');
-  const [from, setFrom] = useState(() => restored?.from || controlledFrom || history.minDate || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10));
-  const [to, setTo] = useState(() => restored?.to || controlledTo || todayISO());
+  const [from, setFrom] = useState(() => (lockDateRange ? controlledFrom : restored?.from || controlledFrom) || history.minDate || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10));
+  const [to, setTo] = useState(() => (lockDateRange ? controlledTo : restored?.to || controlledTo) || todayISO());
   const [period, setPeriod] = useState<PeriodKey>('custom');
   const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [tableSearch, setTableSearch] = useState(restored?.search ?? '');
@@ -1349,7 +1350,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const summaryPresentation = reportType === 'sales_by_product' && appliedReport.current.filters.recorded_modifier_combinations
     ? { totalLabel: lang === 'ar' ? 'صافي البنود المسجل' : 'Recorded Line Net', countLabel: lang === 'ar' ? 'المجموعات' : 'Groups', totalIsQuantity: false, note: undefined }
     : reportSummaryPresentation(reportType, lang === 'ar' ? 'ar' : 'en');
-  const showDate = DATE_DRIVEN_REPORTS.has(reportType);
+  const showDate = !lockDateRange && DATE_DRIVEN_REPORTS.has(reportType);
   const allColumns = orderReportColumns(data.length > 0 ? Object.keys(data[0]) : [], columnOrder);
   const columns = visibleColumns ? allColumns.filter((column) => visibleColumns.includes(column)) : allColumns;
   const hiddenCount = visibleColumns ? allColumns.length - columns.length : 0;
@@ -1470,7 +1471,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
 
   const filterPanel = (
     <div data-testid="detail-filters-popup" className="space-y-2">
-      <CustomReportBar
+      {!lockDateRange && <CustomReportBar
         savedReports={savedReports}
         currentReportType={reportType}
         currentVisibleColumns={visibleColumns}
@@ -1479,7 +1480,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         onSave={handleSaveCustomReport}
         onDelete={deleteReport}
         lang={lang}
-      />
+      />}
 
       {reportType === 'sales_by_product' && <label className="flex items-center gap-2">
         <input type="checkbox" checked={filters.recorded_modifier_combinations === true} onChange={event => {

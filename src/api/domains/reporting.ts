@@ -9,7 +9,17 @@ export type RecordedRawConsumption = {
   summary: { count: number; total: number; zero_cost_movements: number; fingerprint: string };
 };
 
+export type PeriodCloseEvidenceRow = {
+  business_date: string;
+  closed_at: string;
+  snapshot_available: boolean;
+  net_sales: number | null;
+};
+
 export const reporting = {
+  getPeriodCloseRecordedEvidence(p: { p_branch_id: string; p_from_date: string; p_to_date: string }): ApiResult<PeriodCloseEvidenceRow[]> {
+    return rpc('get_period_close_recorded_evidence', p);
+  },
   getEmployeeReceivablesRecordedPeriod(p: { p_branch_id: string; p_from_date: string; p_to_date: string }): ApiResult<unknown> { return rpc('get_employee_receivables_recorded_period', p); },
   getRecordedRawConsumptionReport(p: { p_branch_id: string; p_from_date: string; p_to_date: string; p_page: number; p_page_size: number }): ApiResult<RecordedRawConsumption> { return rpc('get_recorded_raw_consumption_report', p); },
   getTrialBalance(p: { p_branch_id: string | null; p_to_date: string }): ApiResult<TrialBalanceRow[]> { return rpc('get_trial_balance', p); },
