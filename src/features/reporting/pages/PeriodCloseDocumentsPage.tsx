@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan, type Permission } from '@/lib/permissions';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
@@ -9,10 +9,12 @@ import { businessDateISO } from '@/lib/businessTime';
 import { REPORT_REGISTRY } from '../reportRegistry';
 import { ReportsPage } from './ReportsPage';
 import { monthReviewPeriod } from '../monthCloseReview';
-import type { ReportType } from '../reportFilters';
+import { useAuth } from '@/context/AuthContext';
+import { useBranchScope } from '@/lib/branchScope';
+import { RecordedPeriodCloseEvidence } from '../components/RecordedPeriodCloseEvidence';
+import { RecordedRawConsumptionPage } from './RecordedRawConsumptionPage';
 import { PERIOD_REVIEW_DOCUMENT_REPORTS } from '../periodReviewDocuments';
 
-/** Documents for review: live Premier report loaders, not a snapshot or ledger close. */
 export function PeriodCloseDocumentsPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
@@ -21,21 +23,32 @@ export function PeriodCloseDocumentsPage() {
   const can = useCan();
   const history = useHistoryAccess();
   const { runtime } = useOrganizationModules();
-  const [month, setMonth] = useState(() => params.get('month') || businessDateISO().slice(0, 7));
+  const { user } = useAuth();
+  const { selectedBranchIds } = useBranchScope();
+  const branchId = selectedBranchIds.length === 1 ? selectedBranchIds[0] : null;
+  const month = params.get('month') ?? businessDateISO().slice(0, 7);
   const period = useMemo(() => {
     try { return monthReviewPeriod(month); } catch { return null; }
   }, [month]);
-  const allowed = period ? history.clampRange(period.from, period.to) : null;
-  const allowedFullMonth = !!period && allowed?.from === period.from && allowed?.to === period.to;
+  const monthAllowed = !!period && history.unlimited;
+  const evidenceAllowed = can('reports.financial') && businessReportAllowed(runtime, 'daily_closing_range', 'financial');
+  const recordedAllowed = can('reports.costing') && businessReportAllowed(runtime, 'raw_material_consumption', 'inventory');
+  const scope = JSON.stringify([user?.id, user?.role, branchId, month]);
 
   const permitted = PERIOD_REVIEW_DOCUMENT_REPORTS.filter(item => {
     const report = REPORT_REGISTRY.find(candidate => candidate.key === item.key);
     return !!report && report.permissions.every(permission => can(permission as Permission))
       && businessReportAllowed(runtime, report.key, report.category);
   });
-  const selected = permitted.find(item => item.key === params.get('type')) || permitted[0];
+  const tabs = [
+    ...(evidenceAllowed ? [{ key: 'recorded_closes', ar: 'الإقفالات المسجلة', en: 'Recorded closes' }] : []),
+    ...permitted,
+    ...(recordedAllowed ? [{ key: 'recorded_consumption', ar: 'صافي استهلاك الخامات المسجل', en: 'Recorded net raw consumption' }] : []),
+  ];
+  const selected = tabs.find(item => item.key === params.get('type')) ?? tabs[0];
+  const document = permitted.find(item => item.key === selected?.key);
 
-  const changeReport = (type: ReportType) => {
+  const changeReport = (type: string) => {
     const next = new URLSearchParams(params);
     next.set('type', type);
     next.set('month', month);
@@ -45,13 +58,8 @@ export function PeriodCloseDocumentsPage() {
   return <section className="min-w-0 space-y-4" dir={ar ? 'rtl' : 'ltr'} data-testid="period-close-documents">
     <header className="rounded-xl border border-ui-border bg-ui-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold">{ar ? 'مستندات مراجعة الفترة' : 'Period review documents'}</h1>
-          <p className="mt-1 text-xs text-ui-muted">{ar
-            ? 'تُعرض تقارير المستندات الأصلية مباشرة. هذا العرض ليس أرشيف أدلة ثابتًا، ولا يُقفل الحسابات.'
-            : 'Original document reports are loaded live. This is not an immutable evidence archive or an accounting period close.'}</p>
-        </div>
-        <button type="button" onClick={() => navigate('/reports/month-review')}
+        <h1 className="text-lg font-bold">{ar ? 'أدلة إقفال الفترة' : 'Period close evidence'}</h1>
+        <button type="button" onClick={() => navigate(`/reports/month-review?month=${encodeURIComponent(month)}`)}
           className="rounded-lg border border-ui-border px-3 py-2 text-sm">
           {ar ? 'العودة لمراجعة الشهر' : 'Back to month review'}
         </button>
@@ -61,15 +69,19 @@ export function PeriodCloseDocumentsPage() {
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-ui-border bg-ui-surface p-3">
       <label className="text-xs font-semibold">{ar ? 'الشهر' : 'Month'}
         <input type="month" lang="en-GB-u-ca-gregory" dir="ltr" value={month}
-          onChange={event => { setMonth(event.target.value); const next = new URLSearchParams(params); next.set('month', event.target.value); setParams(next); }}
+          onChange={event => { const next = new URLSearchParams(params); next.set('month', event.target.value); setParams(next); }}
           className="mt-1 block rounded-lg border border-ui-border bg-ui-page p-2" />
       </label>
       {period && <p className="text-xs text-ui-muted" dir="ltr">{period.from} — {period.to}</p>}
     </div>
-    {!allowedFullMonth ? (
+    {!monthAllowed ? (
       <p role="alert" className="rounded-xl border border-ui-warning/30 bg-ui-warning-soft p-3 text-sm">
         {ar ? 'هذا الشهر خارج نطاق التاريخ المسموح أو غير صالح. لن تُعرض بيانات جزئية باعتبارها شهرًا كاملًا.'
           : 'This month is invalid or outside permitted history. Partial data will not be shown as a complete month.'}
+      </p>
+    ) : !branchId ? (
+      <p role="status" className="rounded-xl border border-ui-border p-3 text-sm">
+        {ar ? 'اختر فرعًا واحدًا لمراجعة أدلة الفترة.' : 'Select one branch to review period evidence.'}
       </p>
     ) : !selected ? (
       <p role="alert" className="rounded-xl border border-ui-border p-3 text-sm">
@@ -78,15 +90,17 @@ export function PeriodCloseDocumentsPage() {
     ) : <>
       <nav aria-label={ar ? 'أنواع مستندات المراجعة' : 'Review document types'}
         className="flex flex-wrap gap-2 rounded-xl border border-ui-border bg-ui-surface p-3">
-        {permitted.map(item => <button type="button" key={item.key} onClick={() => changeReport(item.key)}
+        {tabs.map(item => <button type="button" key={item.key} onClick={() => changeReport(item.key)}
           aria-current={selected.key === item.key ? 'page' : undefined}
           className={`rounded-lg border px-3 py-2 text-xs font-bold ${selected.key === item.key
             ? 'border-ui-primary bg-ui-primary text-ui-primary-fg' : 'border-ui-border text-ui-text'}`}>
           {ar ? item.ar : item.en}
         </button>)}
       </nav>
-      <ReportsPage key={selected.key + month} controlledReportType={selected.key}
-        controlledFrom={period!.from} controlledTo={period!.to} standalone />
+      {selected.key === 'recorded_closes' && <RecordedPeriodCloseEvidence key={scope} branchId={branchId} period={period!} />}
+      {selected.key === 'recorded_consumption' && <RecordedRawConsumptionPage key={scope} evidence={{ branchId, period: period! }} />}
+      {document && <ReportsPage key={scope + document.key} controlledReportType={document.key}
+        controlledFrom={period!.from} controlledTo={period!.to} standalone lockDateRange />}
     </>}
   </section>;
 }
