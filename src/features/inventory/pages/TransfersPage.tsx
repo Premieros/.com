@@ -23,7 +23,7 @@ import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import { useOperationalGuard, PrerequisiteAlertBanner, PREREQUISITE_STEPS } from '@/core/guard';
 import type { WarehouseTransfer, Warehouse, Branch, RpcResult } from '@/lib/types';
 
-interface RawMaterialChoice { id: string; name: string; branch_id: string; unit_id: string | null; default_cost: number; }
+interface RawMaterialChoice { id: string; name: string; branch_id: string; unit_id: string | null; default_cost: number; unit?: { name: string; symbol?: string | null } | null; }
 interface TransferLine { item_type: 'raw_material'; item_id: string; destination_item_id: string; quantity: number; unit_cost: number; lookupToken?: number; costError?: boolean; }
 interface TransferRow extends WarehouseTransfer { to_branch_id?: string | null; }
 
@@ -71,11 +71,14 @@ export function TransfersPage() {
   async function loadMeta() {
     const [w, rm, br] = await Promise.all([
       supabase.from('warehouses').select('*').eq('is_active', true).order('name'),
-      supabase.from('raw_materials').select('id,name,branch_id,unit_id,default_cost').eq('is_active', true).order('name'),
+      supabase.from('raw_materials').select('id,name,branch_id,unit_id,default_cost,unit:measurement_units!raw_materials_unit_id_fkey(name,symbol)').eq('is_active', true).order('name'),
       supabase.from('branches').select('*').eq('is_active', true).order('name'),
     ]);
     setWarehouses((w.data as Warehouse[]) || []);
-    setRawMaterials((rm.data as RawMaterialChoice[]) || []);
+    setRawMaterials((rm.data ?? []).map((raw) => ({
+        ...raw,
+        unit: Array.isArray(raw.unit) ? raw.unit[0] ?? null : raw.unit,
+      })));
     setBranches((br.data as Branch[]) || []);
   }
   useEffect(() => { void loadMeta(); }, []);
@@ -282,7 +285,7 @@ export function TransfersPage() {
           <div>
             <div className="flex items-center justify-between mb-2"><div><p className="text-sm font-bold text-ui-muted">{t('transferItems')}</p><p className="text-xs text-ui-subtle">{lang === 'ar' ? 'اختر الخامة والكمية فقط. عند التحويل بين الفروع يحدد النظام الخامة المطابقة تلقائيًا بالاسم والوحدة.' : 'Choose the raw material and quantity only. Cross-branch transfers resolve the matching raw material automatically by name and unit.'}</p></div><Button variant="outline" size="sm" onClick={addLine}><Plus className="w-4 h-4" /> {t('add')}</Button></div>
             <div className="space-y-2">{lines.map((l, idx) => <div key={idx} className="grid grid-cols-1 sm:grid-cols-[1fr_130px_130px_36px] gap-2 items-end">
-              <Select value={l.item_id} onChange={(e) => void updateLineItem(idx, e.target.value)}><option value="">{lang === 'ar' ? 'اختر الخامة' : 'Select raw material'}</option>{sourceRawMaterials.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>
+              <Select value={l.item_id} onChange={(e) => void updateLineItem(idx, e.target.value)}><option value="">{lang === 'ar' ? 'اختر الخامة' : 'Select raw material'}</option>{sourceRawMaterials.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.unit?.symbol || item.unit?.name || (lang === 'ar' ? 'وحدة غير محددة' : 'Unit not set')}</option>)}</Select>
               <Input type="number" step="0.0001" value={l.quantity} onChange={(e) => updateLine(idx, 'quantity', parseFloat(e.target.value) || 0)} placeholder={t('quantity')} />
               <Input type="number" step="0.01" value={l.unit_cost} onChange={(e) => updateLine(idx, 'unit_cost', parseFloat(e.target.value) || 0)} placeholder={t('unitCost')} />
               <button onClick={() => removeLine(idx)} className="p-2 rounded-lg text-ui-danger hover:bg-ui-danger-soft" title={t('delete')}><Trash2 className="w-4 h-4" /></button>

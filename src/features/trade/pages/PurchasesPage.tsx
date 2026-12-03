@@ -339,6 +339,15 @@ export function PurchasesPage() {
     const validItems = lineItems.filter((l) => (l.line_type === 'product' ? l.product_id : l.raw_material_id) && l.quantity > 0);
     if (!form.supplier_id) { show(t('required') + ': ' + t('supplier'), 'error'); return; }
     if (validItems.length === 0) { show(t('required') + ': ' + t('addProduct'), 'error'); return; }
+    const rawWithoutUnit = rawMaterials.find((raw) => !raw.unit_id && validItems.some(
+      (item) => item.line_type === 'raw' && item.raw_material_id === raw.id,
+    ));
+    if (rawWithoutUnit) {
+      show(lang === 'ar'
+        ? `حدد وحدة المخزون لخامة «${rawWithoutUnit.name}» من شاشة الخامات قبل حفظ الفاتورة.`
+        : `Set the stock unit for “${rawWithoutUnit.name}” in Raw Materials before saving the invoice.`, 'error');
+      return;
+    }
     const hasProductLines = validItems.some((l) => l.line_type === 'product');
     if (hasProductLines && !form.warehouse_id) { show(t('required') + ': ' + t('warehouse'), 'error'); return; }
 
@@ -735,7 +744,7 @@ export function PurchasesPage() {
                       <div className="flex gap-1">
                         <select value={l.raw_material_id} onChange={(e) => updateRawMaterial(i, e.target.value)} className="min-w-0 flex-1 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">
                           <option value="">--</option>
-                          {rawMaterials.map((rm) => <option key={rm.id} value={rm.id}>{rm.name}</option>)}
+                          {rawMaterials.map((rm) => <option key={rm.id} value={rm.id}>{rm.name} · {rm.unit?.symbol || rm.unit?.name || (lang === 'ar' ? 'وحدة المخزون غير محددة' : 'Stock unit not set')}</option>)}
                         </select>
                         {can('raw_materials.manage') && (
                           <button
