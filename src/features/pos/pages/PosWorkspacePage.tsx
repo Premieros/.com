@@ -38,6 +38,7 @@ import { TablesPanel } from '../components/tables/TablesPanel';
 import { KitchenPanel } from '../components/kitchen/KitchenPanel';
 import { CurrentOrderPanel } from '../components/order/CurrentOrderPanel';
 import { PaymentPanel } from '../components/checkout/PaymentPanel';
+import { ReceiptSettlementSummary } from '../components/checkout/ReceiptSettlementSummary';
 import { PosTablesSidebar } from '../components/tables/PosTablesSidebar';
 import { PosOrderHeaderBar } from '../components/order/PosOrderHeaderBar';
 import { TransferOrderModal } from '../components/tables/TransferOrderModal';
@@ -850,6 +851,7 @@ export function PosWorkspacePage() {
       onBack={() => { pos.setCheckoutOpen(false); setMobileOrderOpen(true); }}
       currency={pos.effCurrency}
       cart={pos.cart}
+      checkoutItems={pos.checkoutItems}
       orderNotes={pos.orderNotes}
     />
   ) : (
@@ -1478,16 +1480,17 @@ export function PosWorkspacePage() {
       />
 
       {/* Receipt Modal */}
-      <Modal open={!!pos.receiptSaleId} onClose={pos.closeReceipt} title={t('printReceipt')} size="sm">
+      <Modal open={!!pos.receiptSaleId} onClose={pos.closeReceipt} title={isAr ? 'الفاتورة' : 'Invoice'} size="sm">
         {pos.lastReceipt && (
           <div className="space-y-4">
             <div className="text-center">
               <div className="w-16 h-16 rounded-full bg-ui-success/15 ring-2 ring-ui-border-strong flex items-center justify-center mx-auto mb-3">
                 <BarcodeIcon className="w-8 h-8 text-ui-success" />
               </div>
-              <p className="text-base font-semibold text-ui-text">{t('saleCompleted')}</p>
+              <p className="text-base font-semibold text-ui-text">{isAr ? 'تم تسجيل الفاتورة' : 'Invoice recorded'}</p>
               <p className="text-sm text-ui-muted mt-1">{pos.lastReceipt.invoice}</p>
             </div>
+            <ReceiptSettlementSummary receipt={pos.lastReceipt} currency={pos.effCurrency} lang={lang} />
             {perms.canPrint && (
               <button
                 data-testid="pos-receipt-print"
