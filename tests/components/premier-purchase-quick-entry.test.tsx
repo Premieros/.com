@@ -157,6 +157,25 @@ describe('Premier purchase quick entry', () => {
     expect(invoice.queryByLabelText('cost 2')).not.toBeInTheDocument();
   });
 
+  it('never carries a pending price into a different invoice branch', async () => {
+    let finishOld!: (value: unknown) => void;
+    mocks.price.mockImplementation((branch: string) => branch === 'branch-a'
+      ? new Promise((resolve) => { finishOld = resolve; })
+      : Promise.resolve({ data: { unit_cost: 18 }, error: null }));
+    const { invoice, add } = await openInvoice();
+    add('r-100');
+    await waitFor(() => expect(mocks.price).toHaveBeenCalledWith('branch-a', 'rice'));
+    fireEvent.click(invoice.getByRole('button', { name: 'حذف البند 1' }));
+    const branch = invoice.getByLabelText('branch');
+    expect(branch).toBeEnabled();
+    fireEvent.change(branch, { target: { value: 'branch-b' } });
+    add('r-900');
+    await waitFor(() => expect(invoice.getByLabelText('cost 1')).toHaveValue(18));
+    finishOld({ data: { unit_cost: 99 }, error: null });
+    expect(mocks.price.mock.calls).toEqual([['branch-a', 'rice'], ['branch-b', 'elsewhere']]);
+    await waitFor(() => expect(invoice.getByLabelText('cost 1')).toHaveValue(18));
+  });
+
   it('asks for an explicit invoice price when price permission is missing; never fetches restricted prices', async () => {
     mocks.allowPrice = false;
     const { invoice, add } = await openInvoice();

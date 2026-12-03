@@ -47,7 +47,7 @@ test('Premier purchase invoices: search by code and fill two editable approved p
       const data = [{ unit_cost: raw === 'eq.rice-a' ? '12.5' : '0' }];
       return json(data);
     }
-    return json(catalogs[url.pathname.split('/').at(-1) || ''] ?? []);
+    return json(catalogs[url.pathname.split('/').pop() || ''] ?? []);
   });
   await page.goto('/#/login');
   await page.getByRole('button', { name: /^(دخول|Sign in)$/i }).click();
