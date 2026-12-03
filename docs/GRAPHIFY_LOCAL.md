@@ -9,8 +9,12 @@ python3 scripts/dev/graphify_local.py
 On Windows run `py -3 scripts/dev/graphify_local.py`. To choose where maps are kept, pass
 `--output-parent` with a directory outside the repository. The default is the
 system temporary directory. The command prints the new directory and commit.
-Open `graph.json` there and use `premier-source.json` to check the source SHA,
-Graphify version and file counts.
+Open `graph.html` in your browser to search for a symbol or source file and
+inspect its incoming and outgoing relationships. For example, search
+`sendOrderToKitchen` and select the result under `services/kitchen.ts`. The view
+opens directly from disk with the graph data embedded. `graph.json` remains
+available for scripted queries, and `premier-source.json` records the source
+SHA, Graphify version and file counts.
 
 Each environment can regenerate a map by checking out the same commit and
 running the command. The script installs the pinned Graphify and SQL extra in
