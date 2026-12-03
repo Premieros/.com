@@ -104,7 +104,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const canResolveCustomerPreset = !!customerPresetId && !!effectiveBranchFilter
     && summaryBranchIds.length === 1 && summaryBranchIds[0] === effectiveBranchFilter;
   const selectorContextKey = JSON.stringify([effectiveBranchFilter, view, partySide, inventoryItemType, customerPreset, canResolveCustomerPreset]);
-  const partyStatementKey = JSON.stringify([selectorContextKey, partyId, from, to]);
+  const partyStatementKey = JSON.stringify([selectorContextKey, partyId, from, to, history.unlimited]);
   const partyRequest = useRef(0);
 
   const [tb, setTb] = useState<BranchScopedTrialBalanceRow[]>([]);
@@ -406,7 +406,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         });
         if (request !== partyRequest.current) return;
         setPartyResult({
-          key: JSON.stringify([selectorContextKey, partyId, safeFrom, safeTo]),
+          key: JSON.stringify([selectorContextKey, partyId, safeFrom, safeTo, history.unlimited]),
           data: requireFinancialReport(result, 'party_statement', effectiveBranchFilter || '') as PartyStatementResult,
         });
       }
