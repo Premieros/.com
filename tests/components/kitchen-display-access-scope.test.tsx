@@ -1,16 +1,20 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { KitchenDisplayPage } from '@/features/inventory/pages/KitchenDisplayPage';
 
 const state = vi.hoisted(() => ({
   userId: 'cook-a',
   branchId: 'branch-a',
   canView: true,
+  lang: 'en',
   rpc: vi.fn(),
 }));
 
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: state.userId } }) }));
-vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en' }) }));
+vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: state.lang }) }));
+vi.mock('@/hooks/useBranches', () => ({
+  useBranches: () => ({ branches: [{ id: 'branch-a', name: 'Pilot Branch' }] }),
+}));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => state.branchId }));
 vi.mock('@/lib/permissions', () => ({ useCan: () => (permission: string) => state.canView && permission === 'pos.kds_view' }));
 vi.mock('@/api', () => ({ supabase: { rpc: state.rpc } }));
@@ -28,6 +32,14 @@ vi.mock('@/features/inventory/components/KitchenCompletedHistory', () => ({
 function ticket(number: string) {
   return { order_id: number, order_number: number, kitchen_status: 'sent', station: 'kit', items: [], elapsed_seconds: 0 };
 }
+
+beforeEach(() => {
+  state.userId = 'cook-a';
+  state.branchId = 'branch-a';
+  state.canView = true;
+  state.lang = 'en';
+  state.rpc.mockReset();
+});
 
 it('discards old branch and account cards even while newer reads are pending', async () => {
   type QueueResponse = { data: ReturnType<typeof ticket>[]; error: null };
@@ -61,4 +73,53 @@ it('discards old branch and account cards even while newer reads are pending', a
   state.canView = false;
   rerender(<KitchenDisplayPage />);
   expect(screen.queryByText('#current-account')).toBeNull();
+});
+
+it('labels later sends by their recorded send time and hides the old station while switching', async () => {
+  const first = '2026-12-03T10:00:00Z';
+  const line = (product_name: string, sent_at: string | null) => ({
+    order_item_id: product_name, product_name, sent_at, quantity: 1, modifiers: null, notes: null,
+  });
+  let resolveStation: ((value: { data: unknown[]; error: null }) => void) | undefined;
+  state.rpc.mockImplementation((name: string, params: { p_station?: string }) => {
+    if (name === 'get_my_kitchen_stations') {
+      return Promise.resolve({ data: [
+        { code: 'kit', name_en: 'Hot kitchen', name_ar: 'المطبخ الساخن', is_active: true },
+        { code: 'bar', name_en: 'Bar', name_ar: 'البار', is_active: true },
+      ], error: null });
+    }
+    if (name === 'get_kitchen_queue') {
+      if (params.p_station === 'bar') {
+        return new Promise(resolve => { resolveStation = resolve; });
+      }
+      return Promise.resolve({ data: [{
+        ...ticket('42'), created_at: first, items: [
+          line('First item', first),
+          line('Fast addition', '2026-12-03T10:00:04Z'),
+          line('Earlier transferred item', '2026-12-03T09:58:00Z'),
+          line('Legacy item', null),
+        ],
+      }], error: null });
+    }
+    return Promise.resolve({ data: { success: true, rows: [] }, error: null });
+  });
+
+  const { rerender } = render(<KitchenDisplayPage />);
+  expect(await screen.findByText('Fast addition')).toBeVisible();
+  expect(screen.getByText('Branch: Pilot Branch')).toBeVisible();
+  expect(screen.getByText('Station: Hot kitchen')).toBeVisible();
+  expect(screen.getAllByText('Later send')).toHaveLength(1);
+  expect(screen.getByText('Fast addition').closest('li')).toHaveTextContent('Later send');
+  expect(screen.queryByRole('button', { name: 'Start Cooking' })).not.toBeInTheDocument();
+
+  state.lang = 'ar';
+  rerender(<KitchenDisplayPage />);
+  expect(screen.getByText('المحطة: المطبخ الساخن')).toBeVisible();
+  expect(screen.getByText('إرسال لاحق')).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox', { name: 'محطة المطبخ' }), { target: { value: 'bar' } });
+  expect(screen.queryByText('Fast addition')).not.toBeInTheDocument();
+  await waitFor(() => expect(resolveStation).toBeDefined());
+  await act(async () => resolveStation?.({ data: [{ ...ticket('43'), station: 'bar' }], error: null }));
+  expect(screen.getByText('#43')).toBeVisible();
+  expect(screen.getByText('المحطة: البار')).toBeVisible();
 });
