@@ -63,7 +63,7 @@ export function summarizeRecordedModifierSales(lines: ModifierSaleLine[], lang: 
   const existing=groups.get(key)||{
    branchId:line.sale.branch_id,name:line.product?.name||(lang==='ar'?'غير معروف':'Unknown'),
    unit:line.unit_name||'',options:options===null?(lang==='ar'?'الإضافات غير مسجلة':'Modifier details not recorded')
-    :options.length?options.map(o=>lang==='en'?o.option_name_en||o.option_name:o.option_name).join('، '):(lang==='ar'?'بدون إضافات':'No modifiers'),
+    :options.length?options.map(o=>lang==='en'?o.option_name_en||o.option_name:o.option_name).join('، '):(lang==='ar'?'لا توجد إضافات مسجلة':'No modifiers recorded'),
    quantity:0,total:0,
   };
   existing.quantity+=netSaleItemQuantity(line);

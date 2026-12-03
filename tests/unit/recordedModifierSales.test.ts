@@ -1,3 +1,4 @@
+import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 const mock=vi.hoisted(()=>({from:vi.fn()}));
 vi.mock('@/api',()=>({supabase:{from:mock.from}}));
@@ -17,6 +18,7 @@ describe('Premier recorded modifier combinations',()=>{
   expect(result).toHaveLength(6);
   expect(result.map(r=>r.options)).toContain('Modifier details not recorded');
   expect(result.map(r=>r.options)).toContain('Extra');
+  expect(result.map(r=>r.options)).toContain('No modifiers recorded');
   expect(result.some(r=>r.total===0)).toBe(true);
   expect(result.reduce((n,r)=>n+r.total,0)).toBe(100);
  });
@@ -46,6 +48,36 @@ describe('Premier recorded modifier combinations',()=>{
   expect(builder.gt).toHaveBeenLastCalledWith('id','005000');
   expect(builder.limit).toHaveBeenLastCalledWith(1);
   expect(builder.limit).toHaveBeenCalledTimes(11);
+ });
+
+ it('serializes embedded branch, status and date gates on both actual PostgREST client pages',async()=>{
+  const requested:URL[]=[];
+  const client=createClient('https://synthetic.invalid','fixture-key',{auth:{persistSession:false},global:{
+   fetch:async input=>{
+    const url=new URL(String(input)); requested.push(url);
+    const first=requested.length===1;
+    const data=Array.from({length:first?500:2},(_,i)=>({...base,id:String((first?0:500)+i+1).padStart(4,'0')}));
+    return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
+   },
+  }});
+  mock.from.mockImplementation((table:string)=>client.from(table));
+  const fromTs='2026-12-01T00:00:00Z',toExclusiveTs='2027-01-01T00:00:00Z';
+  const result=await loadRecordedModifierSales({branchIds:['one','two'],fromTs,toExclusiveTs,filters:{product:'p',status:'completed',category:'category'}});
+  expect(result).toHaveLength(502);
+  expect(requested).toHaveLength(2);
+  for(const url of requested) {
+   expect(url.pathname).toBe('/rest/v1/sale_items');
+   expect(url.searchParams.get('select')).toContain('sale:sales!inner(');
+   expect(url.searchParams.get('select')).toContain('product:products!inner(');
+   expect(url.searchParams.get('sale.branch_id')).toBe('in.(one,two)');
+   expect(url.searchParams.getAll('sale.status')).toEqual(['in.(completed,returned,refunded)','eq.completed']);
+   expect(url.searchParams.getAll('sale.created_at')).toEqual([`gte.${fromTs}`,`lt.${toExclusiveTs}`]);
+   expect(url.searchParams.get('product.category_id')).toBe('eq.category');
+   expect(url.searchParams.get('product_id')).toBe('eq.p');
+   expect(url.searchParams.get('limit')).toBe('500');
+  }
+  expect(requested[0].searchParams.get('id')).toBeNull();
+  expect(requested[1].searchParams.get('id')).toBe('gt.0500');
  });
 
 });
