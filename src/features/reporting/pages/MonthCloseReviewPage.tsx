@@ -35,6 +35,7 @@ export function MonthCloseReviewPage() {
     return !!report && report.permissions.every(permission => can(permission as Permission))
       && businessReportAllowed(runtime, report.key, report.category);
   });
+  const mayReadRecorded=can('reports.view') && can('reports.costing') && businessReportAllowed(runtime,'raw_material_consumption','inventory');
   const completed = availableSteps.filter(step => reviewed[step.key]).length;
 
   const openReport = (key: string) => {
@@ -58,6 +59,11 @@ export function MonthCloseReviewPage() {
             disabled={!completeHistory}
             className="rounded-lg border border-ui-border px-3 py-2 text-xs font-bold text-ui-primary disabled:opacity-40">
             {ar ? 'مستندات مراجعة الشهر' : 'Monthly review documents'}
+          </button>}
+          {mayReadRecorded && <button type="button" disabled={!completeHistory} onClick={() => {
+            if(period&&completeHistory) navigate(`/reports/consumption?type=recorded_raw_consumption&from=${period.from}&to=${period.to}`);
+          }} className="rounded-lg border border-ui-border px-3 py-2 text-xs font-bold text-ui-primary disabled:opacity-40">
+            {ar?'صافي استهلاك الخامات المسجل':'Recorded net raw consumption'}
           </button>}
           <button type="button" onClick={() => navigate('/reports')}
             className="rounded-lg border border-ui-border px-3 py-2 text-xs font-bold text-ui-text">
