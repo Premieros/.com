@@ -1,6 +1,6 @@
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { classifyReportFailure, describeReportFailure, type ReportFailure } from '@/features/reporting/reportFailure';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Scale, BookOpen, TrendingUp, PieChart, Clock, Download, BadgeCheck, BadgeAlert, Landmark, ArrowLeftRight, Receipt, WalletCards, PackageSearch } from 'lucide-react';
 import { supabase } from '@/api';
@@ -45,10 +45,15 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const isAr = lang === 'ar';
   const accountingDebitLabel = isAr ? 'مدين' : 'Debit';
   const accountingCreditLabel = isAr ? 'دائن' : 'Credit';
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const history = useHistoryAccess();
 
   const requestedView = searchParams.get('view');
+  const customerPreset = requestedView === 'party_statement' ? searchParams.get('customer') : null;
+  const hasCustomerPreset = customerPreset !== null;
+  const customerPresetId = customerPreset && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(customerPreset)
+    ? customerPreset.toLowerCase() : null;
+
   const validViews: View[] = ['trial_balance', 'ledger', 'treasury_statement', 'inventory_movement', 'income', 'balance_sheet', 'ar_aging', 'ap_aging', 'aging_summary', 'cash_flow', 'party_statement'];
   const initialView = validViews.includes(requestedView as View) ? (requestedView as View) : 'trial_balance';
 
@@ -60,6 +65,14 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   }, [requestedView, view]);
   const [from, setFrom] = useState(() => history.clampRange(searchParams.get('from') || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10), searchParams.get('to') || todayISO()).from);
   const [to, setTo] = useState(() => history.clampRange(searchParams.get('from'), searchParams.get('to') || todayISO()).to);
+  useEffect(() => {
+    if (!hasCustomerPreset) return;
+    const until = searchParams.get('to') || todayISO();
+    const since = searchParams.get('from') || until;
+    const allowed = history.clampRange(since, until);
+    setFrom(allowed.from);
+    setTo(allowed.to);
+  }, [hasCustomerPreset, searchParams, history]);
   const [loading, setLoading] = useState(false);
   const [reportError, setReportError] = useState(false);
   const [reportFailure, setReportFailure] = useState<ReportFailure | null>(null);
@@ -71,6 +84,13 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [partySide, setPartySide] = useState<'ar' | 'ap'>('ar');
   const [partyId, setPartyId] = useState('');
+  useEffect(() => {
+    if (hasCustomerPreset) {
+      setPartySide('ar');
+      setPartyId('');
+    }
+  }, [hasCustomerPreset, customerPreset]);
+
   const [treasuryAccounts, setTreasuryAccounts] = useState<{ id: string; account_name: string; kind: string; scope: string }[]>([]);
   const [treasuryId, setTreasuryId] = useState('');
   const [inventoryItemType, setInventoryItemType] = useState<'product' | 'raw_material'>('product');
@@ -81,7 +101,11 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const [loadedSelectorContextKey, setLoadedSelectorContextKey] = useState('');
   const effectiveBranchFilter = branchFilter;
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
-  const selectorContextKey = `${effectiveBranchFilter || ''}|${view}|${partySide}|${inventoryItemType}`;
+  const canResolveCustomerPreset = !!customerPresetId && !!effectiveBranchFilter
+    && summaryBranchIds.length === 1 && summaryBranchIds[0] === effectiveBranchFilter;
+  const selectorContextKey = JSON.stringify([effectiveBranchFilter, view, partySide, inventoryItemType, customerPreset, canResolveCustomerPreset]);
+  const partyStatementKey = JSON.stringify([selectorContextKey, partyId, from, to, history.unlimited]);
+  const partyRequest = useRef(0);
 
   const [tb, setTb] = useState<BranchScopedTrialBalanceRow[]>([]);
   const [tbSummary, setTbSummary] = useState<TrialBalanceSummary | null>(null);
@@ -92,7 +116,12 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const [apAging, setApAging] = useState<BranchScopedApAgingRow[]>([]);
   const [agingSummary, setAgingSummary] = useState<AgingSummaryResult | null>(null);
   const [cashFlow, setCashFlow] = useState<BranchScopedCashFlowRow[]>([]);
-  const [partyStmt, setPartyStmt] = useState<PartyStatementResult | null>(null);
+  const [partyResult, setPartyResult] = useState<{ key: string; data: PartyStatementResult } | null>(null);
+  const presetSelectionIsCurrent = !hasCustomerPreset || (
+    canResolveCustomerPreset && loadedSelectorContextKey === selectorContextKey
+    && partySide === 'ar' && partyId === customerPresetId
+  );
+  const partyStmt = presetSelectionIsCurrent && partyResult?.key === partyStatementKey ? partyResult.data : null;
   const [treasuryStmt, setTreasuryStmt] = useState<TreasuryStatementResult | null>(null);
   const [inventoryStmt, setInventoryStmt] = useState<InventoryItemStatementResult | null>(null);
 
@@ -158,7 +187,23 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         setLoadedSelectorContextKey(selectorContextKey);
       });
     } else if (view === 'party_statement') {
-      if (partySide === 'ar') {
+      if (hasCustomerPreset) {
+        setCustomers([]);
+        setPartyId('');
+        if (!canResolveCustomerPreset || partySide !== 'ar') {
+          setLoadedSelectorContextKey(selectorContextKey);
+          return () => { cancelled = true; };
+        }
+        void supabase.from('customers').select('id, name, phone')
+          .eq('branch_id', effectiveBranchFilter).eq('id', customerPresetId).limit(1)
+          .then(({ data, error }) => {
+            if (cancelled) return;
+            const candidate = !error ? (data as Customer[] | null)?.find((row) => row.id === customerPresetId) : null;
+            setCustomers(candidate ? [candidate] : []);
+            setPartyId(candidate?.id || '');
+            setLoadedSelectorContextKey(selectorContextKey);
+          });
+      } else if (partySide === 'ar') {
         void supabase
           .from('customers')
           .select('id, name, phone')
@@ -188,12 +233,14 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     }
 
     return () => { cancelled = true; };
-  }, [effectiveBranchFilter, view, partySide, inventoryItemType, selectorContextKey]);
+  }, [effectiveBranchFilter, view, partySide, inventoryItemType, selectorContextKey, hasCustomerPreset, canResolveCustomerPreset, customerPresetId]);
 
   const load = useCallback(async () => {
+    const request = ++partyRequest.current;
     if (summaryBranchIds.length === 0) {
+      if (view === 'party_statement') setLoading(false);
       setTb([]); setTbSummary(null); setGl([]); setIncome(null); setSheet(null);
-      setArAging([]); setApAging([]); setAgingSummary(null); setCashFlow([]); setPartyStmt(null); setTreasuryStmt(null); setInventoryStmt(null);
+      setArAging([]); setApAging([]); setAgingSummary(null); setCashFlow([]); setPartyResult(null); setTreasuryStmt(null); setInventoryStmt(null);
       return;
     }
 
@@ -203,6 +250,14 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
       || view === 'inventory_movement'
       || view === 'party_statement';
     if (selectorDependentView && (!effectiveBranchFilter || loadedSelectorContextKey !== selectorContextKey)) {
+      if (view === 'party_statement') setLoading(false);
+      return;
+    }
+
+    if (view === 'party_statement' && hasCustomerPreset
+      && (!canResolveCustomerPreset || partySide !== 'ar' || partyId !== customerPresetId)) {
+      setLoading(false);
+      setReportError(false);
       return;
     }
 
@@ -349,17 +404,28 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
           p_from_date: safeFrom || null,
           p_to_date: safeTo || null,
         });
-        setPartyStmt(requireFinancialReport(result, 'party_statement', effectiveBranchFilter || '') as PartyStatementResult);
+        if (request !== partyRequest.current) return;
+        setPartyResult({
+          key: JSON.stringify([selectorContextKey, partyId, safeFrom, safeTo, history.unlimited]),
+          data: requireFinancialReport(result, 'party_statement', effectiveBranchFilter || '') as PartyStatementResult,
+        });
       }
     } catch (cause) {
+      if (view === 'party_statement' && request !== partyRequest.current) return;
       setReportFailure(classifyReportFailure(cause, summaryBranchIds));
       setReportError(true);
     } finally {
-      setLoading(false);
+      if (view !== 'party_statement' || request === partyRequest.current) setLoading(false);
     }
-  }, [effectiveBranchFilter, branchScope.scopeKey, branchName, view, to, accountId, from, partySide, partyId, treasuryId, inventoryItemType, inventoryItemId, warehouseId, history.unlimited, loadedSelectorContextKey, selectorContextKey]);
+  }, [effectiveBranchFilter, branchScope.scopeKey, branchName, view, to, accountId, from, partySide, partyId, treasuryId, inventoryItemType, inventoryItemId, warehouseId, history.unlimited, loadedSelectorContextKey, selectorContextKey, hasCustomerPreset, canResolveCustomerPreset, customerPresetId]);
 
   useEffect(() => { load(); }, [load]);
+
+  const clearCustomerPreset = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('customer');
+    setSearchParams(next);
+  };
 
   const views: { key: View; label: string; icon: React.ReactNode }[] = [
     { key: 'trial_balance', label: t('trialBalance'), icon: <Scale className="w-4 h-4" /> },
@@ -573,7 +639,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
 
   return (
     <DesignSurface testId="financial-reports-page">
-      <DesignPageHeader title={t('financialReports')} actions={<Button variant="outline" size="sm" disabled={loading || reportError || !effectiveBranchFilter} onClick={exportData}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>} />
+      <DesignPageHeader title={t('financialReports')} actions={<Button variant="outline" size="sm" disabled={loading || reportError || !effectiveBranchFilter || (hasCustomerPreset && !partyStmt)} onClick={exportData}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>} />
 
       {!history.unlimited && (
         <div className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-4 py-3 text-sm text-ui-warning">
@@ -581,6 +647,20 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
             ? 'الأرقام المالية المعروضة مقيدة بصلاحية التاريخ: آخر 7 أيام كاملة، وما قبلها حسب سياسة العرض. لا تعتبر أرقام الفترات القديمة إجمالي الفرع الكامل إلا مع صلاحية عرض التاريخ بالكامل.'
             : 'Financial figures are history-permission scoped: the last 7 days are complete, while older periods follow the visibility policy. Older-period figures are not the full branch totals unless full-history access is granted.'}
         </div>
+      )}
+
+      {hasCustomerPreset && view === 'party_statement' && (
+        <DesignPanel testId="customer-statement-preset">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2">
+            <p className="text-sm font-semibold text-ui-text" role="status">
+              {(presetSelectionIsCurrent ? customers.find((customer) => customer.id === customerPresetId)?.name : null)
+                || (loadedSelectorContextKey === selectorContextKey
+                  ? (isAr ? 'العميل غير متاح في الفرع المحدد.' : 'Customer unavailable in the selected branch.')
+                  : (isAr ? 'جاري التحقق من العميل في الفرع المحدد...' : 'Checking the customer in the selected branch…'))}
+            </p>
+            <Button size="sm" variant="outline" onClick={clearCustomerPreset}>{isAr ? 'اختيار طرف آخر' : 'Choose another party'}</Button>
+          </div>
+        </DesignPanel>
       )}
 
       {branchScope.isAggregate && (
@@ -615,7 +695,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
             </div>
           )}
           <div className="flex flex-wrap items-end gap-4">
-            {(view === 'ledger' || view === 'treasury_statement' || view === 'inventory_movement' || view === 'income' || view === 'cash_flow') && <Input label={t('from')} type="date" value={from} min={history.minDate} onChange={(e) => setFrom(history.clampRange(e.target.value, to).from)} />}
+            {(view === 'ledger' || view === 'treasury_statement' || view === 'inventory_movement' || view === 'income' || view === 'cash_flow' || view === 'party_statement') && <Input label={t('from')} type="date" value={from} min={history.minDate} onChange={(e) => setFrom(history.clampRange(e.target.value, to).from)} />}
             <Input label={view === 'income' || view === 'ledger' || view === 'treasury_statement' || view === 'inventory_movement' || view === 'cash_flow' ? t('to') : t('asOf')} type="date" value={to} onChange={(e) => { const allowed = history.clampRange(from, e.target.value); setFrom(allowed.from); setTo(allowed.to); }} />
             {view === 'ledger' && accounts.length > 0 && (
               <Select label={t('accountName')} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
@@ -647,11 +727,11 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
             )}
             {view === 'party_statement' && (
               <>
-                <Select label={t('referenceType')} value={partySide} onChange={(e) => { setPartySide(e.target.value as 'ar' | 'ap'); setPartyId(''); }}>
+                <Select label={t('referenceType')} disabled={hasCustomerPreset} value={partySide} onChange={(e) => { setPartySide(e.target.value as 'ar' | 'ap'); setPartyId(''); }}>
                   <option value="ar">{t('customer')}</option>
                   <option value="ap">{t('supplier')}</option>
                 </Select>
-                <Select label={t('selectParty')} value={partyId} onChange={(e) => setPartyId(e.target.value)}>
+                <Select label={t('selectParty')} disabled={hasCustomerPreset} value={partyId} onChange={(e) => setPartyId(e.target.value)}>
                   <option value="">{t('selectParty')}</option>
                   {partyList.map((p) => <option key={p.id} value={p.id}>{isAr ? p.name : p.name}</option>)}
                 </Select>

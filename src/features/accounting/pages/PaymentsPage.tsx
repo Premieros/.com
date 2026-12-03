@@ -1,5 +1,6 @@
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { HandCoins, Phone, User, Building2 } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -33,7 +34,18 @@ export function PaymentsPage() {
   const history = useHistoryAccess();
   const can = useCan();
   const { effectiveSettings } = useSettings();
-  const [tab, setTab] = useState<Tab>('ar');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab: Tab = searchParams.get('view') === 'ap' ? 'ap' : 'ar';
+
+  function setTab(next: Tab) {
+    if (next === tab) return;
+    setSearchParams((current) => {
+      const updated = new URLSearchParams(current);
+      if (next === 'ap') updated.set('view', 'ap');
+      else updated.delete('view');
+      return updated;
+    });
+  }
   const [rows, setRows] = useState<ScopedArAgingRow[]>([]);
   const [apRows, setApRows] = useState<ScopedApAgingRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -295,7 +307,7 @@ export function PaymentsPage() {
 
   return (
     <DesignSurface testId="payments-page">
-      <DesignPageHeader title={t('receivePayment')} subtitle={t('customerPayments')} />
+      <DesignPageHeader title={t('receivePayment')} subtitle={t(tab === 'ap' ? 'supplierPayments' : 'customerPayments')} />
 
       <div className="flex gap-2 mb-6">
         <button onClick={() => setTab('ar')}

@@ -1,0 +1,116 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
+const uid = '00000000-0000-0000-0000-000000000081';
+const branch = '00000000-0000-0000-0000-000000000082';
+const customer = '00000000-0000-0000-0000-000000000083';
+const otherBranchCustomer = '00000000-0000-0000-0000-000000000084';
+const label = 'Statement Fixture Customer';
+
+async function login(page: Page, financial = true) {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const email = 'statement-fixture@example.test';
+  const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const session = {
+    access_token: [encode({ alg: 'none', typ: 'JWT' }), encode({ ...user, sub: uid, exp }), 'mock-statement-signature'].join('.'),
+    refresh_token: 'mock-statement-refresh', expires_in: 3600, expires_at: exp, token_type: 'bearer', user,
+  };
+  const calls: Record<string, unknown>[] = [];
+  const scopedReads: URL[] = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('pos_lang', 'en');
+    localStorage.setItem('pos_lang_preference_locked', '1');
+  });
+  await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => { ws.onMessage(() => {}); });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (['127.0.0.1', 'localhost'].includes(url.hostname)) return route.continue();
+    const json = (value: unknown) => route.fulfill({ json: value });
+    if (url.origin !== project) {
+      return route.fulfill({ status: 200, contentType: route.request().resourceType() === 'stylesheet' ? 'text/css' : 'application/javascript', body: '' });
+    }
+    if (url.pathname.endsWith('/token')) return json(session);
+    if (url.pathname.endsWith('/auth/v1/user')) return json(user);
+    if (url.pathname.endsWith('/get_login_email')) return json({ success: true, email });
+    if (url.pathname.endsWith('/record_login_success')) return json({ success: true });
+    if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Statement Fixture', role: financial ? 'super_admin' : 'fixture_directory', is_active: true, branch_id: branch, username: 'statement-fixture' }]);
+    if (url.pathname.endsWith('/roles')) return json([{ role: 'fixture_directory', name_ar: 'موظف', name_en: 'Directory Clerk', is_active: true, scope: 'global', permissions: ['dashboard.view', 'customers.view', 'reports.view'] }]);
+    if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Statement Test Branch', is_active: true }]);
+    if (url.pathname.endsWith('/customers')) {
+      const id = url.searchParams.get('id');
+      if (id) scopedReads.push(url);
+      return json(!id || id === `eq.${customer}`
+        ? [{ id: customer, name: label, phone: '01000000081', branch_id: branch, balance: 12, customer_type: 'customer' }]
+        : []);
+    }
+    if (url.pathname.endsWith('/get_party_statement')) {
+      calls.push(route.request().postDataJSON() as Record<string, unknown>);
+      return json({ opening: 0, rows: [{ line_id: 'ledger-1', entry_date: '2026-12-01', entry_number: 'FIXTURE-INV-1', description: 'Scoped fixture accounting movement', debit: 12, credit: 0, balance: 12 }] });
+    }
+    return json([]);
+  });
+  await page.goto('/#/login');
+  await page.getByRole('button', { name: /^(دخول|Sign in)$/i }).click();
+  await page.locator('#login-username').fill('statement-fixture');
+  await page.locator('#login-pin').fill('1234');
+  await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
+  await expect(page).toHaveURL(/#\/dashboard$/);
+  return { calls, scopedReads };
+}
+
+test('opening a registered customer statement uses one validated branch-scoped party and date window', async ({ page }) => {
+  const { calls, scopedReads } = await login(page);
+  await page.goto('/#/customers');
+  await page.getByRole('heading', { name: label }).click();
+  const shortcut = page.getByTestId('customer-detail-statement');
+  await expect(shortcut).toBeVisible();
+  expect(calls).toHaveLength(0);
+  await shortcut.click();
+  await expect(page).toHaveURL(new RegExp(`#\\/reports\\/view\\?section=financial&view=party_statement&customer=${customer}`));
+  await expect(page.getByTestId('customer-statement-preset')).toContainText(label);
+  await expect(page.getByText('Scoped fixture accounting movement')).toBeVisible();
+  expect(scopedReads).toHaveLength(1);
+  expect(scopedReads[0].searchParams.get('branch_id')).toBe(`eq.${branch}`);
+  expect(scopedReads[0].searchParams.get('id')).toBe(`eq.${customer}`);
+  expect(scopedReads[0].searchParams.get('limit')).toBe('1');
+  expect(calls).toHaveLength(1);
+  const urlParams = new URL(page.url()).hash.split('?')[1];
+  const dates = new URLSearchParams(urlParams);
+  expect(calls[0]).toMatchObject({ p_branch_id: branch, p_party_id: customer, p_side: 'ar', p_from_date: dates.get('from'), p_to_date: dates.get('to') });
+});
+
+test('an unavailable customer preset does not fall back to a broad financial query', async ({ page }) => {
+  const { calls, scopedReads } = await login(page);
+  await page.goto(`/#/reports/view?section=financial&view=party_statement&customer=${otherBranchCustomer}&from=2026-11-27&to=2026-12-03`);
+  await expect(page.getByTestId('customer-statement-preset')).toContainText('Customer unavailable in the selected branch.');
+  expect(scopedReads).toHaveLength(1);
+  expect(scopedReads[0].searchParams.get('branch_id')).toBe(`eq.${branch}`);
+  expect(scopedReads[0].searchParams.get('id')).toBe(`eq.${otherBranchCustomer}`);
+  expect(calls).toEqual([]);
+});
+
+test('without financial permission the shortcut is hidden and a direct URL stays blocked', async ({ page }) => {
+  const { calls, scopedReads } = await login(page, false);
+  await page.goto('/#/customers');
+  await page.getByRole('heading', { name: label }).click();
+  await expect(page.getByTestId('customer-detail-statement')).toHaveCount(0);
+  await page.goto(`/#/reports/view?section=financial&view=party_statement&customer=${customer}&from=2026-11-27&to=2026-12-03`);
+  await expect(page.getByRole('alert')).toContainText('Report unavailable for your permissions');
+  expect(scopedReads).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
+
+test('a previous statement response cannot render after the preset changes', async ({ page }) => {
+  await login(page);
+  let held: Route | undefined;
+  await page.route('**/rest/v1/rpc/get_party_statement', route => { held = route; });
+  const report = (id: string) => `/reports/view?section=financial&view=party_statement&customer=${id}&from=2026-11-27&to=2026-12-03`;
+  await page.goto(`/#${report(customer)}`);
+  await expect.poll(() => Boolean(held)).toBeTruthy();
+  await page.evaluate((hash) => { location.hash = hash; }, report(otherBranchCustomer));
+  await expect(page.getByTestId('customer-statement-preset')).toContainText('Customer unavailable in the selected branch.');
+  await held!.fulfill({ json: { opening: 0, rows: [{ line_id: 'stale', entry_date: '2026-12-01', entry_number: 'STALE-FIXTURE', description: 'Stale fixture must not render', debit: 4, credit: 0, balance: 4 }] } });
+  await expect(page.getByText('Stale fixture must not render')).toHaveCount(0);
+});
