@@ -34,6 +34,8 @@ it('previews only billable lines and requires the split allocation to match to t
     checkoutItems={[{ name: 'Billable item', qty: 1, price: 20, total: 20 }]} />);
   expect(within(screen.getByTestId('pos-payment-receipt')).getByText('Billable item')).toBeVisible();
   expect(screen.queryByText('Unsent addition')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Back to order' })).toBeVisible();
+  expect(screen.getByRole('spinbutton', { name: 'Amount entered' })).toBeVisible();
   fireEvent.click(screen.getByTestId('pos-payment-split-toggle'));
 
   fireEvent.change(screen.getByTestId('pos-split-payment-cash'), { target: { value: '8' } });

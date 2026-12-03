@@ -287,7 +287,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
   return (
     <div data-testid="pos-payment-panel" className="flex h-full min-h-0 flex-col bg-ui-page">
       <div className="flex items-center justify-between border-b border-ui-border bg-ui-surface px-4 py-4">
-        <button onClick={back} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-ui-page-alt">
+        <button type="button" aria-label={isAr ? 'العودة للطلب' : 'Back to order'} onClick={back} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-ui-page-alt">
           <ArrowLeft className={`h-5 w-5 ${isAr ? '' : 'rotate-180'}`} />
         </button>
         <div className="text-center">
@@ -613,8 +613,11 @@ export function PaymentPanel(p: PaymentPanelProps) {
 
               {!isManualMethod && p.paymentMethod !== 'credit' && (
                 <div className="rounded-3xl border border-ui-border bg-ui-surface p-5 shadow-ui-sm">
-                  <label className="mb-2 block text-xs font-black text-ui-muted">{t('paid')}</label>
+                  <label htmlFor="pos-payment-entered" className="mb-2 block text-xs font-black text-ui-muted">
+                    {isAr ? 'المبلغ المُدخل' : 'Amount entered'}
+                  </label>
                   <input
+                    id="pos-payment-entered"
                     type="number"
                     value={p.paidAmount || ''}
                     onChange={(e) => p.onPaidAmountChange(parseFloat(e.target.value) || 0)}

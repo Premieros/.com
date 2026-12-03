@@ -296,7 +296,7 @@ export function PosWorkspacePage() {
       const send = kitchenSendsForActive.find((row) => row.order_item_id === orderItem.id);
       return Number(send?.sent_quantity || 0) < cItem.quantity;
     });
-  }, [pos.cart, kitchenSendsByOrder, orderItemsForActive]);
+  }, [pos.cart, kitchenSendsForActive, orderItemsForActive]);
 
   // A cashier-side guard provides immediate feedback. The corresponding
   // transaction-locked server guard is still required before production use.
