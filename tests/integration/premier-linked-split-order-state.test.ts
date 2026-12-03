@@ -47,6 +47,18 @@ const isLocal=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hos
    // Ignore the first response, as a caller would after its request timed out.
    expect(await send()).toMatchObject({success:true,sent:[]});
    expect(await events()).toBe(1);
+
+   // A repeated acknowledgement request with the same station key must reuse
+   // the pending queue row. No agent is connected to this fixture.
+   const station = (await q("select code from public.kitchen_stations where branch_id=$1 and is_active and code<>'cashier' order by code limit 1",[branch])).rows[0].code;
+   const queueKey = `ci-kitchen:${storedOrder}:${station}`;
+   const enqueue = () => rpc('select public.enqueue_cloud_kitchen_print($1,$2,$3::jsonb,$4) result',
+     [branch,station,JSON.stringify({ text: 'CI queue fixture' }),queueKey]);
+   const queued = await enqueue();
+   expect(queued).toMatchObject({success:true,job_id:expect.any(String)});
+   expect(await enqueue()).toMatchObject({success:true,job_id:queued.job_id});
+   expect((await q("select count(*)::int n from public.cloud_print_jobs where branch_id=$1 and idempotency_key=$2 and station_code=$3",[branch,queueKey,station])).rows[0].n).toBe(1);
+
    await q("select public.set_kitchen_status($1,'served')",[storedOrder]);
    await addItem('Still unsent');
    const header=async()=>(await q("select status,payment_status,payment_at from public.orders where id=$1",[storedOrder])).rows[0];
