@@ -1,6 +1,6 @@
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef, type KeyboardEvent } from 'react';
 import { Plus, Trash2, Eye, Download, Send, Check, X, PackageOpen, RotateCcw, Edit2 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '@/api';
@@ -13,6 +13,8 @@ import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useToast } from '@/components/Toast';
 import { purchaseReturnFailureMessage } from '@/features/trade/utils/purchaseReturnErrors';
 import { convertPurchaseLineUnit } from '../services/purchasePriceUnits';
+import { createPurchasePriceLookup } from '../services/purchaseRawApprovedPrice';
+import { PurchaseRawQuickPicker } from '../components/PurchaseRawQuickPicker';
 import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel, DesignPagination } from '@/components/design';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
@@ -37,6 +39,9 @@ interface PurchaseFormItem {
   unit_name: string;
   quantity: number;
   unit_cost: number;
+  // Frontend-only metadata; never included in the purchase RPC payload.
+  priceTicket?: number;
+  priceStatus?: 'pending' | 'manual';
 }
 
 type InlineRawUnit = { id: string; name: string; symbol?: string | null };
@@ -93,6 +98,29 @@ export function PurchasesPage() {
     notes: '',
   });
   const [lineItems, setLineItems] = useState<PurchaseFormItem[]>([{ ...EMPTY_LINE }]);
+  const lineGrid = useRef<HTMLDivElement>(null);
+  const priceSequence = useRef(0);
+  const [lookupPurchasePrice] = useState(() => createPurchasePriceLookup());
+  const canReadApprovedPrice = can('raw_materials.view') || can('raw_materials.manage') || can('reports.costing');
+  const currentPriceScope = JSON.stringify([user?.id, form.branch_id, canReadApprovedPrice]);
+  const purchasePriceScope = useRef(currentPriceScope);
+  const lastPriceScope = useRef(currentPriceScope);
+  purchasePriceScope.current = currentPriceScope;
+  useEffect(() => {
+    if (lastPriceScope.current === currentPriceScope) return;
+    lastPriceScope.current = currentPriceScope;
+    setLineItems((current) => current.map((line) => line.priceStatus === 'pending'
+      ? { ...line, priceTicket: undefined, priceStatus: 'manual' }
+      : line));
+  }, [currentPriceScope]);
+  const formRawMaterials = useMemo(
+    () => rawMaterials.filter((material) => !!form.branch_id && material.branch_id === form.branch_id),
+    [rawMaterials, form.branch_id],
+  );
+  const selectedRawIds = useMemo(
+    () => new Set(lineItems.filter((line) => line.line_type === 'raw' && line.raw_material_id).map((line) => line.raw_material_id)),
+    [lineItems],
+  );
 
   async function loadMeta() {
     let supplierQuery = supabase.from('suppliers').select('*').order('name');
@@ -125,7 +153,11 @@ export function PurchasesPage() {
     const state = location.state as { restoredDraft?: { form?: typeof form; lineItems?: PurchaseFormItem[] }; fromGuidance?: boolean } | null;
     if (state?.fromGuidance && state?.restoredDraft) {
       if (state.restoredDraft.form) setForm((prev) => ({ ...prev, ...state.restoredDraft?.form }));
-      if (state.restoredDraft.lineItems) setLineItems(state.restoredDraft.lineItems);
+      if (state.restoredDraft.lineItems) setLineItems(state.restoredDraft.lineItems.map((line) => ({
+        ...line,
+        priceTicket: undefined,
+        priceStatus: line.priceStatus === 'pending' ? 'manual' : line.priceStatus,
+      })));
       setEditingPurchase(null);
       setModalOpen(true);
     }
@@ -205,8 +237,15 @@ export function PurchasesPage() {
     setModalOpen(true);
   };
 
-  const addLine = () => setLineItems([...lineItems, { ...EMPTY_LINE }]);
-  const updateLine = (i: number, field: keyof PurchaseFormItem, value: string | number) => setLineItems(lineItems.map((l, idx) => idx === i ? { ...l, [field]: value } : l));
+  const addLine = () => setLineItems((current) => [...current, { ...EMPTY_LINE }]);
+  const updateLine = (i: number, field: keyof PurchaseFormItem, value: string | number) => {
+    setLineItems((current) => current.map((line, index) => index !== i ? line : {
+      ...line,
+      [field]: value,
+      ...(field === 'unit_cost' ? { priceTicket: undefined, priceStatus: undefined } : {}),
+      ...(field === 'line_type' ? { product_id: '', raw_material_id: '', unit_name: 'piece', unit_cost: 0, priceTicket: undefined, priceStatus: undefined } : {}),
+    }));
+  };
   const changePurchaseUnit = (index: number, nextUnit: string) => {
     const line = lineItems[index];
     if (!line || line.line_type !== 'raw') return;
@@ -219,9 +258,9 @@ export function PurchasesPage() {
       return;
     }
     setLineItems(current => current.map((item, idx) => idx === index && item === line
-      ? { ...item, ...converted } : item));
+      ? { ...item, ...converted, priceTicket: undefined, priceStatus: item.priceStatus === 'pending' ? 'manual' : item.priceStatus } : item));
   };
-  const removeLine = (i: number) => setLineItems(lineItems.filter((_, idx) => idx !== i));
+  const removeLine = (i: number) => setLineItems((current) => current.filter((_, idx) => idx !== i));
 
   const rawUnitName = (id: string) => {
     const rm = rawMaterials.find((m) => m.id === id);
@@ -264,11 +303,52 @@ export function PurchasesPage() {
     return [{ value: stockUnit, label: stockUnit }];
   };
 
-  const updateRawMaterial = (index: number, rawMaterialId: string) => {
-    const defaultUnit = purchaseUnitOptions(rawMaterialId)[0]?.value || rawUnitName(rawMaterialId);
-    setLineItems((current) => current.map((line, idx) => (
-      idx === index ? { ...line, raw_material_id: rawMaterialId, unit_name: defaultUnit } : line
-    )));
+  const selectRawMaterial = (id: string, index?: number) => {
+    const branchId = form.branch_id;
+    const material = formRawMaterials.find((candidate) => candidate.id === id);
+    if (id && !material) return;
+    if (index === undefined && (!material || selectedRawIds.has(id))) return;
+    if (index !== undefined && lineItems[index]?.raw_material_id === id) return;
+    const ticket = ++priceSequence.current;
+    const rawFields: Partial<PurchaseFormItem> = {
+      line_type: 'raw',
+      raw_material_id: id,
+      product_id: '',
+      unit_name: purchaseUnitOptions(id)[0]?.value || rawUnitName(id),
+      unit_cost: 0,
+      priceTicket: id && canReadApprovedPrice ? ticket : undefined,
+      priceStatus: id ? (canReadApprovedPrice ? 'pending' : 'manual') : undefined,
+    };
+    setLineItems((current) => {
+      if (index !== undefined) return current.map((line, n) => n === index ? { ...line, ...rawFields } : line);
+      if (current.some((line) => line.line_type === 'raw' && line.raw_material_id === id)) return current;
+      const next = { ...EMPTY_LINE, ...rawFields, quantity: 0 };
+      if (current.length === 1 && !current[0].product_id && !current[0].raw_material_id) return [next];
+      return [...current, next];
+    });
+    if (!id || !canReadApprovedPrice || !branchId) return;
+    const scopeAtSelection = purchasePriceScope.current;
+    const finish = (price: number | null, failed: boolean) => {
+      if (purchasePriceScope.current !== scopeAtSelection) return;
+      setLineItems((current) => current.map((line) => line.priceTicket === ticket && line.raw_material_id === id
+        ? { ...line, unit_cost: price ?? 0, priceTicket: undefined, priceStatus: failed ? 'manual' : undefined }
+        : line));
+    };
+    void lookupPurchasePrice(user?.id ?? '', branchId, id).then(
+      (price) => finish(price, false),
+      () => finish(null, true),
+    );
+  };
+
+  const rawQuantityInputs = () => Array.from(lineGrid.current?.querySelectorAll<HTMLInputElement>('[data-purchase-raw-quantity]') ?? []);
+  const focusRawQuantity = (input?: HTMLInputElement) => { input?.focus(); input?.select(); };
+  const moveRawQuantity = (event: KeyboardEvent<HTMLInputElement>) => {
+    if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    const inputs = rawQuantityInputs();
+    const from = inputs.indexOf(event.currentTarget);
+    if (from < 0) return;
+    event.preventDefault();
+    focusRawQuantity(inputs[from + (event.key === 'ArrowDown' ? 1 : -1)]);
   };
 
   const openInlineRaw = (lineIndex: number) => {
@@ -317,7 +397,7 @@ export function PurchasesPage() {
     if (rawTargetLine !== null) {
       const unitName = selectedUnit?.symbol || selectedUnit?.name || 'وحدة';
       setLineItems((current) => current.map((line, idx) => idx === rawTargetLine
-        ? { ...line, line_type: 'raw', raw_material_id: created.id, product_id: '', unit_name: unitName }
+        ? { ...line, line_type: 'raw', raw_material_id: created.id, product_id: '', unit_name: unitName, unit_cost: 0, priceTicket: undefined, priceStatus: undefined }
         : line));
     }
     await logAudit('create', 'raw_materials', created.id, { unit_id: rawForm.unit_id, source: 'purchase_invoice' });
@@ -327,6 +407,10 @@ export function PurchasesPage() {
   };
 
   const save = async () => {
+    if (lineItems.some((line) => line.line_type === 'raw' && line.raw_material_id && line.quantity > 0 && line.priceStatus)) {
+      show(lang === 'ar' ? 'انتظر السعر المعتمد أو أدخل سعر الفاتورة يدويًا.' : 'Wait for the approved price or enter the invoice price manually.', 'error');
+      return;
+    }
     const allowed = guardPurchase({
       warehousesCount: warehouses.length,
       suppliersCount: suppliers.length,
@@ -702,7 +786,7 @@ export function PurchasesPage() {
                   warehouse_id: warehouses.find((warehouse) => warehouse.branch_id === nextBranchId)?.id || '',
                 });
               }}
-              disabled={!!editingPurchase}
+              disabled={!!editingPurchase || selectedRawIds.size > 0}
             >
               <option value="">--</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -718,10 +802,20 @@ export function PurchasesPage() {
               <h3 className="font-semibold text-ui-muted">{t('addProduct')}</h3>
               <Button size="sm" variant="outline" onClick={addLine}><Plus className="w-4 h-4" /> {t('add')}</Button>
             </div>
-            <div className="space-y-2">
+            {!editingPurchase && selectedRawIds.size > 0 && <p className="mb-2 text-xs text-ui-muted">
+              {lang === 'ar' ? 'لتغيير فرع الفاتورة، احذف بنود الخامات المختارة أولًا.' : 'To change the invoice branch, remove the selected raw materials first.'}
+            </p>}
+            <PurchaseRawQuickPicker
+              materials={formRawMaterials}
+              selectedIds={selectedRawIds}
+              onAdd={selectRawMaterial}
+              onStartQuantities={() => focusRawQuantity(rawQuantityInputs()[0])}
+              lang={lang}
+            />
+            <div className="space-y-2" ref={lineGrid}>
               {lineItems.map((l, i) => (
                 <div key={i} className="grid grid-cols-12 gap-2 items-center">
-                  <select value={l.line_type} onChange={(e) => updateLine(i, 'line_type', e.target.value)} className="col-span-2 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">
+                  <select aria-label={`${lang === 'ar' ? 'نوع البند' : 'Line type'} ${i + 1}`} value={l.line_type} onChange={(e) => updateLine(i, 'line_type', e.target.value)} className="col-span-2 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">
                     <option value="product">{t('product')}</option>
                     <option value="raw">{t('rawMaterial')}</option>
                   </select>
@@ -733,9 +827,9 @@ export function PurchasesPage() {
                       </select>
                     ) : (
                       <div className="flex gap-1">
-                        <select value={l.raw_material_id} onChange={(e) => updateRawMaterial(i, e.target.value)} className="min-w-0 flex-1 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">
+                        <select aria-label={`${t('rawMaterial')} ${i + 1}`} value={l.raw_material_id} onChange={(e) => selectRawMaterial(e.target.value, i)} className="min-w-0 flex-1 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">
                           <option value="">--</option>
-                          {rawMaterials.map((rm) => <option key={rm.id} value={rm.id}>{rm.name}</option>)}
+                          {formRawMaterials.map((rm) => <option key={rm.id} value={rm.id}>{rm.name}</option>)}
                         </select>
                         {can('raw_materials.manage') && (
                           <button
@@ -762,15 +856,22 @@ export function PurchasesPage() {
                   ) : (
                     <input value={l.unit_name} onChange={(e) => updateLine(i, 'unit_name', e.target.value)} className="col-span-2 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm" placeholder={lang === 'ar' ? 'الوحدة' : 'Unit'} />
                   )}
-                  <input type="number" placeholder={t('quantity')} step="any" min="0" value={l.quantity || ''} onChange={(e) => updateLine(i, 'quantity', parseFloat(e.target.value) || 0)} className="col-span-1 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm" />
-                  <input type="number" placeholder={t('cost')} step="any" min="0" value={l.unit_cost || ''} onChange={(e) => updateLine(i, 'unit_cost', parseFloat(e.target.value) || 0)} className="col-span-2 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm" />
+                  <input type="number" placeholder={t('quantity')} aria-label={`${t('quantity')} ${i + 1}`} step="any" min="0" data-purchase-raw-quantity={l.line_type === 'raw' && l.raw_material_id ? '' : undefined} onKeyDown={l.line_type === 'raw' && l.raw_material_id ? moveRawQuantity : undefined} value={l.quantity || ''} onChange={(e) => updateLine(i, 'quantity', parseFloat(e.target.value) || 0)} className="col-span-1 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm" />
+                  <input type="number" placeholder={t('cost')} aria-label={`${t('cost')} ${i + 1}`} step="any" min="0" value={l.line_type === 'raw' && l.raw_material_id && !l.priceStatus ? l.unit_cost : l.unit_cost || ''} onChange={(e) => {
+                    if (l.line_type === 'raw' && l.raw_material_id && !e.target.value) {
+                      setLineItems((current) => current.map((line, index) => index === i ? { ...line, unit_cost: 0, priceTicket: undefined, priceStatus: 'manual' } : line));
+                    } else updateLine(i, 'unit_cost', parseFloat(e.target.value) || 0);
+                  }} className="col-span-2 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm" />
                   <span className="col-span-1 text-sm text-ui-muted text-end">{formatCurrency(l.quantity * l.unit_cost, currency, lang)}</span>
-                  <button onClick={() => removeLine(i)} className="col-span-1 p-1.5 text-ui-danger hover:bg-ui-danger-soft rounded-md"><Trash2 className="w-4 h-4" /></button>
+                  <button type="button" aria-label={`${lang === 'ar' ? 'حذف البند' : 'Remove line'} ${i + 1}`} onClick={() => removeLine(i)} className="col-span-1 p-1.5 text-ui-danger hover:bg-ui-danger-soft rounded-md"><Trash2 className="w-4 h-4" /></button>
                 </div>
               ))}
             </div>
           </div>
 
+          {lineItems.some((line) => line.priceStatus) && <p role="status" className="text-xs text-ui-muted">
+            {lang === 'ar' ? 'يمكنك تعديل سعر الفاتورة. لو السعر المعتمد غير متاح، أدخل السعر يدويًا.' : 'Invoice prices are editable. Enter a price manually if the approved price is unavailable.'}
+          </p>}
           <p className="text-xs text-ui-muted" data-testid="purchase-unit-conversion-hint">
             {lang === 'ar'
               ? 'عند تغيير وحدة شراء الخامة (كيلو/جرام أو لتر/مل)، يتم تعديل الكمية وسعر الوحدة معًا مع الحفاظ على قيمة البند. الوحدات غير المتوافقة لا تتحول تلقائيًا.'
