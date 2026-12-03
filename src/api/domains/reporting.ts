@@ -10,6 +10,7 @@ export type RecordedRawConsumption = {
 };
 
 export const reporting = {
+  getEmployeeReceivablesRecordedPeriod(p: { p_branch_id: string; p_from_date: string; p_to_date: string }): ApiResult<unknown> { return rpc('get_employee_receivables_recorded_period', p); },
   getRecordedRawConsumptionReport(p: { p_branch_id: string; p_from_date: string; p_to_date: string; p_page: number; p_page_size: number }): ApiResult<RecordedRawConsumption> { return rpc('get_recorded_raw_consumption_report', p); },
   getTrialBalance(p: { p_branch_id: string | null; p_to_date: string }): ApiResult<TrialBalanceRow[]> { return rpc('get_trial_balance', p); },
   getTrialBalanceSummary(p: { p_branch_id: string | null; p_to_date: string }): ApiResult<TrialBalanceSummary> { return rpc('get_trial_balance_summary', p); },
