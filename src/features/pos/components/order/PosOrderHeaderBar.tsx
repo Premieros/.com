@@ -22,6 +22,7 @@ import { usePosPermissions } from '../../hooks/usePosPermissions';
 interface PosOrderHeaderBarProps {
   orderNumber: string | null;
   orderId: string | null;
+  branchName?: string | null;
   activeTable: DiningTable | null;
   orderType: OrderType;
   itemsCount: number;
@@ -48,6 +49,7 @@ interface PosOrderHeaderBarProps {
 export function PosOrderHeaderBar({
   orderNumber,
   orderId,
+  branchName,
   activeTable,
   orderType,
   itemsCount,
@@ -83,6 +85,8 @@ export function PosOrderHeaderBar({
   const hasSent = kitchenSends.length > 0;
   const canPrintSentReceipt = hasSent && canPrintReceipt;
   const kitchenActionBusy = kitchenSending || completing;
+  const queuedCount = kitchenDispatch?.stations.filter((station) => station.state === 'queued').length ?? 0;
+  const hasDispatchWarning = kitchenDispatch?.status === 'partial' || kitchenDispatch?.status === 'failed';
 
   return (
     <div data-testid="pos-top-action-bar" className="flex flex-wrap items-center justify-between gap-2 border-b border-ui-border bg-ui-page px-3 py-2 text-xs select-none">
@@ -107,22 +111,41 @@ export function PosOrderHeaderBar({
         <span className="text-ui-text font-black tabular-nums">{formatCurrency(total, currency, lang)}</span>
         {elapsedText && <><span className="text-ui-muted">·</span><span className="flex items-center gap-1 text-ui-subtle font-semibold"><Clock className="h-3 w-3" />{elapsedText}</span></>}
         {operatorName && <><span className="text-ui-muted">·</span><span className="flex min-w-0 items-center gap-1 font-bold text-ui-muted"><User className="h-3 w-3 shrink-0" /><span className="max-w-[140px] truncate">{operatorName}</span></span></>}
-        {hasSent && (
-          <span className={`flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-black border ${hasUnsentItems ? 'bg-amber-500/15 text-amber-700 border-amber-500/30 animate-pulse' : 'bg-sky-500/10 text-sky-600 border-sky-500/20'}`}>
-            <ChefHat className="h-3 w-3" />
-            {hasUnsentItems ? (isAr ? 'تعديلات جديدة' : 'New Additions') : (isAr ? 'تم الإرسال' : 'Sent to Kitchen')}
-          </span>
+        {branchName && (
+          <span className="max-w-[12rem] truncate rounded-lg border border-ui-border px-2 py-0.5 font-semibold text-ui-muted"
+            title={branchName}>{isAr ? 'الفرع' : 'Branch'}: {branchName}</span>
         )}
-        {(kitchenDispatch?.status === 'partial' || kitchenDispatch?.status === 'failed') && (
+        {itemsCount > 0 && (
+          <div role="status" className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-lg border border-ui-border bg-ui-surface px-2 py-0.5 font-semibold text-ui-text">
+              {orderId ? (isAr ? 'طلب محفوظ' : 'Saved order') : (isAr ? 'طلب غير محفوظ' : 'Unsaved order')}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-lg border border-ui-border bg-ui-surface px-2 py-0.5 font-semibold text-ui-text">
+              <ChefHat aria-hidden="true" className="h-3 w-3" />
+              {hasSent
+                ? hasUnsentItems ? (isAr ? 'إضافات بانتظار الإرسال' : 'Additions awaiting send') : (isAr ? 'الإرسال للمطبخ مسجل' : 'Kitchen send recorded')
+                : (isAr ? 'بانتظار الإرسال للمطبخ' : 'Awaiting kitchen send')}
+            </span>
+            {queuedCount > 0 && (
+              <span className="rounded-lg border border-ui-border bg-ui-surface px-2 py-0.5 font-semibold text-ui-text">
+                {isAr ? 'محطات أُضيفت للطابور' : 'Stations queued'}: {queuedCount}
+              </span>
+            )}
+          </div>
+        )}
+        {hasDispatchWarning && (
           <span
+            role="alert"
             data-testid="pos-kitchen-dispatch-warning"
-            className="flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[10px] font-black text-red-700"
-            title={kitchenDispatch.failed_stations.join(', ')}
+            className="rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-0.5 font-semibold text-ui-danger"
           >
-            <ChefHat className="h-3 w-3" />
-            {isAr
-              ? `محطة لم تستلم: ${kitchenDispatch.failed_stations.join('، ') || 'غير محددة'}`
-              : `Station failed: ${kitchenDispatch.failed_stations.join(', ') || 'unknown'}`}
+            {isAr ? 'توجيه الطباعة غير مكتمل' : 'Print dispatch incomplete'}
+            {kitchenDispatch.failed_stations.length > 0 && (isAr
+              ? ` — محطات لم تستلم: ${kitchenDispatch.failed_stations.join('، ')}`
+              : ` — Failed stations: ${kitchenDispatch.failed_stations.join(', ')}`)}
+            {kitchenDispatch.missing_station_items > 0 && (isAr
+              ? ` — أصناف بلا محطة: ${kitchenDispatch.missing_station_items}`
+              : ` — Items without a station: ${kitchenDispatch.missing_station_items}`)}
           </span>
         )}
       </div>
@@ -143,6 +166,7 @@ export function PosOrderHeaderBar({
         {perms.canTransferOrder && activeTable && orderId && onOpenTransferModal && (
           <button
             data-testid="pos-top-action-merge-transfer"
+            aria-label={isAr ? 'دمج أو نقل' : 'Merge or transfer'}
             type="button"
             onClick={onOpenTransferModal}
             className="flex items-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2.5 py-1.5 font-black text-ui-text hover:border-ui-primary hover:text-ui-primary hover:bg-ui-primary-soft transition active:scale-95 shadow-ui-xs"
@@ -155,6 +179,7 @@ export function PosOrderHeaderBar({
         {perms.canPrint && canPrintSentReceipt && (
           <button
             data-testid="pos-action-print"
+            aria-label={isAr ? 'طباعة' : 'Print'}
             type="button"
             onClick={onPrint}
             className="flex items-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2.5 py-1.5 font-black text-ui-text hover:bg-ui-page-alt transition active:scale-95 shadow-ui-xs"
@@ -167,6 +192,7 @@ export function PosOrderHeaderBar({
         {perms.canHoldOrder && itemsCount > 0 && (
           <button
             data-testid="pos-action-hold"
+            aria-label={isAr ? 'تعليق' : 'Hold'}
             type="button"
             onClick={onHoldOrder}
             className="flex items-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2.5 py-1.5 font-black text-ui-text hover:bg-ui-page-alt transition active:scale-95 shadow-ui-xs"
@@ -193,8 +219,8 @@ export function PosOrderHeaderBar({
                 : hasSent
                   ? hasUnsentItems
                     ? (isAr ? 'إرسال التعديلات' : 'Send Changes')
-                    : (isAr ? 'تم الإرسال' : 'Sent')
-                  : (isAr ? 'إرسال للمطبخ' : 'Kitchen')}</span>
+                    : (isAr ? 'إعادة محاولة الإرسال' : 'Retry Kitchen Send')
+                  : (isAr ? 'إرسال للمطبخ' : 'Send to Kitchen')}</span>
           </button>
         )}
 

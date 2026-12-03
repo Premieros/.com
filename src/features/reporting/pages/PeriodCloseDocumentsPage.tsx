@@ -11,6 +11,7 @@ import { ReportsPage } from './ReportsPage';
 import { monthReviewPeriod } from '../monthCloseReview';
 import { useAuth } from '@/context/AuthContext';
 import { useBranchScope } from '@/lib/branchScope';
+import { useSettings } from '@/context/SettingsContext';
 import { RecordedPeriodCloseEvidence } from '../components/RecordedPeriodCloseEvidence';
 import { RecordedRawConsumptionPage } from './RecordedRawConsumptionPage';
 import { PERIOD_REVIEW_DOCUMENT_REPORTS } from '../periodReviewDocuments';
@@ -24,8 +25,11 @@ export function PeriodCloseDocumentsPage() {
   const history = useHistoryAccess();
   const { runtime } = useOrganizationModules();
   const { user } = useAuth();
-  const { selectedBranchIds } = useBranchScope();
+  const { branches, selectedBranchIds } = useBranchScope();
+  const { effectiveSettings } = useSettings();
   const branchId = selectedBranchIds.length === 1 ? selectedBranchIds[0] : null;
+  const branchName = branches.find(branch => branch.id === branchId)?.name;
+  const currency = branchId ? effectiveSettings(branchId)?.currency || 'EGP' : null;
   const month = params.get('month') ?? businessDateISO().slice(0, 7);
   const period = useMemo(() => {
     try { return monthReviewPeriod(month); } catch { return null; }
@@ -72,7 +76,11 @@ export function PeriodCloseDocumentsPage() {
           onChange={event => { const next = new URLSearchParams(params); next.set('month', event.target.value); setParams(next); }}
           className="mt-1 block rounded-lg border border-ui-border bg-ui-page p-2" />
       </label>
-      {period && <p className="text-xs text-ui-muted" dir="ltr">{period.from} — {period.to}</p>}
+      <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        {branchName && <div><dt className="text-xs text-ui-muted">{ar ? 'الفرع' : 'Branch'}</dt><dd className="font-semibold">{branchName}</dd></div>}
+        {period && <div><dt className="text-xs text-ui-muted">{ar ? 'الفترة' : 'Period'}</dt><dd className="font-semibold tabular-nums" dir="ltr">{period.from} — {period.to}</dd></div>}
+        {currency && <div><dt className="text-xs text-ui-muted">{ar ? 'العملة' : 'Currency'}</dt><dd className="font-semibold">{currency}</dd></div>}
+      </dl>
     </div>
     {!monthAllowed ? (
       <p role="alert" className="rounded-xl border border-ui-warning/30 bg-ui-warning-soft p-3 text-sm">
@@ -97,7 +105,7 @@ export function PeriodCloseDocumentsPage() {
           {ar ? item.ar : item.en}
         </button>)}
       </nav>
-      {selected.key === 'recorded_closes' && <RecordedPeriodCloseEvidence key={scope} branchId={branchId} period={period!} />}
+      {selected.key === 'recorded_closes' && <RecordedPeriodCloseEvidence key={scope} branchId={branchId} period={period!} currency={currency!} />}
       {selected.key === 'recorded_consumption' && <RecordedRawConsumptionPage key={scope} evidence={{ branchId, period: period! }} />}
       {document && <ReportsPage key={scope + document.key} controlledReportType={document.key}
         controlledFrom={period!.from} controlledTo={period!.to} standalone lockDateRange />}

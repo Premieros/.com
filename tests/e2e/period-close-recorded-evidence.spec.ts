@@ -57,9 +57,12 @@ test('monthly evidence loads only the selected branch and distinguishes missing 
   const calls = await login(page);
   await page.goto('/#/reports/period-documents?month=2026-11&type=recorded_closes');
   await expect(page.getByRole('heading', { name: 'Period close evidence' })).toBeVisible();
+  const evidence = page.getByTestId('period-close-documents');
+  await expect(evidence.getByText('Period Close Test Branch', { exact: true })).toBeVisible();
+  await expect(evidence.getByText('EGP', { exact: true })).toBeVisible();
   expect(calls).toEqual([]);
   await page.getByRole('button', { name: 'Load close evidence' }).click();
-  await expect(page.getByRole('row', { name: /2026-11-01/ })).toContainText('128.25');
+  await expect(page.getByRole('row', { name: /2026-11-01/ })).toContainText('128.25 EGP');
   await expect(page.getByRole('row', { name: /2026-11-02/ })).toContainText('Unavailable');
   expect(calls).toEqual([{ p_branch_id: branch, p_from_date: '2026-11-01', p_to_date: '2026-11-30' }]);
   await page.getByRole('button', { name: 'Back to month review' }).click();

@@ -7,6 +7,7 @@ vi.mock('@/context/AuthContext',()=>({useAuth:()=>({user:{id:'qa'}})}));
 vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'en'})}));
 vi.mock('@/context/SettingsContext',()=>({useSettings:()=>({effectiveSettings:()=>({currency:'EGP'})})}));
 vi.mock('@/lib/useBranchFilter',()=>({useBranchFilter:()=>state.branch}));
+vi.mock('@/hooks/useBranches',()=>({useBranches:()=>({branches:[{id:'a',name:'Pilot Branch'}]})}));
 vi.mock('@/lib/permissions',()=>({useCan:()=>(permission:string)=>state.permissions.has(permission)}));
 import { RecordedRawConsumptionPage } from '@/features/reporting/pages/RecordedRawConsumptionPage';
 
@@ -24,11 +25,28 @@ describe('Premier recorded raw report and Excel',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Run report'}));await screen.findByText('Flour');
   expect(state.query).toHaveBeenNthCalledWith(1,{p_branch_id:'a',p_from_date:'2026-11-01',p_to_date:'2026-11-30',p_page:0,p_page_size:100});
   expect(screen.getByText(/Movements recorded at zero cost/)).toBeTruthy();
+  expect(screen.getByText('Pilot Branch')).toBeVisible();
+  expect(screen.getAllByText('22.00')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button',{name:'Excel'}));await waitFor(()=>expect(state.excel).toHaveBeenCalledOnce());
   expect(state.query).toHaveBeenNthCalledWith(2,{p_branch_id:'a',p_from_date:'2026-11-01',p_to_date:'2026-11-30',p_page:0,p_page_size:1});
+  expect(state.excel.mock.calls[0][0]).toMatchObject({subtitle:'Pilot Branch · 2026-11-01 — 2026-11-30 · EGP',totalRow:{Material:'Total','Net recorded cost':22}});
   expect(state.excel.mock.calls[0][0].data).toEqual([{Material:'Flour',Code:'F',Unit:'kg','Issued quantity':4,'Returned and voided quantity':3,'Net quantity':1,'Net recorded cost':22}]);
   state.query.mockResolvedValueOnce({data:{...value,rows:[{...row,raw_material_name:'Different'}],summary:{...value.summary,fingerprint:'1'.repeat(32)}},error:null});
   fireEvent.click(screen.getByRole('button',{name:'Excel'}));await screen.findByRole('alert');expect(state.excel).toHaveBeenCalledOnce();
+ });
+ it('keeps recorded zero distinct from an unavailable row value', async()=>{
+  state.query.mockResolvedValueOnce({data:{...value,rows:[{...row,consumption_value:null}]},error:null});
+  render(view());
+  const run=screen.getByRole('button',{name:'Run report'});
+  fireEvent.click(run);
+  await screen.findByRole('alert');
+  expect(screen.queryByText('Flour')).not.toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Excel'})).toBeDisabled();
+  state.query.mockResolvedValueOnce({data:{...value,rows:[{...row,consumption_value:0}],summary:{...value.summary,total:0}},error:null});
+  fireEvent.click(run);
+  const flour=await screen.findByText('Flour');
+  expect(flour.closest('tr')).toHaveTextContent('0.00');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
  });
  it('will not display a prior branch late response or export it',async()=>{
   let deliver!:(response:unknown)=>void;
