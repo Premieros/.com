@@ -23,12 +23,24 @@ it.runIf(local)('reads only saved branch closes, keeps zero and missing distinct
     await db.query(`insert into public.daily_closes(branch_id,business_date,report_snapshot)
       values ($1,'2026-11-01','{"success":true,"net_sales":0}'),($1,'2026-11-02','{}'),
              ($1,'2026-11-04','{"success":true,"net_sales":128.25}'),($2,'2026-11-01','{"success":true,"net_sales":999}')`, [home,other]);
-    await db.query("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)", [user,JSON.stringify({sub:user,role:'authenticated'})]);
+    const setIdentity = (id: string) => db.query(
+      "select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",
+      [id, JSON.stringify(id ? { sub: id, role: 'authenticated' } : {})],
+    );
     const evidence = (branch: string, to = '2026-11-30') => db.query(
       'select business_date::text, snapshot_available, net_sales::float8 from public.get_period_close_recorded_evidence($1,$2,$3)',
       [branch,'2026-11-01',to],
     );
+    await db.query('SAVEPOINT anonymous_evidence');
+    await db.query('SET LOCAL ROLE anon');
+    await expect(evidence(home)).rejects.toMatchObject({ code: '42501' });
+    await db.query('ROLLBACK TO SAVEPOINT anonymous_evidence');
+
     await db.query('SET LOCAL ROLE authenticated');
+    await db.query('SAVEPOINT missing_session');
+    await expect(evidence(home)).rejects.toThrow('AUTH_REQUIRED');
+    await db.query('ROLLBACK TO SAVEPOINT missing_session');
+    await setIdentity(user);
     expect((await evidence(home)).rows).toEqual([
       { business_date:'2026-11-01', snapshot_available:true, net_sales:0 },
       { business_date:'2026-11-02', snapshot_available:false, net_sales:null },
@@ -40,12 +52,16 @@ it.runIf(local)('reads only saved branch closes, keeps zero and missing distinct
     await db.query('SAVEPOINT oversized_range');
     await expect(evidence(home,'2026-12-10')).rejects.toThrow('INVALID_DATE_RANGE');
     await db.query('ROLLBACK TO SAVEPOINT oversized_range');
-    await db.query('RESET ROLE');
-    await db.query("select set_config('app.user_id','',true),set_config('app.jwt','{}',true)");
-    await db.query("update public.roles set permissions=permissions-'history.unlimited' where role='cashier'");
-    await db.query("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)", [user,JSON.stringify({sub:user,role:'authenticated'})]);
-    await db.query('SET LOCAL ROLE authenticated');
-    await expect(evidence(home)).rejects.toThrow('PERMISSION_DENIED');
+    for (const permission of ['reports.view', 'reports.financial', 'history.unlimited']) {
+      await db.query('SAVEPOINT missing_permission');
+      await db.query('RESET ROLE');
+      await setIdentity('');
+      await db.query("update public.roles set permissions=permissions-$1::text where role='cashier'", [permission]);
+      await setIdentity(user);
+      await db.query('SET LOCAL ROLE authenticated');
+      await expect(evidence(home)).rejects.toThrow('PERMISSION_DENIED');
+      await db.query('ROLLBACK TO SAVEPOINT missing_permission');
+    }
   } finally {
     await db.query('ROLLBACK');
     await db.end();
