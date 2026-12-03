@@ -1,0 +1,86 @@
+import { expect, test } from '@playwright/test';
+
+const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
+const branch = '00000000-0000-0000-0000-000000000002';
+const trader = '00000000-0000-0000-0000-000000000003';
+const stock = '00000000-0000-0000-0000-000000000004';
+const uid = '00000000-0000-0000-0000-000000000001';
+
+test('Premier purchase invoices: search by code and fill two editable approved prices without a purchase write', async ({ page }) => {
+  const priceReads: URL[] = [];
+  const outboundWrites: string[] = [];
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const profile = { id: uid, email: 'premier-purchase@example.test', full_name: 'Purchase Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'purchase-fixture', created_at: new Date().toISOString() };
+  const user = { id: uid, email: profile.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const session = {
+    access_token: [encode({ alg: 'none', typ: 'JWT' }), encode({ ...user, sub: uid, exp }), 'mock-signature'].join('.'),
+    refresh_token: 'mock-refresh', expires_in: 3600, expires_at: exp, token_type: 'bearer', user,
+  };
+  const catalogs: Record<string, unknown[]> = {
+    users: [profile],
+    branches: [{ id: branch, name: 'Test Branch', is_active: true }],
+    suppliers: [{ id: trader, name: 'Test Supplier', branch_id: branch, is_active: true }],
+    warehouses: [{ id: stock, name: 'Test Warehouse', branch_id: branch, is_active: true }],
+    products: [],
+    raw_materials: [
+      { id: 'rice-a', code: 'RICE-01', name: 'Rice', unit: { symbol: 'kg' }, default_cost: 99, branch_id: branch, is_active: true },
+      { id: 'salt-a', code: 'SALT-02', name: 'Salt', unit: { symbol: 'g' }, default_cost: 99, branch_id: branch, is_active: true },
+    ],
+  };
+  await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => { ws.onMessage(() => {}); });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === '127.0.0.1') return route.continue();
+    const json = (value: unknown) => route.fulfill({ json: value });
+    if (url.origin !== project) {
+      return route.fulfill({ status: 200, contentType: route.request().resourceType() === 'stylesheet' ? 'text/css' : 'application/javascript', body: '' });
+    }
+    if (url.pathname.endsWith('/token')) return json(session);
+    if (url.pathname.endsWith('/auth/v1/user')) return json(user);
+    if (/get_login_email$/.test(url.pathname)) return json({ success: true, email: profile.email });
+    if (/record_login_success$/.test(url.pathname)) return json({ success: true });
+    if (/process_purchase$|update_purchase$/.test(url.pathname)) outboundWrites.push(url.pathname);
+    if (url.pathname.endsWith('/raw_material_price_events')) {
+      priceReads.push(url);
+      const raw = url.searchParams.get('raw_material_id');
+      const data = [{ unit_cost: raw === 'eq.rice-a' ? '12.5' : '0' }];
+      return json(data);
+    }
+    return json(catalogs[url.pathname.split('/').pop() || ''] ?? []);
+  });
+  await page.goto('/#/login');
+  await page.getByRole('button', { name: /^(دخول|Sign in)$/i }).click();
+  await page.locator('#login-username').fill(profile.username);
+  await page.locator('#login-pin').fill('1234');
+  await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
+  await expect(page).toHaveURL(/#\/dashboard$/);
+  await page.goto('/#/purchases');
+  await expect(page.getByTestId('purchases-page')).toBeVisible();
+  await page.getByRole('button', { name: /^(إضافة|Add)$/ }).click();
+  const dialog = page.getByRole('dialog');
+  const search = dialog.getByRole('searchbox');
+  await search.fill('RICE-01');
+  await expect(dialog.getByRole('button', { name: /RICE-01/ })).toBeVisible();
+  expect(priceReads).toHaveLength(0);
+  await search.press('Enter');
+  await expect(search).toBeFocused();
+  await search.fill('SALT-02');
+  await search.press('Enter');
+  const quantities = dialog.locator('input[data-purchase-raw-quantity]');
+  await expect(quantities).toHaveCount(2);
+  await dialog.getByRole('button', { name: /إدخال الكميات|Enter quantities/ }).click();
+  await expect(quantities.first()).toBeFocused();
+  await quantities.first().press('ArrowDown');
+  await expect(quantities.last()).toBeFocused();
+  await quantities.last().press('ArrowDown');
+  await expect(quantities.last()).toHaveValue('');
+  const prices = dialog.locator('input[type="number"]:not([data-purchase-raw-quantity])');
+  await expect(prices.first()).toHaveValue('12.5');
+  await expect(prices.last()).toHaveValue('0');
+  await prices.first().fill('18');
+  await expect(prices.first()).toHaveValue('18');
+  expect(priceReads.map((url) => url.searchParams.get('branch_id'))).toEqual([`eq.${branch}`, `eq.${branch}`]);
+  expect(priceReads.map((url) => url.searchParams.get('limit'))).toEqual(['1', '1']);
+  expect(outboundWrites).toEqual([]);
+});

@@ -5,6 +5,7 @@ import { useOrganizationModules } from '@/core/modules/OrganizationModulesContex
 import { businessReportAllowed } from '@/core/organizations/businessRuntime';
 import { REPORT_REGISTRY } from '../reportRegistry';
 import { ReportsPage } from './ReportsPage';
+import { RecordedRawConsumptionPage } from './RecordedRawConsumptionPage';
 import {
   CONSUMPTION_REPORT_LABELS, CONSUMPTION_REPORT_TYPES, isConsumptionReportType,
   type ConsumptionReportType,
@@ -28,7 +29,12 @@ export function ConsumptionReportPage() {
       && report.permissions.every(permission => can(permission as Permission))
       && businessReportAllowed(runtime, report.key, report.category);
   });
+  const recordedType='recorded_raw_consumption';
+  const recordedAllowed=can('reports.view') && can('reports.costing')
+    && businessReportAllowed(runtime,'raw_material_consumption','inventory');
+  const recordedLabel=ar?'صافي استهلاك الخامات المسجل':'Recorded net raw consumption';
   const requested = params.get('type');
+  const recorded = requested===recordedType && recordedAllowed;
   const selected: ConsumptionReportType | null =
     isConsumptionReportType(requested) && permitted.includes(requested)
       ? requested : permitted[0] ?? null;
@@ -60,7 +66,7 @@ export function ConsumptionReportPage() {
           </button>
         </div>
       </header>
-      {!selected ? (
+      {!selected && !recordedAllowed ? (
         <p role="alert" className="rounded-xl border border-ui-border bg-ui-surface p-4 text-sm text-ui-muted">
           {ar ? 'لا توجد تقارير استهلاك متاحة لصلاحياتك ونوع نشاط المؤسسة.' : 'No consumption reports are available for your role and business type.'}
         </p>
@@ -70,18 +76,23 @@ export function ConsumptionReportPage() {
             className="flex flex-wrap gap-2 rounded-xl border border-ui-border bg-ui-surface p-3">
             {permitted.map(type => (
               <button key={type} type="button" onClick={() => selectReport(type)}
-                aria-current={selected === type ? 'page' : undefined}
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${selected === type
+                aria-current={!recorded && selected === type ? 'page' : undefined}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${!recorded && selected === type
                   ? 'border-ui-primary bg-ui-primary text-ui-primary-fg'
                   : 'border-ui-border bg-ui-page text-ui-text'}`}>
                 {label(type)}
               </button>
             ))}
+            {recordedAllowed && <button type="button" aria-current={recorded?'page':undefined}
+              className="rounded-lg border border-ui-border px-3 py-2 text-xs font-semibold"
+              onClick={()=>{ const next=new URLSearchParams(params);next.set('type',recordedType);setParams(next); }}>{recordedLabel}</button>}
           </nav>
+          {recorded ? <RecordedRawConsumptionPage key={params.get('from')+'|'+params.get('to')} initialFrom={params.get('from')} initialTo={params.get('to')} /> : selected && <>
           <p role="note" className="rounded-xl border border-ui-border bg-ui-page-alt px-3 py-2 text-xs text-ui-muted">
             {ar ? CONSUMPTION_REPORT_LABELS[selected].noteAr : CONSUMPTION_REPORT_LABELS[selected].noteEn}
           </p>
           <ReportsPage key={selected} controlledReportType={selected} standalone />
+          </>}
         </>
       )}
     </section>

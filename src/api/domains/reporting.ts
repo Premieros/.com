@@ -2,7 +2,15 @@ import type { ApiResult } from '../types';
 import type { TrialBalanceRow, TrialBalanceSummary, GeneralLedgerRow, IncomeStatementResult, BalanceSheetResult, ArAgingRow, ApAgingRow, AgingSummaryResult, CashFlowRow, PartyStatementResult, TreasuryStatementResult, InventoryItemStatementResult } from '@/lib/types';
 import { rpc } from '../rpc';
 
+export type RecordedRawConsumption = {
+  branch_id: string; from: string; to: string; pricing_basis: 'recorded_ledger'; history_unlimited: boolean;
+  rows: Array<{ raw_material_id: string; raw_material_name: string; raw_material_code: string; unit_name: string;
+    consumed_quantity: number; returned_quantity: number; net_quantity: number; consumption_value: number; zero_cost_movements: number }>;
+  summary: { count: number; total: number; zero_cost_movements: number; fingerprint: string };
+};
+
 export const reporting = {
+  getRecordedRawConsumptionReport(p: { p_branch_id: string; p_from_date: string; p_to_date: string; p_page: number; p_page_size: number }): ApiResult<RecordedRawConsumption> { return rpc('get_recorded_raw_consumption_report', p); },
   getTrialBalance(p: { p_branch_id: string | null; p_to_date: string }): ApiResult<TrialBalanceRow[]> { return rpc('get_trial_balance', p); },
   getTrialBalanceSummary(p: { p_branch_id: string | null; p_to_date: string }): ApiResult<TrialBalanceSummary> { return rpc('get_trial_balance_summary', p); },
   getGeneralLedger(p: { p_branch_id: string | null; p_account_id: string | null; p_from_date: string | null; p_to_date: string | null }): ApiResult<GeneralLedgerRow[]> { return rpc('get_general_ledger', p); },
