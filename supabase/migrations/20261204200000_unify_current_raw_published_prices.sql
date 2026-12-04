@@ -47,6 +47,28 @@ BEGIN
  ON CONFLICT(raw_material_id) DO UPDATE SET branch_id=excluded.branch_id,
  unit_cost=excluded.unit_cost,price_event_id=excluded.price_event_id,priced_at=excluded.priced_at,updated_at=now();
 END $$;
+-- Publish in the stock unit, even if the invoice uses a different unit.
+CREATE OR REPLACE FUNCTION public._publish_completed_purchase_raw_price()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_purchase record; v_normalized jsonb;
+BEGIN
+ IF NEW.raw_material_id IS NULL OR NEW.unit_cost IS NULL OR NEW.unit_cost < 0 THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' AND NEW.raw_material_id IS NOT DISTINCT FROM OLD.raw_material_id
+  AND NEW.unit_cost IS NOT DISTINCT FROM OLD.unit_cost THEN RETURN NEW; END IF;
+ SELECT id,branch_id,invoice_number,status INTO v_purchase FROM public.purchases WHERE id=NEW.purchase_id;
+ IF v_purchase.status IS DISTINCT FROM 'completed' THEN RETURN NEW; END IF;
+ IF NOT EXISTS (SELECT 1 FROM public.raw_materials r WHERE r.id=NEW.raw_material_id AND r.branch_id=v_purchase.branch_id) THEN
+   RAISE EXCEPTION 'RAW_PURCHASE_BRANCH_MISMATCH';
+ END IF;
+ v_normalized := public._normalize_raw_purchase_uom(NEW.raw_material_id,NEW.quantity,NEW.unit_cost,NEW.unit_name);
+ IF (v_normalized->>'success')::boolean IS NOT TRUE THEN RETURN NEW; END IF;
+ INSERT INTO public.raw_material_price_events(raw_material_id,branch_id,unit_cost,source,reference_number,detail,priced_at,created_by)
+ VALUES (NEW.raw_material_id,v_purchase.branch_id,(v_normalized->>'stock_unit_cost')::numeric,'purchase',
+  coalesce(v_purchase.invoice_number,v_purchase.id::text),
+  'purchase_item:'||NEW.id::text,clock_timestamp(),NULL);
+ RETURN NEW;
+END $$;
+
 -- Receipt workflows may create lines while the purchase is still pending.
 CREATE OR REPLACE FUNCTION public._publish_raw_prices_on_purchase_completion()
 RETURNS trigger
@@ -56,11 +78,15 @@ BEGIN
   INSERT INTO public.raw_material_price_events(
     raw_material_id, branch_id, unit_cost, source, reference_number, detail, priced_at, created_by
   )
-  SELECT i.raw_material_id, NEW.branch_id, i.unit_cost, 'purchase',
+  SELECT i.raw_material_id, NEW.branch_id, (normalized.price->>'stock_unit_cost')::numeric, 'purchase',
     coalesce(NEW.invoice_number, NEW.id::text), 'purchase_item:' || i.id::text, clock_timestamp(), auth.uid()
   FROM public.purchase_items i
   JOIN public.raw_materials r ON r.id=i.raw_material_id AND r.branch_id=NEW.branch_id
+  CROSS JOIN LATERAL (
+    SELECT public._normalize_raw_purchase_uom(i.raw_material_id,i.received_quantity,i.unit_cost,i.unit_name) AS price
+  ) normalized
   WHERE i.purchase_id=NEW.id AND i.received_quantity>0 AND i.unit_cost>=0
+    AND (normalized.price->>'success')::boolean IS TRUE
     AND NOT EXISTS (
       SELECT 1 FROM public.raw_material_price_events e
       WHERE e.raw_material_id=i.raw_material_id AND e.branch_id=NEW.branch_id
@@ -71,6 +97,7 @@ BEGIN
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._publish_raw_prices_on_purchase_completion() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_publish_raw_prices_on_purchase_completion ON public.purchases;
 CREATE TRIGGER trg_publish_raw_prices_on_purchase_completion
 AFTER UPDATE OF status ON public.purchases
 FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status AND NEW.status='completed')
