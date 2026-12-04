@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-04T17:50:57.283Z",
+  "generated_at": "2026-12-04T18:19:18.727Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -2016,6 +2016,7 @@
     "users",
     "v_current_sale_prices",
     "v_current_stock_position",
+    "v_stock_current_costs",
     "warehouses",
     "waste_categories"
   ]
