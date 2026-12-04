@@ -167,9 +167,11 @@ export function ReportsCenterPage() {
   // Choosing a type only changes the selection; the single View button opens details.
   const selectOperational = useCallback((type: ReportType) => {
     setPendingReport(type);
+    setShowDirectory(false);
   }, []);
   const selectFinancial = useCallback((view: FinancialView) => {
     setPendingReport(`financial:${view}`);
+    setShowDirectory(false);
   }, []);
 
   const allowedReportTypes = useMemo(
@@ -278,7 +280,14 @@ export function ReportsCenterPage() {
             <p className="mt-1 text-sm text-ui-muted">{isAr ? 'ملخص مجمع مباشر — افتح التقرير للحصول على كل تفاصيله' : 'Live summary — open a report to see its complete details'}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="max-w-52 truncate rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-semibold text-ui-text" data-testid="reports-selected-type" title={chosenLabel}>{chosenLabel}</span>
+            <button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory}
+              aria-controls="reports-type-directory" onClick={() => { setFiltersOpen(false); setShowDirectory((open) => !open); }}
+              className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
+              <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="sr-only">{isAr ? 'نوع التقرير' : 'Report type'}</span>
+              <span data-testid="reports-selected-type">{chosenLabel}</span>
+              <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </button>
             <span className="max-w-56 truncate rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs text-ui-muted" data-testid="reports-applied-range" dir="ltr">
               {dateRange.from} — {dateRange.to}
             </span>
@@ -297,14 +306,9 @@ export function ReportsCenterPage() {
               </button>
             )}
             <button type="button" data-testid="toggle-reports-filters" aria-expanded={filtersOpen}
-              aria-controls="reports-filters-popup" onClick={() => setFiltersOpen((open) => !open)}
+              aria-controls="reports-filters-popup" onClick={() => { setShowDirectory(false); setFiltersOpen((open) => !open); }}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
               <SlidersHorizontal className="h-4 w-4" />{isAr ? 'الفلاتر' : 'Filters'}<ChevronDown className="h-3.5 w-3.5" />
-            </button>
-            <button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory}
-              aria-controls="reports-type-directory" onClick={() => setShowDirectory((open) => !open)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
-              <LayoutGrid className="h-4 w-4" />{isAr ? 'أنواع التقارير' : 'Report types'}
             </button>
             <button type="button" onClick={applyOverviewDates} disabled={!defaultReport} data-testid="apply-overview-dates"
               className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-ui-primary px-4 text-sm font-bold text-ui-primary-fg shadow-ui-sm">
@@ -315,7 +319,7 @@ export function ReportsCenterPage() {
         {filtersOpen && <div id="reports-filters-popup" data-testid="reports-filters-popup"
           className="absolute end-2 top-full z-40 mt-2 w-[min(92vw,540px)] rounded-xl border border-ui-border bg-ui-surface p-4 shadow-xl">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-black text-ui-text">{isAr ? 'خيارات التقرير والفترة والفرع' : 'Report options, dates and branch'}</h2>
+            <h2 className="text-sm font-black text-ui-text">{isAr ? 'الفترة والفرع' : 'Dates and branch'}</h2>
             <button type="button" onClick={() => setFiltersOpen(false)} className="rounded-lg px-3 py-1.5 text-xs text-ui-muted hover:bg-ui-page-alt">{isAr ? 'إغلاق' : 'Close'}</button>
           </div>
           <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label={isAr ? 'فترات سريعة' : 'Quick date ranges'}>
@@ -336,19 +340,6 @@ export function ReportsCenterPage() {
             })}
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-xs font-semibold text-ui-muted sm:col-span-2">
-              {isAr ? 'نوع التقرير' : 'Report type'}
-              <select data-testid="reports-single-type-select" value={pendingReport || defaultReport}
-                onChange={(event) => setPendingReport(event.target.value)}
-                className="h-10 w-full rounded-lg border border-ui-border bg-ui-page-alt px-2 text-xs font-bold text-ui-text">
-                <optgroup label={isAr ? 'التقارير التشغيلية' : 'Operational'}>
-                  {permittedOperational.map((item) => <option key={item.key} value={item.key}>{isAr ? item.title : item.titleEn}</option>)}
-                </optgroup>
-                {canFinancial && allowedFinancialViews.length > 0 && <optgroup label={isAr ? 'التقارير المالية' : 'Financial'}>
-                  {allowedFinancialViews.map((item) => <option key={item.key} value={`financial:${item.key}`}>{isAr ? item.ar : item.en}</option>)}
-                </optgroup>}
-              </select>
-            </label>
             <label className="flex flex-col gap-1 text-xs font-semibold text-ui-muted">
               {isAr ? 'من تاريخ' : 'From'}
               <input type="date" value={draftFrom} onChange={(event) => setDraftFrom(event.target.value)}
@@ -400,7 +391,6 @@ export function ReportsCenterPage() {
               from={dateRange.from}
               to={dateRange.to}
               key={overviewRun}
-              onSelectReport={selectOperational}
             />
           )}
           {canFinancial && businessFinancialViewAllowed(runtime, 'income') && (
