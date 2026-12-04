@@ -734,9 +734,24 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
       <div data-testid="app-content-shell" className={`min-h-screen pt-[68px] transition-all duration-200 ${desktopSidebarHidden ? 'lg:ms-[96px]' : 'lg:ms-[276px]'}`}>
         <div className="workspace-toolbar sticky top-[68px] z-[35] mx-3 mt-2 flex min-w-0 items-center gap-1 rounded-2xl border border-ui-border bg-ui-surface shadow-ui-sm sm:mx-5">
+          {sectionLinks.length > 1 && workspace && (
+            <WorkspaceDisclosure className="ms-1 md:hidden" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
+              label={<><Layers size={15} aria-hidden="true" /><span className="sr-only">{ar ? 'صفحات القسم' : 'Pages in this section'}</span></>}>
+              <nav className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
+                {sectionLinks.map(link => (
+                  <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
+                    onFocus={() => prefetchAppRoute(link.route)}
+                    onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}
+                    className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ui-text hover:bg-ui-page-alt aria-[current=page]:bg-ui-primary-soft aria-[current=page]:font-semibold">
+                    {link.label[ar ? 0 : 1]}
+                  </Link>
+                ))}
+              </nav>
+            </WorkspaceDisclosure>
+          )}
           <WorkspaceScrollRow className="flex-1 p-1" activePath={location.pathname}>
             {sectionLinks.length > 1 && workspace && (
-              <nav aria-label={ar ? 'صفحات القسم' : 'Pages in this section'} data-testid="workspace-section-navigation" className="flex shrink-0 items-center gap-1">
+              <nav aria-label={ar ? 'صفحات القسم' : 'Pages in this section'} data-testid="workspace-section-navigation" className="hidden shrink-0 items-center gap-1 md:flex">
                 {sectionLinks.map(link => {
                   const active = workspace.route === link.route;
                   return <Link key={link.route} to={link.route} aria-current={active ? 'page' : undefined}

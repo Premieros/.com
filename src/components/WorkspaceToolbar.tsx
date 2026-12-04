@@ -7,17 +7,17 @@ export const WorkspaceToolbarTarget = createContext<HTMLElement | null | undefin
 
 export const WorkspaceFilterTarget = createContext<HTMLElement | null | undefined>(undefined);
 
-export function WorkspaceControls({ children, filters = false }: { children: ReactNode; filters?: boolean }) {
+export function WorkspaceControls({ children, filters = false, active = false }: { children: ReactNode; filters?: boolean; active?: boolean }) {
   const toolbar = useContext(WorkspaceToolbarTarget);
   const filterTarget = useContext(WorkspaceFilterTarget);
   const target = filters && filterTarget !== undefined ? filterTarget : toolbar;
-  const controls = <div data-testid={filters ? 'page-filters' : 'page-actions'} className={filters ? 'min-w-0' : 'flex min-w-max shrink-0 items-center gap-2'}>{children}</div>;
+  const controls = <div data-testid={filters ? 'page-filters' : 'page-actions'} data-filter-active={filters && active ? '' : undefined} className={filters ? 'min-w-0' : 'flex min-w-max shrink-0 items-center gap-2'}>{children}</div>;
   if (target === undefined) return controls;
   return target ? createPortal(controls, target) : null;
 }
 
-export function WorkspaceDisclosure({ label, children, testId, closeKey, className = '' }: {
-  label: string; children: ReactNode; testId?: string; closeKey?: string; className?: string;
+export function WorkspaceDisclosure({ label, children, testId, closeKey, className = '', align = 'end' }: {
+  label: ReactNode; children: ReactNode; testId?: string; closeKey?: string; className?: string; align?: 'start' | 'end';
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
@@ -46,10 +46,10 @@ export function WorkspaceDisclosure({ label, children, testId, closeKey, classNa
   }, [closeKey]);
 
   return <details ref={details} data-testid={testId} className={`relative shrink-0 ${className}`}>
-    <summary ref={trigger} className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring [&::-webkit-details-marker]:hidden">
+    <summary ref={trigger} className="workspace-disclosure-trigger flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring [&::-webkit-details-marker]:hidden">
       {label}<ChevronDown size={14} aria-hidden="true" />
     </summary>
-    <div className="absolute end-0 top-full z-[45] mt-1 max-h-[min(60dvh,28rem)] w-[min(25rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-xl border border-ui-border bg-ui-surface p-3 shadow-ui-xl">
+    <div className={`absolute top-full z-[45] mt-1 max-h-[min(60dvh,28rem)] w-[min(25rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-xl border border-ui-border bg-ui-surface p-3 shadow-ui-xl ${align === 'start' ? 'start-0' : 'end-0'}`}>
       {children}
     </div>
   </details>;
@@ -66,7 +66,7 @@ export function WorkspaceScrollRow({ children, className = '', activePath }: { c
   useEffect(() => {
     const node = viewport.current;
     const active = node?.querySelector('[aria-current="page"]');
-    if (!node || !active) return;
+    if (!node || !active?.getClientRects().length) return;
     const trackBounds = node.getBoundingClientRect();
     const tabBounds = active.getBoundingClientRect();
     if (tabBounds.left < trackBounds.left) node.scrollLeft += tabBounds.left - trackBounds.left;

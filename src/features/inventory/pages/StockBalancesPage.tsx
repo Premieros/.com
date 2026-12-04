@@ -1,3 +1,4 @@
+import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
@@ -84,16 +85,23 @@ export function StockBalancesPage() {
   const label = (k: Balance['kind']) => k === 'raw' ? (ar ? 'خام' : 'Raw') : k === 'manufactured' ? (ar ? 'مصنّع' : 'Manufactured') : (ar ? 'منتج' : 'Product');
   return <DesignSurface testId="stock-balances-page">
     {record.id && <RecordFocus onClear={record.clear} />}
-    <DesignPageHeader title={ar ? 'الأرصدة المتاحة' : 'Available stock balances'} subtitle={ar ? 'المنتجات والخامات والمصنّعات — بما فيها الأرصدة الموجبة والسالبة والصفرية' : 'Products, raw materials and manufactured units — including positive, negative and zero balances'} />
-    <div className="rounded-2xl border border-ui-border bg-ui-surface p-4 space-y-4">
-      <div className="flex flex-wrap gap-3 items-center">
+    <DesignPageHeader title={ar ? 'الأرصدة المتاحة' : 'Available stock balances'} subtitle={ar ? 'المنتجات والخامات والمصنّعات — بما فيها الأرصدة الموجبة والسالبة والصفرية' : 'Products, raw materials and manufactured units — including positive, negative and zero balances'} actions={
+<button type="button" onClick={()=>setRevision(n=>n+1)} className="rounded-lg border border-ui-border p-2 flex items-center gap-2"><RefreshCw size={16}/>{ar ? 'تحديث' : 'Refresh'}</button>
+    } />
+    {!record.id && <>
+      <WorkspaceControls>
+        <div className="flex items-center gap-2 border border-ui-border rounded-lg px-3"><Search size={16}/><input aria-label={ar ? 'بحث' : 'Search'} placeholder={ar ? 'بحث بالاسم' : 'Search by name'} value={search} onChange={e=>setSearch(e.target.value)} className="bg-transparent p-2 outline-none"/></div>
+      </WorkspaceControls>
+      <WorkspaceControls filters active={!!branch || !!warehouse || kind !== 'all' || status !== 'all'}>
+        <div className="grid gap-2 sm:grid-cols-2">
         {!fixedBranch && <select aria-label={ar ? 'الفرع' : 'Branch'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={branch} onChange={e => {setBranch(e.target.value);setWarehouse('');}}><option value="">{ar ? 'كل الفروع' : 'All branches'}</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
         <select aria-label={ar ? 'المخزن' : 'Warehouse'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={warehouse} onChange={e => setWarehouse(e.target.value)}><option value="">{ar ? 'كل المخازن' : 'All warehouses'}</option>{warehouses.filter(w => !branch || w.branch_id === branch).map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
         <select aria-label={ar ? 'النوع' : 'Type'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">{ar ? 'كل الأنواع' : 'All types'}</option><option value="product">{ar ? 'المنتجات' : 'Products'}</option><option value="raw">{ar ? 'الخامات' : 'Raw materials'}</option><option value="manufactured">{ar ? 'المصنّعات' : 'Manufactured'}</option></select>
         <select aria-label={ar ? 'حالة الرصيد' : 'Balance status'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">{ar ? 'كل الأرصدة' : 'All balances'}</option><option value="positive">{ar ? 'موجب' : 'Positive'}</option><option value="negative">{ar ? 'سالب' : 'Negative'}</option><option value="zero">{ar ? 'صفر' : 'Zero'}</option></select>
-        <div className="flex items-center gap-2 border border-ui-border rounded-lg px-3"><Search size={16}/><input aria-label={ar ? 'بحث' : 'Search'} placeholder={ar ? 'بحث بالاسم' : 'Search by name'} value={search} onChange={e=>setSearch(e.target.value)} className="bg-transparent p-2 outline-none"/></div>
-        <button type="button" onClick={()=>setRevision(n=>n+1)} className="rounded-lg border border-ui-border p-2 flex items-center gap-2"><RefreshCw size={16}/>{ar ? 'تحديث' : 'Refresh'}</button>
-      </div>
+        </div>
+      </WorkspaceControls>
+    </>}
+    <div className="space-y-2 rounded-2xl border border-ui-border bg-ui-surface p-2 sm:p-3">
       <div className="text-sm text-ui-muted">{ar ? 'عدد الأرصدة المعروضة:' : 'Shown balances:'} {result.length} · {ar ? 'السالبة:' : 'Negative:'} {result.filter(r=>r.quantity<0).length} · {ar ? 'الموجبة:' : 'Positive:'} {result.filter(r=>r.quantity>0).length}</div>
       {error && <p role="alert" className="text-red-600">{error}</p>}
       {busy ? <p>{ar ? 'جاري تحميل الأرصدة...' : 'Loading balances...'}</p> : <div className="overflow-x-auto"><table className="w-full text-sm text-start"><thead><tr className="border-b border-ui-border"><th className="p-3 text-start">{ar ? 'الصنف' : 'Item'}</th><th className="p-3 text-start">{ar ? 'النوع' : 'Type'}</th><th className="p-3 text-start">{ar ? 'الفرع' : 'Branch'}</th><th className="p-3 text-start">{ar ? 'المخزن' : 'Warehouse'}</th><th className="p-3 text-end">{ar ? 'الرصيد' : 'Balance'}</th><th className="p-3 text-end">{ar ? 'التكلفة الحالية للوحدة' : 'Current unit cost'}</th><th className="p-3 text-end">{ar ? 'قيمة الرصيد' : 'Stock value'}</th><th className="p-3 text-end">{ar ? 'سعر البيع الحالي' : 'Current sale price'}</th></tr></thead><tbody>{result.map(r=><tr key={r.key} className="border-b border-ui-border"><td className="p-3">{r.name}</td><td className="p-3">{label(r.kind)}</td><td className="p-3">{branchName.get(r.branch) || r.branch}</td><td className="p-3">{warehouseName.get(r.warehouse) || r.warehouse}</td><td dir="ltr" className={`p-3 text-end font-semibold tabular-nums ${r.quantity < 0 ? 'text-red-600' : r.quantity > 0 ? 'text-green-600' : 'text-ui-muted'}`}>{r.quantity.toLocaleString(undefined,{ maximumFractionDigits:4 })}</td><td className="p-3 text-end tabular-nums" title={r.costSource}>{r.unitCost.toLocaleString(undefined,{maximumFractionDigits:4})}</td><td className="p-3 text-end tabular-nums"><bdi>{(r.quantity * r.unitCost).toLocaleString(undefined, { maximumFractionDigits: 2 })}</bdi></td><td className="p-3 text-end tabular-nums">{r.kind === 'raw' ? '—' : r.salePrice.toLocaleString(undefined,{maximumFractionDigits:4})}</td></tr>)}</tbody></table>{!result.length && <p className="p-6 text-center text-ui-muted">{ar ? 'لا توجد أرصدة مطابقة' : 'No matching balances'}</p>}</div>}

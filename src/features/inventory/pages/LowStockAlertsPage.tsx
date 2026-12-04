@@ -288,36 +288,25 @@ export function LowStockAlertsPage() {
       } />
 
       {record.id && <RecordFocus onClear={record.clear} />}
-      <DesignPanel testId="alerts-summary-panel">
-        <div className="grid sm:grid-cols-3 gap-3">
-          <div className="rounded-ui-lg border border-ui-border bg-ui-page p-4">
-            <p className="text-xs font-medium text-ui-subtle uppercase tracking-wide">{t('statusOut')}</p>
-            <p className="mt-1 text-2xl font-bold text-ui-danger">{summary.out_count ?? 0}</p>
-          </div>
-          <div className="rounded-ui-lg border border-ui-border bg-ui-page p-4">
-            <p className="text-xs font-medium text-ui-subtle uppercase tracking-wide">{t('statusLow')}</p>
-            <p className="mt-1 text-2xl font-bold text-ui-warning">{summary.low_count ?? 0}</p>
-          </div>
-          <div className="rounded-ui-lg border border-ui-border bg-ui-page p-4">
-            <p className="text-xs font-medium text-ui-subtle uppercase tracking-wide">{t('statusOk')}</p>
-            <p className="mt-1 text-2xl font-bold text-ui-success dark:text-ui-success">{summary.ok_count ?? 0}</p>
-          </div>
-        </div>
-      </DesignPanel>
+      <dl data-testid="alerts-summary-panel" className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-ui-muted">
+        <div className="flex items-center gap-1"><dt>{t('statusOut')}</dt><dd className="font-semibold text-ui-danger">{summary.out_count ?? 0}</dd></div>
+        <div className="flex items-center gap-1"><dt>{t('statusLow')}</dt><dd className="font-semibold text-ui-warning">{summary.low_count ?? 0}</dd></div>
+        <div className="flex items-center gap-1"><dt>{t('statusOk')}</dt><dd className="font-semibold text-ui-success">{summary.ok_count ?? 0}</dd></div>
+      </dl>
 
-      <WorkspaceControls><div data-testid="alerts-search-panel">
+      <WorkspaceControls><DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="alerts-search" /></WorkspaceControls>
+      <WorkspaceControls filters active={statusFilter !== 'all' || !!branchId || !!warehouseId}><div data-testid="alerts-search-panel">
         <div className="flex flex-col sm:flex-row gap-3">
-          <DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="alerts-search" />
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="sm:w-36">
+          <Select label={t('status')} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="sm:w-36">
             <option value="all">{t('all')}</option>
             <option value="out">{t('statusOut')}</option>
             <option value="low">{t('statusLow')}</option>
           </Select>
-          <Select value={branchId} onChange={(e) => { setBranchId(e.target.value); setWarehouseId(''); }} className="sm:w-44">
+          <Select label={t('branch')} value={branchId} onChange={(e) => { setBranchId(e.target.value); setWarehouseId(''); }} className="sm:w-44">
             <option value="">{t('allBranches')}</option>
             {visibleBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </Select>
-          <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="sm:w-44">
+          <Select label={t('warehouse')} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="sm:w-44">
             <option value="">{t('all')} - {t('warehouses')}</option>
             {warehouses.filter((w) => !branchId || w.branch_id === branchId).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </Select>

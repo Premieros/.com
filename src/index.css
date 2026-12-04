@@ -1033,6 +1033,9 @@
 
 .workspace-toolbar:not(:has(nav, [data-testid='page-actions'], [data-testid='page-filters'])) { display: none; }
 .workspace-filter-disclosure:not(:has([data-testid='page-filters'])) { display: none; }
+.workspace-filter-disclosure:has([data-filter-active]) > .workspace-disclosure-trigger {
+  @apply border-ui-primary bg-ui-primary-soft text-ui-primary;
+}
 .workspace-filter-disclosure [data-testid='page-filters'] :where(.flex, .grid) { min-width: 0; flex-wrap: wrap; }
 .workspace-filter-disclosure [data-testid='page-filters'] :where(input, select) { max-width: 100%; }
 .workspace-toolbar [data-testid='page-actions'] > div { flex-wrap: nowrap; }

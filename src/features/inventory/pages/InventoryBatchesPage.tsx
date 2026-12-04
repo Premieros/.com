@@ -95,16 +95,16 @@ export function InventoryBatchesPage() {
         title={isAr ? 'دفعات الخامات FIFO' : 'Raw Material FIFO Batches'}
         subtitle={isAr ? 'عرض دفعات الخامات الفعلية داخل المخازن. الإضافة تتم من الشراء والجرد والحركات التشغيلية، وليس بإنشاء رصيد منتج.' : 'View actual raw-material lots by warehouse. Lots are created by purchasing, stock count and operational movements, not finished-product stock.'}
       />
-      <WorkspaceControls><div data-testid="batches-search-panel">
+      <WorkspaceControls><DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={isAr ? 'الخامة أو رقم الدفعة أو المخزن' : 'Raw material, batch or warehouse'} testId="batches-search" /></WorkspaceControls>
+      <WorkspaceControls filters active={filter !== 'all' || !!warehouseId}><div data-testid="batches-search-panel">
         <div className="flex flex-col gap-3 sm:flex-row">
-          <DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={isAr ? 'الخامة أو رقم الدفعة أو المخزن' : 'Raw material, batch or warehouse'} testId="batches-search" />
-          <Select value={filter} onChange={(event) => setFilter(event.target.value)} className="sm:w-44">
+          <Select label={t('status')} value={filter} onChange={(event) => setFilter(event.target.value)} className="sm:w-44">
             <option value="all">{t('all')}</option>
             <option value="positive">{isAr ? 'رصيد موجب' : 'Positive balance'}</option>
             <option value="expiring">{t('expiringBatches')}</option>
             <option value="expired">{t('expiredBatches')}</option>
           </Select>
-          <Select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} className="sm:w-48">
+          <Select label={t('warehouse')} value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} className="sm:w-48">
             <option value="">{t('all')} - {t('warehouses')}</option>
             {warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
           </Select>
