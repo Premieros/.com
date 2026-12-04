@@ -10,6 +10,19 @@ import { qr } from '@/api/domains/qr';
 
 describe('QR inbox branch scope', () => {
   beforeEach(() => { cleanup(); mocks.inbox.mockReset(); mocks.decide.mockReset(); mocks.navigate.mockReset(); });
+  it('localizes the staff dialog and keeps the assigned table when switching language', async () => {
+    mocks.inbox.mockResolvedValue([{ id: 'request', table_id: 't1', table_name: 'Table A', items: [], created_at: '2026-11-14T00:00:00Z' }]);
+    mocks.decide.mockRejectedValue({ message: 'QR_TABLE_BUSY' });
+    const view = render(<QrInbox branchId="a" header lang="ar" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'طلبات العملاء الجديدة: 1' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 't2' } });
+    view.rerender(<QrInbox branchId="a" header lang="en" />);
+    expect(screen.getByRole('dialog', { name: 'Customer orders and service requests' })).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByRole('combobox', { name: 'Assigned table Table A' })).toHaveValue('t2');
+    fireEvent.click(screen.getByRole('button', { name: 'Accept customer order' }));
+    await screen.findByText('Choose an available table in this branch.');
+    expect(mocks.decide).toHaveBeenCalledWith('request', true, 't2');
+  });
   it('does not navigate back to an old branch when an acceptance finishes after switching', async () => {
     mocks.inbox.mockResolvedValue([{ id: 'request', table_id: 't1', table_name: 'Table A', items: [], created_at: '2026-11-14T00:00:00Z' }]);
     let done: (value: unknown) => void = () => undefined;
