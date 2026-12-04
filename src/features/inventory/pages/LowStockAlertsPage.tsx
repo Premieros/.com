@@ -305,19 +305,19 @@ export function LowStockAlertsPage() {
         </div>
       </DesignPanel>
 
-      <WorkspaceControls><div data-testid="alerts-search-panel">
+      <WorkspaceControls><DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="alerts-search" /></WorkspaceControls>
+      <WorkspaceControls filters active={statusFilter !== 'all' || !!branchId || !!warehouseId}><div data-testid="alerts-search-panel">
         <div className="flex flex-col sm:flex-row gap-3">
-          <DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="alerts-search" />
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="sm:w-36">
+          <Select label={t('status')} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="sm:w-36">
             <option value="all">{t('all')}</option>
             <option value="out">{t('statusOut')}</option>
             <option value="low">{t('statusLow')}</option>
           </Select>
-          <Select value={branchId} onChange={(e) => { setBranchId(e.target.value); setWarehouseId(''); }} className="sm:w-44">
+          <Select label={t('branch')} value={branchId} onChange={(e) => { setBranchId(e.target.value); setWarehouseId(''); }} className="sm:w-44">
             <option value="">{t('allBranches')}</option>
             {visibleBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </Select>
-          <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="sm:w-44">
+          <Select label={t('warehouse')} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="sm:w-44">
             <option value="">{t('all')} - {t('warehouses')}</option>
             {warehouses.filter((w) => !branchId || w.branch_id === branchId).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </Select>

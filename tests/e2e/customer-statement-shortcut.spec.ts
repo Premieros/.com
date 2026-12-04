@@ -113,3 +113,44 @@ test('a previous statement response cannot render after the preset changes', asy
   await held!.fulfill({ json: { opening: 0, rows: [{ line_id: 'stale', entry_date: '2026-12-01', entry_number: 'STALE-FIXTURE', description: 'Stale fixture must not render', debit: 4, credit: 0, balance: 4 }] } });
   await expect(page.getByText('Stale fixture must not render')).toHaveCount(0);
 });
+
+test('financial filters open without pushing report data down on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await login(page);
+  await page.goto(`/#/reports/view?section=financial&view=party_statement&customer=${customer}&from=2026-11-27&to=2026-12-03`);
+  const filters = page.getByTestId('workspace-filters');
+  const panel = page.getByTestId('financial-reports-filters');
+  const row = page.getByText('Scoped fixture accounting movement');
+  await expect(row).toBeVisible();
+  await expect(panel).toBeHidden();
+  const before = await row.boundingBox();
+  await filters.locator('summary').click();
+  await expect(panel).toBeVisible();
+  expect((await row.boundingBox())?.y).toBe(before?.y);
+  const date = panel.locator('input[type=date]').first();
+  const bounds = await date.boundingBox();
+  expect(bounds?.x).toBeGreaterThanOrEqual(0);
+  expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(390);
+  await date.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(filters.locator('summary')).toBeFocused();
+});
+
+test('catalog keeps search and add visible while filters and import tools are closed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await login(page);
+  await page.goto('/#/products');
+  await expect(page.getByTestId('products-table-panel')).toBeVisible();
+  await expect(page.getByTestId('products-search')).toBeVisible();
+  await expect(page.getByTestId('products-add')).toBeVisible();
+  const filters = page.getByTestId('workspace-filters');
+  const sort = filters.getByRole('combobox', { name: 'Sort products' });
+  await expect(sort).toBeHidden();
+  await filters.locator('summary').click();
+  await sort.selectOption('name');
+  await expect(filters.locator('[data-filter-active]')).toHaveCount(1);
+  await sort.press('Escape');
+  await expect(sort).toBeHidden();
+  await page.getByTestId('products-tools').click();
+  await expect(page.getByRole('dialog', { name: 'Catalog tools' }).getByTestId('products-import-button')).toBeVisible();
+});

@@ -1,9 +1,10 @@
+import { StatCard } from '@/components/PageHeader';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import type { CreateProductInput } from '@/api/domains/catalog';
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Edit2, Trash2, Download, Upload, Barcode as BarcodeIcon, QrCode, Move, SlidersHorizontal, Package, CheckCircle2, Layers, Tag, LayoutGrid, List, ArrowUpDown, Eye, X } from 'lucide-react';
+import { Plus, Edit2, Trash2, Download, Upload, Barcode as BarcodeIcon, QrCode, Move, SlidersHorizontal, Package, CheckCircle2, Layers, Tag, LayoutGrid, List, Eye, X } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -14,7 +15,6 @@ import { DesignPanel } from '@/components/design/DesignPanel';
 import { DesignPagination } from '@/components/design/DesignPagination';
 import { WorkspaceMeter } from '@/components/design/WorkspaceIndicators';
 import { DataTable, type Column } from '@/components/DataTable';
-import { StatCard } from '@/components/PageHeader';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Input, Select, Textarea } from '@/components/Input';
@@ -676,8 +676,61 @@ export function ProductsPage() {
       <DesignPageHeader
         title={itemLabel}
         subtitle={lang === 'ar' ? 'إدارة الأصناف والأسعار والتصنيفات والمكونات' : 'Manage finished goods, pricing, categories and compositions'}
-        actions={<>{can('products.import') && <input ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} data-testid="products-import" />}{can('products.import') && <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} data-testid="products-import-button"><Upload className="w-4 h-4" /> {t('importExcel')}</Button>}{can('products.export') && <Button variant="outline" size="sm" onClick={handleExport} data-testid="products-export"><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}{productToolItems.length > 0 && <Button variant="outline" size="sm" onClick={() => setCatalogToolsOpen(true)} data-testid="products-tools"><SlidersHorizontal className="w-4 h-4" /> {lang === 'ar' ? 'إعدادات المنتجات' : 'Product settings'}</Button>}{can('products.create') && <Button size="sm" onClick={openAdd} data-testid="products-add"><Plus className="w-4 h-4" /> {t('add')}</Button>}</>}
+        actions={<>
+          {can('products.create') && <Button size="sm" onClick={openAdd} data-testid="products-add"><Plus className="w-4 h-4" /> {t('add')}</Button>}
+          {(productToolItems.length > 0 || can('products.import') || can('products.export')) &&
+            <Button variant="outline" size="sm" onClick={() => setCatalogToolsOpen(true)} data-testid="products-tools"><SlidersHorizontal className="w-4 h-4" /> {lang === 'ar' ? 'أدوات الأصناف' : 'Catalog tools'}</Button>}
+        </>}
       />
+      <WorkspaceControls><div data-testid="products-search-panel" className="flex items-center gap-2">
+            <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="products-search" className="w-full sm:w-60" />
+            <div className="inline-flex items-center gap-1 rounded-full border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة العرض' : 'View mode'}>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-pressed={viewMode === 'grid'}
+                title={lang === 'ar' ? 'عرض الشبكة' : 'Grid view'}
+                className={`grid h-8 w-8 place-items-center rounded-full transition-all ${viewMode === 'grid' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-pressed={viewMode === 'list'}
+                title={lang === 'ar' ? 'عرض الجدول' : 'List view'}
+                className={`grid h-8 w-8 place-items-center rounded-full transition-all ${viewMode === 'list' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
+              >
+                <List className="h-4 w-4" />
+              </button>
+            </div>
+      </div></WorkspaceControls>
+      <WorkspaceControls filters active={categoryFilter !== 'all' || composedOnly || sortBy !== 'newest'}>
+        <div className="grid gap-3">
+          <Select label={t('category')} value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
+            <option value="all">{t('all')}</option>
+            {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+          </Select>
+          <label className="grid gap-1 text-sm font-medium text-ui-text">
+            {lang === 'ar' ? 'الترتيب' : 'Sort by'}
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'newest' | 'name' | 'price-desc' | 'price-asc')}
+                aria-label={lang === 'ar' ? 'ترتيب المنتجات' : 'Sort products'}
+                className="w-full rounded-lg border border-ui-border bg-ui-surface p-2 text-sm text-ui-text"
+              >
+                <option value="newest">{lang === 'ar' ? 'الأحدث' : 'Newest'}</option>
+                <option value="name">{lang === 'ar' ? 'الاسم أ-ي' : 'Name A–Z'}</option>
+                <option value="price-desc">{lang === 'ar' ? 'الأعلى سعراً' : 'Price: High–Low'}</option>
+                <option value="price-asc">{lang === 'ar' ? 'الأقل سعراً' : 'Price: Low–High'}</option>
+              </select>
+          </label>
+          {supportsComposition && <label className="flex items-center gap-2 text-sm text-ui-text">
+            <input type="checkbox" checked={composedOnly} onChange={event => setComposedOnly(event.target.checked)} />
+            {lang === 'ar' ? 'أصناف بمكونات فقط' : 'Items with components only'}
+          </label>}
+        </div>
+      </WorkspaceControls>
       <section className="premier-refresh-stagger grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           title={lang === 'ar' ? 'الأصناف المعروضة' : 'Catalog SKUs'}
@@ -705,82 +758,6 @@ export function ProductsPage() {
           color="amber"
         />
       </section>
-      <WorkspaceControls><div data-testid="products-search-panel" className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex max-w-full flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCategoryFilter('all')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-all ${categoryFilter === 'all' ? 'border-ui-text bg-ui-text text-ui-surface shadow-ui-sm' : 'border-ui-border bg-ui-surface text-ui-muted hover:border-ui-border-strong hover:text-ui-text'}`}
-            >
-              <span>{lang === 'ar' ? 'الكل' : 'All'}</span>
-              <span className="text-[11px] opacity-75 tabular-nums">{filtered.length}</span>
-            </button>
-            {categories.map((cat) => {
-              const active = categoryFilter === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-all ${active ? 'border-ui-text bg-ui-text text-ui-surface shadow-ui-sm' : 'border-ui-border bg-ui-surface text-ui-muted hover:border-ui-border-strong hover:text-ui-text'}`}
-                >
-                  <span>{cat.name}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
-            {supportsComposition && (
-              <button
-                type="button"
-                aria-pressed={composedOnly}
-                onClick={() => setComposedOnly((v) => !v)}
-                className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
-                  composedOnly ? 'border-ui-primary bg-ui-primary-soft text-ui-primary' : 'border-ui-border bg-ui-surface text-ui-muted hover:border-ui-border-strong hover:text-ui-text'
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                <span>{lang === 'ar' ? 'بمكونات فقط' : 'Composed only'}</span>
-                <span className="tabular-nums opacity-75">{manufacturedCount}</span>
-              </button>
-            )}
-            <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="products-search" className="w-full sm:w-60" />
-            <label className="inline-flex h-10 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-muted shadow-ui-sm">
-              <ArrowUpDown className="h-3.5 w-3.5 text-ui-subtle" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as 'newest' | 'name' | 'price-desc' | 'price-asc')}
-                aria-label={lang === 'ar' ? 'ترتيب المنتجات' : 'Sort products'}
-                className="bg-transparent text-xs font-semibold text-ui-text outline-none"
-              >
-                <option value="newest">{lang === 'ar' ? 'الأحدث' : 'Newest'}</option>
-                <option value="name">{lang === 'ar' ? 'الاسم أ-ي' : 'Name A–Z'}</option>
-                <option value="price-desc">{lang === 'ar' ? 'الأعلى سعراً' : 'Price: High–Low'}</option>
-                <option value="price-asc">{lang === 'ar' ? 'الأقل سعراً' : 'Price: Low–High'}</option>
-              </select>
-            </label>
-            <div className="inline-flex items-center gap-1 rounded-full border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة العرض' : 'View mode'}>
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                aria-pressed={viewMode === 'grid'}
-                title={lang === 'ar' ? 'عرض الشبكة' : 'Grid view'}
-                className={`grid h-8 w-8 place-items-center rounded-full transition-all ${viewMode === 'grid' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                aria-pressed={viewMode === 'list'}
-                title={lang === 'ar' ? 'عرض الجدول' : 'List view'}
-                className={`grid h-8 w-8 place-items-center rounded-full transition-all ${viewMode === 'list' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
-              >
-                <List className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div></WorkspaceControls>
       <DesignPanel testId="products-table-panel" bodyClassName="p-4 sm:p-5">
         {viewMode === 'grid' ? (
           loading ? (
@@ -1009,7 +986,13 @@ export function ProductsPage() {
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" onClick={() => setModalOpen(false)}>{t('cancel')}</Button><Button onClick={save} disabled={saving}>{t('save')}</Button></div>
         </div>
       </Modal>
-      <Modal open={catalogToolsOpen} onClose={() => setCatalogToolsOpen(false)} title={lang === 'ar' ? 'إعدادات المنتجات' : 'Product settings'} size="sm"><div className="grid gap-2">{productToolItems.map((item) => <button key={item.route} type="button" onClick={() => { setCatalogToolsOpen(false); navigate(item.route); }} className="flex min-h-11 items-center justify-between rounded-xl border border-ui-border bg-ui-surface px-4 text-sm font-bold text-ui-text transition hover:bg-ui-page-alt"><span>{lang === 'ar' ? item.ar : item.en}</span><span className="text-ui-subtle">›</span></button>)}</div></Modal>
+      <Modal open={catalogToolsOpen} onClose={() => setCatalogToolsOpen(false)} title={lang === 'ar' ? 'أدوات الأصناف' : 'Catalog tools'} size="sm" manageFocus><div className="grid gap-2">
+        {can('products.import') && <>
+          <input ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} data-testid="products-import" />
+          <Button variant="outline" onClick={() => fileRef.current?.click()} data-testid="products-import-button"><Upload className="w-4 h-4" /> {t('importExcel')}</Button>
+        </>}
+        {can('products.export') && <Button variant="outline" onClick={handleExport} data-testid="products-export"><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
+        {productToolItems.map((item) => <button key={item.route} type="button" onClick={() => { setCatalogToolsOpen(false); navigate(item.route); }} className="flex min-h-11 items-center justify-between rounded-xl border border-ui-border bg-ui-surface px-4 text-sm font-bold text-ui-text transition hover:bg-ui-page-alt"><span>{lang === 'ar' ? item.ar : item.en}</span><span className="text-ui-subtle">›</span></button>)}</div></Modal>
       <Modal open={!!barcodeModal} onClose={() => setBarcodeModal(null)} title={t('barcode')} size="sm">{barcodeModal && <div className="flex flex-col items-center gap-4"><p className="font-medium text-ui-text">{barcodeModal.name}</p><canvas ref={barcodeCanvasRef} className="rounded-lg bg-ui-surface p-2" />{can('products.print') && <Button variant="outline" onClick={() => window.print()}><BarcodeIcon className="w-4 h-4" /> {t('print')}</Button>}</div>}</Modal>
       <Modal open={!!qrModal} onClose={() => setQrModal(null)} title={t('generateQR')} size="sm">{qrDataUrl && <div className="flex flex-col items-center gap-4"><img src={qrDataUrl} alt="QR Code" className="w-48 h-48 rounded-lg" />{can('products.print') && <Button variant="outline" onClick={() => window.print()}><QrCode className="w-4 h-4" /> {t('print')}</Button>}</div>}</Modal>
       <ProductImageAdjustModal

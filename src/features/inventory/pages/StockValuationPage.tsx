@@ -170,7 +170,7 @@ export function StockValuationPage() {
         )}
       </DesignPanel>
 
-      <WorkspaceControls><div data-testid="valuation-search-panel">
+      <WorkspaceControls filters><div data-testid="valuation-search-panel">
         <div className="flex flex-col sm:flex-row gap-3">
           <DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="valuation-search" />
           <span className="text-sm text-ui-muted">{branches.find((b) => b.id === branchFilter)?.name || (isAr ? 'الفرع النشط' : 'Active branch')}</span>

@@ -267,7 +267,7 @@ export function InventoryLedgerPage() {
         </button>
       } />
 
-      <WorkspaceControls><div data-testid="inventory-ledger-search-panel">
+      <WorkspaceControls filters><div data-testid="inventory-ledger-search-panel">
         <div className="flex flex-col sm:flex-row gap-3">
           <DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="inventory-ledger-search" />
           <Select value={entryType} onChange={(e) => setEntryType(e.target.value)} className="sm:w-48">

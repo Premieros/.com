@@ -521,7 +521,7 @@ export function CostingCenterPage() {
       </DesignPanel>}
 
       {tab === 'variance' && <>
-        <WorkspaceControls><div data-testid="cost-variance-filters">
+        <WorkspaceControls filters><div data-testid="cost-variance-filters">
           <div className="flex flex-col gap-3 sm:flex-row">
             <input type="date" value={fromDate} min={history.minDate} onChange={(e) => setFromDate(history.clampRange(e.target.value, toDate).from)} className="border border-ui-border rounded-lg px-3 py-2 bg-ui-page text-sm" />
             <input type="date" value={toDate} onChange={(e) => { const allowed = history.clampRange(fromDate, e.target.value); setFromDate(allowed.from); setToDate(allowed.to); }} className="border border-ui-border rounded-lg px-3 py-2 bg-ui-page text-sm" />
