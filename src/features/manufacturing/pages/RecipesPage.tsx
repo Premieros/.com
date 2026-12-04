@@ -119,14 +119,15 @@ export function RecipesPage() {
       setManufacturedUnits([]);
       return;
     }
-    const [materialsRes, publishedCostRes, manufacturedRes] = await Promise.all([
+    const [materialsRes, publishedCostRes, manufacturedRes, manufacturedCostRes] = await Promise.all([
       supabase.from('raw_materials').select('*').eq('is_active', true).eq('branch_id', branchId).order('name'),
       supabase.from('raw_material_current_costs').select('raw_material_id,unit_cost').eq('branch_id', branchId),
-      supabase.from('inventory_units').select('id,name,branch_id,cost_price').eq('branch_id', branchId).eq('unit_type', 'manufactured').eq('is_active', true).order('name'),
+      supabase.from('inventory_units').select('id,name,branch_id').eq('branch_id', branchId).eq('unit_type', 'manufactured').eq('is_active', true).order('name'),
+      supabase.from('v_stock_current_costs').select('item_id,unit_cost').eq('branch_id', branchId).eq('item_type', 'manufactured'),
     ]);
     if (request !== materialRequest.current) return;
-    if (materialsRes.error || manufacturedRes.error || publishedCostRes.error) {
-      setMetaError(materialsRes.error?.message || manufacturedRes.error?.message || publishedCostRes.error?.message || 'Failed to load recipe components');
+    if (materialsRes.error || manufacturedRes.error || publishedCostRes.error || manufacturedCostRes.error) {
+      setMetaError(materialsRes.error?.message || manufacturedRes.error?.message || publishedCostRes.error?.message || manufacturedCostRes.error?.message || 'Failed to load recipe components');
       setMaterials([]);
       setMaterialCosts({});
       setManufacturedUnits([]);
@@ -134,9 +135,12 @@ export function RecipesPage() {
     }
     const rows = (materialsRes.data as RawMaterial[]) || [];
     setMaterials(rows);
-    setManufacturedUnits(((manufacturedRes.data || []) as ManufacturedUnitOption[]).map((row) => ({
+    const manufacturedCosts = new Map(
+      (manufacturedCostRes.data || []).map((row: { item_id: string; unit_cost: number | null }) => [row.item_id, Number(row.unit_cost ?? 0)]),
+    );
+    setManufacturedUnits(((manufacturedRes.data || []) as Omit<ManufacturedUnitOption, 'cost_price'>[]).map((row) => ({
       ...row,
-      cost_price: Number(row.cost_price || 0),
+      cost_price: manufacturedCosts.get(row.id) ?? 0,
     })));
     const nextCosts: Record<string, number> = {};
     for (const row of (publishedCostRes.data || []) as { raw_material_id: string; unit_cost: number }[]) {
