@@ -27,7 +27,6 @@ type RawBalanceRow = {
   branch_id: string;
   warehouse_id: string;
   quantity: number;
-  avg_cost: number;
 };
 
 type RawStockRow = {
@@ -35,7 +34,7 @@ type RawStockRow = {
   raw_material_id: string;
   branch_id: string;
   quantity: number;
-  avg_cost: number;
+  unit_cost: number;
   min_stock: number;
   warehouse_id: string;
   warehouse_name: string;
@@ -82,7 +81,7 @@ export function RawMaterialBranchStockPanel() {
     setError('');
 
     const load = async () => {
-      const [materialsResult, warehousesResult, balancesResult] = await Promise.all([
+      const [materialsResult, warehousesResult, balancesResult, publishedCostsResult] = await Promise.all([
         supabase
           .from('raw_materials')
           .select('id,branch_id,name,min_stock,measurement_unit:measurement_units!raw_materials_unit_id_fkey(name,symbol,code)')
@@ -97,12 +96,13 @@ export function RawMaterialBranchStockPanel() {
           .order('name'),
         supabase
           .from('raw_material_warehouse_inventory')
-          .select('raw_material_id,branch_id,warehouse_id,quantity,avg_cost')
+          .select('raw_material_id,branch_id,warehouse_id,quantity')
           .in('branch_id', accessibleBranchIds),
+        supabase.from('raw_material_current_costs').select('raw_material_id,unit_cost').in('branch_id', accessibleBranchIds),
       ]);
 
       if (cancelled) return;
-      const firstError = materialsResult.error || warehousesResult.error || balancesResult.error;
+      const firstError = materialsResult.error || warehousesResult.error || balancesResult.error || publishedCostsResult.error;
       if (firstError) {
         setRows([]);
         setWarehouses([]);
@@ -124,6 +124,9 @@ export function RawMaterialBranchStockPanel() {
       const loadedWarehouses = (warehousesResult.data || []) as { id: string; branch_id: string; name: string }[];
       setWarehouses(loadedWarehouses);
 
+      const publishedCosts = new Map<string, number>(
+        (publishedCostsResult.data || []).map((row: { raw_material_id: string; unit_cost: number }) => [row.raw_material_id, Number(row.unit_cost)]),
+      );
       const nextRows: RawStockRow[] = [];
       for (const material of materials) {
         for (const warehouse of loadedWarehouses.filter((row) => row.branch_id === material.branch_id)) {
@@ -137,7 +140,7 @@ export function RawMaterialBranchStockPanel() {
             warehouse_id: warehouse.id,
             warehouse_name: warehouse.name,
             quantity: Number(balance?.quantity) || 0,
-            avg_cost: Number(balance?.avg_cost) || 0,
+            unit_cost: publishedCosts.get(material.id) ?? 0,
             min_stock: Number(material.min_stock) || 0,
             raw_material: {
               name: material.name,
@@ -249,7 +252,7 @@ export function RawMaterialBranchStockPanel() {
           </div>
         ) : (
           <>
-          <p className="text-xs text-ui-muted">{isAr ? 'التكلفة المعروضة متوسط تكلفة المخزن المسجل؛ تقييم المخزون المحاسبي النهائي قد يختلف حسب سياسة التقييم.' : 'Displayed cost is the stored warehouse average; final accounting valuation may differ under the valuation policy.'}</p>
+          <p className="text-xs text-ui-muted">{isAr ? 'التكلفة المعروضة هي آخر سعر معتمد للخامة في الفرع.' : 'Unit cost uses the latest approved material price in this branch.'}</p>
           <div className="overflow-x-auto rounded-xl border border-ui-border bg-ui-surface shadow-ui-sm" data-testid="raw-stock-table">
             <table className="w-full text-sm">
               <thead className="bg-ui-surface text-ui-text">
@@ -260,7 +263,7 @@ export function RawMaterialBranchStockPanel() {
                   <th className="px-3 py-2 text-start">{isAr ? 'الوحدة' : 'Unit'}</th>
                   <th className="px-3 py-2 text-end">{isAr ? 'المتاح' : 'Available'}</th>
                   <th className="px-3 py-2 text-end">{isAr ? 'الحد الأدنى' : 'Minimum'}</th>
-                  <th className="px-3 py-2 text-end">{isAr ? 'متوسط التكلفة' : 'Average unit cost'}</th>
+                  <th className="px-3 py-2 text-end">{isAr ? 'آخر سعر معتمد' : 'Latest approved price'}</th>
                   <th className="px-3 py-2 text-end">{isAr ? 'القيمة التقديرية' : 'Estimated value'}</th>
                   <th className="px-3 py-2 text-start">{isAr ? 'الحالة' : 'Status'}</th>
                 </tr>
@@ -281,8 +284,8 @@ export function RawMaterialBranchStockPanel() {
                       <td className="px-3 py-2 text-ui-muted">{unit}</td>
                       <td className="px-3 py-2 text-end font-bold text-ui-text">{formatRawMaterialQuantity(quantity, measurementUnit, { lang })}</td>
                       <td className="px-3 py-2 text-end text-ui-muted">{formatRawMaterialQuantity(minimum, measurementUnit, { lang })}</td>
-                      <td className="px-3 py-2 text-end tabular-nums">{Number(row.avg_cost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</td>
-                      <td className="px-3 py-2 text-end tabular-nums font-semibold">{(quantity * Number(row.avg_cost)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      <td className="px-3 py-2 text-end tabular-nums">{Number(row.unit_cost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</td>
+                      <td className="px-3 py-2 text-end tabular-nums font-semibold">{(quantity * Number(row.unit_cost)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       <td className="px-3 py-2">
                         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${quantity <= 0 ? 'bg-ui-danger-soft text-ui-danger' : low ? 'bg-ui-warning-soft text-ui-warning' : 'bg-ui-success-soft text-ui-success'}`}>
                           {low && <AlertTriangle className="h-3.5 w-3.5" />}
