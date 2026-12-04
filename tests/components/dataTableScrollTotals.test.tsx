@@ -47,12 +47,24 @@ describe('shared DataTable scrolling and scoped footer', () => {
       <DataTable columns={columns} data={rows} tableId="table-filter-test"
         columnTotals={[{ key: 'amount', label: 'Visible amount', value: (r) => r.amount, format: String }]} />,
     );
-    const buttons = screen.getAllByRole('button', { name: 'Column filter options' });
-    fireEvent.click(buttons[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Filter: Amount' }));
     const menu = screen.getByTestId('data-table-filter-menu');
     expect(screen.getByTestId('data-table-scroll').contains(menu)).toBe(false);
     fireEvent.change(screen.getByLabelText('Text filter in column'), { target: { value: '23' } });
     expect(screen.getByTestId('data-table-footer')).toHaveTextContent('Visible rows: 1');
     expect(screen.getByTestId('data-table-total-amount')).toHaveTextContent('23');
+  });
+
+  it('selects any visible filter column from the mobile picker and keeps the filter when its panel closes', () => {
+    render(<DataTable columns={columns} data={rows} enableColumnVisibility={false} />);
+    const picker = screen.getByRole('combobox', { name: 'Filter by column' });
+    fireEvent.change(picker, { target: { value: 'amount' } });
+    fireEvent.change(screen.getByLabelText('Text filter in column'), { target: { value: '23' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close column filter' }));
+    expect(picker).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'Amount · Filtered' })).toBeInTheDocument();
+    expect(screen.getByTestId('data-table-footer')).toHaveTextContent('Visible rows: 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(screen.getByTestId('data-table-footer')).toHaveTextContent('Visible rows: 2');
   });
 });

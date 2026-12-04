@@ -142,8 +142,7 @@
     touch-action: manipulation;
   }
 
-  [data-testid="data-table-toolbar"] > *,
-  [data-testid="data-table-mobile-filters"] > * {
+  [data-testid="data-table-toolbar"] > * {
     flex: 0 0 auto !important;
     touch-action: manipulation;
   }
@@ -153,14 +152,6 @@
     min-height: 44px !important;
     display: inline-flex;
     align-items: center;
-  }
-
-  [data-testid="data-table-mobile-filters"] {
-    scroll-snap-type: x proximity;
-  }
-
-  [data-testid="data-table-mobile-filters"] > * {
-    scroll-snap-align: start;
   }
 
   [data-testid="modal-panel"] {
@@ -173,18 +164,6 @@
     max-width: 8rem !important;
   }
 
-  [data-testid="data-table-filter-menu"] {
-    position: fixed !important;
-    inset-inline: 0.75rem !important;
-    bottom: calc(4.75rem + env(safe-area-inset-bottom)) !important;
-    top: auto !important;
-    width: auto !important;
-    max-height: min(70dvh, 560px) !important;
-    overflow-y: auto !important;
-    overscroll-behavior: contain;
-    z-index: 90 !important;
-    border-radius: 1rem !important;
-  }
 }
 
 @media (max-width: 359px) {
