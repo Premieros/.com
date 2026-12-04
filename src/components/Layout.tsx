@@ -30,7 +30,7 @@ import { PageUtilityControls } from './PageUtilityControls';
 import { ReturnContextBanner } from '@/core/guard/ReturnContextBanner';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { businessGroupLabel, businessMenuLabel } from '@/core/organizations/businessRuntime';
-import { moduleForPath, moduleForRoute } from '@/core/modules/module.config';
+import { moduleForPath } from '@/core/modules/module.config';
 import { useBranchScope } from '@/lib/branchScope';
 
 const ICONS: Record<MenuIcon, ReactNode> = {
@@ -158,7 +158,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
         (!item.superAdminOnly || user?.role === 'super_admin') &&
         (!item.ownerOnly || isAdmin) &&
         !runtime.navigation.hidden.has(item.id) &&
-        canAccessModule(moduleForRoute(item.route)) &&
+        canAccessModule(moduleForPath(item.route)) &&
         canAccessPath(item.route),
       )
       .sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
@@ -194,7 +194,6 @@ function AccountLayout({ children }: { children: ReactNode }) {
     };
   }, [quickNewOpen]);
   const grouped = useMemo(() => visibleItems.reduce<Partial<Record<SidebarSection, typeof visibleItems>>>((acc, item) => {
-    if (item.id === 'pos') return acc;
     const section = sidebarSectionForItem(item);
     (acc[section] ??= []).push(item);
     return acc;
@@ -208,13 +207,11 @@ function AccountLayout({ children }: { children: ReactNode }) {
       canAccessModule(moduleForPath(link.route)) && canAccessPath(link.route);
   }) ?? [];
 
-  const activeMenuGroup = useMemo<SidebarSection | null>(() => {
-    const activeItem = visibleItems.find((item) => item.route === workspace?.section.anchor)
-      ?? visibleItems.find((item) =>
-        location.pathname === item.route || location.pathname.startsWith(`${item.route}/`),
-      );
-    return activeItem ? sidebarSectionForItem(activeItem) : null;
-  }, [location.pathname, visibleItems, workspace?.section.anchor]);
+  const activeSidebarItem = visibleItems
+    .filter((item) => location.pathname === item.route || location.pathname.startsWith(`${item.route}/`))
+    .reduce<(typeof visibleItems)[number] | undefined>((best, item) => !best || item.route.length > best.route.length ? item : best, undefined)
+    ?? visibleItems.find((item) => item.route === workspace?.section.anchor);
+  const activeMenuGroup = activeSidebarItem ? sidebarSectionForItem(activeSidebarItem) : null;
 
   const sidebarSectionLabel = (group: SidebarSection) => {
     if (group === 'delivery') return ar ? 'التوصيل' : 'Delivery';
@@ -222,6 +219,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
     if (group === 'customers') return ar ? 'العملاء' : 'Customers';
     if (group === 'reports') return ar ? 'التقارير' : 'Reports';
     if (group === 'inventory') return ar ? 'المخزون' : 'Inventory';
+    if (group === 'procurement') return ar ? 'المشتريات' : 'Purchasing';
+    if (group === 'finance') return ar ? 'المالية' : 'Finance';
     if (group === 'marketplace') return ar ? 'متجر التطبيقات' : 'Marketplace';
     if (group === 'catalog') return ar ? 'القائمة والمنتجات' : 'Menu';
     if (group === 'centers') return ar ? 'الإدارة' : 'Manage';
@@ -553,9 +552,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 </section>
               );
             }
-            // Orders (Sales Invoices) and Customers are one-click primary
-            // destinations, not nested accordions.
-            if (group === 'orders' || group === 'delivery' || group === 'customers' || group === 'main' || group === 'marketplace') {
+            if (group === 'delivery' || group === 'main' || group === 'marketplace') {
               const item = items[0];
               return (
                 <section key={group} data-testid={`nav-group-${group}`} className="mb-1">
@@ -604,7 +601,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   <div className="premier-motion-nav-panel-inner">
                     <div className="mt-0.5 space-y-0.5 pb-1.5">
                     {items.map((item) => (
-                      <NavLink
+                      <Link
                         data-testid={`nav-item-${item.id}`}
                         key={item.id}
                         to={item.route}
@@ -613,8 +610,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
                         onTouchStart={() => prefetchAppRoute(item.route)}
                         onClick={() => setMobileOpen(false)}
                         tabIndex={collapsed[group] ? -1 : undefined}
-                        aria-current={location.pathname === item.route || location.pathname.startsWith(`${item.route}/`) ? 'page' : undefined}
-                        className={({ isActive }) => `group flex min-h-[38px] items-center gap-2.5 rounded-[12px] ps-10 pe-3 text-[13px] transition-all ${isActive || location.pathname.startsWith(`${item.route}/`) ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}
+                        aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}
+                        className={`group flex min-h-[38px] items-center gap-2.5 rounded-[12px] ps-10 pe-3 text-[13px] transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}
                       >
                         <span className="flex-1 truncate">{businessMenuLabel(
                           runtime,
@@ -622,7 +619,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                           ar ? 'ar' : 'en',
                           item.label ? item.label[ar ? 'ar' : 'en'] : item.labelKey ? t(item.labelKey) : item.id,
                         )}</span>
-                      </NavLink>
+                      </Link>
                     ))}
                     </div>
                   </div>
