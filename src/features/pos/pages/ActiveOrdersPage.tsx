@@ -182,16 +182,16 @@ export function ActiveOrdersPage() {
     setBusy(false);
   };
 
-  const goToPos = (opts: { orderId?: string; tableId?: string; orderType?: OrderType; branchId?: string }) => {
+  const goToPos = (opts: { orderId?: string; tableId?: string; orderType?: OrderType; branchId?: string; pay?: boolean }) => {
     if (opts.orderId) {
-      navigate(`/pos/${opts.orderId}`, { state: { branchId: opts.branchId || effectiveBranch } });
+      navigate(`/pos/${opts.orderId}`, { state: { branchId: opts.branchId || effectiveBranch, ...(opts.pay ? { pay: 1 } : {}) } });
     } else {
       navigate('/pos', { state: { tableId: opts.tableId || null, orderType: opts.orderType || 'dine_in', branchId: opts.branchId || effectiveBranch } });
     }
   };
 
   const startOrder = (table: DiningTable) => goToPos({ tableId: table.id, orderType: 'dine_in', branchId: table.branch_id });
-  const resumeOrder = (order: Order) => goToPos({ orderId: order.id, orderType: order.order_type, branchId: order.branch_id });
+  const resumeOrder = (order: Order, pay = false) => goToPos({ orderId: order.id, orderType: order.order_type, branchId: order.branch_id, pay });
 
   const setStatus = async (tableId: string, status: string) => {
     setBusy(true);
@@ -435,7 +435,6 @@ export function ActiveOrdersPage() {
 
   return (
     <DesignSurface testId="active-orders-page" className="space-y-6">
-      {canManage && effectiveBranch && <QrManagement key={effectiveBranch} branchId={effectiveBranch} />}
       <DesignPageHeader
         title={t('activeOrders')}
         subtitle={isAr ? 'مركز الطلبات النشطة والطاولات' : 'Active orders and table center'}
@@ -505,14 +504,14 @@ export function ActiveOrdersPage() {
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {(['', 'dine_in', 'takeaway', 'delivery', 'drive_thru'] as const).map((ot) => (
                   <button key={ot} onClick={() => setOrderTypeFilter(ot)} className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all ${orderTypeFilter === ot ? 'bg-ui-primary text-ui-primary-fg' : 'bg-ui-page-alt text-ui-muted'}`}>
-                    {ot === '' ? (isAr ? 'الكل' : 'All') : orderTypeLabel(t, ot)}
+                    {ot === '' ? (isAr ? 'كل الأنواع' : 'All types') : orderTypeLabel(t, ot)}
                   </button>
                 ))}
               </div>
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {(['all', 'open', 'held'] as const).map((s) => (
                   <button key={s} onClick={() => setStatusFilter(s)} className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all ${statusFilter === s ? 'bg-ui-accent text-ui-primary-fg' : 'bg-ui-page-alt text-ui-muted'}`}>
-                    {s === 'all' ? (isAr ? 'الكل' : 'All') : t(s)}
+                    {s === 'all' ? (isAr ? 'كل الحالات' : 'All statuses') : t(s)}
                   </button>
                 ))}
               </div>
@@ -553,7 +552,7 @@ export function ActiveOrdersPage() {
                       )}
                       <div className="flex flex-wrap gap-1.5">
                         <Button size="sm" onClick={() => resumeOrder(order)}><UtensilsCrossed className="w-3.5 h-3.5" /> {t('resumeOrder')}</Button>
-                        {canPayOrder && <Button size="sm" variant="success" onClick={() => resumeOrder(order)}><Banknote className="w-3.5 h-3.5" /> {t('payOrder')}</Button>}
+                        {canPayOrder && <Button size="sm" variant="success" onClick={() => resumeOrder(order, true)}><Banknote className="w-3.5 h-3.5" /> {t('payOrder')}</Button>}
                         {canCancelOrder && <Button size="sm" variant="ghost" onClick={() => setOrderStatus(order, 'cancelled')} disabled={busy}><XCircle className="w-3.5 h-3.5" /> {t('cancelOrder')}</Button>}
                       </div>
                     </div>
@@ -564,6 +563,8 @@ export function ActiveOrdersPage() {
           </div>
         </div>
       )}
+
+      {canManage && effectiveBranch && <QrManagement key={effectiveBranch} branchId={effectiveBranch} />}
 
       <Modal open={!!tableTarget} onClose={() => setTableTarget(null)} title={tableTarget?.name || ''} size="md">
         {tableTarget && (() => {
@@ -609,7 +610,7 @@ export function ActiveOrdersPage() {
                       </div>
                       <div className="flex flex-wrap gap-2 pt-1">
                         <Button size="sm" onClick={() => resumeOrder(order)}><UtensilsCrossed className="w-4 h-4" /> {t('resumeOrder')}</Button>
-                        {canPayOrder && <Button size="sm" variant="success" onClick={() => resumeOrder(order)}><Banknote className="w-4 h-4" /> {t('payOrder')}</Button>}
+                        {canPayOrder && <Button size="sm" variant="success" onClick={() => resumeOrder(order, true)}><Banknote className="w-4 h-4" /> {t('payOrder')}</Button>}
                       </div>
                     </div>
                   ))}
