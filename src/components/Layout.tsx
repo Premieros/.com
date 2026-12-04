@@ -280,7 +280,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
         data-testid="app-header"
         className="premier-refresh-topbar-glass fixed top-2.5 inset-x-2.5 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-3 shadow-ui transition-all duration-200 sm:px-5"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2" data-testid="app-header-navigation">
+        <div className="flex shrink-0 items-center gap-1.5 min-[360px]:min-w-0 min-[360px]:flex-1 sm:gap-2" data-testid="app-header-navigation">
           <button data-testid="sidebar-open" type="button" onClick={() => setMobileOpen(true)} className="shrink-0 rounded-full p-2 text-ui-muted hover:bg-ui-page-alt lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
             <Menu className="h-5 w-5" />
           </button>
@@ -324,7 +324,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
               onTouchStart={() => prefetchAppRoute(APP_ROUTES.pos)}
               aria-label={ar ? 'نقطة البيع' : 'Point of Sale'}
               title={ar ? 'نقطة البيع' : 'Point of Sale'}
-              className={`flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 2xl:w-auto 2xl:px-3 ${isPosRoute ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
+              className={`hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 min-[360px]:flex 2xl:w-auto 2xl:px-3 ${isPosRoute ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
             >
               <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden 2xl:inline">{ar ? 'نقطة البيع' : 'Point of Sale'}</span>
@@ -338,7 +338,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
               onFocus={() => prefetchAppRoute(APP_ROUTES.kitchenDisplay)}
               aria-label={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
               title={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
-              className={({ isActive }) => `flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 2xl:w-auto 2xl:px-3 ${isActive ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
+              className={({ isActive }) => `hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 min-[360px]:flex 2xl:w-auto 2xl:px-3 ${isActive ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
             >
               <ChefHat className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden 2xl:inline">{ar ? 'شاشة المطبخ' : 'Kitchen Display'}</span>
@@ -736,7 +736,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
       <div data-testid="app-content-shell" className={`min-h-screen pt-[68px] transition-all duration-200 ${desktopSidebarHidden ? 'lg:ms-[96px]' : 'lg:ms-[276px]'}`}>
         <div className="workspace-toolbar sticky top-[82px] z-[35] mx-3 mt-4 rounded-3xl border border-ui-border bg-ui-surface shadow-ui-sm sm:mx-5">
-          <WorkspaceScrollRow className="p-1">
+          <WorkspaceScrollRow className="p-1" activePath={location.pathname}>
             {sectionLinks.length > 1 && workspace && (
               <nav aria-label={ar ? 'صفحات القسم' : 'Pages in this section'} data-testid="workspace-section-navigation" className="flex shrink-0 items-center gap-1">
                 {sectionLinks.map(link => {
