@@ -1,9 +1,10 @@
+import { StatCard } from '@/components/PageHeader';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import type { CreateProductInput } from '@/api/domains/catalog';
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Edit2, Trash2, Download, Upload, Barcode as BarcodeIcon, QrCode, Move, SlidersHorizontal, Package, LayoutGrid, List, Eye, X } from 'lucide-react';
+import { Plus, Edit2, Trash2, Download, Upload, Barcode as BarcodeIcon, QrCode, Move, SlidersHorizontal, Package, CheckCircle2, Layers, Tag, LayoutGrid, List, Eye, X } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -730,11 +731,33 @@ export function ProductsPage() {
           </label>}
         </div>
       </WorkspaceControls>
-      <p className="px-1 text-xs text-ui-muted">
-        {lang === 'ar' ? 'الأصناف المعروضة' : 'Items shown'} {formatNumber(filtered.length, 0)}
-        {' · '}{lang === 'ar' ? 'النشطة' : 'Active'} {formatNumber(activeCount, 0)}
-        {' · '}{lang === 'ar' ? 'بمكونات' : 'With components'} {formatNumber(manufacturedCount, 0)}
-      </p>
+      <section className="premier-refresh-stagger grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          title={lang === 'ar' ? 'الأصناف المعروضة' : 'Catalog SKUs'}
+          value={formatNumber(filtered.length, 0)}
+          icon={<Package className="h-4 w-4" />}
+          color="brand"
+          trend={lang === 'ar' ? `${categories.length} تصنيف` : `${categories.length} categories`}
+        />
+        <StatCard
+          title={lang === 'ar' ? 'الأصناف النشطة' : 'Active items'}
+          value={formatNumber(activeCount, 0)}
+          icon={<CheckCircle2 className="h-4 w-4" />}
+          color="green"
+        />
+        <StatCard
+          title={lang === 'ar' ? 'أصناف بمكونات' : 'With components'}
+          value={formatNumber(manufacturedCount, 0)}
+          icon={<Layers className="h-4 w-4" />}
+          color="blue"
+        />
+        <StatCard
+          title={lang === 'ar' ? 'التصنيفات' : 'Categories'}
+          value={formatNumber(categories.length, 0)}
+          icon={<Tag className="h-4 w-4" />}
+          color="amber"
+        />
+      </section>
       <DesignPanel testId="products-table-panel" bodyClassName="p-4 sm:p-5">
         {viewMode === 'grid' ? (
           loading ? (

@@ -288,11 +288,22 @@ export function LowStockAlertsPage() {
       } />
 
       {record.id && <RecordFocus onClear={record.clear} />}
-      <dl data-testid="alerts-summary-panel" className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-ui-muted">
-        <div className="flex items-center gap-1"><dt>{t('statusOut')}</dt><dd className="font-semibold text-ui-danger">{summary.out_count ?? 0}</dd></div>
-        <div className="flex items-center gap-1"><dt>{t('statusLow')}</dt><dd className="font-semibold text-ui-warning">{summary.low_count ?? 0}</dd></div>
-        <div className="flex items-center gap-1"><dt>{t('statusOk')}</dt><dd className="font-semibold text-ui-success">{summary.ok_count ?? 0}</dd></div>
-      </dl>
+      <DesignPanel testId="alerts-summary-panel">
+        <div className="grid sm:grid-cols-3 gap-3">
+          <div className="rounded-ui-lg border border-ui-border bg-ui-page p-4">
+            <p className="text-xs font-medium text-ui-subtle uppercase tracking-wide">{t('statusOut')}</p>
+            <p className="mt-1 text-2xl font-bold text-ui-danger">{summary.out_count ?? 0}</p>
+          </div>
+          <div className="rounded-ui-lg border border-ui-border bg-ui-page p-4">
+            <p className="text-xs font-medium text-ui-subtle uppercase tracking-wide">{t('statusLow')}</p>
+            <p className="mt-1 text-2xl font-bold text-ui-warning">{summary.low_count ?? 0}</p>
+          </div>
+          <div className="rounded-ui-lg border border-ui-border bg-ui-page p-4">
+            <p className="text-xs font-medium text-ui-subtle uppercase tracking-wide">{t('statusOk')}</p>
+            <p className="mt-1 text-2xl font-bold text-ui-success dark:text-ui-success">{summary.ok_count ?? 0}</p>
+          </div>
+        </div>
+      </DesignPanel>
 
       <WorkspaceControls><DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="alerts-search" /></WorkspaceControls>
       <WorkspaceControls filters active={statusFilter !== 'all' || !!branchId || !!warehouseId}><div data-testid="alerts-search-panel">
