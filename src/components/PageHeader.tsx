@@ -87,9 +87,10 @@ interface StatCardProps {
   icon: ReactNode;
   color?: string;
   trend?: string;
+  compactOnMobile?: boolean;
 }
 
-export function StatCard({ title, value, icon, color = 'navy', trend }: StatCardProps) {
+export function StatCard({ title, value, icon, color = 'navy', trend, compactOnMobile = false }: StatCardProps) {
   const colorMap: Record<string, { bg: string; icon: string; badge: string; accent: string }> = {
     navy: { bg: 'bg-ui-page-alt', icon: 'text-ui-muted', badge: 'bg-ui-page-alt text-ui-muted', accent: 'ui-accent-neutral' },
     gold: { bg: 'bg-ui-warning-soft', icon: 'text-ui-warning', badge: 'bg-ui-warning-soft text-ui-warning', accent: 'ui-accent-purchase' },
@@ -104,15 +105,15 @@ export function StatCard({ title, value, icon, color = 'navy', trend }: StatCard
   const c = colorMap[color] || colorMap.navy;
 
   return (
-    <Card className={clsx('p-5 hover:shadow-ui-md transition-all duration-200', c.accent)}>
-      <div className="flex items-center gap-2.5">
+    <Card className={clsx('hover:shadow-ui-md transition-all duration-200', compactOnMobile ? 'p-2.5 sm:p-5' : 'p-5', c.accent)}>
+      <div className={clsx('flex items-center', compactOnMobile ? 'gap-1.5 sm:gap-2.5' : 'gap-2.5')}>
         <div className={clsx('w-8 h-8 rounded-full flex items-center justify-center shrink-0', c.bg, c.icon)}>
           {icon}
         </div>
-        <p className="text-[13px] font-medium text-ui-muted truncate">{title}</p>
+        <p className={clsx('font-medium text-ui-muted', compactOnMobile ? 'min-w-0 text-xs leading-snug sm:truncate sm:text-[13px]' : 'truncate text-[13px]')}>{title}</p>
       </div>
-      <div className="mt-3.5 flex flex-wrap items-baseline gap-2.5">
-        <p className="text-[26px] font-bold leading-none tracking-[-0.02em] text-ui-text tabular-nums">{value}</p>
+      <div className={clsx('flex flex-wrap items-baseline gap-2.5', compactOnMobile ? 'mt-1.5 sm:mt-3.5' : 'mt-3.5')}>
+        <p className={clsx('font-bold leading-none tracking-[-0.02em] text-ui-text tabular-nums', compactOnMobile ? 'text-xl sm:text-[26px]' : 'text-[26px]')}>{value}</p>
         {trend && <span className={clsx('inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold', c.badge)}>{trend}</span>}
       </div>
     </Card>
