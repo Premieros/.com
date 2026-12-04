@@ -1,6 +1,6 @@
 import { WorkspaceScrollRow } from '@/components/WorkspaceToolbar';
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { RefreshCw, ChefHat, CheckCircle2, UtensilsCrossed, Volume2, VolumeX, AlertTriangle, User, Clock, ShoppingBag, Truck } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { RefreshCw, ChefHat, CheckCircle2, UtensilsCrossed, Volume2, VolumeX, AlertTriangle, User, Clock, ShoppingBag, Truck, Maximize2, Minimize2 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useBranchFilter } from '@/lib/useBranchFilter';
@@ -18,6 +18,8 @@ import type { KitchenQueueItem, KitchenStation } from '@/lib/types';
 import { KitchenCompletedHistory } from '../components/KitchenCompletedHistory';
 import { useQrNotificationTone } from '@/features/qr/useQrNotificationTone';
 import { hasGenuinelyNewKitchenSend, kitchenSentLineKeys, type KitchenTransferNotice } from '../utils/kitchenSendNotice';
+
+import { kitchenSendCards } from '../utils/kitchenSendCards';
 
 function elapsedColor(seconds: number): string {
   if (seconds > 600) return 'text-ui-danger font-bold';
@@ -120,6 +122,25 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
 }) {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
+  const [expanded, setExpanded] = useState(false);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const restoreExpandFocus = useRef(false);
+  const toggleExpanded = useCallback(() => {
+    restoreExpandFocus.current = true;
+    setExpanded(value => !value);
+  }, []);
+  useEffect(() => {
+    if (restoreExpandFocus.current) {
+      restoreExpandFocus.current = false;
+      expandButton.current?.focus({ preventScroll: true });
+    }
+    if (!expanded) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') toggleExpanded();
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, [expanded, toggleExpanded]);
   const [station, setStation] = useState('');
   const [view, setView] = useState<'active' | 'completed'>('active');
   const [queue, setQueue] = useState<{ scope: string; items: KitchenQueueItem[] } | null>(null);
@@ -131,7 +152,9 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   const loadSequence = useRef(0);
   const queueReads = useRef(new Map<string, { pending: boolean; promise: Promise<void> }>());
   const queueScope = JSON.stringify([branchFilter, station, canViewKds]);
-  const items = queue?.scope === queueScope ? queue.items : [];
+  const visibleQueue = queue?.scope === queueScope ? queue : null;
+  const items = visibleQueue?.items ?? [];
+  const cards = useMemo(() => kitchenSendCards(visibleQueue?.items ?? []), [visibleQueue]);
   const { branches } = useBranches();
   const branchName = canViewKds ? branches.find((branch) => branch.id === branchFilter)?.name : undefined;
   const currentQueueScope = useRef(queueScope);
@@ -369,43 +392,60 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
     return v;
   };
 
+  const controls = (
+    <>
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <Select aria-label={ar ? 'محطة المطبخ' : 'Kitchen station'} value={station} onChange={e => setStation(e.target.value)} className="min-w-0 flex-1 sm:w-44 sm:flex-none" disabled={!canViewKds}>
+          <option value="">{ar ? 'كل المحطات المسموح بها' : 'All Allowed Stations'}</option>
+          {stations.filter(s => s.is_active).map(s => <option key={s.code} value={s.code}>{ar ? s.name_ar : s.name_en}</option>)}
+        </Select>
+        <button ref={expandButton} type="button" onClick={toggleExpanded} aria-pressed={expanded}
+          className="flex min-h-10 items-center gap-2 rounded-lg border border-ui-border px-3 text-sm font-semibold text-ui-text hover:bg-ui-page-alt">
+          {expanded ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+          {expanded ? (ar ? 'إنهاء ملء الشاشة' : 'Exit full screen') : (ar ? 'ملء الشاشة' : 'Full screen')}
+        </button>
+        <Button onClick={() => void load()} variant="outline" disabled={!canViewKds}><RefreshCw className="h-4 w-4" /> {ar ? 'تحديث' : 'Refresh'}</Button>
+        <button onClick={() => { setSoundEnabled(value => !value); if (!bell.ready && !soundEnabled) void bell.unlock(); }} className="rounded-lg p-2 text-ui-muted hover:bg-ui-muted/10 transition" title={soundEnabled ? (ar ? 'كتم الصوت' : 'Mute') : (ar ? 'تشغيل الصوت' : 'Unmute')}>
+          {soundEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+        </button>
+        {soundEnabled && !bell.ready && <button type="button" className="rounded-lg border border-ui-border px-3 py-1 text-xs" onClick={() => void bell.unlock()}>{ar ? 'تفعيل جرس المطبخ' : 'Enable kitchen bell'}</button>}
+        <span className="whitespace-nowrap text-xs text-ui-muted sm:w-auto sm:text-sm"><span className="me-1 inline-block h-2 w-2 rounded-full bg-ui-success animate-pulse" />{cards.length} {ar ? 'بطاقات نشطة' : 'active tickets'}</span>
+      </div>
+
+      <div role="tablist" aria-label={ar ? 'عرض طلبات المطبخ' : 'Kitchen order views'} className="flex shrink-0 gap-2">
+        <button
+          role="tab"
+          aria-selected={view === 'active'}
+          onClick={() => setView('active')}
+          className="rounded-lg border border-ui-border px-4 py-2 text-sm font-black aria-selected:bg-ui-primary aria-selected:text-white"
+        >
+          {ar ? 'نشطة' : 'Active'} ({cards.length})
+        </button>
+        <button
+          role="tab"
+          aria-selected={view === 'completed'}
+          onClick={() => setView('completed')}
+          className="rounded-lg border border-ui-border px-4 py-2 text-sm font-black aria-selected:bg-ui-primary aria-selected:text-white"
+        >
+          {ar ? 'مكتمل' : 'Completed'}
+        </button>
+      </div>
+
+    </>
+  );
+
   return (
-    <DesignSurface testId="kitchen-display">
-      <DesignPageHeader title={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
-        subtitle={branchName ? `${ar ? 'الفرع' : 'Branch'}: ${branchName}` : undefined} actions={<>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <Select aria-label={ar ? 'محطة المطبخ' : 'Kitchen station'} value={station} onChange={e => setStation(e.target.value)} className="min-w-0 flex-1 sm:w-44 sm:flex-none" disabled={!canViewKds}>
-            <option value="">{ar ? 'كل المحطات المسموح بها' : 'All Allowed Stations'}</option>
-            {stations.filter(s => s.is_active).map(s => <option key={s.code} value={s.code}>{ar ? s.name_ar : s.name_en}</option>)}
-          </Select>
-          <Button onClick={() => void load()} variant="outline" disabled={!canViewKds}><RefreshCw className="h-4 w-4" /> {ar ? 'تحديث' : 'Refresh'}</Button>
-          <button onClick={() => { setSoundEnabled(value => !value); if (!bell.ready && !soundEnabled) void bell.unlock(); }} className="rounded-lg p-2 text-ui-muted hover:bg-ui-muted/10 transition" title={soundEnabled ? (ar ? 'كتم الصوت' : 'Mute') : (ar ? 'تشغيل الصوت' : 'Unmute')}>
-            {soundEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
-          </button>
-          {soundEnabled && !bell.ready && <button type="button" className="rounded-lg border border-ui-border px-3 py-1 text-xs" onClick={() => void bell.unlock()}>{ar ? 'تفعيل جرس المطبخ' : 'Enable kitchen bell'}</button>}
-          <span className="whitespace-nowrap text-xs text-ui-muted sm:w-auto sm:text-sm"><span className="me-1 inline-block h-2 w-2 rounded-full bg-ui-success animate-pulse" />{items.length} {ar ? 'طلب/محطة نشطة' : 'active order/station cards'}</span>
+    <DesignSurface testId="kitchen-display" className={expanded ? 'kds-expanded' : undefined}>
+      {expanded ? (
+        <div className="sticky top-0 z-30 flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-ui-border bg-ui-surface p-2 sm:p-3">
+          <h1 className="text-sm font-bold text-ui-text">{ar ? 'شاشة المطبخ' : 'Kitchen Display'}{branchName && <span className="ms-2 font-medium text-ui-muted">{branchName}</span>}</h1>
+          {controls}
         </div>
+      ) : (
+        <DesignPageHeader title={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
+          subtitle={branchName ? `${ar ? 'الفرع' : 'Branch'}: ${branchName}` : undefined} actions={controls} />
+      )}
 
-        <div role="tablist" aria-label={ar ? 'عرض طلبات المطبخ' : 'Kitchen order views'} className="flex shrink-0 gap-2">
-          <button
-            role="tab"
-            aria-selected={view === 'active'}
-            onClick={() => setView('active')}
-            className="rounded-lg border border-ui-border px-4 py-2 text-sm font-black aria-selected:bg-ui-primary aria-selected:text-white"
-          >
-            {ar ? 'نشطة' : 'Active'} ({items.length})
-          </button>
-          <button
-            role="tab"
-            aria-selected={view === 'completed'}
-            onClick={() => setView('completed')}
-            className="rounded-lg border border-ui-border px-4 py-2 text-sm font-black aria-selected:bg-ui-primary aria-selected:text-white"
-          >
-            {ar ? 'مكتمل' : 'Completed'}
-          </button>
-        </div>
-
-      </>} />
       <div className="space-y-4">
         {view === 'active' && canViewKds && transferNotices.length > 0 && (
           <section data-testid="kds-transfer-notices" className="rounded-xl border border-ui-info/30 bg-ui-info-soft p-3">
@@ -464,16 +504,18 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
         </div>}
 
         {view === 'active' && items.length > 0 && <WorkspaceScrollRow className="workspace-kitchen-cards premier-motion-stagger">
-          {items.map(item => {
+          {cards.map(item => {
             const context = orderContext[item.order_id];
             const tableLabel = context?.table_name || (item.table_number ? String(item.table_number).padStart(2, '0') : null);
-            const firstSendAt = Date.parse(item.created_at);
             return (
-            <div key={`${item.order_id}-${item.station}`} className={`rounded-2xl border bg-ui-surface p-3 sm:p-4 shadow-ui-sm premier-interactive-card premier-motion-fade-up transition-all ${item.kitchen_status === 'cooking' ? 'border-ui-warning/40 ring-1 ring-ui-warning' : item.kitchen_status === 'ready' ? 'border-ui-success/40 ring-1 ring-ui-success' : 'border-ui-border'}`}>
+            <div key={item.key} data-testid="kds-send-card" className={`rounded-2xl border bg-ui-surface p-3 sm:p-4 shadow-ui-sm premier-interactive-card premier-motion-fade-up transition-all ${item.kitchen_status === 'cooking' ? 'border-ui-warning/40 ring-1 ring-ui-warning' : item.kitchen_status === 'ready' ? 'border-ui-success/40 ring-1 ring-ui-success' : 'border-ui-border'}`}>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-wrap min-w-0">
                   <span className="font-black text-ui-text text-base sm:text-lg">#{item.order_number}</span>
                   {orderTypeBadge(context?.order_type, ar)}
+                  {item.later && <span className="rounded-full bg-ui-warning-soft px-2 py-0.5 text-xs font-bold text-ui-warning">
+                    {ar ? 'إرسال لاحق' : 'Later send'}
+                  </span>}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {statusBadge(item.kitchen_status, ar)}
@@ -500,18 +542,11 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
               <ul className="space-y-1.5 mb-3">
                 {item.items.map((it, idx) => {
                   const mods = modifierText(it.modifiers, ar);
-                  // The queue's created_at is its first recorded send, not the order creation date.
-                  const isLateAddition = !!it.sent_at && Date.parse(it.sent_at) > firstSendAt;
                   return (
                     <li key={idx} className="rounded-lg bg-ui-page-alt px-2.5 py-2">
                       <div className="flex items-center justify-between gap-2 text-sm">
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <span className="min-w-0 break-words text-ui-text font-bold">{it.product_name}</span>
-                          {isLateAddition && (
-                            <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black text-amber-600 dark:text-amber-400">
-                              {ar ? 'إرسال لاحق' : 'Later send'}
-                            </span>
-                          )}
                         </div>
                         <span className="shrink-0 rounded-md bg-ui-surface px-1.5 py-0.5 text-ui-text font-black text-sm border border-ui-border">×{it.quantity}</span>
                       </div>
@@ -523,7 +558,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
               </ul>
               {item.notes && <div className="text-xs text-ui-muted italic border-t border-ui-border pt-2 mb-3 break-words">{item.notes}</div>}
 
-              {canUpdateKds && <div className="flex gap-2 border-t border-ui-border pt-3">
+              {canUpdateKds && item.latest && <div className="flex gap-2 border-t border-ui-border pt-3">
                 {item.kitchen_status === 'sent' && <button disabled={pendingStatusWrites.has(item.order_id)} onClick={() => void handleKitchenStatus(item.order_id, 'cooking')} className="flex-1 flex items-center justify-center gap-2 rounded-xl disabled:opacity-50 bg-ui-warning text-ui-warning-fg py-2.5 px-3 text-sm font-bold active:scale-95 transition-colors min-h-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-ring"><ChefHat className="h-5 w-5" /> {ar ? 'بدء التحضير' : 'Start Cooking'}</button>}
                 {item.kitchen_status === 'cooking' && <button disabled={pendingStatusWrites.has(item.order_id)} onClick={() => void handleKitchenStatus(item.order_id, 'ready')} className="flex-1 flex items-center justify-center gap-2 rounded-xl disabled:opacity-50 bg-ui-success text-ui-success-fg py-2.5 px-3 text-sm font-bold active:scale-95 transition-colors min-h-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-ring"><CheckCircle2 className="h-5 w-5" /> {ar ? 'جاهز للتقديم' : 'Mark Ready'}</button>}
                 {item.kitchen_status === 'ready' && <button disabled={pendingStatusWrites.has(item.order_id)} onClick={() => void handleKitchenStatus(item.order_id, 'served')} className="flex-1 flex items-center justify-center gap-2 rounded-xl disabled:opacity-50 bg-ui-info text-white py-2.5 px-3 text-sm font-bold active:scale-95 transition-all min-h-11"><UtensilsCrossed className="h-5 w-5" /> {ar ? 'مكتمل' : 'Completed'}</button>}
