@@ -31,10 +31,16 @@ const isLocal=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(ur
 
    const cashier=randomUUID(),shift=randomUUID();
    const cashierEmail=`ci-cashier-${tag}@ci.invalid`;
-   await db.query("update public.roles set permissions=(coalesce(permissions,'[]'::jsonb)-'pos.discount')||'[\"pos.payment.take\"]'::jsonb where role='cashier'");
+   const cashierRole=`ci_discount_cashier_${tag}`;
+   await db.query(
+     `insert into public.roles(role,name_ar,name_en,permissions,scope,is_active)
+      select $1,name_ar,name_en,(coalesce(permissions,'[]'::jsonb)-'pos.discount')||'["pos.payment.take"]'::jsonb,scope,true
+      from public.roles where role='cashier'`,
+     [cashierRole],
+   );
    await db.query("insert into auth.users(id,email,created_at,updated_at) values($1,$2,now(),now())",[cashier,cashierEmail]);
    await db.query("select set_config('app.register_branch','on',true)");
-   await db.query("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,'CI Cashier','cashier',$3,true)",[cashier,cashierEmail,branch]);
+   await db.query("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,'CI Cashier',$4,$3,true)",[cashier,cashierEmail,branch,cashierRole]);
    await db.query("select set_config('app.register_branch','off',true)");
    await db.query("insert into public.shifts(id,branch_id,cashier_id,status,opening_amount) values($1,$2,$3,'open',0)",[shift,branch,cashier]);
    await db.query("insert into public.approval_policies(scope,branch_id,approver_mode,approver_user_id) values('manager:discount',$1,'user',$2)",[branch,user]);

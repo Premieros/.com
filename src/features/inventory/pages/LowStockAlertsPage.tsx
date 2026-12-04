@@ -134,20 +134,21 @@ export function LowStockAlertsPage() {
     const requestId = ++reorderRequestId.current;
     setReorderError(null);
     setLoadingReorder(true);
-    const [alerts, rawRes] = await Promise.all([
+    const [alerts, rawRes, rawPrices] = await Promise.all([
       api.inventory.getLowStockAlerts({ p_branch_id: branchId, p_warehouse_id: null }),
       supabase
         .from('raw_material_inventory')
-        .select('raw_material_id, quantity, min_stock, raw_material:raw_materials(id, name, code, min_stock, default_cost, is_active, unit:units(name))')
+        .select('raw_material_id, quantity, min_stock, raw_material:raw_materials(id, name, code, min_stock, is_active, unit:units(name))')
         .eq('branch_id', branchId),
+      supabase.from('raw_material_current_costs').select('raw_material_id,unit_cost').eq('branch_id', branchId),
     ]);
     // Never create a partial procurement request when either source failed.
     // Ignore results from an earlier branch selection as well.
     if (requestId !== reorderRequestId.current) return;
-    if (alerts.error || rawRes.error) {
+    if (alerts.error || rawRes.error || rawPrices.error) {
       setReorderItems([]);
       setQtyOverride({});
-      setReorderError(alerts.error?.message || rawRes.error?.message || t('error'));
+      setReorderError(alerts.error?.message || rawRes.error?.message || rawPrices.error?.message || t('error'));
       setLoadingReorder(false);
       return;
     }
@@ -162,18 +163,21 @@ export function LowStockAlertsPage() {
       ...l,
       estimated_cost: costMap[l.product_id || ''] || 0,
     }));
+    const rawPriceById = new Map<string, number>(
+      (rawPrices.data || []).map((row: { raw_material_id: string; unit_cost: number }) => [row.raw_material_id, Number(row.unit_cost)]),
+    );
     const rawRows = ((rawRes.data || []) as unknown as {
       raw_material_id: string;
       quantity: number;
       min_stock: number;
-      raw_material: { id: string; name: string; code: string | null; min_stock: number; default_cost: number; is_active: boolean; unit: { name: string } | null } | null;
+      raw_material: { id: string; name: string; code: string | null; min_stock: number; is_active: boolean; unit: { name: string } | null } | null;
     }[]).filter((r) => r.raw_material && r.raw_material.is_active !== false).map((r) => ({
       raw_material_id: r.raw_material_id,
       name: r.raw_material!.name,
       unit_name: r.raw_material!.unit?.name || null,
       quantity: Number(r.quantity) || 0,
       min_stock: Number(r.raw_material!.min_stock) || Number(r.min_stock) || 0,
-      default_cost: Number(r.raw_material!.default_cost) || 0,
+      default_cost: rawPriceById.get(r.raw_material_id) ?? 0,
     }));
     const rawLines = buildRawReorderLines(rawRows);
     const lines = [...productLines, ...rawLines].filter((line) =>
