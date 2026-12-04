@@ -174,8 +174,8 @@ describe('Procurement receipt: real RPC order-to-inventory and accounting lifecy
       const failOrder = await json(
         "select public.create_purchase_order($1,$2,$3,'credit','CI atomic receipt failure',$4::jsonb,null) result",
         [branch,supplier,warehouse,JSON.stringify([
-          {product_id:product,unit_name:'piece',quantity:1,unit_cost:10},
-          {raw_material_id:raw,unit_name:'u',quantity:1,unit_cost:5},
+          {product_id:product,unit_name:'piece',quantity:1,unit_cost:17},
+          {raw_material_id:raw,unit_name:'u',quantity:1,unit_cost:6},
         ])]);
       expect(failOrder.success,JSON.stringify(failOrder)).toBe(true);
       const failPoId = String(failOrder.purchase_id);
@@ -223,6 +223,15 @@ describe('Procurement receipt: real RPC order-to-inventory and accounting lifecy
         posted_journals:'0',outbox_events:'0',status:'approved',
       });
 
+      const readCurrentPrices = async () => (await db.query(
+        `select p.cost_price::float8 product_cost,c.unit_cost::float8 raw_cost,e.source
+          from public.products p
+          join public.raw_material_current_costs c on c.branch_id=p.branch_id and c.raw_material_id=$2
+          join public.raw_material_price_events e on e.id=c.price_event_id
+          where p.id=$1`, [product,raw],
+      )).rows[0];
+      expect(await readCurrentPrices()).toEqual({product_cost:10,raw_cost:5,source:'purchase'});
+
       // Recovery after fixing the offending line uses the existing RPC; no
       // ghost receipt or stock was left from the failed attempt.
       await db.query("update public.purchase_items set unit_name='u' where id=$1",[failRawLine]);
@@ -239,6 +248,7 @@ describe('Procurement receipt: real RPC order-to-inventory and accounting lifecy
         "(select coalesce(sum(quantity),0)::text from public.raw_material_inventory where raw_material_id=$3 and branch_id=$5) raw_qty, " +
         "(select count(*)::text from public.journal_entries where reference_type='purchase' and reference_id=$1) journals",
         [failPoId,product,raw,warehouse,branch]);
+      expect(await readCurrentPrices()).toEqual({product_cost:17,raw_cost:6,source:'purchase'});
       expect({
         ...recovery,
         product_qty:Number(recovery.product_qty),
