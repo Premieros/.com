@@ -189,6 +189,7 @@ export function DataTable<T extends { id?: string }>({
         search: 'بحث', selectAll: 'تحديد الكل', blanks: '(فارغ)', sortAsc: 'فرز تصاعدي',
         sortDesc: 'فرز تنازلي', values: 'القيم', contains: 'يحتوي على', details: 'التفاصيل',
         tableMode: 'جدول', cardsMode: 'بطاقات', compact: 'مضغوط', comfortable: 'مريح',
+        filterByColumn: 'فلترة حسب العمود', chooseColumn: 'اختر عمودًا', filtered: 'مُفلتر',
       }
     : {
         filter: 'Filter', columns: 'Columns', clear: 'Clear all filters', clearColumn: 'Clear column filter',
@@ -196,6 +197,7 @@ export function DataTable<T extends { id?: string }>({
         search: 'Search', selectAll: 'Select all', blanks: '(Blanks)', sortAsc: 'Sort ascending',
         sortDesc: 'Sort descending', values: 'Values', contains: 'Contains', details: 'Details',
         tableMode: 'Table', cardsMode: 'Cards', compact: 'Compact', comfortable: 'Comfortable',
+        filterByColumn: 'Filter by column', chooseColumn: 'Choose a column', filtered: 'Filtered',
       };
 
   const visibleColumns = useMemo(
@@ -383,7 +385,7 @@ export function DataTable<T extends { id?: string }>({
 
   // Filter controls render outside the clipped row-scrolling viewport so
   // their selection/sort menu stays usable when headings are sticky.
-  const renderFilterMenu = (col: Column<T>, compact = false) => {
+  const renderFilterMenu = (col: Column<T>) => {
     if (!enableColumnFilters || col.filterable === false || col.key === 'actions') return null;
     const active = isColumnFiltered(col.key);
     return (
@@ -395,11 +397,11 @@ export function DataTable<T extends { id?: string }>({
           setOpenFilterKey((current) => current === col.key ? null : col.key);
         }}
         aria-expanded={openFilterKey === col.key}
-        aria-label={isRtl ? 'خيارات فلتر العمود' : 'Column filter options'}
+        aria-label={`${labels.filter}: ${col.header}`}
         title={`${labels.filter}: ${col.header}`}
         className={`flex items-center justify-center rounded-md border p-1 transition-colors ${active ? 'border-ui-primary bg-ui-primary-soft text-ui-primary' : 'border-transparent text-ui-muted hover:border-ui-border hover:bg-ui-surface'}`}
       >
-        <svg className={compact ? 'h-4 w-4' : 'h-3.5 w-3.5'} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+        <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
           <path fillRule="evenodd" d="M3.25 5.5a.75.75 0 01.75-.75h12a.75.75 0 01.53 1.28l-4.78 4.78v3.94a.75.75 0 01-.42.67l-2 1A.75.75 0 018.25 15v-4.19L3.47 6.03a.75.75 0 01-.22-.53z" clipRule="evenodd" />
         </svg>
       </button>
@@ -419,12 +421,12 @@ export function DataTable<T extends { id?: string }>({
     const allChecked = selectedValues === null || selectedValues.length === allValues.length;
     const active = isColumnFiltered(col.key);
     return (
-        <div data-testid="data-table-filter-menu" className="absolute end-0 top-0 z-50 max-h-[min(75dvh,560px)] w-[min(18rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-ui-border bg-ui-surface p-2 text-start normal-case tracking-normal shadow-xl">
+        <div data-testid="data-table-filter-menu" className="mb-3 rounded-xl border border-ui-border bg-ui-surface p-3 text-start normal-case tracking-normal sm:absolute sm:end-0 sm:top-0 sm:z-50 sm:mb-0 sm:max-h-[min(75dvh,560px)] sm:w-[min(18rem,calc(100vw-2rem))] sm:overflow-y-auto sm:shadow-xl">
           <div className="mb-2 flex items-center justify-between gap-2 border-b border-ui-border px-1 pb-2">
             <strong className="truncate text-xs font-bold text-ui-text">{labels.filter}: {col.header}</strong>
             <button type="button" onClick={() => setOpenFilterKey(null)}
               aria-label={isRtl ? 'إغلاق فلتر العمود' : 'Close column filter'}
-              className="rounded-md px-2 py-1 text-sm text-ui-muted hover:bg-ui-page-alt">×</button>
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-xl text-ui-muted hover:bg-ui-page-alt sm:size-8">×</button>
           </div>
           <div className="grid gap-1 border-b border-ui-border pb-2">
             <button
@@ -603,6 +605,7 @@ export function DataTable<T extends { id?: string }>({
     col.render ? col.render(row) : (row as Record<string, unknown>)[col.key] as ReactNode;
 
   const hasActiveFilters = Object.keys(filters).some(isColumnFiltered);
+  const filterableColumns = enableColumnFilters ? visibleColumns.filter((col) => col.filterable !== false && col.key !== 'actions') : [];
   const hasDataTools = !!onImportFile || enableExport || enableTemplate;
 
   return (
@@ -714,20 +717,27 @@ export function DataTable<T extends { id?: string }>({
         </div>
       )}
 
+      {filterableColumns.length > 0 && (
+        <label data-testid="data-table-mobile-filters" className="mb-3 grid min-w-0 gap-1.5 rounded-xl border border-ui-border bg-ui-surface p-3 sm:hidden">
+          <span className="text-xs font-semibold text-ui-muted">{labels.filterByColumn}</span>
+          <select
+            className="min-h-11 w-full min-w-0 rounded-lg border border-ui-border bg-ui-page px-2.5 text-sm text-ui-text focus-visible:outline-ui-ring"
+            value={filterableColumns.some((col) => col.key === openFilterKey) ? openFilterKey ?? '' : ''}
+            onChange={(event) => setOpenFilterKey(event.target.value || null)}
+          >
+            <option value="">{labels.chooseColumn}</option>
+            {filterableColumns.map((col) => (
+              <option key={col.key} value={col.key}>
+                {col.header}{isColumnFiltered(col.key) ? ` · ${labels.filtered}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       {renderOpenFilterPanel()}
 
       <div className="space-y-3 sm:hidden">
-        {enableColumnFilters && visibleColumns.some((col) => col.filterable !== false && col.key !== 'actions') && (
-          <div data-testid="data-table-mobile-filters" className="ui-accent-card ui-accent-system flex min-w-0 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain rounded-xl border border-ui-border bg-ui-surface p-2 shadow-ui-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {visibleColumns.filter((col) => col.filterable !== false && col.key !== 'actions').map((col) => (
-              <div key={col.key} className="flex items-center gap-1 rounded-lg border border-ui-border bg-ui-page px-2 py-1">
-                <span className="max-w-32 truncate text-xs font-semibold text-ui-muted">{col.header}</span>
-                {renderFilterMenu(col, true)}
-              </div>
-            ))}
-          </div>
-        )}
-
         {showCheckbox && displayData.length > 0 && (
           <div className="flex items-center rounded-xl border border-ui-border bg-ui-surface px-3 py-2 shadow-ui-sm">
             <input

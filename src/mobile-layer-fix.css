@@ -142,8 +142,7 @@
     touch-action: manipulation;
   }
 
-  [data-testid="data-table-toolbar"] > *,
-  [data-testid="data-table-mobile-filters"] > * {
+  [data-testid="data-table-toolbar"] > * {
     flex: 0 0 auto !important;
     touch-action: manipulation;
   }
@@ -153,14 +152,6 @@
     min-height: 44px !important;
     display: inline-flex;
     align-items: center;
-  }
-
-  [data-testid="data-table-mobile-filters"] {
-    scroll-snap-type: x proximity;
-  }
-
-  [data-testid="data-table-mobile-filters"] > * {
-    scroll-snap-align: start;
   }
 
   [data-testid="modal-panel"] {
