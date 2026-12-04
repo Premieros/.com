@@ -458,11 +458,24 @@ export function ActiveOrdersPage() {
       />
 
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 xl:grid-cols-5">
+      <div className="hidden gap-3 sm:grid sm:grid-cols-3 xl:grid-cols-5">
         {statCards.map((s) => (
           <StatCard key={s.key} title={s.title} value={s.value} icon={s.icon} color={s.color} compactOnMobile />
         ))}
       </div>
+      <details className="rounded-xl border border-ui-border bg-ui-surface px-3 sm:hidden">
+        <summary className="cursor-pointer py-2.5 text-sm font-semibold text-ui-text">
+          {isAr ? 'ملخص الطلبات والطاولات' : 'Orders and tables summary'}
+        </summary>
+        <dl className="grid grid-cols-2 gap-2 pb-3">
+          {statCards.map(({ key, title, value }) => (
+            <div key={key} className="rounded-lg bg-ui-page-alt p-2">
+              <dt className="text-xs text-ui-muted">{title}</dt>
+              <dd className="text-sm font-semibold tabular-nums text-ui-text">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
 
       {!effectiveBranch ? (
         <DesignPanel testId="active-orders-placeholder" bodyClassName="p-16 text-center text-ui-subtle">
@@ -487,16 +500,16 @@ export function ActiveOrdersPage() {
                   {orders.length}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5 mb-3">
+              <div className="flex flex-wrap gap-1.5 mb-2">
                 {(['', 'dine_in', 'takeaway', 'delivery', 'drive_thru'] as const).map((ot) => (
-                  <button key={ot} onClick={() => setOrderTypeFilter(ot)} className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all ${orderTypeFilter === ot ? 'bg-ui-primary text-ui-primary-fg' : 'bg-ui-page-alt text-ui-muted'}`}>
+                  <button key={ot} aria-pressed={orderTypeFilter === ot} onClick={() => setOrderTypeFilter(ot)} className={`min-h-9 px-2.5 rounded-lg text-xs font-medium transition-colors ${orderTypeFilter === ot ? 'bg-ui-primary text-ui-primary-fg' : 'bg-ui-page-alt text-ui-muted'}`}>
                     {ot === '' ? (isAr ? 'كل الأنواع' : 'All types') : orderTypeLabel(t, ot)}
                   </button>
                 ))}
               </div>
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {(['all', 'open', 'held'] as const).map((s) => (
-                  <button key={s} onClick={() => setStatusFilter(s)} className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all ${statusFilter === s ? 'bg-ui-accent text-ui-primary-fg' : 'bg-ui-page-alt text-ui-muted'}`}>
+                  <button key={s} aria-pressed={statusFilter === s} onClick={() => setStatusFilter(s)} className={`min-h-9 px-2.5 rounded-lg text-xs font-medium transition-colors ${statusFilter === s ? 'bg-ui-primary text-ui-primary-fg' : 'bg-ui-page-alt text-ui-muted'}`}>
                     {s === 'all' ? (isAr ? 'كل الحالات' : 'All statuses') : t(s)}
                   </button>
                 ))}
@@ -538,7 +551,7 @@ export function ActiveOrdersPage() {
                       )}
                       <div className="flex flex-wrap gap-1.5">
                         <Button size="sm" onClick={() => resumeOrder(order)}><UtensilsCrossed className="w-3.5 h-3.5" /> {t('resumeOrder')}</Button>
-                        {canPayOrder && <Button size="sm" variant="success" onClick={() => resumeOrder(order, true)}><Banknote className="w-3.5 h-3.5" /> {t('payOrder')}</Button>}
+                        {canPayOrder && <Button size="sm" variant="success" className="min-h-10" onClick={() => resumeOrder(order, true)}><Banknote className="w-3.5 h-3.5" /> {t('payOrder')}</Button>}
                         {canCancelOrder && <Button size="sm" variant="ghost" onClick={() => setOrderStatus(order, 'cancelled')} disabled={busy}><XCircle className="w-3.5 h-3.5" /> {t('cancelOrder')}</Button>}
                       </div>
                     </div>
