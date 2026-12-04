@@ -201,7 +201,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
   }, {}), [visibleItems]);
 
   const workspace = workspaceSectionForPath(location.pathname);
-  const sectionLinks = workspace?.section.links.filter((link) => {
+  const sectionLinks = location.pathname === APP_ROUTES.financeCenter ? [] : workspace?.section.links.filter((link) => {
     const menuItem = MENU_ITEMS.find((item) => item.route === link.route);
     if (menuItem) return visibleItems.includes(menuItem);
     return !!link.permission && can(link.permission) &&
@@ -789,7 +789,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         )}
-        <main data-testid="app-main" className="min-h-[calc(100vh-68px)] bg-transparent px-3 pb-36 pt-3 sm:px-5 sm:pb-24 lg:px-6 lg:pb-24">
+        <main data-testid="app-main" className="min-h-[calc(100vh-68px)] bg-transparent px-3 pb-24 pt-3 sm:px-5 lg:px-6">
           <div
             data-testid="design-content-surface"
             className={`min-h-[calc(100vh-68px)] w-full min-w-0 space-y-5 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
@@ -803,7 +803,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
         data-testid="app-bottom-footer"
         className={`premier-refresh-topbar-glass fixed bottom-2.5 inset-x-2.5 sm:inset-x-4 z-[55] rounded-[24px] border border-ui-border shadow-ui-lg transition-all duration-200 print:hidden ${desktopSidebarHidden ? 'lg:start-[96px] lg:end-5' : 'lg:start-[276px] lg:end-5'} ${mobileOpen ? 'hidden lg:block' : ''}`}
       >
-        <div data-testid="app-bottom-toolbar" className="flex h-12 items-center border-b border-ui-border px-3 sm:h-13 sm:px-5 md:border-b-0">
+        <div data-testid="app-bottom-toolbar" className="hidden h-12 items-center px-5 md:flex">
           <PageUtilityControls />
         </div>
         <nav
