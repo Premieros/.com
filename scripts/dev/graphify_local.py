@@ -74,6 +74,22 @@ def stage_source(repo, revision, target):
     return counts
 
 
+def render_browser_view(output, revision):
+    graph = json.loads((output / "graph.json").read_text(encoding="utf-8"))
+    nodes = [[node["id"], node["label"], node.get("source_file"), node.get("source_location")]
+             for node in graph["nodes"]]
+    ids = {node[0]: index for index, node in enumerate(nodes)}
+    edges = [[ids[link["source"]], ids[link["target"]], link["relation"], link.get("confidence"),
+              link.get("source_file"), link.get("source_location")]
+             for link in graph["links"] if link["source"] in ids and link["target"] in ids]
+    payload = json.dumps({"revision": revision, "nodes": nodes, "edges": edges},
+                         ensure_ascii=True, separators=(",", ":"))
+    # JSON inside a script element must not be able to close that element.
+    payload = payload.replace("<", chr(92) + "u003c")
+    template = Path(__file__).with_name("graphify_view.html").read_text(encoding="utf-8")
+    (output / "graph.html").write_text(template.replace("GRAPHIFY_PAYLOAD", payload, 1), encoding="utf-8")
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-parent", type=Path, default=Path(tempfile.gettempdir()))
@@ -120,6 +136,8 @@ def run():
         subprocess.run([str(executable), "extract", ".", "--code-only"], cwd=code, env=env, check=True)
         if not (output / "graph.json").is_file():
             raise RuntimeError("Graphify did not write graph.json")
+        render_browser_view(output, revision)
+        print(f"Open: {output / 'graph.html'}", flush=True)
         manifest = {"revision": revision, "graphify_version": VERSION, "backend": "none",
                     "code_only": True, **counts}
         (output / "premier-source.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

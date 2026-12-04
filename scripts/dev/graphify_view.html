@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>خريطة كود Premier OS</title>
+<style>
+:root { color-scheme: dark; background: #0d1522; color: #e8eef7; font: 16px / 1.6 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 84rem; padding: clamp(16px, 4vw, 44px); }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(24px, 4vw, 36px); }
+h2 { font-size: 19px; }
+h3 { font-size: 16px; }
+header { padding-bottom: 18px; border-bottom: 1px solid #334459; margin-bottom: 22px; }
+label { display: block; font-weight: 700; margin-bottom: 6px; }
+input, button { font: inherit; color: inherit; }
+input { background: #0d1522; border: 1px solid #64778f; width: 100%; border-radius: 8px; padding: 8px 12px; }
+:focus-visible { outline: 2px solid #8de7db; outline-offset: 3px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+section, aside { min-width: 0; border: 1px solid #334459; background: #151f30; padding: 14px; border-radius: 12px; }
+.columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.note, small { color: #b9c8d9; font-size: 13px; }
+small { display: block; }
+ul { list-style: none; padding: 0; margin: 8px 0 0; max-height: 25rem; overflow: auto; }
+li + li { margin-top: 5px; }
+button { appearance: none; width: 100%; text-align: start; cursor: pointer; border: 1px solid #334459; padding: 7px 9px; background: #192639; border-radius: 7px; overflow-wrap: anywhere; }
+button:hover, button[aria-pressed="true"] { background: #1b3543; border-color: #7edbd0; }
+code { overflow-wrap: anywhere; }
+bdi { unicode-bidi: isolate; }
+@media (max-width: 760px) { .layout, .columns { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>خريطة كود Premier OS</h1>
+  <p class="note" id="version"></p>
+</header>
+<main class="layout">
+  <aside>
+    <label for="search">ابحث باسم دالة أو ملف</label>
+    <input id="search" dir="auto" type="search" autocomplete="off" placeholder="sendOrderToKitchen">
+    <p class="note" id="results-count" role="status"></p>
+    <ul id="results" aria-label="نتائج البحث"></ul>
+  </aside>
+  <section aria-label="العلاقات">
+    <p id="empty">اختَر نتيجة لعرض علاقاتها وملف المصدر.</p>
+    <div id="details" hidden>
+      <h2><bdi id="symbol"></bdi></h2>
+      <p><code dir="ltr" id="source"></code></p>
+      <div class="columns">
+        <section><h3 id="incoming-title"></h3><ul id="incoming" aria-labelledby="incoming-title"></ul></section>
+        <section><h3 id="outgoing-title"></h3><ul id="outgoing" aria-labelledby="outgoing-title"></ul></section>
+      </div>
+    </div>
+  </section>
+</main>
+<script id="graph-data" type="application/json">GRAPHIFY_PAYLOAD</script>
+<script>
+"use strict";
+const {revision, nodes, edges} = JSON.parse(document.getElementById("graph-data").textContent);
+const byId = id => document.getElementById(id);
+const search = byId("search");
+const results = byId("results");
+const index = nodes.map(([, name, file]) => (name + " " + (file || "")).toLowerCase());
+const incoming = nodes.map(() => []);
+const outgoing = nodes.map(() => []);
+for (const [from, to, relation, confidence, file, line] of edges) {
+  outgoing[from].push([to, relation, confidence, file, line]);
+  incoming[to].push([from, relation, confidence, file, line]);
+}
+byId("version").append("نسخة ", Object.assign(document.createElement("bdi"), {
+  textContent: revision.slice(0, 12), title: revision
+}), " · ", nodes.length.toLocaleString("ar"), " عقدة · ", edges.length.toLocaleString("ar"), " علاقة");
+
+let selected = -1;
+function locationText(node) {
+  return node[2] ? node[2] + (node[3] ? ":" + node[3] : "") : "المصدر غير متاح";
+}
+function row(id, relation, confidence, file, line) {
+  const li = document.createElement("li");
+  const button = document.createElement("button");
+  const name = document.createElement("bdi");
+  const location = document.createElement("small");
+  button.type = "button";
+  name.textContent = nodes[id][1];
+  location.textContent = locationText(nodes[id]);
+  location.dir = nodes[id][2] ? "ltr" : "rtl";
+  button.append(name, location);
+  if (relation) {
+    const label = document.createElement("small");
+    label.dir = "ltr";
+    label.textContent = [relation, confidence].filter(Boolean).join(" · ");
+    button.append(label);
+    if (file && line && file + ":" + line !== location.textContent) {
+      const evidence = document.createElement("small");
+      evidence.dir = "ltr";
+      evidence.textContent = file + ":" + line;
+      evidence.title = "موضع العلاقة";
+      button.append(evidence);
+    }
+  } else {
+    button.setAttribute("aria-pressed", String(id === selected));
+  }
+  button.onclick = () => showNode(id, Boolean(relation));
+  li.append(button);
+  return li;
+}
+function showNeighbors(id, title, neighbors) {
+  byId(id + "-title").textContent = title + " (" + neighbors.length + ")";
+  const list = byId(id);
+  list.replaceChildren();
+  for (const edge of neighbors.slice(0, 50)) {
+    list.append(row(...edge));
+  }
+  if (neighbors.length === 0 || neighbors.length > 50) {
+    const note = document.createElement("li");
+    note.className = "note";
+    note.textContent = neighbors.length ? "تُعرض أول 50 علاقة." : "لا توجد علاقات مسجلة.";
+    list.append(note);
+  }
+}
+function showNode(id, fromNeighbor) {
+  selected = id;
+  byId("details").hidden = false;
+  byId("empty").hidden = true;
+  byId("symbol").textContent = nodes[id][1];
+  byId("source").textContent = locationText(nodes[id]);
+  showNeighbors("incoming", "العلاقات الواردة", incoming[id]);
+  showNeighbors("outgoing", "العلاقات الصادرة", outgoing[id]);
+  refreshResults();
+  if (fromNeighbor) {
+    byId("symbol").tabIndex = -1;
+    byId("symbol").focus();
+  } else {
+    results.querySelector('button[aria-pressed="true"]')?.focus({preventScroll: true});
+  }
+}
+function refreshResults() {
+  const query = search.value.trim().toLowerCase();
+  const matches = index.flatMap((entry, id) => entry.includes(query) ? [id] : []);
+  const label = byId("results-count");
+  results.replaceChildren();
+  for (const id of matches.slice(0, 40)) results.append(row(id));
+  label.textContent = matches.length
+    ? "عرض " + Math.min(matches.length, 40) + " من " + matches.length
+    : "لا توجد نتائج لهذا البحث.";
+}
+search.addEventListener("input", refreshResults);
+refreshResults();
+</script>
+</body>
+</html>
