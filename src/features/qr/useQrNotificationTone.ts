@@ -21,14 +21,14 @@ export function useQrNotificationTone(count: number, enabled: boolean, mode: Kit
       oscillator.type = 'triangle';
       oscillator.frequency.value = frequency;
       gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(0.2, start + 0.012);
+      gain.gain.linearRampToValueAtTime(mode === 'once' ? 0.38 : 0.2, start + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.55);
       oscillator.connect(gain); gain.connect(audio.destination);
       oscillator.start(start); oscillator.stop(start + 0.56);
       oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
     });
     return true;
-  }, []);
+  }, [mode]);
   const unlock = useCallback(async () => {
     if (!enabled) return;
     try {

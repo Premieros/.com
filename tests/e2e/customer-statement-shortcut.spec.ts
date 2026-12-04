@@ -7,7 +7,7 @@ const customer = '00000000-0000-0000-0000-000000000083';
 const otherBranchCustomer = '00000000-0000-0000-0000-000000000084';
 const label = 'Statement Fixture Customer';
 
-async function login(page: Page, financial = true) {
+async function login(page: Page, financial = true, restaurant = false) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const email = 'statement-fixture@example.test';
   const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
@@ -36,7 +36,8 @@ async function login(page: Page, financial = true) {
     if (url.pathname.endsWith('/record_login_success')) return json({ success: true });
     if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Statement Fixture', role: financial ? 'super_admin' : 'fixture_directory', is_active: true, branch_id: branch, username: 'statement-fixture' }]);
     if (url.pathname.endsWith('/roles')) return json([{ role: 'fixture_directory', name_ar: 'موظف', name_en: 'Directory Clerk', is_active: true, scope: 'global', permissions: ['dashboard.view', 'customers.view', 'reports.view'] }]);
-    if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Statement Test Branch', is_active: true }]);
+    if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Statement Test Branch', is_active: true, organization_id: restaurant ? branch : undefined }]);
+    if (restaurant && url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
     if (url.pathname.endsWith('/customers')) {
       const id = url.searchParams.get('id');
       if (id) scopedReads.push(url);
@@ -153,4 +154,23 @@ test('catalog keeps search and add visible while filters and import tools are cl
   await expect(sort).toBeHidden();
   await page.getByTestId('products-tools').click();
   await expect(page.getByRole('dialog', { name: 'Catalog tools' }).getByTestId('products-import-button')).toBeVisible();
+});
+
+test('kitchen full-screen mode hides the app frame and restores it with Escape', async ({ page }) => {
+  await login(page, true, true);
+  await page.route(`${project}/rest/v1/rpc/get_kitchen_transfer_notices`, route =>
+    route.fulfill({ json: { success: true, rows: [] } }));
+  await page.goto('/#/kitchen-display');
+  await expect(page.getByTestId('kitchen-display')).toBeVisible();
+  const header = page.getByTestId('app-header');
+  const sidebar = page.getByTestId('app-sidebar');
+  await expect(header).toBeVisible();
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
+  await expect(header).toBeHidden();
+  await expect(sidebar).toBeHidden();
+  const exit = page.getByRole('button', { name: 'Exit full screen' });
+  await expect(exit).toBeFocused();
+  await exit.press('Escape');
+  await expect(header).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Full screen', exact: true })).toBeFocused();
 });

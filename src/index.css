@@ -1045,3 +1045,20 @@
 .workspace-toolbar [data-testid='page-actions'] :where(.flex-col) { flex-direction: row; }
 .workspace-toolbar [data-testid='page-actions'] :where(button, label, select) { white-space: nowrap; }
 .workspace-toolbar [data-testid='page-actions'] input[type='search'] { min-width: 10rem; }
+
+
+.premier-backoffice:has(.kds-expanded) > :is(header, aside, footer, [data-testid='mobile-sidebar-backdrop']),
+.premier-backoffice:has(.kds-expanded) [data-testid='app-content-shell'] > :not(main) {
+  display: none;
+}
+
+.premier-backoffice:has(.kds-expanded) [data-testid='app-content-shell'] {
+  margin-inline-start: 0;
+  padding-top: 0;
+}
+
+.premier-backoffice:has(.kds-expanded) :is([data-testid='app-main'], [data-testid='design-content-surface']) {
+  min-height: 100dvh;
+  max-width: none;
+  padding: 0;
+}

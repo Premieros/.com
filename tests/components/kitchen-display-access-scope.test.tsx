@@ -95,26 +95,50 @@ it('labels later sends by their recorded send time and hides the old station whi
       return Promise.resolve({ data: [{
         ...ticket('42'), created_at: first, items: [
           line('First item', first),
-          line('Fast addition', '2026-12-03T10:00:04Z'),
+          {
+            ...line('Fast addition', '2026-12-03T10:00:04Z'), quantity: 4,
+            send_parts: [
+              { sent_at: first, quantity: 1 },
+              { sent_at: '2026-12-03T10:00:04Z', quantity: 3 },
+            ],
+          },
           line('Earlier transferred item', '2026-12-03T09:58:00Z'),
           line('Legacy item', null),
         ],
+      }, {
+        ...ticket('44'), created_at: '2026-12-03T10:00:02Z',
+        items: [line('Between sends', '2026-12-03T10:00:02Z')],
       }], error: null });
     }
     return Promise.resolve({ data: { success: true, rows: [] }, error: null });
   });
 
   const { rerender } = render(<KitchenDisplayPage />);
-  expect(await screen.findByText('Fast addition')).toBeVisible();
+  expect(await screen.findAllByText('Fast addition')).toHaveLength(2);
   expect(screen.getByText('Branch: Pilot Branch')).toBeVisible();
-  expect(screen.getByText('Station: Hot kitchen')).toBeVisible();
+  expect(screen.getAllByText('Station: Hot kitchen')).toHaveLength(4);
   expect(screen.getAllByText('Later send')).toHaveLength(1);
-  expect(screen.getByText('Fast addition').closest('li')).toHaveTextContent('Later send');
+  const cards = screen.getAllByTestId('kds-send-card');
+  expect(cards.map(card => card.querySelector('li')?.textContent)).toEqual([
+    expect.stringContaining('Earlier transferred item'),
+    expect.stringContaining('First item'),
+    expect.stringContaining('Between sends'),
+    expect.stringContaining('Fast addition'),
+  ]);
+  expect(cards[3]).toHaveTextContent('Later send');
+  expect(cards[3]).toHaveTextContent('×3');
+  expect(cards[1]).toHaveTextContent('Fast addition×1');
+  expect(cards[3]).not.toHaveTextContent('First item');
+  fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
+  expect(screen.getByTestId('kitchen-display')).toHaveClass('kds-expanded');
+  expect(screen.getByRole('button', { name: 'Exit full screen' })).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.getByTestId('kitchen-display')).not.toHaveClass('kds-expanded');
   expect(screen.queryByRole('button', { name: 'Start Cooking' })).not.toBeInTheDocument();
 
   state.lang = 'ar';
   rerender(<KitchenDisplayPage />);
-  expect(screen.getByText('المحطة: المطبخ الساخن')).toBeVisible();
+  expect(screen.getAllByText('المحطة: المطبخ الساخن')).toHaveLength(4);
   expect(screen.getByText('إرسال لاحق')).toBeVisible();
   fireEvent.change(screen.getByRole('combobox', { name: 'محطة المطبخ' }), { target: { value: 'bar' } });
   expect(screen.queryByText('Fast addition')).not.toBeInTheDocument();

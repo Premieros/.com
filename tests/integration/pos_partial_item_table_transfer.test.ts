@@ -79,6 +79,26 @@ describe('partial table transfer against the full schema and actual guards', () 
   expected = (await client.query(`SELECT jsonb_build_object('quantity',quantity,'product_id',product_id,'unit_name',unit_name,'unit_price',unit_price,'discount_amount',discount_amount,'bonus_quantity',bonus_quantity,'notes',COALESCE(notes,''),'modifier_option_ids',COALESCE(to_jsonb(modifier_option_ids),'[]')) expected FROM public.order_items WHERE id=$1`,[line])).rows[0].expected;
  });
  afterEach(async () => { if(client){ await client.query('ROLLBACK').catch(()=>{}); await client.end(); } });
+ it('exposes only pending event quantities within the original station queue line', async () => {
+  await client.query(`UPDATE public.roles SET permissions=permissions||'["pos.kds_view"]'::jsonb WHERE role='cashier'`);
+  await client.query("UPDATE public.orders SET kitchen_status='sent' WHERE id=$1",[source]);
+  await client.query("UPDATE public.order_kitchen_inventory_events SET sent_quantity=2 WHERE id=$1", [originalEvent]);
+  await client.query(`INSERT INTO public.order_kitchen_inventory_events(
+      branch_id,warehouse_id,order_id,order_item_id,kitchen_send_id,sent_quantity,created_at)
+    SELECT branch_id,warehouse_id,order_id,order_item_id,kitchen_send_id,1,created_at + interval '4 seconds'
+    FROM public.order_kitchen_inventory_events WHERE id=$1`, [originalEvent]);
+  await client.query(`INSERT INTO public.order_kitchen_served_quantities(order_id, order_item_id, served_quantity)
+    VALUES($1,$2,1)`, [source,line]);
+  const queue = await runAsPersist(client,ids.users.cashier,
+    'SELECT * FROM public.get_kitchen_queue(NULL,$1)', [ids.branchA]);
+  expect(queue.error?.message).toBeUndefined();
+  const ticket = queue.rows.find(row => row.order_id === source);
+  expect(ticket.items).toHaveLength(1);
+  const entry = ticket.items[0];
+  expect(entry.quantity).toBe(2);
+  expect(entry.send_parts.map((part: { quantity: number }) => part.quantity)).toEqual([1,1]);
+  expect(Date.parse(entry.send_parts[1].sent_at) - Date.parse(entry.send_parts[0].sent_at)).toBe(4000);
+ });
  it('splits sent 3 into exact 2+1, retains original prices and financial quantities, retries once and sends nothing new', async () => {
   await client.query('UPDATE public.products SET sale_price=99 WHERE id=$1',[productId]);
   const ledgerBefore = (await client.query(`SELECT count(*)::int n FROM public.inventory_ledger`)).rows[0].n;
