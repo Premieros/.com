@@ -709,7 +709,8 @@ export function PurchasesPage() {
       {warehouses.length === 0 && !loading && (
         <PrerequisiteAlertBanner
           step={PREREQUISITE_STEPS.create_warehouse}
-          onAction={() =>
+          actionLabel={lang === 'ar' ? 'إعداد مخزن للمشتريات' : 'Set up a warehouse for purchases'}
+          onAction={can('warehouses.manage') && can('warehouses.view') ? () =>
             startGuidance(
               PREREQUISITE_STEPS.create_warehouse,
               'purchase_create',
@@ -718,14 +719,15 @@ export function PurchasesPage() {
               'تسجيل مشتريات',
               'Purchase Invoices'
             )
-          }
+          : undefined}
         />
       )}
 
       {suppliers.length === 0 && !loading && (
         <PrerequisiteAlertBanner
           step={PREREQUISITE_STEPS.create_supplier}
-          onAction={() =>
+          actionLabel={lang === 'ar' ? 'إعداد مورد للمشتريات' : 'Set up a supplier for purchases'}
+          onAction={can('suppliers.manage') && can('suppliers.view') ? () =>
             startGuidance(
               PREREQUISITE_STEPS.create_supplier,
               'purchase_create',
@@ -734,7 +736,7 @@ export function PurchasesPage() {
               'تسجيل مشتريات',
               'Purchase Invoices'
             )
-          }
+          : undefined}
         />
       )}
 
