@@ -395,6 +395,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
           <button
             type="button"
             data-testid="pos-payment-split-toggle"
+            aria-pressed={splitMode}
             onClick={toggleSplit}
             className={`flex w-full items-center justify-between rounded-2xl border-2 p-4 text-start transition ${splitMode ? 'border-ui-primary bg-ui-primary-soft' : 'border-ui-border bg-ui-surface'}`}
           >
@@ -402,25 +403,25 @@ export function PaymentPanel(p: PaymentPanelProps) {
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ui-page-alt text-ui-accent"><SplitSquareHorizontal className="h-5 w-5" /></div>
               <div>
                 <p className="text-sm font-black text-ui-text">{isAr ? 'تقسيم الدفع' : 'Split payment'}</p>
-                <p className="mt-0.5 text-[10px] font-bold text-ui-subtle">{isAr ? 'مثال: جزء كاش + جزء فيزا' : 'Example: part cash + part card'}</p>
+                <p className="mt-1 text-xs text-ui-subtle">{isAr ? 'مثال: جزء كاش + جزء فيزا' : 'Example: part cash + part card'}</p>
               </div>
             </div>
             <span className={`rounded-full px-3 py-1 text-[10px] font-black ${splitMode ? 'bg-ui-primary text-ui-primary-fg' : 'bg-ui-page-alt text-ui-muted'}`}>{splitMode ? (isAr ? 'مفعّل' : 'ON') : (isAr ? 'اختيار' : 'Choose')}</span>
           </button>
 
           {splitMode ? (
-            <div data-testid="pos-split-payment-editor" className="space-y-3 rounded-3xl border border-ui-primary/30 bg-ui-surface p-5 shadow-ui-sm">
+            <div data-testid="pos-split-payment-editor" className="space-y-3 rounded-2xl border border-ui-primary/30 bg-ui-surface p-3 sm:p-5">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-black text-ui-text">{isAr ? 'وزّع قيمة الفاتورة' : 'Allocate invoice total'}</p>
-                  <p className="text-[10px] font-bold text-ui-subtle">{isAr ? 'يجب استخدام طريقتين دفع على الأقل' : 'Use at least two payment methods'}</p>
+                  <p className="text-xs text-ui-subtle">{isAr ? 'يجب استخدام طريقتين دفع على الأقل' : 'Use at least two payment methods'}</p>
                 </div>
                 <span className="text-lg font-black text-ui-accent">{formatFinancialCurrency(p.total, p.currency, lang)}</span>
               </div>
 
               {SPLIT_METHODS.map((method) => (
-                <div key={method} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_130px_auto] items-center gap-2 rounded-2xl bg-ui-page-alt p-2.5">
-                  <div className="flex min-w-0 items-center gap-2 text-xs font-black text-ui-text">
+                <div key={method} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl bg-ui-page-alt p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,130px)_auto]">
+                  <div className="col-span-2 flex min-w-0 items-center gap-2 text-sm font-semibold text-ui-text sm:col-span-1">
                     {method === 'cash' ? <Banknote className="h-5 w-5 text-ui-success" /> : method === 'card' ? <CreditCard className="h-5 w-5 text-ui-accent" /> : <Smartphone className="h-5 w-5 text-ui-info" />}
                     <span>{method === 'card' && isAr ? 'فيزا / بطاقة' : t(method)}</span>
                   </div>
@@ -434,8 +435,10 @@ export function PaymentPanel(p: PaymentPanelProps) {
                     onChange={(event) => setSplitAmount(method, parseFloat(event.target.value) || 0)}
                     className="h-11 min-w-0 rounded-xl border border-ui-border bg-ui-surface px-3 text-end text-sm font-black text-ui-text outline-none focus:border-ui-primary"
                   />
-                  <button type="button" onClick={() => fillRemaining(method)} className="rounded-xl bg-ui-surface px-2.5 py-2 text-[10px] font-black text-ui-accent">
-                    {isAr ? 'الباقي' : 'Rest'}
+                  <button type="button" onClick={() => fillRemaining(method)}
+                    aria-label={isAr ? `المتبقي — ${t(method)}` : `Remaining — ${t(method)}`}
+                    className="min-h-11 rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-accent">
+                    {isAr ? 'المتبقي' : 'Remaining'}
                   </button>
                 </div>
               ))}

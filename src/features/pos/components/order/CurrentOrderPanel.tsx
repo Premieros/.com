@@ -264,7 +264,7 @@ export function CurrentOrderPanel({
           {surface.showRestaurantOrderControls && (activeOrderNumber ? (
             <OrderTypePill type={orderType} />
           ) : (
-            <div className="flex items-center gap-1 rounded-xl bg-ui-page-alt p-1">
+            <div className="grid w-full grid-cols-2 gap-1 rounded-xl bg-ui-page-alt p-1 sm:w-auto sm:grid-cols-4">
               {ORDER_TYPES.map((type) => (
                 <button
                   key={type}
@@ -273,7 +273,7 @@ export function CurrentOrderPanel({
                   aria-pressed={type === orderType}
                   onClick={() => onSwitchOrderType(type)}
                   disabled={!perms.canEditOrder}
-                  className={`rounded-lg px-2.5 py-1 text-[10px] font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${type === orderType ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
+                  className={`min-h-10 rounded-lg px-2 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${type === orderType ? 'bg-ui-primary text-ui-primary-fg' : 'text-ui-muted hover:text-ui-text'}`}
                 >
                   {orderTypeLabel(t, type)}
                 </button>
@@ -282,7 +282,7 @@ export function CurrentOrderPanel({
           ))}
 
           {surface.showRestaurantOrderControls && orderType === 'dine_in' && (
-            <button type="button" disabled={!perms.canEditOrder} onClick={onOpenTableModal} className="flex items-center gap-1 rounded-lg bg-ui-page-alt px-2 py-1 text-[10px] font-black text-ui-muted transition hover:text-ui-text disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" disabled={!perms.canEditOrder} onClick={onOpenTableModal} className="flex min-h-10 items-center gap-1.5 rounded-lg bg-ui-page-alt px-2 text-xs font-semibold text-ui-muted transition-colors hover:text-ui-text disabled:cursor-not-allowed disabled:opacity-40">
               <UtensilsCrossed className="h-3 w-3 text-ui-success" />
               <span className="max-w-[100px] truncate">{activeTable?.name || (isAr ? 'اختر طاولة' : 'Select table')}</span>
             </button>
@@ -300,7 +300,8 @@ export function CurrentOrderPanel({
               data-testid="pos-action-discount"
               type="button"
               onClick={() => setShowDiscount((value) => !value)}
-              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-black transition ${showDiscount ? 'border-ui-primary bg-ui-primary text-ui-primary-fg' : 'border-ui-border bg-ui-page-alt text-ui-text'}`}
+              aria-expanded={showDiscount}
+              className={`flex min-h-10 items-center gap-1.5 rounded-lg border px-2 text-xs font-semibold transition-colors ${showDiscount ? 'border-ui-primary bg-ui-primary text-ui-primary-fg' : 'border-ui-border bg-ui-page-alt text-ui-text'}`}
             >
               <Percent className="h-3 w-3" />
               <span>{isAr ? 'خصم' : 'Discount'}</span>

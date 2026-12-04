@@ -1,4 +1,4 @@
-import { NavLink, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CenterPageContent } from './CenterPageContent';
 import { EmbeddedCenterPage } from './EmbeddedCenterPage';
 import { useLanguage } from '../../context/LanguageContext';
@@ -38,11 +38,12 @@ export function CenterTile({ item, testIdPrefix, inline = false, selected = fals
   const inlineParams = inline ? new URLSearchParams({ ...item.inlineSearch, page: item.route }) : null;
 
   return (
-    <NavLink
+    <Link
       data-testid={`${testIdPrefix}-${item.id}`}
       to={inlineParams ? `?${inlineParams.toString()}` : item.route}
       title={description || label}
-      className={() =>
+      aria-current={selected ? 'page' : undefined}
+      className={
         `inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-ring ${selected
           ? 'bg-ui-text text-ui-surface shadow-ui-sm'
           : 'text-ui-muted hover:bg-ui-surface hover:text-ui-text'}`
@@ -51,7 +52,7 @@ export function CenterTile({ item, testIdPrefix, inline = false, selected = fals
       <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
       <span>{label}</span>
       {item.badge && <span className="rounded-full bg-ui-page-alt px-2 py-0.5 text-xs">{item.badge}</span>}
-    </NavLink>
+    </Link>
   );
 }
 
@@ -72,7 +73,9 @@ export function CenterGrid({ items, testIdPrefix }: CenterGridProps) {
 
   const selectedRoute = params.get('page');
   const firstEmbeddable = visibleItems.find(item => !['/pos', '/inventory-center', '/procurement-center', '/finance', '/people', '/administration', '/operations'].includes(item.route));
-  const selected = visibleItems.find(item => item.route === selectedRoute) ?? firstEmbeddable;
+  const routeItems = visibleItems.filter(item => item.route === selectedRoute);
+  const selected = routeItems.find(item => item.inlineSearch && Object.entries(item.inlineSearch).every(([key, value]) => params.get(key) === value))
+    ?? routeItems.find(item => !item.inlineSearch) ?? routeItems[0] ?? firstEmbeddable;
   return (
     <div className="overflow-hidden rounded-[22px] border border-ui-border bg-ui-surface shadow-ui">
     <nav
@@ -82,7 +85,7 @@ export function CenterGrid({ items, testIdPrefix }: CenterGridProps) {
     >
       <div className="inline-flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-ui-border bg-ui-page-alt p-1">
         {visibleItems.map(item => (
-          <CenterTile key={item.id} item={item} selected={selected?.route === item.route} inline={!['/pos', '/inventory-center', '/procurement-center', '/finance', '/people', '/administration', '/operations'].includes(item.route)} testIdPrefix={testIdPrefix} />
+          <CenterTile key={item.id} item={item} selected={selected?.id === item.id} inline={!['/pos', '/inventory-center', '/procurement-center', '/finance', '/people', '/administration', '/operations'].includes(item.route)} testIdPrefix={testIdPrefix} />
         ))}
       </div>
       {visibleItems.length === 0 && (
