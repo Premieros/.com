@@ -1,15 +1,58 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 
 export const WorkspaceToolbarTarget = createContext<HTMLElement | null | undefined>(undefined);
 
-export function WorkspaceControls({ children }: { children: ReactNode }) {
-  const target = useContext(WorkspaceToolbarTarget);
-  const controls = <div data-testid="page-actions" className="flex min-w-max shrink-0 items-center gap-2">{children}</div>;
+export const WorkspaceFilterTarget = createContext<HTMLElement | null | undefined>(undefined);
+
+export function WorkspaceControls({ children, filters = false }: { children: ReactNode; filters?: boolean }) {
+  const toolbar = useContext(WorkspaceToolbarTarget);
+  const filterTarget = useContext(WorkspaceFilterTarget);
+  const target = filters && filterTarget !== undefined ? filterTarget : toolbar;
+  const controls = <div data-testid={filters ? 'page-filters' : 'page-actions'} className={filters ? 'min-w-0' : 'flex min-w-max shrink-0 items-center gap-2'}>{children}</div>;
   if (target === undefined) return controls;
   return target ? createPortal(controls, target) : null;
+}
+
+export function WorkspaceDisclosure({ label, children, testId, closeKey, className = '' }: {
+  label: string; children: ReactNode; testId?: string; closeKey?: string; className?: string;
+}) {
+  const details = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const panel = details.current;
+    if (!panel) return;
+    panel.open = false;
+    const dismiss = (event: PointerEvent | FocusEvent) => {
+      if (panel.open && event.target instanceof Node && !panel.contains(event.target)) panel.open = false;
+    };
+    const dismissWithEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !panel.open || !(event.target instanceof Node) || !panel.contains(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      panel.open = false;
+      trigger.current?.focus();
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', dismissWithEscape, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('keydown', dismissWithEscape, true);
+    };
+  }, [closeKey]);
+
+  return <details ref={details} data-testid={testId} className={`relative shrink-0 ${className}`}>
+    <summary ref={trigger} className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring [&::-webkit-details-marker]:hidden">
+      {label}<ChevronDown size={14} aria-hidden="true" />
+    </summary>
+    <div className="absolute end-0 top-full z-[45] mt-1 max-h-[min(60dvh,28rem)] w-[min(25rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-xl border border-ui-border bg-ui-surface p-3 shadow-ui-xl">
+      {children}
+    </div>
+  </details>;
 }
 
 export function WorkspaceScrollRow({ children, className = '', activePath }: { children: ReactNode; className?: string; activePath?: string }) {

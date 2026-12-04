@@ -1,6 +1,6 @@
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
+import { WorkspaceControls, WorkspaceFilterTarget } from '@/components/WorkspaceToolbar';
 import { classifyReportFailure, describeReportFailure, type ReportFailure } from '@/features/reporting/reportFailure';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useContext } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Scale, BookOpen, TrendingUp, PieChart, Clock, Download, BadgeCheck, BadgeAlert, Landmark, ArrowLeftRight, Receipt, WalletCards, PackageSearch } from 'lucide-react';
 import { supabase } from '@/api';
@@ -76,6 +76,8 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const [loading, setLoading] = useState(false);
   const [reportError, setReportError] = useState(false);
   const [reportFailure, setReportFailure] = useState<ReportFailure | null>(null);
+  const hasWorkspaceFilters = useContext(WorkspaceFilterTarget) !== undefined;
+  const showLocalFilterTrigger = compactFilters && !hasWorkspaceFilters;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { effectiveSettings } = useSettings();
   const [accounts, setAccounts] = useState<ChartOfAccount[]>([]);
@@ -671,18 +673,17 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         </div>
       )}
 
-      <div className="relative mb-3">
-        {compactFilters && <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-ui-muted">{isAr ? 'كل تفاصيل التقرير تظهر أدناه' : 'Complete report results below'}</span>
+      <div className="relative empty:hidden">
+        {showLocalFilterTrigger && <div className="flex items-center gap-2">
           <button type="button" data-testid="toggle-financial-filters" aria-expanded={filtersOpen}
             onClick={() => setFiltersOpen((open) => !open)}
             className="rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-bold text-ui-text">
             {isAr ? 'الفلاتر المالية' : 'Financial filters'}
           </button>
         </div>}
-        {(!compactFilters || filtersOpen) && <div data-testid="financial-filters-popup"
-          className={compactFilters ? 'absolute end-0 top-full z-30 mt-2 max-h-[70vh] w-[min(90vw,680px)] overflow-y-auto rounded-xl border border-ui-border bg-ui-surface p-3 shadow-xl' : ''}>
-      <WorkspaceControls><div data-testid="financial-reports-filters">
+        {(!showLocalFilterTrigger || filtersOpen) && <div data-testid="financial-filters-popup"
+          className={showLocalFilterTrigger ? 'absolute end-0 top-full z-30 mt-2 max-h-[70vh] w-[min(90vw,680px)] overflow-y-auto rounded-xl border border-ui-border bg-ui-surface p-3 shadow-xl' : 'empty:hidden'}>
+      <WorkspaceControls filters><div data-testid="financial-reports-filters">
         <div className="flex flex-col gap-4">
           {!hideViewPicker && (
             <div className="flex flex-wrap gap-2">

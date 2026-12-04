@@ -113,3 +113,25 @@ test('a previous statement response cannot render after the preset changes', asy
   await held!.fulfill({ json: { opening: 0, rows: [{ line_id: 'stale', entry_date: '2026-12-01', entry_number: 'STALE-FIXTURE', description: 'Stale fixture must not render', debit: 4, credit: 0, balance: 4 }] } });
   await expect(page.getByText('Stale fixture must not render')).toHaveCount(0);
 });
+
+test('financial filters open without pushing report data down on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await login(page);
+  await page.goto(`/#/reports/view?section=financial&view=party_statement&customer=${customer}&from=2026-11-27&to=2026-12-03`);
+  const filters = page.getByTestId('workspace-filters');
+  const panel = page.getByTestId('financial-reports-filters');
+  const row = page.getByText('Scoped fixture accounting movement');
+  await expect(row).toBeVisible();
+  await expect(panel).toBeHidden();
+  const before = await row.boundingBox();
+  await filters.locator('summary').click();
+  await expect(panel).toBeVisible();
+  expect((await row.boundingBox())?.y).toBe(before?.y);
+  const date = panel.locator('input[type=date]').first();
+  const bounds = await date.boundingBox();
+  expect(bounds?.x).toBeGreaterThanOrEqual(0);
+  expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(390);
+  await date.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(filters.locator('summary')).toBeFocused();
+});

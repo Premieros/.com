@@ -1,4 +1,4 @@
-import { WorkspaceScrollRow, WorkspaceToolbarTarget } from './WorkspaceToolbar';
+import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspaceScrollRow, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { BUNKER_BRANCH } from '@/features/qr/websiteInlineEditor';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -112,6 +112,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const quickNewRef = useRef<HTMLDivElement>(null);
+  const [filterTarget, setFilterTarget] = useState<HTMLDivElement | null>(null);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const preferenceKey = `premier:sidebar:${user?.id ?? 'guest'}`;
   const [desktopSidebarHidden, setDesktopSidebarHidden] = useState(
@@ -732,8 +733,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
       {mobileOpen && <button data-testid="mobile-sidebar-backdrop" type="button" className="fixed inset-0 z-40 bg-ui-text/20 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} aria-label={ar ? 'إغلاق' : 'Close'} />}
 
       <div data-testid="app-content-shell" className={`min-h-screen pt-[68px] transition-all duration-200 ${desktopSidebarHidden ? 'lg:ms-[96px]' : 'lg:ms-[276px]'}`}>
-        <div className="workspace-toolbar sticky top-[82px] z-[35] mx-3 mt-4 rounded-3xl border border-ui-border bg-ui-surface shadow-ui-sm sm:mx-5">
-          <WorkspaceScrollRow className="p-1" activePath={location.pathname}>
+        <div className="workspace-toolbar sticky top-[68px] z-[35] mx-3 mt-2 flex min-w-0 items-center gap-1 rounded-2xl border border-ui-border bg-ui-surface shadow-ui-sm sm:mx-5">
+          <WorkspaceScrollRow className="flex-1 p-1" activePath={location.pathname}>
             {sectionLinks.length > 1 && workspace && (
               <nav aria-label={ar ? 'صفحات القسم' : 'Pages in this section'} data-testid="workspace-section-navigation" className="flex shrink-0 items-center gap-1">
                 {sectionLinks.map(link => {
@@ -748,6 +749,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
             )}
             <div ref={setToolbarTarget} className="flex shrink-0 items-center gap-2 empty:hidden" />
           </WorkspaceScrollRow>
+          <WorkspaceDisclosure className="workspace-filter-disclosure me-1" testId="workspace-filters" closeKey={location.pathname}
+            label={ar ? 'الفلاتر' : 'Filters'}>
+            <div ref={setFilterTarget} data-testid="workspace-filter-target" />
+          </WorkspaceDisclosure>
         </div>
 
         <ReturnContextBanner />
@@ -791,7 +796,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
             data-testid="design-content-surface"
             className={`min-h-[calc(100vh-68px)] w-full min-w-0 space-y-5 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
           >
-            <WorkspaceToolbarTarget.Provider value={toolbarTarget}>{children}</WorkspaceToolbarTarget.Provider>
+            <WorkspaceToolbarTarget.Provider value={toolbarTarget}>
+              <WorkspaceFilterTarget.Provider value={filterTarget}>{children}</WorkspaceFilterTarget.Provider>
+            </WorkspaceToolbarTarget.Provider>
           </div>
         </main>
       </div>

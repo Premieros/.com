@@ -1,3 +1,4 @@
+import { WorkspaceDisclosure } from '@/components/WorkspaceToolbar';
 import { loadRecordedModifierSales, summarizeRecordedModifierSales } from '../services/recordedModifierSales';
 import { readBranchBatches } from '../readBranchBatches';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -1533,8 +1534,18 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
 
   return (
     <div>
-      <PageHeader title={t('reports')} actions={
-        <div className="flex flex-wrap gap-2">
+      <PageHeader title={reportTypes.find(item => item.key === reportType)?.label ?? t('reports')} />
+      <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+        <button type="button" data-testid="toggle-detail-filters"
+          aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
+          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text">
+          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+          {lang === 'ar' ? 'الفلاتر' : 'Filters'}
+        </button>
+        {showDate && <span dir="ltr" className="whitespace-nowrap text-xs text-ui-muted">
+          {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
+        </span>}
+        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           <ColumnPicker
             columns={allColumns}
             visibleColumns={visibleColumns}
@@ -1545,11 +1556,17 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             lang={lang}
             hiddenCount={hiddenCount}
           />
-          {can('reports.export') && <Button variant="outline" size="sm" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
-          {can('reports.export') && <Button variant="outline" size="sm" disabled={loading || reportError || columns.length === 0} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {t('exportCsv')}</Button>}
-          {can('reports.print') && <Button variant="outline" size="sm" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}><Printer className="w-4 h-4" /> {t('print')}</Button>}
+          {(can('reports.export') || can('reports.print')) && (
+            <WorkspaceDisclosure label={lang === 'ar' ? 'إخراج التقرير' : 'Report output'} testId="report-output-actions">
+              <div className="grid gap-1">
+          {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
+          {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {t('exportCsv')}</Button>}
+          {can('reports.print') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}><Printer className="w-4 h-4" /> {t('print')}</Button>}
+              </div>
+            </WorkspaceDisclosure>
+          )}
         </div>
-      } />
+      </div>
 
       {data.length > 0 && columns.length === 0 && (
         <p role="status" className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-3 py-2 text-sm text-ui-warning">
@@ -1589,35 +1606,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         </div>
       )}
 
-      {standalone && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <button type="button" data-testid="toggle-detail-filters"
-            aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
-            className="inline-flex items-center gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-bold text-ui-text">
-            <SlidersHorizontal className="h-4 w-4" />
-            {lang === 'ar' ? 'الفلاتر والتخصيص' : 'Filters & customization'}
-          </button>
-          {showDate && <span dir="ltr" className="rounded-lg bg-ui-page-alt px-3 py-1.5 text-xs text-ui-muted">
-            {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
-          </span>}
-          {REPORT_FILTER_DIMS[reportType].map((dim) => {
-            const value = (filtersBeforeEditing.current?.filters ?? filters)[dim];
-            if (!value) return null;
-            const label = filterOptions(dim).find((option) => option.value === value)?.label ?? value;
-            return (
-              <span key={dim} className="rounded-lg bg-ui-page-alt px-3 py-1.5 text-xs text-ui-muted">
-                {filterLabel(dim)} · {label}
-              </span>
-            );
-          })}
-        </div>
-      )}
-      {standalone ? (
-        <Modal manageFocus open={detailFiltersOpen} onClose={closeDetailFilters}
-          title={lang === 'ar' ? 'فلاتر التقرير' : 'Report filters'} size="xl">
-          {filterPanel}
-        </Modal>
-      ) : filterPanel}
+      <Modal manageFocus open={detailFiltersOpen} onClose={closeDetailFilters}
+        title={lang === 'ar' ? 'فلاتر التقرير' : 'Report filters'} size="xl">
+        {filterPanel}
+      </Modal>
 
       {/* Reuse the existing report loader's series; never compute a second
           financial truth from a partial table/page or unrelated SQL. */}

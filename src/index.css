@@ -1031,7 +1031,10 @@
   }
 }
 
-.workspace-toolbar:not(:has(nav, [data-testid='page-actions'])) { display: none; }
+.workspace-toolbar:not(:has(nav, [data-testid='page-actions'], [data-testid='page-filters'])) { display: none; }
+.workspace-filter-disclosure:not(:has([data-testid='page-filters'])) { display: none; }
+.workspace-filter-disclosure [data-testid='page-filters'] :where(.flex, .grid) { min-width: 0; flex-wrap: wrap; }
+.workspace-filter-disclosure [data-testid='page-filters'] :where(input, select) { max-width: 100%; }
 .workspace-toolbar [data-testid='page-actions'] > div { flex-wrap: nowrap; }
 .workspace-kitchen-cards [class~='w-max'] { align-items: stretch; }
 .workspace-kitchen-cards [class~='w-max'] > * { width: clamp(240px, 30vw, 340px); flex-shrink: 0; }

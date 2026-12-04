@@ -109,7 +109,7 @@ export function ApprovalCenterPage() {
           />
         )}
 
-        <WorkspaceControls><div data-testid="approval-center-filter-panel">
+        <WorkspaceControls filters><div data-testid="approval-center-filter-panel">
           <div className="flex flex-wrap items-center gap-3">
             <ShieldCheck className="w-5 h-5 text-ui-primary" />
             <span className="font-semibold">{ar ? 'الفرع' : 'Branch'}</span>
