@@ -577,7 +577,7 @@ export function ShiftModal({
                 <button
                   type="submit"
                   disabled={closing || typeof closingCash !== 'number'}
-                  className="flex-1 rounded-xl bg-ui-danger py-3 text-xs font-black text-ui-primary-fg shadow-ui-md hover:bg-ui-danger/90 disabled:opacity-50"
+                  className="flex-1 rounded-xl bg-ui-danger py-3 text-xs font-black text-ui-danger-fg shadow-ui-md hover:bg-ui-danger/90 disabled:opacity-50"
                 >
                   {closing ? (isAr ? 'جاري الإغلاق...' : 'Closing...') : (isAr ? 'إغلاق الوردية' : 'Close Shift')}
                 </button>

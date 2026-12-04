@@ -1253,7 +1253,7 @@ export function PosWorkspacePage() {
           <ListOrdered className="h-5 w-5" />
           <span>{isAr ? 'الطلبات' : 'Orders'}</span>
           {counts.active > 0 && (
-            <span className="absolute end-[22%] top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] text-white">
+            <span className="absolute end-[22%] top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] text-ui-danger-fg">
               {counts.active}
             </span>
           )}

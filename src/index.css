@@ -80,18 +80,21 @@
   /* === Text === */
   --ui-text: 24 32 27;
   --ui-muted: 86 97 90;
-  --ui-subtle: 108 119 112;
+  --ui-subtle: 94 106 99;
 
   /* === Semantic === */
-  --ui-success: 35 128 77;
+  --ui-success: 29 112 65;
+  --ui-success-fg: 255 255 255;
   --ui-success-soft: 232 245 237;
-  --ui-success-hover: 29 107 64;
+  --ui-success-hover: 25 99 57;
   --ui-success-active: 23 88 52;
-  --ui-warning: 147 96 10;
+  --ui-warning: 132 85 9;
+  --ui-warning-fg: 255 255 255;
   --ui-warning-soft: 252 243 224;
   --ui-warning-hover: 126 81 8;
   --ui-warning-active: 105 67 6;
-  --ui-danger: 191 58 45;
+  --ui-danger: 177 51 41;
+  --ui-danger-fg: 255 255 255;
   --ui-danger-soft: 252 235 233;
   --ui-danger-hover: 166 47 36;
   --ui-danger-active: 140 38 29;
@@ -227,11 +230,20 @@
   --premier-refresh-glow-b: #1e1915;
 
   --ui-success: 111 211 142;
+  --ui-success-fg: 15 20 18;
   --ui-success-soft: 21 51 35;
+  --ui-success-hover: 137 224 162;
+  --ui-success-active: 89 194 122;
   --ui-warning: 242 192 86;
+  --ui-warning-fg: 15 20 18;
   --ui-warning-soft: 59 45 18;
+  --ui-warning-hover: 249 208 122;
+  --ui-warning-active: 224 171 62;
   --ui-danger: 245 140 127;
+  --ui-danger-fg: 15 20 18;
   --ui-danger-soft: 64 26 24;
+  --ui-danger-hover: 251 163 152;
+  --ui-danger-active: 227 121 109;
   --ui-info: 126 172 242;
   --ui-info-soft: 24 41 69;
   --ui-ring: 255 167 122;
