@@ -354,7 +354,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
           {canViewFloorPlan && (
             <button data-testid="active-orders-button" type="button" onPointerEnter={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onFocus={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onTouchStart={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onClick={() => navigate(APP_ROUTES.floorPlan)} className="relative flex h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition-colors hover:border-ui-border-strong hover:text-ui-text" aria-label={ar ? 'الطلبات النشطة' : 'Active orders'}>
               <Activity className="h-4 w-4" />
-              {activeOrderCount > 0 && <span data-testid="active-orders-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-white">{activeOrderCount}</span>}
+              {activeOrderCount > 0 && <span data-testid="active-orders-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg">{activeOrderCount}</span>}
             </button>
           )}
           {quickCreateActions.length > 0 && (
@@ -699,7 +699,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                     className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-[15px] transition-all focus-visible:outline-2 focus-visible:outline-ui-ring ${active ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}>
                     {ICONS[item.icon]}
                     {item.id === 'sales-invoices' && activeOrderCount > 0 && (
-                      <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-white tabular-nums">
+                      <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg tabular-nums">
                         {activeOrderCount}
                       </span>
                     )}

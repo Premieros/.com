@@ -721,7 +721,7 @@ export function DataTable<T extends { id?: string }>({
         <label data-testid="data-table-mobile-filters" className="mb-3 grid min-w-0 gap-1.5 rounded-xl border border-ui-border bg-ui-surface p-3 sm:hidden">
           <span className="text-xs font-semibold text-ui-muted">{labels.filterByColumn}</span>
           <select
-            className="min-h-11 w-full min-w-0 rounded-lg border border-ui-border bg-ui-page px-2.5 text-sm text-ui-text focus-visible:outline-ui-ring"
+            className="min-h-11 w-full min-w-0 rounded-lg border border-ui-border bg-ui-page px-2.5 text-sm text-ui-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-ring"
             value={filterableColumns.some((col) => col.key === openFilterKey) ? openFilterKey ?? '' : ''}
             onChange={(event) => setOpenFilterKey(event.target.value || null)}
           >

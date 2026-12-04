@@ -45,7 +45,7 @@ export function OfflineStatusIndicator() {
         </span>
 
         {pendingCount > 0 && (
-          <span className="ms-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-warning px-1 text-[9px] font-bold text-ui-primary-fg">
+          <span className="ms-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-warning px-1 text-[9px] font-bold text-ui-warning-fg">
             {pendingCount}
           </span>
         )}

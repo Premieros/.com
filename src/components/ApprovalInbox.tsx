@@ -282,7 +282,7 @@ export function ApprovalInbox({ ar }: { ar: boolean }) {
         >
           <Bell className="h-4 w-4" />
           {items.length > 0 && (
-            <span data-testid="approval-inbox-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-white">
+            <span data-testid="approval-inbox-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg">
               {items.length}
             </span>
           )}
@@ -324,10 +324,10 @@ export function ApprovalInbox({ ar }: { ar: boolean }) {
                       </span>
                     </div>
                     <div className="mt-3 flex gap-2">
-                      <button type="button" disabled={busy === item.id} onClick={() => void decide(item.id, true)} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-ui-success px-3 py-2 text-sm font-semibold text-ui-primary-fg disabled:opacity-50">
+                      <button type="button" disabled={busy === item.id} onClick={() => void decide(item.id, true)} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-ui-success px-3 py-2 text-sm font-semibold text-ui-success-fg disabled:opacity-50">
                         <Check className="h-4 w-4" />{ar ? 'موافقة' : 'Approve'}
                       </button>
-                      <button type="button" disabled={busy === item.id} onClick={() => void decide(item.id, false)} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-ui-danger px-3 py-2 text-sm font-semibold text-ui-primary-fg disabled:opacity-50">
+                      <button type="button" disabled={busy === item.id} onClick={() => void decide(item.id, false)} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-ui-danger px-3 py-2 text-sm font-semibold text-ui-danger-fg disabled:opacity-50">
                         <X className="h-4 w-4" />{ar ? 'رفض' : 'Reject'}
                       </button>
                     </div>
@@ -352,7 +352,7 @@ export function ApprovalInbox({ ar }: { ar: boolean }) {
         >
           <AlertTriangle className="h-4 w-4" />
           {unreadVisibleAlertKeys.length > 0 && (
-            <span data-testid="system-alerts-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-warning px-1 text-[9px] font-bold text-white">
+            <span data-testid="system-alerts-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-warning px-1 text-[9px] font-bold text-ui-warning-fg">
               {unreadVisibleAlertKeys.length}
             </span>
           )}

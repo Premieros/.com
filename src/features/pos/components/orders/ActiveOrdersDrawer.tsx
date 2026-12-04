@@ -201,7 +201,7 @@ export function ActiveOrdersDrawer({
                       onClick={() => (ready && perms.canPay && hasKitchenSend ? onPay(order) : onResume(order))}
                       className={`flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
                         ready && perms.canPay && hasKitchenSend
-                          ? 'bg-ui-success text-ui-primary-fg'
+                          ? 'bg-ui-success text-ui-success-fg'
                           : 'bg-ui-primary text-ui-primary-fg'
                       }`}
                     >
@@ -211,7 +211,7 @@ export function ActiveOrdersDrawer({
                     {!ready && perms.canPay && hasKitchenSend && (
                       <button
                         onClick={() => onPay(order)}
-                        className="flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg bg-ui-success text-ui-primary-fg text-xs font-semibold transition-colors"
+                        className="flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg bg-ui-success text-ui-success-fg text-xs font-semibold transition-colors"
                       >
                         <Banknote className="w-3.5 h-3.5" />
                         {t('payOrder')}

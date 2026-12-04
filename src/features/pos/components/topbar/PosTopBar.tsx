@@ -225,7 +225,7 @@ export function PosTopBar({
               >
                 <CalendarCheck className="h-4 w-4" />
                 {isAr ? 'الطاولات' : 'Tables'}
-                {counts.occupiedTables > 0 && <span className="ms-auto rounded-full bg-ui-warning px-2 py-0.5 text-[10px] text-white">{counts.occupiedTables}</span>}
+                {counts.occupiedTables > 0 && <span className="ms-auto rounded-full bg-ui-warning px-2 py-0.5 text-[10px] text-ui-warning-fg">{counts.occupiedTables}</span>}
               </button>
             )}
             {surface.showKitchen && perms.canViewKitchen && (
