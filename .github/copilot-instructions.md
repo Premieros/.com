@@ -1,0 +1,1 @@
+Read the root [AGENTS.md](../AGENTS.md) and the [PremierOS agent toolkit](../docs/development/agent-toolkit.md) before changing the repository. Follow the workflow and tool guidance relevant to the task.
