@@ -31,7 +31,8 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(layout).not.toContain("isReportsWorkspace ? 'text-slate-300");
     expect(layout).not.toContain("isReportsWorkspace ? (isActive");
     // Nested detail routes share the same active styling as their parent.
-    expect(layout).toContain("isActive || location.pathname.startsWith(`${item.route}/`)");
+    expect(layout).toContain("location.pathname.startsWith(`${item.route}/`)");
+    expect(layout).toContain("aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}");
     expect(layout).toContain("bg-ui-primary font-semibold text-ui-primary-fg");
   });
 

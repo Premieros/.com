@@ -6,7 +6,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { MENU_ITEMS } from '@/core/navigation/menu.config';
 import { isAdminRole, useCan } from '@/lib/permissions';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
-import { moduleForRoute } from '@/core/modules/module.config';
+import { moduleForPath, moduleForRoute } from '@/core/modules/module.config';
 import { useBranchScope } from '@/lib/branchScope';
 import { RECORD_SEARCH_SOURCES, findWorkspaceRecords, recordSearchTerm, type RecordSearchResult } from '@/core/navigation/recordSearch';
 import { businessMenuLabel } from '@/core/organizations/businessRuntime';
@@ -61,7 +61,7 @@ export function CommandPalette() {
       if (item.permission && !can(item.permission)) return false;
       if (item.permissionsAny && !item.permissionsAny.some((permission) => can(permission))) return false;
       if (runtime.navigation.hidden.has(item.id)) return false;
-      if (!canAccessModule(moduleForRoute(item.route))) return false;
+      if (!canAccessModule(moduleForPath(item.route))) return false;
       if (!canAccessPath(item.route)) return false;
       if (!normalizedQuery) return true;
       const label = businessMenuLabel(

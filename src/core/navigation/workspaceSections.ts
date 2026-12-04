@@ -79,13 +79,13 @@ export const workspaceSections: WorkspaceSection[] = [
       { route: routes.shifts, permission: 'shifts.view', label: ['الورديات', 'Shifts'] },
       { route: routes.accounts, permission: 'accounts.view', label: ['الحسابات', 'Accounts'] },
       { route: routes.openingBalances, label: ['الأرصدة الافتتاحية', 'Opening balances'] },
-      { route: routes.financialReports, permission: 'reports.financial', label: ['التقارير المالية', 'Financial reports'] },
     ],
   },
   {
     anchor: routes.reports,
     links: [
       { route: routes.reports, label: ['نظرة عامة', 'Overview'] },
+      { route: routes.financialReports, permission: 'reports.financial', label: ['التقارير المالية', 'Financial reports'] },
       { route: routes.orderHours, permission: 'reports.view', label: ['أوقات الذروة', 'Peak hours'] },
       { route: routes.consumptionReport, permission: 'reports.view', label: ['الاستهلاك', 'Consumption'] },
       { route: routes.monthReview, permission: 'reports.view', label: ['مراجعة الشهر', 'Month review'] },

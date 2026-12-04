@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { MENU_ITEMS, SIDEBAR_SECTION_ORDER, sidebarSectionForItem } from '@/core/navigation/menu.config';
+import { APP_ROUTES } from '@/core/navigation/routes';
 import { readFileSync } from 'node:fs';
 
 describe('Premier sidebar section organization', () => {
   it('keeps the visual sections in a predictable order', () => {
     expect(SIDEBAR_SECTION_ORDER).toEqual([
-      'main', 'orders', 'delivery', 'customers', 'reports', 'inventory', 'catalog', 'centers', 'marketplace', 'admin',
+      'main', 'orders', 'delivery', 'customers', 'reports', 'inventory', 'procurement', 'catalog', 'finance', 'centers', 'marketplace', 'admin',
     ]);
   });
 
@@ -18,19 +19,19 @@ describe('Premier sidebar section organization', () => {
     expect(group('dashboard')).toBe('main');
     expect(group('sales-invoices')).toBe('orders');
     expect(group('delivery')).toBe('delivery');
-    expect(group('pos')).toBe('centers');
-    expect(group('kitchen-display')).toBe('centers');
-    expect(group('operations-center')).toBe('centers');
+    expect(group('pos')).toBe('orders');
+    expect(group('kitchen-display')).toBe('orders');
+    expect(group('operations-center')).toBe('orders');
     expect(group('customers')).toBe('customers');
-    expect(group('people-center')).toBe('centers');
-    expect(group('business-records')).toBe('centers');
+    expect(group('people-center')).toBe('customers');
+    expect(group('business-records')).toBe('customers');
     expect(group('reports')).toBe('reports');
     expect(group('inventory-center')).toBe('inventory');
     expect(group('stock-counts')).toBe('inventory');
-    expect(group('procurement-center')).toBe('inventory');
+    expect(group('procurement-center')).toBe('procurement');
     expect(group('products')).toBe('catalog');
     expect(group('raw-materials')).toBe('catalog');
-    expect(group('finance-center')).toBe('centers');
+    expect(group('finance-center')).toBe('finance');
     expect(group('integrations-hub')).toBe('marketplace');
     expect(MENU_ITEMS.find((item) => item.id === 'sales-invoices')).toMatchObject({
       route: '/sales', permission: 'sales.view',
@@ -41,9 +42,7 @@ describe('Premier sidebar section organization', () => {
     expect(group('super-admin')).toBe('admin');
   });
 
-  it('keeps Orders, Delivery and Customers as one-click destinations', () => {
-    const layout = readFileSync('src/components/Layout.tsx', 'utf8');
-    expect(layout).toContain("group === 'orders' || group === 'delivery' || group === 'customers'");
+  it('keeps existing primary destinations and permissions', () => {
     expect(MENU_ITEMS.find((item) => item.id === 'delivery')).toMatchObject({
       route: '/delivery', permission: 'pos.view',
     });
@@ -53,12 +52,12 @@ describe('Premier sidebar section organization', () => {
     });
   });
 
-  it('places POS in the top bar, avoiding a duplicate sidebar link', () => {
+  it('keeps POS available in the top bar and the Orders section', () => {
     const layout = readFileSync('src/components/Layout.tsx', 'utf8');
     expect(layout).toContain('data-testid="header-pos-shortcut"');
     expect(layout).toContain('to={APP_ROUTES.pos}');
     expect(layout).toContain("const canOpenPos = visibleItems.some((item) => item.id === 'pos')");
-    expect(layout).toContain("if (item.id === 'pos') return acc");
+    expect(layout).not.toContain("if (item.id === 'pos') return acc");
     expect(layout).toContain("{canOpenPos && (");
     expect(MENU_ITEMS.find((item) => item.id === 'pos')).toMatchObject({
       route: '/pos', permission: 'pos.view',
@@ -68,9 +67,26 @@ describe('Premier sidebar section organization', () => {
   it('reorganizes without hiding, duplicating or modifying any link', () => {
     const ids = MENU_ITEMS.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(MENU_ITEMS.map((item) => item.route)).size).toBe(MENU_ITEMS.length);
     const routed = MENU_ITEMS.flatMap((item) => SIDEBAR_SECTION_ORDER
       .filter((section) => sidebarSectionForItem(item) === section)
       .map(() => item.id));
     expect(routed).toEqual(ids);
+  });
+
+  it('lists every canonical authenticated workspace under a sidebar section', () => {
+    const contextualOrRedirects = new Set([
+      'login', 'register', 'frontendV2', 'driveThru', 'manufacturingCenter', 'components',
+      'recipes', 'productionUnits', 'reportView', 'accounting', 'employees', 'basicSettings',
+      'customerOrder', 'customerTrack',
+    ]);
+    const routed = new Set(MENU_ITEMS.map(item => item.route));
+    expect(Object.entries(APP_ROUTES)
+      .filter(([key, route]) => !contextualOrRedirects.has(key) && !routed.has(route))
+      .map(([key]) => key)).toEqual([]);
+    expect(MENU_ITEMS.filter(item => sidebarSectionForItem(item) === 'reports').map(item => item.route)).toEqual([
+      APP_ROUTES.reports, APP_ROUTES.orderHours, APP_ROUTES.consumptionReport,
+      APP_ROUTES.financialReports, APP_ROUTES.monthReview, APP_ROUTES.periodDocuments,
+    ]);
   });
 });
