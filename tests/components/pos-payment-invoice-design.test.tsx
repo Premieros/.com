@@ -37,6 +37,7 @@ it('previews only billable lines and requires the split allocation to match to t
   expect(screen.getByRole('button', { name: 'Back to order' })).toBeVisible();
   expect(screen.getByRole('spinbutton', { name: 'Amount entered' })).toBeVisible();
   fireEvent.click(screen.getByTestId('pos-payment-split-toggle'));
+  expect(screen.getByTestId('pos-payment-split-toggle')).toHaveAttribute('aria-pressed', 'true');
 
   fireEvent.change(screen.getByTestId('pos-split-payment-cash'), { target: { value: '8' } });
   fireEvent.change(screen.getByTestId('pos-split-payment-card'), { target: { value: '11.99' } });
@@ -48,7 +49,8 @@ it('previews only billable lines and requires the split allocation to match to t
   expect(confirm).toBeDisabled();
   expect(screen.getByText('Over: 0.01 EGP')).toBeVisible();
 
-  fireEvent.change(screen.getByTestId('pos-split-payment-card'), { target: { value: '12' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Remaining — card' }));
+  expect(screen.getByTestId('pos-split-payment-card')).toHaveValue(12);
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   expect(payment.armSplitTender).toHaveBeenCalledWith([

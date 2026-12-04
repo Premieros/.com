@@ -5,7 +5,8 @@ import type { PrerequisiteStep } from './types';
 
 interface PrerequisiteAlertBannerProps {
   step: PrerequisiteStep;
-  onAction: () => void;
+  onAction?: () => void;
+  actionLabel?: string;
   customMessageAr?: string;
   customMessageEn?: string;
   className?: string;
@@ -14,6 +15,7 @@ interface PrerequisiteAlertBannerProps {
 export function PrerequisiteAlertBanner({
   step,
   onAction,
+  actionLabel,
   customMessageAr,
   customMessageEn,
   className = '',
@@ -22,7 +24,7 @@ export function PrerequisiteAlertBanner({
   const isAr = lang === 'ar';
 
   const message = (isAr ? customMessageAr : customMessageEn) || (isAr ? step.descriptionAr : step.descriptionEn);
-  const actionLabel = isAr ? step.actionLabelAr : step.actionLabelEn;
+  const label = actionLabel ?? (isAr ? step.actionLabelAr : step.actionLabelEn);
 
   return (
     <div
@@ -39,10 +41,10 @@ export function PrerequisiteAlertBanner({
         </div>
       </div>
 
-      <Button size="sm" variant="primary" onClick={onAction} className="shrink-0 gap-1.5 font-bold">
-        <span>{actionLabel}</span>
+      {onAction && <Button size="sm" variant="primary" onClick={onAction} className="shrink-0 gap-1.5 font-bold">
+        <span>{label}</span>
         {isAr ? <ArrowLeft className="h-3.5 w-3.5" /> : <ArrowRight className="h-3.5 w-3.5" />}
-      </Button>
+      </Button>}
     </div>
   );
 }

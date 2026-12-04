@@ -12,12 +12,23 @@ export function WorkspaceControls({ children }: { children: ReactNode }) {
   return target ? createPortal(controls, target) : null;
 }
 
-export function WorkspaceScrollRow({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function WorkspaceScrollRow({ children, className = '', activePath }: { children: ReactNode; className?: string; activePath?: string }) {
   const { lang } = useLanguage();
   const rtl = lang === 'ar';
   const viewport = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: false, end: false });
+  const overflow = edges.start || edges.end;
+
+  useEffect(() => {
+    const node = viewport.current;
+    const active = node?.querySelector('[aria-current="page"]');
+    if (!node || !active) return;
+    const trackBounds = node.getBoundingClientRect();
+    const tabBounds = active.getBoundingClientRect();
+    if (tabBounds.left < trackBounds.left) node.scrollLeft += tabBounds.left - trackBounds.left;
+    else if (tabBounds.right > trackBounds.right) node.scrollLeft += tabBounds.right - trackBounds.right;
+  }, [activePath, rtl, overflow]);
 
   useEffect(() => {
     const node = viewport.current;
@@ -50,7 +61,6 @@ export function WorkspaceScrollRow({ children, className = '' }: { children: Rea
     node.scrollBy({ left: node.clientWidth * 0.8 * forward * (towardsEnd ? 1 : -1), behavior: reduced ? 'auto' : 'smooth' });
   }
 
-  const overflow = edges.start || edges.end;
   const Previous = rtl ? ChevronRight : ChevronLeft;
   const Next = rtl ? ChevronLeft : ChevronRight;
   const arrow = 'grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ui-border bg-ui-surface text-ui-text disabled:opacity-30';

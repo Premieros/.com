@@ -27,6 +27,6 @@ describe('reports currency and detail selection', () => {
     expect(detail).toContain('controlledReportType={allowedReport.key as ReportType}');
     expect(report).toContain('reportTypes.filter((item) => item.key === reportType)');
     expect(hub).toContain('navigate(`/reports/view?type=${target}&from=${draftFrom}&to=${draftTo}`)');
-    expect(hub).toContain('setPendingReport(event.target.value)');
+    expect(hub).toContain('onClick={() => selectOperational(report.key)}');
   });
 });

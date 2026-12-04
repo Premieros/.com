@@ -31,10 +31,10 @@ export function MonthCloseReviewPage() {
 
   const allowedPeriod = period ? history.clampRange(period.from, period.to) : null;
   const completeHistory = history.unlimited && !!period && allowedPeriod?.from === period.from && allowedPeriod.to === period.to;
-  const availableSteps = MONTH_REVIEW_STEPS.filter(step => {
+  const availableSteps = MONTH_REVIEW_STEPS.flatMap(step => {
     const report = REPORT_REGISTRY.find(item => item.key === step.key);
-    return !!report && report.permissions.every(permission => can(permission as Permission))
-      && businessReportAllowed(runtime, report.key, report.category);
+    return report && report.permissions.every(permission => can(permission as Permission))
+      && businessReportAllowed(runtime, report.key, report.category) ? [{ ...step, report }] : [];
   });
   const mayReadRecorded=can('reports.view') && can('reports.costing') && businessReportAllowed(runtime,'raw_material_consumption','inventory');
   const completed = availableSteps.filter(step => reviewed[step.key]).length;
@@ -106,8 +106,8 @@ export function MonthCloseReviewPage() {
             </div>
             <div className="flex items-center gap-3">
               <button type="button" disabled={!completeHistory} onClick={() => openReport(step.key)}
-                className="rounded-lg border border-ui-border px-3 py-2 text-xs font-semibold text-ui-primary disabled:opacity-40">
-                {ar ? 'فتح التقرير' : 'Open report'}
+                className="min-h-10 rounded-lg border border-ui-border px-3 py-2 text-xs font-semibold text-ui-primary disabled:opacity-40">
+                {ar ? step.report.title : step.report.titleEn}
               </button>
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-ui-muted">
                 <input type="checkbox" checked={!!reviewed[step.key]}

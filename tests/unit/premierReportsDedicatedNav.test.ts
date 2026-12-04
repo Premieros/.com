@@ -51,7 +51,7 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
 
   it('only shows quick-entry report panels allowed by the existing registry', () => {
     expect(center).toContain('allowedReportTypes={allowedReportTypes}');
-    expect(center).toContain('onSelectReport={selectOperational}');
+    expect(showcase).not.toContain('onSelectReport');
     expect(showcase).toContain('PANELS.filter((panel) => allowedReportTypes.has(panel.report))');
     expect(showcase).toContain('data-testid={`report-shortcut-${panel.id}`}');
     expect(showcase).toContain('loadDashboardSalesSnapshot({');
@@ -62,7 +62,7 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(center).toContain('data-testid="apply-overview-dates"');
     expect(center).toContain('controlledFrom={dateRange.from}');
     expect(center).toContain('data-testid="reports-filters-popup"');
-    expect(center).toContain('data-testid="reports-single-type-select"');
+    expect(center).not.toContain('data-testid="reports-single-type-select"');
     expect(showcase).not.toContain("supabase.from(");
     expect(showcase).not.toMatch(/(?:579,300|66,550|4,892)/);
   });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BarChart3, CalendarDays, Check, Layers3, RefreshCw, Store, Trophy, TrendingUp } from 'lucide-react';
+import { BarChart3, CalendarDays, Layers3, RefreshCw, Store, Trophy, TrendingUp } from 'lucide-react';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Legend,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -34,11 +34,10 @@ const PANELS: Panel[] = [
 type Loaded = { snapshot: DashboardSalesSnapshot; scopeKey: string; from: string; to: string };
 
 export function ReportsShowcase({
-  isAr, allowedReportTypes, onSelectReport, from, to, hasAuthorizedBranches, verifiedIncome,
+  isAr, allowedReportTypes, from, to, hasAuthorizedBranches, verifiedIncome,
 }: {
   isAr: boolean;
   allowedReportTypes: ReadonlySet<ReportType>;
-  onSelectReport: (type: ReportType) => void;
   from: string;
   to: string;
   hasAuthorizedBranches: boolean;
@@ -327,11 +326,6 @@ export function ReportsShowcase({
                     {isAr ? 'مقارنة بالفترة السابقة' : 'Compare previous period'}
                   </button>
                 )}
-                <button type="button" aria-label={isAr ? 'تحديد نوع التقرير من هذه اللوحة' : 'Select this report type'}
-                  onClick={() => onSelectReport(panel.report)}
-                  className="shrink-0 rounded-full p-2 text-ui-primary hover:bg-ui-primary-soft">
-                  <Check className="h-4 w-4" />
-                </button>
               </div>
               <div className="mt-4 min-h-44 rounded-[16px] bg-ui-page-alt/60 py-2">
                 {chart(panel.id)}

@@ -128,7 +128,7 @@ export function ActiveOrdersDrawer({
               <button
                 key={c.id}
                 onClick={() => setCategory(c.id)}
-                className={`whitespace-nowrap flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${
+                className={`whitespace-nowrap flex min-h-9 items-center gap-1 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
                   category === c.id
                     ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm'
                     : 'bg-ui-page-alt text-ui-muted hover:bg-ui-page-alt'
@@ -199,7 +199,7 @@ export function ActiveOrdersDrawer({
                   <div className="flex items-center gap-1.5 mt-2">
                     <button
                       onClick={() => (ready && perms.canPay && hasKitchenSend ? onPay(order) : onResume(order))}
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all active:scale-95 ${
+                      className={`flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
                         ready && perms.canPay && hasKitchenSend
                           ? 'bg-ui-success text-ui-primary-fg'
                           : 'bg-ui-primary text-ui-primary-fg'
@@ -211,7 +211,7 @@ export function ActiveOrdersDrawer({
                     {!ready && perms.canPay && hasKitchenSend && (
                       <button
                         onClick={() => onPay(order)}
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-ui-success text-ui-primary-fg text-[11px] font-bold transition-all active:scale-95"
+                        className="flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg bg-ui-success text-ui-primary-fg text-xs font-semibold transition-colors"
                       >
                         <Banknote className="w-3.5 h-3.5" />
                         {t('payOrder')}
