@@ -16,3 +16,7 @@ Before any deployment request: STOP, present the planned Vercel action, verify a
 Read `docs/operations/VERCEL_NO_OVERAGE_DEPLOYMENT_LOCK.md` for the full policy.
 
 **Caveat:** This file is policy, not access control. Administrators and tokens with Vercel write permissions can bypass repository text and some dashboard settings. Truly enforce no agent bypass by revoking agent/tool Vercel write scopes and managing billing controls with a human-owned Vercel admin account. Never claim an absolute $20 bill guarantee solely from this file.
+
+## Agent toolkit
+
+Read the [PremierOS agent toolkit](docs/development/agent-toolkit.md) at the start of each repository task. Use its workflow to select tools for source tracing, verification, design, React components, and motion.
