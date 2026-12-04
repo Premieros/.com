@@ -23,7 +23,7 @@ import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import { useOperationalGuard, PrerequisiteAlertBanner, PREREQUISITE_STEPS } from '@/core/guard';
 import type { WarehouseTransfer, Warehouse, Branch, RpcResult } from '@/lib/types';
 
-interface RawMaterialChoice { id: string; name: string; branch_id: string; unit_id: string | null; default_cost: number; }
+interface RawMaterialChoice { id: string; name: string; branch_id: string; unit_id: string | null; }
 interface TransferLine { item_type: 'raw_material'; item_id: string; destination_item_id: string; quantity: number; unit_cost: number; lookupToken?: number; costError?: boolean; }
 interface TransferRow extends WarehouseTransfer { to_branch_id?: string | null; }
 
@@ -71,7 +71,7 @@ export function TransfersPage() {
   async function loadMeta() {
     const [w, rm, br] = await Promise.all([
       supabase.from('warehouses').select('*').eq('is_active', true).order('name'),
-      supabase.from('raw_materials').select('id,name,branch_id,unit_id,default_cost').eq('is_active', true).order('name'),
+      supabase.from('raw_materials').select('id,name,branch_id,unit_id').eq('is_active', true).order('name'),
       supabase.from('branches').select('*').eq('is_active', true).order('name'),
     ]);
     setWarehouses((w.data as Warehouse[]) || []);
@@ -148,16 +148,15 @@ export function TransfersPage() {
     setLines((current) => current.map((line) => ({ ...line, destination_item_id: resolveDestinationRawId(line.item_id, branchId) })));
   };
 
-  const lookupAvgCost = async (line: TransferLine): Promise<number> => {
+  const lookupPublishedCost = async (line: TransferLine): Promise<number> => {
     if (!line.item_id || !form.from_warehouse_id) return 0;
-    const { data, error } = await supabase.from('raw_material_warehouse_inventory')
-      .select('avg_cost')
+    const { data, error } = await supabase.from('raw_material_current_costs')
+      .select('unit_cost')
       .eq('raw_material_id', line.item_id)
       .eq('branch_id', form.source_branch_id)
-      .eq('warehouse_id', form.from_warehouse_id)
       .maybeSingle();
     if (error) throw error;
-    const cost = Number((data as { avg_cost?: number } | null)?.avg_cost || 0);
+    const cost = Number((data as { unit_cost?: number } | null)?.unit_cost ?? 0);
     if (!Number.isFinite(cost) || cost < 0) throw new Error('INVALID_SOURCE_COST');
     return cost;
   };
@@ -166,14 +165,14 @@ export function TransfersPage() {
     const item = { ...EMPTY_LINE, item_id: itemId, destination_item_id: resolveDestinationRawId(itemId, form.destination_branch_id) };
     setLines(current => current.map((row, i) => i === idx ? { ...row, ...item, quantity: row.quantity, lookupToken: token, costError: false } : row));
     try {
-      const cost = await lookupAvgCost(item);
-      setLines(current => applyTransferCost(current, token, Number(cost.toFixed(2))));
+      const cost = await lookupPublishedCost(item);
+      setLines(current => applyTransferCost(current, token, cost));
     } catch {
       setLines(current => applyTransferCost(current, token, 0, true));
-      show(lang === 'ar' ? 'تعذر تحميل تكلفة الخامة؛ راجع التكلفة وأدخلها قبل الحفظ.' : 'Could not load material cost; review and enter the cost before saving.', 'error');
+      show(lang === 'ar' ? 'تعذر تحميل تكلفة الخامة؛ أعد اختيار الخامة قبل الحفظ.' : 'Could not load material cost; select the material again before saving.', 'error');
     }
   };
-  const updateLine = (idx: number, field: 'quantity' | 'unit_cost', value: number) => setLines(current => current.map((row, i) => i === idx ? { ...row, [field]: value, ...(field === 'unit_cost' ? { lookupToken: undefined, costError: false } : {}) } : row));
+  const updateQuantity = (idx: number, quantity: number) => setLines(current => current.map((row, i) => i === idx ? { ...row, quantity } : row));
   const addLine = () => setLines(current => [...current, { ...EMPTY_LINE }]);
   const removeLine = (idx: number) => setLines(current => current.filter((_, i) => i !== idx));
 
@@ -195,11 +194,19 @@ export function TransfersPage() {
     mutationLock.current = true;
     setMutationBusy(true);
     try {
+    const { data: prices, error: priceError } = await supabase.from('raw_material_current_costs')
+      .select('raw_material_id,unit_cost').eq('branch_id', form.source_branch_id)
+      .in('raw_material_id', validLines.map(line => line.item_id));
+    if (priceError) {
+      show(priceError.message, 'error');
+      return;
+    }
+    const pricesByMaterial = new Map((prices || []).map((row: { raw_material_id: string; unit_cost: number }) => [row.raw_material_id, Number(row.unit_cost)]));
     const { data, error } = await api.inventory.createTransfer({
       p_from_warehouse_id: form.from_warehouse_id,
       p_to_warehouse_id: form.to_warehouse_id,
       p_branch_id: form.source_branch_id,
-      p_items: validLines.map((l) => ({ item_type: l.item_type, item_id: l.item_id, destination_item_id: l.destination_item_id, quantity: l.quantity, unit_cost: l.unit_cost })),
+      p_items: validLines.map((l) => ({ item_type: l.item_type, item_id: l.item_id, destination_item_id: l.destination_item_id, quantity: l.quantity, unit_cost: pricesByMaterial.get(l.item_id) ?? 0 })),
       p_reason: form.reason || null,
       p_notes: form.notes || null,
     });
@@ -283,8 +290,8 @@ export function TransfersPage() {
             <div className="flex items-center justify-between mb-2"><div><p className="text-sm font-bold text-ui-muted">{t('transferItems')}</p><p className="text-xs text-ui-subtle">{lang === 'ar' ? 'اختر الخامة والكمية فقط. عند التحويل بين الفروع يحدد النظام الخامة المطابقة تلقائيًا بالاسم والوحدة.' : 'Choose the raw material and quantity only. Cross-branch transfers resolve the matching raw material automatically by name and unit.'}</p></div><Button variant="outline" size="sm" onClick={addLine}><Plus className="w-4 h-4" /> {t('add')}</Button></div>
             <div className="space-y-2">{lines.map((l, idx) => <div key={idx} className="grid grid-cols-1 sm:grid-cols-[1fr_130px_130px_36px] gap-2 items-end">
               <Select value={l.item_id} onChange={(e) => void updateLineItem(idx, e.target.value)}><option value="">{lang === 'ar' ? 'اختر الخامة' : 'Select raw material'}</option>{sourceRawMaterials.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>
-              <Input type="number" step="0.0001" value={l.quantity} onChange={(e) => updateLine(idx, 'quantity', parseFloat(e.target.value) || 0)} placeholder={t('quantity')} />
-              <Input type="number" step="0.01" value={l.unit_cost} onChange={(e) => updateLine(idx, 'unit_cost', parseFloat(e.target.value) || 0)} placeholder={t('unitCost')} />
+              <Input type="number" step="0.0001" value={l.quantity} onChange={(e) => updateQuantity(idx, parseFloat(e.target.value) || 0)} placeholder={t('quantity')} />
+              <Input type="number" value={l.unit_cost} readOnly aria-label={lang === 'ar' ? 'آخر تكلفة معتمدة' : 'Latest approved cost'} />
               <button onClick={() => removeLine(idx)} className="p-2 rounded-lg text-ui-danger hover:bg-ui-danger-soft" title={t('delete')}><Trash2 className="w-4 h-4" /></button>
             </div>)}</div>
           </div>
