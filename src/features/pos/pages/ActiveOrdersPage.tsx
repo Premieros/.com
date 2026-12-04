@@ -434,7 +434,7 @@ export function ActiveOrdersPage() {
   </fieldset>;
 
   return (
-    <DesignSurface testId="active-orders-page" className="space-y-6">
+    <DesignSurface testId="active-orders-page" className="space-y-4 sm:space-y-6">
       <DesignPageHeader
         title={t('activeOrders')}
         subtitle={isAr ? 'مركز الطلبات النشطة والطاولات' : 'Active orders and table center'}
@@ -458,9 +458,9 @@ export function ActiveOrdersPage() {
       />
 
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 xl:grid-cols-5">
         {statCards.map((s) => (
-          <StatCard key={s.key} title={s.title} value={s.value} icon={s.icon} color={s.color} />
+          <StatCard key={s.key} title={s.title} value={s.value} icon={s.icon} color={s.color} compactOnMobile />
         ))}
       </div>
 
@@ -476,21 +476,7 @@ export function ActiveOrdersPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-          <div className="xl:col-span-2 space-y-5">
-            {error && (
-              <DesignPanel className="text-sm text-ui-danger border-ui-danger/30 bg-ui-danger/10" bodyClassName="p-3">
-                {userFacingErrorMessage(error, isAr ? 'ar' : 'en')}
-              </DesignPanel>
-            )}
-            {areasError && (
-              <DesignPanel className="text-sm text-ui-danger border-ui-danger/30 bg-ui-danger/10" bodyClassName="p-3">
-                {areasError}
-              </DesignPanel>
-            )}
-            {floorPlan}
-          </div>
-
-          <div className="space-y-3">
+          <div className="space-y-3 xl:col-start-3 xl:row-start-1">
             <DesignPanel testId="active-orders-list">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-bold text-ui-text flex items-center gap-2">
@@ -561,6 +547,20 @@ export function ActiveOrdersPage() {
               </div>
             </DesignPanel>
           </div>
+          <div className="space-y-5 xl:col-span-2 xl:col-start-1 xl:row-start-1">
+            {error && (
+              <DesignPanel className="text-sm text-ui-danger border-ui-danger/30 bg-ui-danger/10" bodyClassName="p-3">
+                {userFacingErrorMessage(error, isAr ? 'ar' : 'en')}
+              </DesignPanel>
+            )}
+            {areasError && (
+              <DesignPanel className="text-sm text-ui-danger border-ui-danger/30 bg-ui-danger/10" bodyClassName="p-3">
+                {areasError}
+              </DesignPanel>
+            )}
+            {floorPlan}
+          </div>
+
         </div>
       )}
 
