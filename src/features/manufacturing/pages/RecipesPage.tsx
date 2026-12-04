@@ -119,14 +119,14 @@ export function RecipesPage() {
       setManufacturedUnits([]);
       return;
     }
-    const [materialsRes, inventoryRes, manufacturedRes] = await Promise.all([
+    const [materialsRes, publishedCostRes, manufacturedRes] = await Promise.all([
       supabase.from('raw_materials').select('*').eq('is_active', true).eq('branch_id', branchId).order('name'),
-      supabase.from('raw_material_inventory').select('raw_material_id,avg_cost').eq('branch_id', branchId),
+      supabase.from('raw_material_current_costs').select('raw_material_id,unit_cost').eq('branch_id', branchId),
       supabase.from('inventory_units').select('id,name,branch_id,cost_price').eq('branch_id', branchId).eq('unit_type', 'manufactured').eq('is_active', true).order('name'),
     ]);
     if (request !== materialRequest.current) return;
-    if (materialsRes.error || manufacturedRes.error || inventoryRes.error) {
-      setMetaError(materialsRes.error?.message || manufacturedRes.error?.message || inventoryRes.error?.message || 'Failed to load recipe components');
+    if (materialsRes.error || manufacturedRes.error || publishedCostRes.error) {
+      setMetaError(materialsRes.error?.message || manufacturedRes.error?.message || publishedCostRes.error?.message || 'Failed to load recipe components');
       setMaterials([]);
       setMaterialCosts({});
       setManufacturedUnits([]);
@@ -139,11 +139,8 @@ export function RecipesPage() {
       cost_price: Number(row.cost_price || 0),
     })));
     const nextCosts: Record<string, number> = {};
-    for (const row of (inventoryRes.data || []) as { raw_material_id: string; avg_cost: number }[]) {
-      if (Number(row.avg_cost) > 0) nextCosts[row.raw_material_id] = Number(row.avg_cost);
-    }
-    for (const material of rows) {
-      if (!(material.id in nextCosts)) nextCosts[material.id] = Number(material.default_cost || 0);
+    for (const row of (publishedCostRes.data || []) as { raw_material_id: string; unit_cost: number }[]) {
+      nextCosts[row.raw_material_id] = Number(row.unit_cost);
     }
     setMaterialCosts(nextCosts);
     setLoadedMaterialsBranch(branchId);
