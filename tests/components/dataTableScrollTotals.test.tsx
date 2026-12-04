@@ -67,4 +67,19 @@ describe('shared DataTable scrolling and scoped footer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
     expect(screen.getByTestId('data-table-footer')).toHaveTextContent('Visible rows: 2');
   });
+
+  it('opens an actionable record with the keyboard or card button without intercepting its checkbox', () => {
+    const open = vi.fn();
+    render(<DataTable columns={columns} data={rows} onRowClick={open} showCheckbox />);
+    const desktopRow = screen.getByTestId('data-table-scroll').querySelector('tbody tr')!;
+    expect(desktopRow).toHaveAttribute('tabindex', '0');
+    fireEvent.keyDown(desktopRow.querySelector('input')!, { key: ' ' });
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.keyDown(desktopRow, { key: 'Enter' });
+    fireEvent.keyDown(desktopRow, { key: ' ', repeat: true });
+    expect(open).toHaveBeenCalledExactlyOnceWith(rows[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open record' })[1]);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenLastCalledWith(rows[1]);
+  });
 });

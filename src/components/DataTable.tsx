@@ -190,6 +190,7 @@ export function DataTable<T extends { id?: string }>({
         sortDesc: 'فرز تنازلي', values: 'القيم', contains: 'يحتوي على', details: 'التفاصيل',
         tableMode: 'جدول', cardsMode: 'بطاقات', compact: 'مضغوط', comfortable: 'مريح',
         filterByColumn: 'فلترة حسب العمود', chooseColumn: 'اختر عمودًا', filtered: 'مُفلتر',
+        openRecord: 'فتح السجل', moreFields: 'حقول إضافية',
       }
     : {
         filter: 'Filter', columns: 'Columns', clear: 'Clear all filters', clearColumn: 'Clear column filter',
@@ -198,6 +199,7 @@ export function DataTable<T extends { id?: string }>({
         sortDesc: 'Sort descending', values: 'Values', contains: 'Contains', details: 'Details',
         tableMode: 'Table', cardsMode: 'Cards', compact: 'Compact', comfortable: 'Comfortable',
         filterByColumn: 'Filter by column', chooseColumn: 'Choose a column', filtered: 'Filtered',
+        openRecord: 'Open record', moreFields: 'More fields',
       };
 
   const visibleColumns = useMemo(
@@ -604,6 +606,16 @@ export function DataTable<T extends { id?: string }>({
   const renderCell = (row: T, col: Column<T>) =>
     col.render ? col.render(row) : (row as Record<string, unknown>)[col.key] as ReactNode;
 
+  const renderOpenRecord = (row: T) => onRowClick && (
+    <button
+      type="button"
+      onClick={() => onRowClick(row)}
+      className="mt-2 min-h-11 self-start rounded-lg px-3 text-sm font-semibold text-ui-primary hover:bg-ui-primary-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-ring"
+    >
+      {labels.openRecord}
+    </button>
+  );
+
   const hasActiveFilters = Object.keys(filters).some(isColumnFiltered);
   const filterableColumns = enableColumnFilters ? visibleColumns.filter((col) => col.filterable !== false && col.key !== 'actions') : [];
   const hasDataTools = !!onImportFile || enableExport || enableTemplate;
@@ -791,13 +803,14 @@ export function DataTable<T extends { id?: string }>({
               ))}
             </dl>
 
+            {renderOpenRecord(row)}
             {mobileSecondaryColumns.length > 0 && (
               <details
                 className="mt-2 rounded-lg border border-ui-border bg-ui-page-alt/50"
                 onClick={(event) => event.stopPropagation()}
               >
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center px-3 text-xs font-bold text-ui-primary">
-                  {labels.details} · {mobileSecondaryColumns.length}
+                  {labels.moreFields} · {mobileSecondaryColumns.length}
                 </summary>
                 <dl className="divide-y divide-ui-border border-t border-ui-border px-3">
                   {mobileSecondaryColumns.map((col) => (
@@ -855,12 +868,7 @@ export function DataTable<T extends { id?: string }>({
                       </div>
                     ))}
                   </dl>
-                  {onRowClick && (
-                    <button type="button" onClick={(event) => { event.stopPropagation(); onRowClick(row); }}
-                      className="mt-2 self-start rounded-lg px-2 py-1 text-xs font-semibold text-ui-primary hover:bg-ui-primary-soft">
-                      {isRtl ? 'فتح السجل' : 'Open record'}
-                    </button>
-                  )}
+                  {renderOpenRecord(row)}
                   {mobileSecondaryColumns.length > 0 && (
                     <details className="mt-2.5 rounded-[14px] border border-ui-border bg-ui-surface/80" onClick={(event) => event.stopPropagation()}>
                       <summary className="flex min-h-9 cursor-pointer list-none items-center justify-center px-3 text-xs font-semibold text-ui-primary">
@@ -918,11 +926,18 @@ export function DataTable<T extends { id?: string }>({
             ) : displayData.map((row, i) => (
               <tr
                 key={row.id || i}
+                tabIndex={onRowClick ? 0 : undefined}
+                aria-keyshortcuts={onRowClick ? 'Enter Space' : undefined}
+                onKeyDown={onRowClick ? (event) => {
+                  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                  event.preventDefault();
+                  if (!event.repeat) onRowClick(row);
+                } : undefined}
                 onClick={(e) => {
                   if (e.target instanceof Element && e.target.closest('button, a, input, select, textarea, summary, [role="button"]')) return;
                   onRowClick?.(row);
                 }}
-                className={`hover:bg-ui-page-alt/60 transition-colors duration-150 ${onRowClick ? 'cursor-pointer' : ''} ${selectedIds?.has(row.id || '') ? 'bg-ui-primary-soft/50' : ''}`}
+                className={`hover:bg-ui-page-alt/60 transition-colors duration-150 ${onRowClick ? 'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ui-ring' : ''} ${selectedIds?.has(row.id || '') ? 'bg-ui-primary-soft/50' : ''}`}
               >
                 {showCheckbox && (
                   <td className={fitColumns ? 'px-2 py-2' : 'px-4 py-3'} onClick={(e) => e.stopPropagation()}>
