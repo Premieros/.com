@@ -12,7 +12,7 @@ function orderTypeLabel(type?: string) {
   return type === 'delivery' ? 'توصيل' : 'داخل المطعم';
 }
 
-export function QrInbox({ branchId, readOnly = false, header = false, navigationBlocked = false, workspaceTableId, workspaceOrderId }: { branchId: string; readOnly?: boolean; header?: boolean; navigationBlocked?: boolean; workspaceTableId?: string | null; workspaceOrderId?: string | null }) {
+export function QrInbox({ branchId, readOnly = false, header = false, navigationBlocked = false, workspaceTableId, workspaceOrderId, lang = 'ar' }: { branchId: string; readOnly?: boolean; header?: boolean; navigationBlocked?: boolean; workspaceTableId?: string | null; workspaceOrderId?: string | null; lang?: 'ar' | 'en' }) {
   const can = useCan();
   const navigate = useNavigate();
   const [requests, setRequests] = useState<QrRequest[]>([]);
@@ -96,14 +96,14 @@ export function QrInbox({ branchId, readOnly = false, header = false, navigation
       ? `${latestCall.customer_name || 'ضيف'} · ${latestCall.kind === 'check' ? 'شيك' : 'خدمة'} · طاولة ${latestCall.table_name || '—'}`
       : '';
   if (!branchId || !can('pos.view')) return null;
-  return <section dir="rtl" className={header ? 'relative shrink-0' : 'shrink-0 rounded border border-ui-border bg-ui-surface p-3'} data-testid={header ? 'pos-customer-orders' : undefined}>
-    <button onClick={() => { setOpen(v => !v); if (header && !tone.ready) void tone.unlock(); }} aria-label={header ? `طلبات العملاء الجديدة: ${requests.length + calls.length}` : undefined} aria-expanded={open} className={header ? 'flex min-h-9 items-center gap-1.5 rounded-xl border border-orange-400/50 bg-orange-500/10 px-2 text-xs font-bold text-ui-text' : 'font-bold'}>
-      {header ? <><BellRing size={17} /><span className="hidden sm:inline">طلبات العملاء</span>{noticeSummary && <span title={noticeSummary}
+  return <section dir={lang === 'ar' ? 'rtl' : 'ltr'} className={header ? 'relative shrink-0' : 'shrink-0 rounded border border-ui-border bg-ui-surface p-3'} data-testid={header ? 'pos-customer-orders' : undefined}>
+    <button onClick={() => { setOpen(v => !v); if (header && !tone.ready) void tone.unlock(); }} aria-label={header ? `${lang === 'ar' ? 'طلبات العملاء الجديدة' : 'New customer orders'}: ${requests.length + calls.length}` : undefined} aria-expanded={open} className={header ? 'flex min-h-10 items-center gap-1.5 rounded-xl border border-orange-400/50 bg-orange-500/10 px-2 text-sm font-semibold text-ui-text' : 'font-bold'}>
+      {header ? <><BellRing size={17} /><span className="hidden sm:inline">{lang === 'ar' ? 'طلبات العملاء' : 'Customer orders'}</span>{noticeSummary && <span dir="rtl" title={noticeSummary}
         className="hidden max-w-44 truncate border-s border-orange-400/40 ps-2 text-[10px] font-semibold xl:inline">{noticeSummary}</span>}</> : 'طلبات QR · '}
       <span role="status" aria-live="polite">{header ? requests.length + calls.length : `${requests.length} طلبات · ${calls.length} شيك وخدمة`}</span>
     </button>
     {error && !open && <span className="text-xs text-ui-danger" role="alert">تعذر تحديث الطلبات</span>}
-    {open && <div role={header ? 'dialog' : undefined} aria-label={header ? 'طلبات العملاء والخدمة' : undefined} className={header ? 'fixed inset-x-2 top-16 z-[70] max-h-[80dvh] overflow-auto rounded-2xl border border-ui-border bg-ui-surface p-4 text-ui-text shadow-ui-xl sm:absolute sm:inset-x-auto sm:start-0 sm:top-12 sm:w-[440px]' : 'max-h-72 overflow-auto'}>
+    {open && <div dir="rtl" lang="ar" role={header ? 'dialog' : undefined} aria-label={header ? 'طلبات العملاء والخدمة' : undefined} className={header ? 'fixed inset-x-2 top-16 z-[70] max-h-[80dvh] overflow-auto rounded-2xl border border-ui-border bg-ui-surface p-4 text-ui-text shadow-ui-xl sm:absolute sm:inset-x-auto sm:start-0 sm:top-12 sm:w-[440px]' : 'max-h-72 overflow-auto'}>
       {header && <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="font-bold">الإشعارات الجديدة فقط</h2>
         <button aria-label="إغلاق طلبات العملاء" onClick={() => setOpen(false)}><X size={20} /></button>
