@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, BarChart3, CreditCard,
   RefreshCw, Wallet, ReceiptText,
@@ -26,7 +26,7 @@ import { DashboardStandbyBar } from '../components/DashboardStandbyBar';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { DashboardBreakdown } from '../components/DashboardBreakdown';
 import { Modal } from '@/components/Modal';
-import { WorkspaceLiveDot, WorkspaceMeter, WorkspaceSparkline } from '@/components/design/WorkspaceIndicators';
+import { WorkspaceMeter, WorkspaceSparkline } from '@/components/design/WorkspaceIndicators';
 import { businessDateISO } from '@/lib/businessTime';
 import { REPORT_REGISTRY } from '@/features/reporting/reportRegistry';
 import type { ReportType } from '@/features/reporting/reportFilters';
@@ -278,6 +278,14 @@ export function DashboardDataPage() {
     && quickActionPermitted(action.route),
   );
   const quickRoutes = new Set(visibleQuickActions.map((action) => action.route));
+  const { state: navigationState } = useLocation();
+  const [hideFirstBranchSetup, setHideFirstBranchSetup] = useState(false);
+  const setupLinks = [
+    { route: APP_ROUTES.branches, allowed: can('branches.manage'), ar: 'راجع بيانات الفرع', en: 'Review branch details' },
+    { route: APP_ROUTES.warehouses, allowed: can('warehouses.view'), ar: 'راجع المخازن', en: 'Review warehouses' },
+    { route: APP_ROUTES.products, allowed: can('products.view'), ar: 'افتح كتالوج الأصناف', en: 'Open the product catalog' },
+    { route: APP_ROUTES.pos, allowed: canCreateSale, ar: 'افتح نقطة البيع والوردية', en: 'Open POS and shift controls' },
+  ].filter(link => link.allowed && canAccessPath(link.route));
   const [params, setParams] = useSearchParams();
   const requestedRange = params.get('range');
   const range = (Object.keys(rangeLabels) as Range[]).find((key) => key === requestedRange)
@@ -702,32 +710,33 @@ export function DashboardDataPage() {
   );
 
   return <div dir={ar ? 'rtl' : 'ltr'} className="min-h-[calc(100vh-64px)] w-full min-w-0 bg-transparent py-2 sm:py-3" data-testid="dashboard-surface"><div className="w-full min-w-0 space-y-5">
-    <DashboardStandbyBar canCreateSale={canCreateSale} />
+    {navigationState?.showFirstBranchSetup && !hideFirstBranchSetup && setupLinks.length > 0 && (
+      <section aria-labelledby="first-branch-setup-title" className="rounded-2xl border border-ui-border bg-ui-surface p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="first-branch-setup-title" className="font-semibold text-ui-text">{ar ? 'تجهيز أول فرع' : 'Set up your first branch'}</h2>
+          <button type="button" onClick={() => setHideFirstBranchSetup(true)}
+            className="min-h-10 rounded-lg px-2 text-sm font-medium text-ui-muted hover:bg-ui-page-alt">
+            {ar ? 'إخفاء خطوات التجهيز' : 'Hide setup steps'}
+          </button>
+        </div>
+        <ol className="flex list-decimal flex-wrap gap-x-8 gap-y-2 ps-5 text-sm">
+          {setupLinks.map(link => <li key={link.route}><Link className="inline-flex min-h-10 items-center font-semibold text-ui-primary underline-offset-4 hover:underline"
+            to={link.route}>{ar ? link.ar : link.en}</Link></li>)}
+        </ol>
+      </section>
+    )}
+    <DashboardStandbyBar canCreateSale={canCreateSale && !quickRoutes.has(APP_ROUTES.pos)} />
 
     <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
       <div>
-        <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-ui-border bg-ui-surface px-3 py-1 text-xs font-medium text-ui-muted shadow-ui-sm">
-          <WorkspaceLiveDot tone="success" />
-          <span>{new Date().toLocaleDateString(ar ? 'ar-EG' : 'en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</span>
-        </div>
         <h1 className="sr-only">
           {ar ? `لوحة ${runtime.title.ar}` : `${runtime.title.en} Dashboard`}
         </h1>
         {(runtime.description.ar || runtime.description.en) && (
           <p className="sr-only">{ar ? runtime.description.ar : runtime.description.en}</p>
         )}
-        {((canCreateSale && !quickRoutes.has(APP_ROUTES.pos)) || (can('sales.view') && canAccessPath(APP_ROUTES.sales) && !quickRoutes.has(APP_ROUTES.sales))) && (
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
-            {canCreateSale && !quickRoutes.has(APP_ROUTES.pos) && (
-              <Link
-                to={APP_ROUTES.pos}
-                className="inline-flex items-center gap-1.5 rounded-full bg-ui-primary px-4 py-2 text-xs font-semibold text-ui-primary-fg shadow-ui-sm transition hover:bg-ui-primary-hover"
-              >
-                <ShoppingCart className="h-3.5 w-3.5" />
-                <span>{ar ? 'طلب جديد' : 'New order'}</span>
-              </Link>
-            )}
-            {can('sales.view') && canAccessPath(APP_ROUTES.sales) && !quickRoutes.has(APP_ROUTES.sales) && (
+        {can('sales.view') && canAccessPath(APP_ROUTES.sales) && !quickRoutes.has(APP_ROUTES.sales) && (
+          <div className="flex flex-wrap items-center gap-2">
               <Link
                 to={APP_ROUTES.sales}
                 className="inline-flex items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-4 py-2 text-xs font-semibold text-ui-text shadow-ui-sm transition hover:border-ui-border-strong hover:bg-ui-page-alt"
@@ -735,7 +744,6 @@ export function DashboardDataPage() {
                 <ReceiptText className="h-3.5 w-3.5 text-ui-primary" />
                 <span>{ar ? 'سجل الفواتير' : 'View invoices'}</span>
               </Link>
-            )}
           </div>
         )}
       </div>

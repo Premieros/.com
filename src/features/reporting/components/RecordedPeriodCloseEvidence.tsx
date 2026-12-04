@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { reporting } from '@/api';
 import type { PeriodCloseEvidenceRow } from '@/api/domains/reporting';
 import { useLanguage } from '@/context/LanguageContext';
+import { formatFinancialCurrency } from '@/lib/format';
 import type { MonthReviewPeriod } from '../monthCloseReview';
 
 function isPeriodCloseEvidence(
@@ -24,7 +25,7 @@ function isPeriodCloseEvidence(
   });
 }
 
-export function RecordedPeriodCloseEvidence({ branchId, period }: { branchId: string; period: MonthReviewPeriod }) {
+export function RecordedPeriodCloseEvidence({ branchId, period, currency }: { branchId: string; period: MonthReviewPeriod; currency: string }) {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
   const [rows, setRows] = useState<PeriodCloseEvidenceRow[] | null>(null);
@@ -32,7 +33,6 @@ export function RecordedPeriodCloseEvidence({ branchId, period }: { branchId: st
   const [error, setError] = useState(false);
   const snapshotCount = rows?.filter(row => row.snapshot_available).length ?? 0;
   const calendarDays = 1 + Number(period.to.slice(-2)) - Number(period.from.slice(-2));
-  const money = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const closeTime = new Intl.DateTimeFormat(lang, { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
 
   async function load() {
@@ -69,9 +69,9 @@ export function RecordedPeriodCloseEvidence({ branchId, period }: { branchId: st
         <div><dt>{ar ? 'تواريخ بلا إقفال مسجل' : 'Dates without a recorded close'}</dt><dd className="font-bold">{calendarDays - rows.length}</dd></div>
       </dl>
       {rows.length === 0 ? <p role="status">{ar ? 'لا يوجد إقفال مسجل لهذا الشهر.' : 'No closes were recorded for this month.'}</p> :
-        <div className="overflow-auto">
+        <div className="max-h-[65vh] overflow-auto">
           <table className="w-full text-sm">
-            <thead><tr className="border-b border-ui-border">
+            <thead className="sticky top-0 z-10 bg-ui-page-alt"><tr className="border-b border-ui-border">
               <th scope="col" className="p-2 text-start">{ar ? 'يوم العمل' : 'Business day'}</th>
               <th scope="col" className="p-2 text-start">{ar ? 'وقت الإقفال' : 'Closed at'}</th>
               <th scope="col" className="p-2 text-start">{ar ? 'صافي المبيعات عند الإقفال' : 'Net sales at close'}</th>
@@ -79,7 +79,7 @@ export function RecordedPeriodCloseEvidence({ branchId, period }: { branchId: st
             <tbody>{rows.map(row => <tr key={row.business_date} className="border-b border-ui-border">
               <th scope="row" className="p-2 text-start">{row.business_date}</th>
               <td className="p-2">{closeTime.format(new Date(row.closed_at))}</td>
-              <td className="p-2 tabular-nums">{row.net_sales === null ? (ar ? 'غير متاح' : 'Unavailable') : money.format(row.net_sales)}</td>
+              <td className="p-2 tabular-nums">{row.net_sales === null ? (ar ? 'غير متاح' : 'Unavailable') : formatFinancialCurrency(row.net_sales, currency, lang)}</td>
             </tr>)}</tbody>
           </table>
         </div>}

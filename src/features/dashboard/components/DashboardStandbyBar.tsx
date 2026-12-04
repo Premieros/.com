@@ -394,7 +394,7 @@ export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean 
       dir={ar ? 'rtl' : 'ltr'}
       className="relative rounded-[28px] border border-white/15 bg-black text-white shadow-[0_14px_38px_rgba(0,0,0,0.30)]"
     >
-      <div className="dashboard-standby-viewport relative h-[238px] overflow-hidden rounded-[27px] bg-black sm:h-[220px] md:h-[190px]">
+      <div className="dashboard-standby-viewport relative h-[238px] overflow-hidden rounded-[27px] bg-black sm:h-[220px] md:h-[168px]">
         <div className="pointer-events-none absolute inset-0 bg-black" />
         <div className="pointer-events-none absolute -end-10 -top-16 h-40 w-40 rounded-full bg-rose-500/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-20 -start-10 h-44 w-44 rounded-full bg-cyan-400/10 blur-3xl" />
@@ -408,7 +408,7 @@ export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean 
               <p className="text-base font-black leading-tight text-[#ff6b8a] sm:text-lg md:text-xl">{weekday}</p>
               <p className="mt-1 text-xs font-black text-[#ff9bb0] sm:text-sm">{monthName}</p>
             </div>
-            <div className="shrink-0 text-[72px] font-black leading-[0.85] tracking-[-0.055em] text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.12)] sm:text-[84px] md:text-[100px]">{dayNumber}</div>
+            <div className="shrink-0 text-[56px] font-black leading-[0.85] tracking-[-0.055em] text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.12)] sm:text-[64px] md:text-[68px]">{dayNumber}</div>
           </div>
 
           <div className="min-w-0 md:px-2">
@@ -424,7 +424,7 @@ export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean 
               {branchName && <p className="mt-1 max-w-full break-words text-xs font-bold leading-5 text-[#67e8f9]">{branchName}</p>}
               {canCreateSale && (
                 <Link
-                  to="/pos"
+                  to="/pos" tabIndex={showEvent ? -1 : undefined}
                   className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#2563eb] px-3.5 py-2 text-xs font-black text-white shadow-[0_6px_18px_rgba(37,99,235,0.30)] transition-colors hover:bg-[#3b82f6]"
                 >
                   <ShoppingCart className="h-4 w-4" />
@@ -437,6 +437,7 @@ export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean 
               <button
                 type="button"
                 onClick={togglePanel}
+                tabIndex={showEvent ? -1 : undefined}
                 className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#101827] text-[#67e8f9] ring-1 ring-cyan-300/25 transition-colors hover:bg-[#162033]"
                 aria-label={ar ? 'سجل العمليات' : 'Activity log'}
               >
@@ -490,6 +491,7 @@ export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean 
             <button
               type="button"
               onClick={togglePanel}
+              tabIndex={showEvent ? undefined : -1}
               className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#101827] text-[#67e8f9] ring-1 ring-cyan-300/25 transition-colors hover:bg-[#162033]"
               aria-label={ar ? 'سجل العمليات' : 'Activity log'}
             >

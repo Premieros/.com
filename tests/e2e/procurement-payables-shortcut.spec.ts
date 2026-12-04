@@ -44,7 +44,6 @@ async function login(page: Page, accounting = true) {
     return json([]);
   });
   await page.goto('/#/login');
-  await page.getByRole('button', { name: /^(دخول|Sign in)$/i }).click();
   await page.locator('#login-username').fill('payables-fixture');
   await page.locator('#login-pin').fill('1234');
   await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();

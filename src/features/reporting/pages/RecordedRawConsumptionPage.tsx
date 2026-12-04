@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useSettings } from '@/context/SettingsContext';
 import { useBranchFilter } from '@/lib/useBranchFilter';
+import { useBranches } from '@/hooks/useBranches';
 import { useCan } from '@/lib/permissions';
 import { businessDateISO } from '@/lib/businessTime';
 import { exportToExcelAdvanced } from '@/lib/excel';
@@ -14,7 +15,22 @@ import type { MonthReviewPeriod } from '../monthCloseReview';
 const pageSize=100;
 const exportLimit=5000;
 type Snapshot={key:string;page:number;report:RecordedRawConsumption};
-const validDate=(date?:string|null)=>date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : businessDateISO();
+const isIsoDate = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+const validDate = (date?: string | null) => isIsoDate(date) ? date : businessDateISO();
+
+function hasRecordedValues(rows: RecordedRawConsumption['rows']): boolean {
+  const materialIds = new Set<string>();
+  return rows.every(row => {
+    if (!row || typeof row.raw_material_id !== 'string' || materialIds.has(row.raw_material_id)
+      || typeof row.raw_material_name !== 'string' || typeof row.raw_material_code !== 'string'
+      || typeof row.unit_name !== 'string'
+      || ![row.consumed_quantity, row.returned_quantity, row.net_quantity, row.consumption_value].every(Number.isFinite)
+      || !Number.isSafeInteger(row.zero_cost_movements) || row.zero_cost_movements < 0) return false;
+    materialIds.add(row.raw_material_id);
+    return true;
+  });
+}
 
 export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence}:{
  initialFrom?:string|null; initialTo?:string|null;
@@ -22,6 +38,7 @@ export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence}:{
 }) {
  const {lang}=useLanguage(); const {user}=useAuth(); const activeBranch=useBranchFilter(); const branch=evidence?.branchId ?? activeBranch;
  const {effectiveSettings}=useSettings(); const currency=effectiveSettings(branch)?.currency || 'EGP';
+ const {branches}=useBranches(); const branchName=branches.find(candidate=>candidate.id===branch)?.name;
  const can=useCan();
  const fullHistory=can('history.unlimited');
  const allowed=can('reports.view')&&can('reports.costing')&&(!evidence||fullHistory); const canExport=can('reports.export');
@@ -53,6 +70,10 @@ export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence}:{
   const {data,error}=await reporting.getRecordedRawConsumptionReport({p_branch_id:branch,p_from_date:from,p_to_date:to,p_page:page,p_page_size:size});
   if(error)throw error;
   if(!data||data.branch_id!==branch||data.pricing_basis!=='recorded_ledger'||!Array.isArray(data.rows)||!Number.isSafeInteger(data.summary?.count)||data.summary.count<0||!Number.isFinite(data.summary.total)||typeof data.summary.fingerprint!=='string'||!/^[a-f0-9]{32}$/.test(data.summary.fingerprint)) throw new Error('REPORT_SOURCE_INVALID');
+  if (typeof data.history_unlimited !== 'boolean' || !isIsoDate(data.from) || !isIsoDate(data.to)
+    || data.from < from || data.to > to || data.from > data.to
+    || !Number.isSafeInteger(data.summary.zero_cost_movements) || data.summary.zero_cost_movements < 0
+    || !hasRecordedValues(data.rows)) throw new Error('REPORT_SOURCE_INVALID');
   if(evidence&&(!data.history_unlimited||data.from!==from||data.to!==to))throw new Error('REPORT_SOURCE_INVALID');
   if(data.rows.length!==Math.max(0,Math.min(size,data.summary.count-page*size))) throw new Error('REPORT_SOURCE_INVALID');
   return data;
@@ -69,7 +90,7 @@ export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence}:{
     if(!live())return;
     if(all.from!==result.report.from||all.to!==result.report.to||all.history_unlimited!==result.report.history_unlimited||JSON.stringify(all.summary)!==JSON.stringify(result.report.summary))throw new Error(tr('تغيرت البيانات؛ اعرض التقرير مرة أخرى.','Data changed; run the report again.'));
     await exportToExcelAdvanced({data:records(all.rows),columns,filename:`recorded_raw_consumption_${all.from}_${all.to}`,sheetName:'Recorded consumption',title,
-     subtitle:`${all.from} — ${all.to} · ${currency}`,sourceNote:sourceNote+(all.history_unlimited?'':tr(' الفترة قد تتضمن نتائج جزئية حسب صلاحية التاريخ.',' History visibility may make the period partial.')),
+     subtitle:[branchName, `${all.from} — ${all.to}`, currency].filter(Boolean).join(' · '),sourceNote:sourceNote+(all.history_unlimited?'':tr(' الفترة قد تتضمن نتائج جزئية حسب صلاحية التاريخ.',' History visibility may make the period partial.')),
      currencyColumns:[columns[6]],totalRow:{[columns[0]]:tr('الإجمالي','Total'),[columns[6]]:all.summary.total},lang});
    } else {
     const report=await fetchPage(page,pageSize);
@@ -95,11 +116,15 @@ export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence}:{
   {!!branch&&!valid&&<p role="status">{tr('اختر فترة صحيحة لا تتجاوز سنة.','Select a valid period of at most one year.')}</p>}
   {error?.key===key&&<p role="alert">{error.text}</p>}
   {result&&<>
-   <p>{result.report.from} — {result.report.to} · {currency}</p>
+   <dl className="flex flex-wrap gap-x-5 gap-y-2 rounded-xl border border-ui-border bg-ui-surface p-3 text-sm">
+    {branchName&&<div><dt className="text-xs text-ui-muted">{tr('الفرع','Branch')}</dt><dd className="font-semibold">{branchName}</dd></div>}
+    <div><dt className="text-xs text-ui-muted">{tr('الفترة الفعلية','Actual period')}</dt><dd className="font-semibold tabular-nums" dir="ltr">{result.report.from} — {result.report.to}</dd></div>
+    <div><dt className="text-xs text-ui-muted">{tr('العملة','Currency')}</dt><dd className="font-semibold">{currency}</dd></div>
+   </dl>
    {!result.report.history_unlimited&&<p role="status">{tr('قد تكون الفترة جزئية حسب صلاحية عرض التاريخ.','History access may make this period partial.')}</p>}
    {!!result.report.summary.zero_cost_movements&&<p role="status">{tr('حركات سُجلت بتكلفة صفر','Movements recorded at zero cost')}: {result.report.summary.zero_cost_movements}</p>}
-   <div className="report-grid overflow-auto"><table className="w-full text-sm">
-    <thead><tr>{columns.map(c=><th scope="col" className="p-2 text-start" key={c}>{c}</th>)}</tr></thead>
+   <div className="report-grid max-h-[65vh] overflow-auto"><table className="w-full text-sm">
+    <thead className="sticky top-0 z-10 bg-ui-page-alt"><tr>{columns.map(c=><th scope="col" className="whitespace-nowrap p-2 text-start" key={c}>{c}</th>)}</tr></thead>
     <tbody>{result.report.rows.map(row=><tr key={row.raw_material_id} className="border-t border-ui-border">
      {[row.raw_material_name,row.raw_material_code,row.unit_name,formatNumber.format(row.consumed_quantity),formatNumber.format(row.returned_quantity),formatNumber.format(row.net_quantity),formatCost.format(row.consumption_value)].map((value,i)=><td key={columns[i]} className="p-2">{value}</td>)}
     </tr>)}</tbody>

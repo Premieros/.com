@@ -20,6 +20,7 @@ import { orderTypeLabel } from '../../utils/format';
 import { parseCarNotes, parseDeliveryNotes } from '../../utils/orderLabels';
 import { CashierDiscountApprovalCard } from './CashierDiscountApprovalCard';
 import { cartToItems } from '../../utils/cart';
+import type { ReceiptData } from '../../utils/printing';
 
 interface PaymentPanelProps {
   branchId: string;
@@ -58,6 +59,7 @@ interface PaymentPanelProps {
   onBack: () => void;
   currency: string;
   cart: CartItem[];
+  checkoutItems?: Array<ReceiptData['items'][number] & { discount?: number }>;
   orderNotes: string;
 }
 
@@ -104,10 +106,21 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const splitPayments = useMemo<SplitTenderInput[]>(() => SPLIT_METHODS
     .map((payment_method) => ({ payment_method, amount: Number(splitAmounts[payment_method] || 0) }))
     .filter((entry) => entry.amount > 0), [splitAmounts]);
-  const splitPaid = splitPayments.reduce((sum, entry) => sum + entry.amount, 0);
-  const splitRemaining = Math.max(0, Number((p.total - splitPaid).toFixed(2)));
-  const splitOver = Math.max(0, Number((splitPaid - p.total).toFixed(2)));
-  const splitValid = splitPayments.length >= 2 && Math.abs(splitPaid - p.total) <= 0.01;
+  const splitPaidCents = splitPayments.reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0);
+  const totalCents = Math.round(p.total * 100);
+  const splitRemaining = Math.max(0, totalCents - splitPaidCents) / 100;
+  const splitOver = Math.max(0, splitPaidCents - totalCents) / 100;
+  const splitValid = splitPayments.length >= 2 && splitPaidCents === totalCents;
+  const entered = splitMode ? splitPaidCents / 100 : Math.max(0, p.paidAmount);
+  const remaining = splitMode ? splitRemaining : Math.max(0, totalCents - Math.round(entered * 100)) / 100;
+  const showAllocation = splitMode || (!isManualMethod && paymentMethod !== 'credit');
+  const billItems: NonNullable<PaymentPanelProps['checkoutItems']> = p.checkoutItems ?? p.cart.map((item) => ({
+    name: item.product.name,
+    qty: item.quantity,
+    price: item.unit_price,
+    discount: item.discount_amount || 0,
+    total: item.quantity * item.unit_price - (item.discount_amount || 0),
+  }));
 
   useEffect(() => {
     if (p.completing) sawCompletingRef.current = true;
@@ -175,7 +188,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
   };
 
   const setSplitAmount = (method: SplitTenderInput['payment_method'], value: number) => {
-    setSplitAmounts((prev) => ({ ...prev, [method]: Math.max(0, Number.isFinite(value) ? value : 0) }));
+    setSplitAmounts((prev) => ({ ...prev, [method]: Math.max(0, Number.isFinite(value) ? Math.round(value * 100) / 100 : 0) }));
   };
 
   const fillRemaining = (method: SplitTenderInput['payment_method']) => {
@@ -274,7 +287,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
   return (
     <div data-testid="pos-payment-panel" className="flex h-full min-h-0 flex-col bg-ui-page">
       <div className="flex items-center justify-between border-b border-ui-border bg-ui-surface px-4 py-4">
-        <button onClick={back} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-ui-page-alt">
+        <button type="button" aria-label={isAr ? 'العودة للطلب' : 'Back to order'} onClick={back} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-ui-page-alt">
           <ArrowLeft className={`h-5 w-5 ${isAr ? '' : 'rotate-180'}`} />
         </button>
         <div className="text-center">
@@ -334,26 +347,23 @@ export function PaymentPanel(p: PaymentPanelProps) {
 
           <div data-testid="pos-payment-receipt" className="rounded-3xl border border-ui-border bg-ui-surface p-5 shadow-ui-sm">
             <p className="mb-1 text-xs font-black text-ui-muted">{isAr ? 'الفاتورة' : 'Receipt'}</p>
-            {p.cart.length === 0 ? (
+            {billItems.length === 0 ? (
               <p className="py-6 text-center text-sm text-ui-muted">{t('emptyCart')}</p>
             ) : (
               <ul className="divide-y divide-ui-border/60">
-                {p.cart.map((it) => {
-                  const lineTotal = it.quantity * it.unit_price - (it.discount_amount || 0);
-                  return (
-                    <li key={`${it.product.id}-${it.unit_price}-${it.item_note || ''}`} className="flex items-start gap-2 py-2">
-                      <span className="pt-0.5 text-xs font-black text-ui-subtle">{it.quantity}×</span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold text-ui-text">{it.product.name}</p>
-                        <p className="text-[10px] text-ui-subtle">
-                          {formatFinancialCurrency(it.unit_price, p.currency, lang)}
-                          {it.discount_amount > 0 && <span className="text-ui-danger"> {' '}−{formatFinancialCurrency(it.discount_amount, p.currency, lang)}</span>}
-                        </p>
-                      </div>
-                      <span className="pt-0.5 text-xs font-black">{formatFinancialCurrency(lineTotal, p.currency, lang)}</span>
-                    </li>
-                  );
-                })}
+                {billItems.map((item, index) => (
+                  <li key={index} className="flex items-start gap-2 py-2">
+                    <span className="pt-0.5 text-xs font-black text-ui-subtle">{item.qty}×</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-xs font-bold text-ui-text">{item.name}</p>
+                      <p className="text-[10px] text-ui-subtle">
+                        {formatFinancialCurrency(item.price, p.currency, lang)}
+                        {!!item.discount && <span className="text-ui-danger"> {' '}−{formatFinancialCurrency(item.discount, p.currency, lang)}</span>}
+                      </p>
+                    </div>
+                    <span className="pt-0.5 text-xs font-black">{formatFinancialCurrency(item.total, p.currency, lang)}</span>
+                  </li>
+                ))}
               </ul>
             )}
           </div>
@@ -409,19 +419,20 @@ export function PaymentPanel(p: PaymentPanelProps) {
               </div>
 
               {SPLIT_METHODS.map((method) => (
-                <div key={method} className="grid grid-cols-[minmax(0,1fr)_130px_auto] items-center gap-2 rounded-2xl bg-ui-page-alt p-2.5">
+                <div key={method} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_130px_auto] items-center gap-2 rounded-2xl bg-ui-page-alt p-2.5">
                   <div className="flex min-w-0 items-center gap-2 text-xs font-black text-ui-text">
                     {method === 'cash' ? <Banknote className="h-5 w-5 text-ui-success" /> : method === 'card' ? <CreditCard className="h-5 w-5 text-ui-accent" /> : <Smartphone className="h-5 w-5 text-ui-info" />}
                     <span>{method === 'card' && isAr ? 'فيزا / بطاقة' : t(method)}</span>
                   </div>
                   <input
                     data-testid={`pos-split-payment-${method}`}
+                    aria-label={t(method)}
                     type="number"
                     min={0}
                     step="0.01"
                     value={splitAmounts[method] || ''}
                     onChange={(event) => setSplitAmount(method, parseFloat(event.target.value) || 0)}
-                    className="h-11 rounded-xl border border-ui-border bg-ui-surface px-3 text-end text-sm font-black text-ui-text outline-none focus:border-ui-primary"
+                    className="h-11 min-w-0 rounded-xl border border-ui-border bg-ui-surface px-3 text-end text-sm font-black text-ui-text outline-none focus:border-ui-primary"
                   />
                   <button type="button" onClick={() => fillRemaining(method)} className="rounded-xl bg-ui-surface px-2.5 py-2 text-[10px] font-black text-ui-accent">
                     {isAr ? 'الباقي' : 'Rest'}
@@ -434,7 +445,9 @@ export function PaymentPanel(p: PaymentPanelProps) {
                   ? (isAr ? 'التقسيم مكتمل ومتطابق مع إجمالي الفاتورة.' : 'Payment split matches the invoice total.')
                   : splitOver > 0
                     ? `${isAr ? 'زيادة' : 'Over'}: ${formatFinancialCurrency(splitOver, p.currency, lang)}`
-                    : `${isAr ? 'المتبقي' : 'Remaining'}: ${formatFinancialCurrency(splitRemaining, p.currency, lang)}`}
+                    : splitRemaining > 0
+                      ? (isAr ? 'وزّع المبلغ المتبقي قبل التأكيد.' : 'Allocate the remaining amount before confirming.')
+                      : (isAr ? 'استخدم طريقتين للدفع على الأقل.' : 'Use at least two payment methods.')}
               </div>
             </div>
           ) : (
@@ -600,8 +613,11 @@ export function PaymentPanel(p: PaymentPanelProps) {
 
               {!isManualMethod && p.paymentMethod !== 'credit' && (
                 <div className="rounded-3xl border border-ui-border bg-ui-surface p-5 shadow-ui-sm">
-                  <label className="mb-2 block text-xs font-black text-ui-muted">{t('paid')}</label>
+                  <label htmlFor="pos-payment-entered" className="mb-2 block text-xs font-black text-ui-muted">
+                    {isAr ? 'المبلغ المُدخل' : 'Amount entered'}
+                  </label>
                   <input
+                    id="pos-payment-entered"
                     type="number"
                     value={p.paidAmount || ''}
                     onChange={(e) => p.onPaidAmountChange(parseFloat(e.target.value) || 0)}
@@ -622,10 +638,22 @@ export function PaymentPanel(p: PaymentPanelProps) {
 
       <div className="border-t border-ui-border bg-ui-surface p-4">
         <div className="mx-auto max-w-2xl">
-          <div className="mb-3 flex items-end justify-between">
-            <span className="text-sm font-bold text-ui-muted">{t('total')}</span>
-            <span className="text-3xl font-black text-ui-accent">{formatFinancialCurrency(p.total, p.currency, lang)}</span>
-          </div>
+          <dl data-testid="pos-payment-allocation" className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-2 text-sm">
+            <div>
+              <dt className="text-xs font-bold text-ui-muted">{isAr ? 'إجمالي الفاتورة' : 'Invoice total'}</dt>
+              <dd className="font-black tabular-nums text-ui-accent">{formatFinancialCurrency(p.total, p.currency, lang)}</dd>
+            </div>
+            {showAllocation && <>
+              <div>
+                <dt className="text-xs font-bold text-ui-muted">{splitMode ? (isAr ? 'المبلغ الموزع' : 'Allocated') : (isAr ? 'المبلغ المُدخل' : 'Amount entered')}</dt>
+                <dd className="font-black tabular-nums">{formatFinancialCurrency(entered, p.currency, lang)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-bold text-ui-muted">{isAr ? 'المتبقي للتحصيل' : 'Remaining to collect'}</dt>
+                <dd className="font-black tabular-nums">{formatFinancialCurrency(remaining, p.currency, lang)}</dd>
+              </div>
+            </>}
+          </dl>
           <Button
             data-testid="pos-payment-confirm"
             size="lg"

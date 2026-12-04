@@ -5,6 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
+import { useBranches } from '@/hooks/useBranches';
 import { isAuthSessionError } from '@/lib/authSessionError';
 import { userFacingErrorMessage } from '@/lib/userFacingError';
 import { DesignSurface, DesignPageHeader } from '@/components/design/DesignSurface';
@@ -121,7 +122,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   const ar = lang === 'ar';
   const [station, setStation] = useState('');
   const [view, setView] = useState<'active' | 'completed'>('active');
-  const [items, setItems] = useState<KitchenQueueItem[]>([]);
+  const [queue, setQueue] = useState<{ scope: string; items: KitchenQueueItem[] } | null>(null);
   const [stations, setStations] = useState<KitchenStation[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -130,6 +131,9 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   const loadSequence = useRef(0);
   const queueReads = useRef(new Map<string, { pending: boolean; promise: Promise<void> }>());
   const queueScope = JSON.stringify([branchFilter, station, canViewKds]);
+  const items = queue?.scope === queueScope ? queue.items : [];
+  const { branches } = useBranches();
+  const branchName = canViewKds ? branches.find((branch) => branch.id === branchFilter)?.name : undefined;
   const currentQueueScope = useRef(queueScope);
   currentQueueScope.current = queueScope;
   useEffect(() => () => { loadSequence.current++; }, []);
@@ -194,7 +198,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
     setLoading(true);
     try {
       if (!branchFilter || !canViewKds) {
-        setItems([]);
+        setQueue(null);
         setOrderContext({});
         previousKitchenOrders.current = null;
         previousQueueReadAt.current = null;
@@ -233,7 +237,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
       // alone must never cause another cooking bell or printer dispatch.
       previousKitchenOrders.current = currentIds;
       previousQueueReadAt.current = readStartedAt;
-      setItems(newItems);
+      setQueue({ scope: queueScope, items: newItems });
       void loadNotices();
 
       const orderIds = [...new Set(newItems.map((item) => item.order_id).filter(Boolean))];
@@ -367,9 +371,10 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
 
   return (
     <DesignSurface testId="kitchen-display">
-      <DesignPageHeader title={ar ? 'شاشة المطبخ' : 'Kitchen Display'} subtitle={ar ? 'الطلبات النشطة حسب المحطات المسموح بها للمستخدم' : 'Active orders for the stations assigned to this user'} actions={<>
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <Select value={station} onChange={e => setStation(e.target.value)} className="min-w-0 flex-1 sm:w-44 sm:flex-none" disabled={!canViewKds}>
+      <DesignPageHeader title={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
+        subtitle={branchName ? `${ar ? 'الفرع' : 'Branch'}: ${branchName}` : undefined} actions={<>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <Select aria-label={ar ? 'محطة المطبخ' : 'Kitchen station'} value={station} onChange={e => setStation(e.target.value)} className="min-w-0 flex-1 sm:w-44 sm:flex-none" disabled={!canViewKds}>
             <option value="">{ar ? 'كل المحطات المسموح بها' : 'All Allowed Stations'}</option>
             {stations.filter(s => s.is_active).map(s => <option key={s.code} value={s.code}>{ar ? s.name_ar : s.name_en}</option>)}
           </Select>
@@ -461,10 +466,11 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
         {view === 'active' && items.length > 0 && <WorkspaceScrollRow className="workspace-kitchen-cards premier-motion-stagger">
           {items.map(item => {
             const context = orderContext[item.order_id];
-            const tableLabel = context?.table_name || (item.table_number ? `Table ${String(item.table_number).padStart(2, '0')}` : null);
+            const tableLabel = context?.table_name || (item.table_number ? String(item.table_number).padStart(2, '0') : null);
+            const firstSendAt = Date.parse(item.created_at);
             return (
             <div key={`${item.order_id}-${item.station}`} className={`rounded-2xl border bg-ui-surface p-3 sm:p-4 shadow-ui-sm premier-interactive-card premier-motion-fade-up transition-all ${item.kitchen_status === 'cooking' ? 'border-ui-warning/40 ring-1 ring-ui-warning' : item.kitchen_status === 'ready' ? 'border-ui-success/40 ring-1 ring-ui-success' : 'border-ui-border'}`}>
-              <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-wrap min-w-0">
                   <span className="font-black text-ui-text text-base sm:text-lg">#{item.order_number}</span>
                   {orderTypeBadge(context?.order_type, ar)}
@@ -476,7 +482,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
                 </div>
               </div>
               <div className="flex items-center gap-2 mb-3 text-xs sm:text-sm text-ui-muted flex-wrap">
-                <span className="rounded bg-ui-primary-soft px-2 py-0.5 text-ui-primary font-semibold">{stationName(item.station)}</span>
+                <span className="rounded bg-ui-primary-soft px-2 py-0.5 text-ui-primary font-semibold">{ar ? 'المحطة' : 'Station'}: {stationName(item.station)}</span>
                 {tableLabel && (
                   <span data-testid="kds-table-name" className="inline-flex items-center gap-1 font-black text-ui-text">
                     <UtensilsCrossed className="h-3.5 w-3.5" />
@@ -494,15 +500,16 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
               <ul className="space-y-1.5 mb-3">
                 {item.items.map((it, idx) => {
                   const mods = modifierText(it.modifiers, ar);
-                  const isLateAddition = Boolean(it.sent_at && item.created_at && (new Date(it.sent_at).getTime() - new Date(item.created_at).getTime() > 45000));
+                  // The queue's created_at is its first recorded send, not the order creation date.
+                  const isLateAddition = !!it.sent_at && Date.parse(it.sent_at) > firstSendAt;
                   return (
                     <li key={idx} className="rounded-lg bg-ui-page-alt px-2.5 py-2">
                       <div className="flex items-center justify-between gap-2 text-sm">
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <span className="min-w-0 break-words text-ui-text font-bold">{it.product_name}</span>
                           {isLateAddition && (
                             <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black text-amber-600 dark:text-amber-400">
-                              {ar ? 'مضاف لاحقاً' : 'Added later'}
+                              {ar ? 'إرسال لاحق' : 'Later send'}
                             </span>
                           )}
                         </div>

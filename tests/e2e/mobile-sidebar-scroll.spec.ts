@@ -36,7 +36,6 @@ for (const lang of ['ar', 'en'] as const) {
       return json([]);
     });
     await page.goto('/#/login');
-    await page.getByRole('button', { name: /^(دخول|Sign in)$/i }).click();
     await page.locator('#login-username').fill('drawer-fixture');
     await page.locator('#login-pin').fill('1234');
     await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();

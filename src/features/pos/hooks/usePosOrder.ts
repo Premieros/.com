@@ -88,15 +88,8 @@ export function usePosOrder(input: UsePosOrderInput) {
     }) || base.cart.find((entry) => entry.product.id === item.product_id);
   }, [base.cart]);
 
-  const buildSettlementReceipt = useCallback((
-    preview: OrderSettlementPreview,
-    invoice: string,
-    paid: number,
-    payments: Array<{ payment_method: string; amount: number }> = [],
-  ): ReceiptData => ({
-    invoice,
-    branchName: input.branchName,
-    items: preview.items.map((item) => {
+  const settlementItems = useCallback(
+    (preview: OrderSettlementPreview): ReceiptData['items'] => preview.items.map((item) => {
       const source = findCartSource(item);
       return {
         name: source
@@ -107,6 +100,18 @@ export function usePosOrder(input: UsePosOrderInput) {
         total: Number(item.total),
       };
     }),
+    [findCartSource],
+  );
+
+  const buildSettlementReceipt = useCallback((
+    preview: OrderSettlementPreview,
+    invoice: string,
+    paid: number,
+    payments: Array<{ payment_method: string; amount: number }> = [],
+  ): ReceiptData => ({
+    invoice,
+    branchName: input.branchName,
+    items: settlementItems(preview),
     subtotal: preview.subtotal,
     discount: preview.discount_amount,
     tax: preview.tax_amount,
@@ -125,7 +130,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       method: payment.payment_method,
       amount: Number(payment.amount || 0),
     })),
-  }), [base.activeOrderNumber, base.activeTable?.name, base.customerId, base.guestCount, base.orderType, findCartSource, input.branchName, input.customers, t]);
+  }), [base.activeOrderNumber, base.activeTable?.name, base.customerId, base.guestCount, base.orderType, settlementItems, input.branchName, input.customers, t]);
 
   const saveOpenOrderSnapshot = useCallback(async (): Promise<boolean> => {
     if (!base.activeOrderId || !perms.canEditOrder) return true;
@@ -520,6 +525,9 @@ export function usePosOrder(input: UsePosOrderInput) {
     ...base,
     ...settlementTotals,
     deliveryFee: settlementPreview?.delivery_fee_amount ?? 0,
+    checkoutItems: base.checkoutOpen && base.activeOrderId && settlementPreview
+      ? settlementItems(settlementPreview)
+      : undefined,
     completing: base.completing || offlineCompleting,
     checkoutOpen: base.checkoutOpen,
     setCheckoutOpen,
