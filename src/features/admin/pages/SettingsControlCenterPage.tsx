@@ -10,7 +10,6 @@ import {
   Store,
   Users,
   ShieldAlert,
-  Sparkles,
   Save,
   Loader2,
   CalendarClock,
@@ -223,7 +222,7 @@ export function SettingsControlCenterPage() {
   return (
     <div className="space-y-6">
       {isSuperAdmin && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-gradient-to-r from-brand-600/15 via-indigo-600/10 to-transparent border border-brand-500/30">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-ui-surface border border-ui-border">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
               <ShieldAlert className="h-5 w-5" />
@@ -239,11 +238,9 @@ export function SettingsControlCenterPage() {
               </p>
             </div>
           </div>
-          <Link to={APP_ROUTES.superAdmin}>
-            <Button size="sm" className="whitespace-nowrap">
-              <Sparkles className="w-4 h-4" />
-              <span>{isAr ? 'لوحة تحكم المدير العام' : 'Super Admin Hub'}</span>
-            </Button>
+          <Link to={APP_ROUTES.superAdmin}
+            className="inline-flex min-h-10 items-center justify-center rounded-lg border border-ui-border px-3 text-sm font-semibold text-ui-primary hover:bg-ui-page-alt">
+            {isAr ? 'لوحة تحكم المدير العام' : 'Super Admin Hub'}
           </Link>
         </div>
       )}

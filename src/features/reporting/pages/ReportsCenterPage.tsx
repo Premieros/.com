@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, BarChart3, Star, LayoutGrid, SlidersHorizontal, ChevronDown } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ReportsExecutiveKpis, type IncomeKpiVerified } from '../components/ReportsExecutiveKpis';
 import { ReportsShowcase } from '../components/ReportsShowcase';
 import { useCan, type Permission } from '@/lib/permissions';
@@ -64,6 +64,8 @@ export function ReportsCenterPage() {
   const { lang } = useLanguage();
   const { runtime } = useOrganizationModules();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const hasReportWorkspaceTabs = pathname === '/reports' && can('reports.view');
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<ReportCategory | 'all'>('all');
   const [favorites, setFavorites] = useState<string[]>(loadFavorites);
@@ -277,17 +279,17 @@ export function ReportsCenterPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="max-w-52 truncate rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-semibold text-ui-text" data-testid="reports-selected-type" title={chosenLabel}>{chosenLabel}</span>
-            <span className="max-w-56 truncate rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs text-ui-muted" data-testid="reports-applied-range">
+            <span className="max-w-56 truncate rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs text-ui-muted" data-testid="reports-applied-range" dir="ltr">
               {dateRange.from} — {dateRange.to}
             </span>
-            {permittedOperational.some(report => report.key === 'component_consumption' || report.key === 'raw_material_consumption' || report.key === 'top_consumed_components') && (
+            {!hasReportWorkspaceTabs && permittedOperational.some(report => report.key === 'component_consumption' || report.key === 'raw_material_consumption' || report.key === 'top_consumed_components') && (
               <button type="button" data-testid="open-consumption-workspace"
                 onClick={() => navigate('/reports/consumption')}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
                 {isAr ? 'تقارير الاستهلاك' : 'Consumption reports'}
               </button>
             )}
-            {permittedOperational.some(report => ['sales', 'purchases', 'expenses', 'financial_reconciliation', 'profit'].includes(report.key)) && (
+            {!hasReportWorkspaceTabs && permittedOperational.some(report => ['sales', 'purchases', 'expenses', 'financial_reconciliation', 'profit'].includes(report.key)) && (
               <button type="button" data-testid="open-month-review"
                 onClick={() => navigate('/reports/month-review')}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">

@@ -91,7 +91,7 @@ export function RegisterPage() {
       }
 
       show(isAr ? 'مرحبًا بك — بدأت تجربتك المجانية لمدة 14 يومًا.' : 'Welcome — your 14-day free trial has started.', 'success');
-      navigate(APP_ROUTES.dashboard, { replace: true });
+      navigate(APP_ROUTES.dashboard, { replace: true, state: { showFirstBranchSetup: true } });
     } finally {
       setLoading(false);
     }

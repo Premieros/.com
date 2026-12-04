@@ -50,7 +50,6 @@ test('Premier purchase invoices: search by code and fill two editable approved p
     return json(catalogs[url.pathname.split('/').pop() || ''] ?? []);
   });
   await page.goto('/#/login');
-  await page.getByRole('button', { name: /^(دخول|Sign in)$/i }).click();
   await page.locator('#login-username').fill(profile.username);
   await page.locator('#login-pin').fill('1234');
   await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
