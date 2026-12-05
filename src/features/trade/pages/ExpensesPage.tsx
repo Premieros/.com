@@ -1,4 +1,3 @@
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useState } from 'react';
 import { Download, Pencil, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
@@ -360,23 +359,26 @@ export function ExpensesPage() {
 
   return (
     <DesignSurface testId="expenses-page">
-      <DesignPageHeader title={t('expenses')} actions={
-        <>
-          <Button variant="outline" size="sm" onClick={handleExport}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>
-          {can('expenses.routing.manage') && (
-            <Button variant="outline" size="sm" onClick={() => { selectRouteCategory(routeCategory); setRoutingOpen(true); }}>
-              <SlidersHorizontal className="w-4 h-4" /> {isAr ? 'توجيهات المصروفات' : 'Expense routing'}
-            </Button>
-          )}
-          {can('expenses.manage') && (
-            <Button size="sm" onClick={openAdd}><Plus className="w-4 h-4" /> {t('add')}</Button>
-          )}
-        </>
-      } />
-      <WorkspaceControls><div data-testid="expenses-search-panel">
-        <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="expenses-search" />
-      </div></WorkspaceControls>
+      <DesignPageHeader
+        title={t('expenses')}
+        primaryAction={can('expenses.manage') && (
+          <Button size="sm" onClick={openAdd}><Plus className="w-4 h-4" /> {t('add')}</Button>
+        )}
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={handleExport}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>
+            {can('expenses.routing.manage') && (
+              <Button variant="outline" size="sm" onClick={() => { selectRouteCategory(routeCategory); setRoutingOpen(true); }}>
+                <SlidersHorizontal className="w-4 h-4" /> {isAr ? 'توجيهات المصروفات' : 'Expense routing'}
+              </Button>
+            )}
+          </>
+        }
+      />
       <DesignPanel testId="expenses-table-panel">
+        <div data-testid="expenses-search-panel" className="mb-3">
+          <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="expenses-search" />
+        </div>
         <div className="mb-3 rounded-lg border border-ui-border bg-ui-page-alt p-3 text-sm text-ui-text">
           {isAr
             ? 'كل سجلات المصروفات ظاهرة هنا، بما فيها السجلات المعكوسة/الملغاة. السجل المعكوس يظهر مشطوبًا وحالته وسبب العكس واضحان؛ التقارير المالية الفعالة تعتمد السجلات المرحلة فقط.'

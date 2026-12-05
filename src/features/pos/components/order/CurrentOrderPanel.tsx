@@ -2,16 +2,19 @@ import { DeliveryFeeEditor } from './DeliveryFeeEditor';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
+  ChefHat,
   Check,
   Clock,
   Loader2,
   Minus,
+  Pause,
   Percent,
   Plus,
   ShoppingCart,
   Trash2,
   UtensilsCrossed,
   X,
+  Banknote,
 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatFinancialCurrency } from '@/lib/format';
@@ -95,7 +98,9 @@ export function CurrentOrderPanel({
   taxRate,
   taxAmount,
   total,
+  completing,
   orderLoading,
+  kitchenSending,
   orderType,
   activeOrderNumber,
   activeOrderId,
@@ -119,6 +124,9 @@ export function CurrentOrderPanel({
   onRemove,
   onClear,
   clearingOrder = false,
+  onHold,
+  onSendKitchen,
+  onPay,
   onAddItem,
   onConfigureItem,
   onOpenTableModal,
@@ -505,6 +513,55 @@ export function CurrentOrderPanel({
             <div className="rounded-xl border border-ui-border bg-ui-page-alt p-2"><p className="text-[10px] font-bold text-ui-muted">{lang === 'ar' ? 'الضريبة' : 'Tax'} ({Number(taxRate).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', {maximumFractionDigits:2})}%)</p><p data-testid="pos-tax-value" className="mt-0.5 truncate text-xs font-black text-ui-text">{formatFinancialCurrency(taxAmount, currency, lang)}</p></div>
             <div className="rounded-xl border border-ui-primary/30 bg-ui-primary-soft p-2"><p className="text-[10px] font-bold text-ui-muted">{t('total')}</p><p data-testid="pos-total-value" className="mt-0.5 truncate text-sm font-black text-ui-accent">{formatFinancialCurrency(total, currency, lang)}</p></div>
           </div>
+          {(() => {
+            const panelHasSent = sentOrderItemIds.size > 0 || sessionSent.length > 0 || Object.values(sentState).some((entry) => entry.sentQty > 0);
+            const panelHasUnsent = Object.values(sentState).some((entry) => entry.newQty > 0);
+            const panelBusy = kitchenSending || completing;
+            const showSend = surface.showRestaurantOrderControls && perms.canSendKitchen;
+            const showHold = surface.showRestaurantOrderControls && perms.canHoldOrder;
+            const showPay = perms.canPay && (!surface.showRestaurantOrderControls || panelHasSent);
+            if (!showSend && !showHold && !showPay) return null;
+            return (
+              <div className={`mt-2.5 flex flex-wrap items-center gap-1.5 ${surface.showRestaurantOrderControls ? 'lg:hidden' : ''}`} data-testid="pos-panel-quick-actions">
+                {showHold && (
+                  <button
+                    type="button"
+                    data-testid="pos-panel-hold"
+                    onClick={onHold}
+                    disabled={completing}
+                    className="flex min-h-10 flex-1 items-center justify-center gap-1 rounded-xl border border-ui-border bg-ui-page-alt px-3 text-xs font-black text-ui-text transition hover:bg-ui-surface disabled:opacity-40"
+                  >
+                    <Pause className="h-3.5 w-3.5 text-amber-600" />
+                    <span>{isAr ? 'تعليق' : 'Hold'}</span>
+                  </button>
+                )}
+                {showSend && (
+                  <button
+                    type="button"
+                    data-testid="pos-panel-send-kitchen"
+                    onClick={onSendKitchen}
+                    disabled={panelBusy}
+                    className="flex min-h-10 flex-[1.4] items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 text-xs font-black text-white shadow-ui-xs transition hover:bg-amber-600 disabled:opacity-50"
+                  >
+                    <ChefHat className="h-3.5 w-3.5" />
+                    <span>{kitchenSending ? (isAr ? 'جارٍ الإرسال...' : 'Sending...') : panelHasSent ? (panelHasUnsent ? (isAr ? 'إرسال التعديلات' : 'Send changes') : (isAr ? 'إعادة الإرسال' : 'Retry send')) : (isAr ? 'إرسال للمطبخ' : 'Send to Kitchen')}</span>
+                  </button>
+                )}
+                {showPay && (
+                  <button
+                    type="button"
+                    data-testid="pos-panel-pay"
+                    onClick={onPay}
+                    disabled={completing}
+                    className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-black text-white shadow-ui-xs transition hover:bg-emerald-700 disabled:opacity-40"
+                  >
+                    <Banknote className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'دفع' : 'Pay'}</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 

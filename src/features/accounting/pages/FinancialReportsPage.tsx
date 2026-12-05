@@ -643,8 +643,16 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
 
   return (
     <DesignSurface testId="financial-reports-page">
-      {hideViewPicker && compactFilters ? <WorkspaceControls>{exportAction}</WorkspaceControls> :
-        <DesignPageHeader title={t('financialReports')} actions={exportAction} />}
+      {hideViewPicker && compactFilters ? (
+        <WorkspaceControls>
+          <span dir="ltr" className="whitespace-nowrap text-xs text-ui-muted">
+            {(view === 'ledger' || view === 'treasury_statement' || view === 'inventory_movement' || view === 'income' || view === 'cash_flow' || view === 'party_statement') ? `${from} — ${to}` : to}
+          </span>
+          {exportAction}
+        </WorkspaceControls>
+      ) : (
+        <DesignPageHeader title={t('financialReports')} actions={exportAction} />
+      )}
 
       {!history.unlimited && (
         <div className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-4 py-3 text-sm text-ui-warning">

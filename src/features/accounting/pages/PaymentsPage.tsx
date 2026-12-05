@@ -1,4 +1,3 @@
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { HandCoins, Phone, User, Building2 } from 'lucide-react';
@@ -338,11 +337,11 @@ export function PaymentsPage() {
         </div>
       )}
 
-      <WorkspaceControls><div data-testid="payments-search-panel">
+      <div data-testid="payments-search-panel" className="mb-4">
         <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
           <DesignSearch value={search} onChange={setSearch} className="flex-1 w-full" label={t('search')} placeholder={t('search')} testId="payments-search" />
         </div>
-      </div></WorkspaceControls>
+      </div>
 
       {tab === 'ar' ? (
         <>

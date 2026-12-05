@@ -258,7 +258,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
     <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
-        className="premier-refresh-topbar-glass fixed top-2.5 inset-x-2.5 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-3 shadow-ui transition-all duration-200 sm:px-5"
+        className="premier-refresh-topbar-glass fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"
       >
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2" data-testid="app-header-navigation">
           <button data-testid="sidebar-open" type="button" onClick={() => setMobileOpen(true)} className="shrink-0 rounded-full p-2 text-ui-muted hover:bg-ui-page-alt lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
@@ -304,7 +304,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
               onTouchStart={() => prefetchAppRoute(APP_ROUTES.pos)}
               aria-label={ar ? 'نقطة البيع' : 'Point of Sale'}
               title={ar ? 'نقطة البيع' : 'Point of Sale'}
-              className={`hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 min-[360px]:flex 2xl:w-auto 2xl:px-3 ${isPosRoute ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
+              className={`hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 lg:flex 2xl:w-auto 2xl:px-3 ${isPosRoute ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
             >
               <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden 2xl:inline">{ar ? 'نقطة البيع' : 'Point of Sale'}</span>
@@ -318,7 +318,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
               onFocus={() => prefetchAppRoute(APP_ROUTES.kitchenDisplay)}
               aria-label={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
               title={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
-              className={({ isActive }) => `hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 min-[360px]:flex 2xl:w-auto 2xl:px-3 ${isActive ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
+              className={({ isActive }) => `hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 lg:flex 2xl:w-auto 2xl:px-3 ${isActive ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
             >
               <ChefHat className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden 2xl:inline">{ar ? 'شاشة المطبخ' : 'Kitchen Display'}</span>
@@ -326,12 +326,12 @@ function AccountLayout({ children }: { children: ReactNode }) {
           )}
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center gap-1" data-testid="contextual-header-controls">
+        <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5" data-testid="contextual-header-controls">
           <div ref={setTitleTarget} className="min-w-0 flex-1 empty:hidden lg:min-w-24" />
           <div ref={setPrimaryActionTarget} className="shrink-0 empty:hidden" />
           {sectionLinks.length > 1 && workspace && (
             <WorkspaceDisclosure className="header-disclosure" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
-              label={<><Layers size={15} aria-hidden="true" /><span className="sr-only">{ar ? 'صفحات القسم' : 'Pages in this section'}</span></>}>
+              label={<><Layers size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'القسم' : 'Section'}</span></>}>
               <nav data-testid="workspace-section-navigation" className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
                 {sectionLinks.map(link => (
                   <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
@@ -345,28 +345,28 @@ function AccountLayout({ children }: { children: ReactNode }) {
             </WorkspaceDisclosure>
           )}
           <WorkspaceDisclosure className="header-disclosure header-actions-disclosure" testId="workspace-actions" closeKey={location.key}
-            label={<><Wrench size={15} aria-hidden="true" /><span className="sr-only 2xl:not-sr-only">{ar ? 'أدوات الشاشة' : 'Screen tools'}</span></>}>
+            label={<><Wrench size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'أدوات الشاشة' : 'Screen tools'}</span></>}>
             <div ref={setToolbarTarget} className="flex min-w-0 flex-col gap-2" />
           </WorkspaceDisclosure>
           <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" closeKey={location.key}
-            label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only 2xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
+            label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
             <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
           </WorkspaceDisclosure>
         </div>
 
-        <div className="relative flex shrink-0 items-center justify-end gap-1.5" data-testid="app-header-utilities">
+        <div className="relative flex shrink-0 items-center justify-end gap-1 sm:gap-1.5" data-testid="app-header-utilities">
           <CommandPaletteTrigger />
           <div className="hidden min-w-0 max-w-[135px] shrink lg:block xl:max-w-[180px]" data-testid="header-branch-wrapper"><BranchScopeSelector compact /></div>
           <div className="hidden shrink-0 2xl:flex"><OfflineStatusIndicator /></div>
           <ApprovalInbox ar={ar} />
           {canViewFloorPlan && (
-            <button data-testid="active-orders-button" type="button" onPointerEnter={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onFocus={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onTouchStart={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onClick={() => navigate(APP_ROUTES.floorPlan)} className="relative flex h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition-colors hover:border-ui-border-strong hover:text-ui-text" aria-label={ar ? 'الطلبات النشطة' : 'Active orders'}>
+            <button data-testid="active-orders-button" type="button" onPointerEnter={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onFocus={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onTouchStart={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onClick={() => navigate(APP_ROUTES.floorPlan)} className="relative hidden h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition-colors hover:border-ui-border-strong hover:text-ui-text sm:flex" aria-label={ar ? 'الطلبات النشطة' : 'Active orders'}>
               <Activity className="h-4 w-4" />
               {activeOrderCount > 0 && <span data-testid="active-orders-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg">{activeOrderCount}</span>}
             </button>
           )}
           {quickCreateActions.length > 0 && (
-            <div ref={quickNewRef} className="relative hidden sm:block">
+            <div ref={quickNewRef} className="relative hidden lg:block">
               <button
                 type="button"
                 data-testid="header-quick-new"

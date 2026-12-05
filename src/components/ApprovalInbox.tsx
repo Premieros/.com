@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bell, Check, CheckCircle2, Printer, X } from 'lucide-react';
 import { supabase } from '@/api';
 import { useAuth } from '@/context/AuthContext';
@@ -141,6 +141,8 @@ export function ApprovalInbox({ ar }: { ar: boolean }) {
   const can = useCan();
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'approvals' | 'alerts'>('approvals');
+  const inboxRef = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<ApprovalRequest[]>([]);
   const [printAlerts, setPrintAlerts] = useState<PrintAlert[]>([]);
   const [hiddenAlertKeys, setHiddenAlertKeys] = useState<string[]>([]);
@@ -260,6 +262,28 @@ export function ApprovalInbox({ ar }: { ar: boolean }) {
     .map(alertKey)
     .filter((key) => !readAlertKeys.includes(key));
 
+  useEffect(() => {
+    if (!approvalOpen && !alertsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (inboxRef.current && !inboxRef.current.contains(event.target as Node)) {
+        setApprovalOpen(false);
+        setAlertsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setApprovalOpen(false);
+        setAlertsOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [approvalOpen, alertsOpen]);
+
   const markAllAlertsRead = () => {
     if (unreadVisibleAlertKeys.length === 0) return;
     persistAlertState(hiddenAlertKeys, Array.from(new Set([...readAlertKeys, ...unreadVisibleAlertKeys])));
@@ -267,8 +291,10 @@ export function ApprovalInbox({ ar }: { ar: boolean }) {
 
   if (!allowed) return null;
 
+  const totalMobileBadge = items.length + unreadVisibleAlertKeys.length;
+
   return (
-    <div className="flex items-center gap-1">
+    <div ref={inboxRef} className="flex items-center gap-1">
       <div className="relative">
         <button
           type="button"
@@ -276,20 +302,48 @@ export function ApprovalInbox({ ar }: { ar: boolean }) {
           onClick={() => {
             setApprovalOpen((v) => !v);
             setAlertsOpen(false);
+            setMobileTab(items.length > 0 || unreadVisibleAlertKeys.length === 0 ? 'approvals' : 'alerts');
           }}
           className="relative flex h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition-colors hover:border-ui-border-strong hover:text-ui-text"
-          aria-label={ar ? 'طلبات الموافقة' : 'Approval requests'}
+          aria-label={ar ? 'طلبات الموافقة والإشعارات' : 'Approval requests & alerts'}
+          aria-expanded={approvalOpen}
         >
           <Bell className="h-4 w-4" />
           {items.length > 0 && (
-            <span data-testid="approval-inbox-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg">
+            <span data-testid="approval-inbox-count" className="absolute -end-0.5 -top-0.5 hidden h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg sm:flex">
               {items.length}
+            </span>
+          )}
+          {totalMobileBadge > 0 && (
+            <span className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg sm:hidden">
+              {totalMobileBadge}
             </span>
           )}
         </button>
 
         {approvalOpen && (
-          <div data-testid="approval-inbox-panel" className="absolute end-0 top-full z-[80] mt-2 w-[min(92vw,390px)] overflow-hidden rounded-[22px] border border-ui-border bg-ui-surface shadow-ui-xl">
+          <div data-testid="approval-inbox-panel" className="fixed inset-x-3 top-[74px] z-[80] overflow-hidden rounded-[22px] border border-ui-border bg-ui-surface shadow-ui-xl sm:absolute sm:inset-x-auto sm:end-0 sm:top-full sm:mt-2 sm:w-[390px]">
+            <div className="flex items-center gap-1 border-b border-ui-border bg-ui-page-alt/60 p-1.5 sm:hidden" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === 'approvals'}
+                onClick={() => setMobileTab('approvals')}
+                className={`flex-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${mobileTab === 'approvals' ? 'bg-ui-surface text-ui-text shadow-ui-sm' : 'text-ui-muted'}`}
+              >
+                {ar ? `الموافقات (${items.length})` : `Approvals (${items.length})`}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === 'alerts'}
+                onClick={() => setMobileTab('alerts')}
+                className={`flex-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${mobileTab === 'alerts' ? 'bg-ui-surface text-ui-text shadow-ui-sm' : 'text-ui-muted'}`}
+              >
+                {ar ? `التنبيهات (${unreadVisibleAlertKeys.length})` : `Alerts (${unreadVisibleAlertKeys.length})`}
+              </button>
+            </div>
+            <div className={mobileTab === 'alerts' ? 'hidden sm:block' : 'block'}>
             <div className="border-b border-ui-border px-4 py-3">
               <p className="font-semibold text-ui-text">{ar ? 'طلبات الموافقة' : 'Approval requests'}</p>
               <p className="text-xs text-ui-muted">{ar ? 'الطلبات المعلقة التي تحتاج قرارًا' : 'Pending requests that need a decision'}</p>
@@ -335,11 +389,42 @@ export function ApprovalInbox({ ar }: { ar: boolean }) {
                 );
               })}
             </div>
+            </div>
+            {mobileTab === 'alerts' && (
+              <div className="sm:hidden">
+                <div className="flex items-start justify-between gap-3 border-b border-ui-border px-4 py-3">
+                  <div>
+                    <p className="font-semibold text-ui-text">{ar ? 'إشعارات النظام' : 'System notifications'}</p>
+                    <p className="text-xs text-ui-muted">{ar ? 'مشاكل الطباعة والأحداث التشغيلية المهمة' : 'Important printing and operational events'}</p>
+                  </div>
+                  {unreadVisibleAlertKeys.length > 0 && (
+                    <button type="button" onClick={markAllAlertsRead} className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-ui-primary hover:bg-ui-primary-soft">
+                      {ar ? 'تحديد الكل كمقروء' : 'Mark all read'}
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-96 overflow-y-auto p-2">
+                  {visiblePrintAlerts.length === 0 ? (
+                    <p className="px-3 py-6 text-center text-sm text-ui-muted">{ar ? 'لا توجد إشعارات مهمة' : 'No important notifications'}</p>
+                  ) : visiblePrintAlerts.map((item) => {
+                    const alert = printAlertText(item, ar);
+                    const key = alertKey(item);
+                    const isUnread = !readAlertKeys.includes(key);
+                    return (
+                      <div key={`mobile-print-${key}`} className={`mb-2 rounded-xl border p-3 last:mb-0 ${isUnread ? 'border-ui-primary/30 bg-ui-primary-soft/40' : 'border-ui-border bg-ui-page-alt'}`}>
+                        <p className="font-semibold text-ui-text">{alert.title}</p>
+                        <p className="mt-1 text-sm text-ui-muted">{alert.detail}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      <div className="relative">
+      <div className="relative hidden sm:block">
         <button
           type="button"
           data-testid="system-alerts-button"

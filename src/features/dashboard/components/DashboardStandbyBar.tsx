@@ -172,16 +172,16 @@ function MiniCalendar({ now, ar }: { now: Date; ar: boolean }) {
 
   return (
     <div className="min-w-0">
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-xs font-black uppercase tracking-[0.16em] text-[#ff5c82]">{monthLabel}</span>
         <CalendarDays className="h-4 w-4 text-[#67e8f9]" />
       </div>
-      <div className="grid grid-cols-7 gap-x-2 gap-y-1 text-center text-[10px] sm:text-[11px]">
+      <div className="grid grid-cols-7 gap-x-1.5 gap-y-0.5 text-center text-[10px]">
         {week.map((day, index) => <span key={`${day}-${index}`} className="font-bold text-white/70">{day}</span>)}
         {cells.map((day, index) => (
           <span
             key={`calendar-${index}`}
-            className={`flex h-5 items-center justify-center rounded-full font-bold ${day === now.getDate() ? 'bg-[#ff4f78] text-white shadow-[0_0_16px_rgba(255,79,120,0.55)]' : 'text-white'}`}
+            className={`flex h-4 items-center justify-center rounded-full font-bold ${day === now.getDate() ? 'bg-[#ff4f78] text-white shadow-[0_0_16px_rgba(255,79,120,0.55)]' : 'text-white'}`}
           >
             {day ?? ''}
           </span>
@@ -392,12 +392,11 @@ export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean 
     <section
       data-testid="dashboard-standby-bar"
       dir={ar ? 'rtl' : 'ltr'}
-      className="relative rounded-[28px] border border-white/15 bg-black text-white shadow-[0_14px_38px_rgba(0,0,0,0.30)]"
+      className="relative rounded-[24px] border border-ui-border/80 bg-[#0d1717] text-white shadow-[0_12px_30px_rgba(13,23,23,0.22)]"
     >
-      <div className="dashboard-standby-viewport relative h-[238px] overflow-hidden rounded-[27px] bg-black sm:h-[220px] md:h-[168px]">
-        <div className="pointer-events-none absolute inset-0 bg-black" />
-        <div className="pointer-events-none absolute -end-10 -top-16 h-40 w-40 rounded-full bg-rose-500/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 -start-10 h-44 w-44 rounded-full bg-cyan-400/10 blur-3xl" />
+      <div className="dashboard-standby-viewport relative min-h-[212px] overflow-hidden rounded-[23px] bg-gradient-to-br from-[#0f1d1d] via-[#132626] to-[#0c1616] sm:min-h-[196px] md:min-h-[164px]">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_end,rgba(198,125,74,0.16),transparent_52%)]" />
+        <div className="pointer-events-none absolute -bottom-16 -start-10 h-40 w-40 rounded-full bg-[#0b758b]/18 blur-3xl" />
 
         <div
           aria-hidden={showEvent}

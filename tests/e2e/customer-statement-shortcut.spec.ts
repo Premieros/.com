@@ -56,6 +56,8 @@ async function login(page: Page, financial = true, restaurant = false) {
   await page.locator('#login-pin').fill('1234');
   await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
   await expect(page).toHaveURL(/#\/dashboard$/);
+  await page.getByTestId('app-header').waitFor({ state: 'visible' });
+  await page.getByTestId('page-progress-loader').waitFor({ state: 'hidden' }).catch(() => {});
   return { calls, scopedReads };
 }
 
@@ -83,6 +85,7 @@ test('opening a registered customer statement uses one validated branch-scoped p
 test('an unavailable customer preset does not fall back to a broad financial query', async ({ page }) => {
   const { calls, scopedReads } = await login(page);
   await page.goto(`/#/reports/view?section=financial&view=party_statement&customer=${otherBranchCustomer}&from=2026-11-27&to=2026-12-03`);
+  await page.getByTestId('financial-reports-page').waitFor({ state: 'visible' });
   await expect(page.getByTestId('customer-statement-preset')).toContainText('Customer unavailable in the selected branch.');
   expect(scopedReads).toHaveLength(1);
   expect(scopedReads[0].searchParams.get('branch_id')).toBe(`eq.${branch}`);

@@ -84,7 +84,7 @@ export const workspaceSections: WorkspaceSection[] = [
   {
     anchor: routes.reports,
     links: [
-      { route: routes.reports, label: ['نظرة عامة', 'Overview'] },
+      { route: routes.reports, relatedPaths: [routes.reportView], label: ['نظرة عامة', 'Overview'] },
       { route: routes.financialReports, permission: 'reports.financial', label: ['التقارير المالية', 'Financial reports'] },
       { route: routes.orderHours, permission: 'reports.view', label: ['أوقات الذروة', 'Peak hours'] },
       { route: routes.consumptionReport, permission: 'reports.view', label: ['الاستهلاك', 'Consumption'] },

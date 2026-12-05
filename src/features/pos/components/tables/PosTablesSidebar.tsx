@@ -217,22 +217,22 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
 
   return (
     <aside data-testid="pos-tables-workspace" className="flex h-full min-h-0 w-screen min-w-0 max-w-full shrink-0 flex-col border-e border-ui-border bg-ui-surface lg:w-[calc(100vw-380px)] xl:w-[calc(100vw-410px)] 2xl:w-[calc(100vw-440px)]">
-      <div className="shrink-0 border-b border-ui-border px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-black text-ui-text">{isAr ? 'الطاولات' : 'Tables'}</h2>
-            <p className="mt-0.5 text-[11px] font-bold text-ui-subtle">{isAr ? 'اختر طاولة أو ابدأ نوع طلب من الاختصارات' : 'Choose a table or start an order from the shortcuts'}</p>
+      <div className="shrink-0 border-b border-ui-border px-3 py-2.5 sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-base font-black text-ui-text sm:text-lg">{isAr ? 'الطاولات' : 'Tables'}</h2>
+            <p className="mt-0.5 hidden text-[11px] font-bold text-ui-subtle sm:block">{isAr ? 'اختر طاولة أو ابدأ نوع طلب من الاختصارات' : 'Choose a table or start an order from the shortcuts'}</p>
           </div>
 
-          <div data-testid="pos-tables-landing-actions" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div data-testid="pos-tables-landing-actions" className="grid w-full grid-cols-2 gap-1.5 sm:w-auto sm:grid-cols-4 sm:gap-2">
             {(onStartQuick || onSelectTakeaway) && (
               <button
                 type="button"
                 data-testid="pos-start-quick-order"
                 onClick={startQuick}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl bg-ui-primary px-3 text-xs font-black text-ui-primary-fg shadow-ui-sm transition hover:bg-ui-primary-hover active:scale-[0.98]"
+                className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-ui-primary px-2.5 text-xs font-black text-ui-primary-fg shadow-ui-sm transition hover:bg-ui-primary-hover active:scale-[0.98] sm:h-10 sm:px-3"
               >
-                <ShoppingBag className="h-4 w-4" />
+                <ShoppingBag className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 {isAr ? 'طلب سريع' : 'Quick order'}
               </button>
             )}
@@ -241,9 +241,9 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                 type="button"
                 data-testid="pos-tables-start-delivery"
                 onClick={startDelivery}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-ui-border bg-ui-page px-3 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary active:scale-[0.98]"
+                className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-page px-2.5 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary active:scale-[0.98] sm:h-10 sm:px-3"
               >
-                <Bike className="h-4 w-4" />
+                <Bike className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 {isAr ? 'دليفري' : 'Delivery'}
               </button>
             )}
@@ -252,9 +252,9 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                 type="button"
                 data-testid="pos-tables-start-drive-thru"
                 onClick={onStartDriveThru}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-ui-border bg-ui-page px-3 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary active:scale-[0.98]"
+                className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-page px-2.5 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary active:scale-[0.98] sm:h-10 sm:px-3"
               >
-                <Car className="h-4 w-4" />
+                <Car className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 {isAr ? 'درايف ثرو' : 'Drive thru'}
               </button>
             )}
@@ -263,9 +263,9 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                 type="button"
                 data-testid="pos-tables-active-orders"
                 onClick={onOpenActiveOrders}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-ui-border bg-ui-page px-3 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary active:scale-[0.98]"
+                className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-page px-2.5 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary active:scale-[0.98] sm:h-10 sm:px-3"
               >
-                <ListOrdered className="h-4 w-4" />
+                <ListOrdered className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 {isAr ? 'الطلبات النشطة' : 'Active orders'}
               </button>
             )}
@@ -273,10 +273,10 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
         </div>
 
         {orderedAreas.length > 0 && (
-          <div className="mt-3 flex items-center gap-2">
-            <div data-testid="pos-table-area-tabs" className="flex min-w-0 flex-1 gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="mt-2 flex items-center gap-1.5">
+            <div data-testid="pos-table-area-tabs" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button type="button" aria-pressed={!selectedAreaId} onClick={() => setSelectedAreaId('')}
-                className="min-h-9 shrink-0 rounded-lg border border-ui-border px-3 text-xs font-bold aria-pressed:bg-ui-primary-soft aria-pressed:text-ui-primary">
+                className="min-h-8 shrink-0 rounded-lg border border-ui-border px-2.5 text-xs font-bold aria-pressed:bg-ui-primary-soft aria-pressed:text-ui-primary">
                 {isAr ? 'كل المناطق' : 'All areas'}
               </button>
               {orderedAreas.map((area) => {
@@ -289,7 +289,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                     data-testid={`pos-table-area-${area.id}`}
                     aria-pressed={active}
                     onClick={() => setSelectedAreaId(area.id)}
-                    className={`flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-4 py-2 text-xs font-black transition ${active ? 'border-ui-primary bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border-ui-border bg-ui-page text-ui-muted hover:border-ui-primary hover:text-ui-text'}`}
+                    className={`flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-black transition ${active ? 'border-ui-primary bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border-ui-border bg-ui-page text-ui-muted hover:border-ui-primary hover:text-ui-text'}`}
                   >
                     <span>{area.name}</span>
                     <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? 'bg-white/20' : 'bg-ui-surface'}`}>{count}</span>
@@ -302,24 +302,24 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                 type="button"
                 data-testid="pos-main-area-count-edit"
                 onClick={openMainAreaCountEditor}
-                className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-ui-border bg-ui-page px-3 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary"
+                className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-ui-border bg-ui-page px-2.5 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary"
               >
-                <Pencil className="h-4 w-4" />
+                <Pencil className="h-3.5 w-3.5" />
                 {isAr ? 'تعديل العدد' : 'Edit count'}
               </button>
             )}
           </div>
         )}
 
-        <div className="mt-3 flex flex-col gap-2 lg:flex-row lg:items-center">
+        <div className="mt-2 flex flex-col gap-1.5 lg:flex-row lg:items-center">
           <div className="relative min-w-0 flex-1">
-            <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ui-muted" />
-            <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={isAr ? 'ابحث برقم الطاولة أو الطلب...' : 'Search table or order...'} className="h-11 w-full rounded-xl border border-ui-border bg-ui-page ps-10 pe-3 text-sm font-bold text-ui-text outline-none focus:border-ui-primary" />
+            <Search className="absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ui-muted" />
+            <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={isAr ? 'ابحث برقم الطاولة أو الطلب...' : 'Search table or order...'} className="h-9 w-full rounded-xl border border-ui-border bg-ui-page ps-9 pe-3 text-xs font-bold text-ui-text outline-none focus:border-ui-primary sm:h-10 sm:text-sm" />
           </div>
 
           <div className="grid min-w-0 grid-cols-3 gap-1.5" data-testid="pos-table-filters">
             {filters.map((item) => (
-              <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`rounded-lg border px-3 py-2.5 text-[11px] font-black transition ${filter === item.id ? 'border-ui-primary bg-ui-primary text-ui-primary-fg' : 'border-ui-border bg-ui-page text-ui-muted hover:border-ui-primary'}`}>
+              <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black transition sm:py-2 ${filter === item.id ? 'border-ui-primary bg-ui-primary text-ui-primary-fg' : 'border-ui-border bg-ui-page text-ui-muted hover:border-ui-primary'}`}>
                 {isAr ? item.ar : item.en} <span className="ms-1 opacity-70">{item.count}</span>
               </button>
             ))}
@@ -327,8 +327,8 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain p-4">
-        <ul aria-label={isAr ? 'حالات الطاولات' : 'Table statuses'} className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ui-muted">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-y-contain p-3 sm:p-4">
+        <ul aria-label={isAr ? 'حالات الطاولات' : 'Table statuses'} className="flex flex-wrap gap-x-2.5 gap-y-1 text-[10px] text-ui-muted sm:text-[11px]">
           {Object.entries(TABLE_TILE_STATES).map(([key, state]) => (
             <li key={key} className="flex items-center gap-1.5">
               <span aria-hidden="true" className={`h-3 w-3 rounded border ${state.tone}`} />{isAr ? state.ar : state.en}

@@ -118,7 +118,7 @@ const BLUEPRINTS: Record<BusinessProfileKey, RuntimeBlueprint> = {
       menuLabels: {
         pos: T('نقطة البيع', 'Point of Sale'),
         'kitchen-display': T('شاشة المطبخ', 'Kitchen Display'),
-        'operations-center': T('الصالة والطلبات', 'Dining & Orders'),
+        'operations-center': T('مركز العمليات', 'Operations Center'),
         'inventory-center': T('المخزون والخامات', 'Inventory & Ingredients'),
         products: T('المنيو والمنتجات', 'Menu & Products'),
         'raw-materials': T('الخامات', 'Ingredients'),

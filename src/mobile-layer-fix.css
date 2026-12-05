@@ -36,9 +36,19 @@
   [data-testid="header-back-button"],
   [data-testid="active-orders-button"],
   [data-testid="user-menu-button"] {
-    min-width: 44px !important;
-    min-height: 44px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
     touch-action: manipulation;
+  }
+
+  @media (min-width: 480px) {
+    [data-testid="sidebar-open"],
+    [data-testid="header-back-button"],
+    [data-testid="active-orders-button"],
+    [data-testid="user-menu-button"] {
+      min-width: 44px !important;
+      min-height: 44px !important;
+    }
   }
 
   [data-testid="user-menu-button"] {

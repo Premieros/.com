@@ -88,10 +88,7 @@ export function StockBalancesPage() {
     <DesignPageHeader title={ar ? 'الأرصدة المتاحة' : 'Available stock balances'} subtitle={ar ? 'المنتجات والخامات والمصنّعات — بما فيها الأرصدة الموجبة والسالبة والصفرية' : 'Products, raw materials and manufactured units — including positive, negative and zero balances'} actions={
 <button type="button" onClick={()=>setRevision(n=>n+1)} className="rounded-lg border border-ui-border p-2 flex items-center gap-2"><RefreshCw size={16}/>{ar ? 'تحديث' : 'Refresh'}</button>
     } />
-    {!record.id && <>
-      <WorkspaceControls>
-        <div className="flex items-center gap-2 border border-ui-border rounded-lg px-3"><Search size={16}/><input aria-label={ar ? 'بحث' : 'Search'} placeholder={ar ? 'بحث بالاسم' : 'Search by name'} value={search} onChange={e=>setSearch(e.target.value)} className="bg-transparent p-2 outline-none"/></div>
-      </WorkspaceControls>
+    {!record.id && (
       <WorkspaceControls filters active={!!branch || !!warehouse || kind !== 'all' || status !== 'all'}>
         <div className="grid gap-2 sm:grid-cols-2">
         {!fixedBranch && <select aria-label={ar ? 'الفرع' : 'Branch'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={branch} onChange={e => {setBranch(e.target.value);setWarehouse('');}}><option value="">{ar ? 'كل الفروع' : 'All branches'}</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
@@ -100,9 +97,18 @@ export function StockBalancesPage() {
         <select aria-label={ar ? 'حالة الرصيد' : 'Balance status'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">{ar ? 'كل الأرصدة' : 'All balances'}</option><option value="positive">{ar ? 'موجب' : 'Positive'}</option><option value="negative">{ar ? 'سالب' : 'Negative'}</option><option value="zero">{ar ? 'صفر' : 'Zero'}</option></select>
         </div>
       </WorkspaceControls>
-    </>}
-    <div className="space-y-2 rounded-2xl border border-ui-border bg-ui-surface p-2 sm:p-3">
-      <div className="text-sm text-ui-muted">{ar ? 'عدد الأرصدة المعروضة:' : 'Shown balances:'} {result.length} · {ar ? 'السالبة:' : 'Negative:'} {result.filter(r=>r.quantity<0).length} · {ar ? 'الموجبة:' : 'Positive:'} {result.filter(r=>r.quantity>0).length}</div>
+    )}
+    <div className="space-y-3 rounded-2xl border border-ui-border bg-ui-surface p-3 sm:p-4">
+      {!record.id && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-ui-border bg-ui-page-alt px-3 sm:max-w-sm">
+            <Search size={16} className="shrink-0 text-ui-muted" />
+            <input aria-label={ar ? 'بحث' : 'Search'} placeholder={ar ? 'بحث بالاسم' : 'Search by name'} value={search} onChange={e=>setSearch(e.target.value)} className="h-10 w-full min-w-0 bg-transparent text-sm text-ui-text outline-none"/>
+          </div>
+          <div className="text-xs font-medium text-ui-muted sm:text-sm">{ar ? 'عدد الأرصدة المعروضة:' : 'Shown balances:'} {result.length} · {ar ? 'السالبة:' : 'Negative:'} {result.filter(r=>r.quantity<0).length} · {ar ? 'الموجبة:' : 'Positive:'} {result.filter(r=>r.quantity>0).length}</div>
+        </div>
+      )}
+      {record.id && <div className="text-sm text-ui-muted">{ar ? 'عدد الأرصدة المعروضة:' : 'Shown balances:'} {result.length} · {ar ? 'السالبة:' : 'Negative:'} {result.filter(r=>r.quantity<0).length} · {ar ? 'الموجبة:' : 'Positive:'} {result.filter(r=>r.quantity>0).length}</div>}
       {error && <p role="alert" className="text-red-600">{error}</p>}
       {busy ? <p>{ar ? 'جاري تحميل الأرصدة...' : 'Loading balances...'}</p> : <div className="overflow-x-auto"><table className="w-full text-sm text-start"><thead><tr className="border-b border-ui-border"><th className="p-3 text-start">{ar ? 'الصنف' : 'Item'}</th><th className="p-3 text-start">{ar ? 'النوع' : 'Type'}</th><th className="p-3 text-start">{ar ? 'الفرع' : 'Branch'}</th><th className="p-3 text-start">{ar ? 'المخزن' : 'Warehouse'}</th><th className="p-3 text-end">{ar ? 'الرصيد' : 'Balance'}</th><th className="p-3 text-end">{ar ? 'التكلفة الحالية للوحدة' : 'Current unit cost'}</th><th className="p-3 text-end">{ar ? 'قيمة الرصيد' : 'Stock value'}</th><th className="p-3 text-end">{ar ? 'سعر البيع الحالي' : 'Current sale price'}</th></tr></thead><tbody>{result.map(r=><tr key={r.key} className="border-b border-ui-border"><td className="p-3">{r.name}</td><td className="p-3">{label(r.kind)}</td><td className="p-3">{branchName.get(r.branch) || r.branch}</td><td className="p-3">{warehouseName.get(r.warehouse) || r.warehouse}</td><td dir="ltr" className={`p-3 text-end font-semibold tabular-nums ${r.quantity < 0 ? 'text-red-600' : r.quantity > 0 ? 'text-green-600' : 'text-ui-muted'}`}>{r.quantity.toLocaleString(undefined,{ maximumFractionDigits:4 })}</td><td className="p-3 text-end tabular-nums" title={r.costSource}>{r.unitCost.toLocaleString(undefined,{maximumFractionDigits:4})}</td><td className="p-3 text-end tabular-nums"><bdi>{(r.quantity * r.unitCost).toLocaleString(undefined, { maximumFractionDigits: 2 })}</bdi></td><td className="p-3 text-end tabular-nums">{r.kind === 'raw' ? '—' : r.salePrice.toLocaleString(undefined,{maximumFractionDigits:4})}</td></tr>)}</tbody></table>{!result.length && <p className="p-6 text-center text-ui-muted">{ar ? 'لا توجد أرصدة مطابقة' : 'No matching balances'}</p>}</div>}
       <p className="text-xs text-ui-muted">{ar ? 'يتم عرض الأرصدة المسجلة حسب المخزن. العناصر التي لم تُسجل لها أي حركة مخزنية بعد لا تظهر.' : 'Shows recorded warehouse balances. Items without any warehouse movement are not shown.'}</p>

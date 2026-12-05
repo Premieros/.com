@@ -32,6 +32,7 @@ import { REPORT_REGISTRY } from '@/features/reporting/reportRegistry';
 import type { ReportType } from '@/features/reporting/reportFilters';
 import { businessReportAllowed } from '@/core/organizations/businessRuntime';
 import { APP_ROUTES } from '@/core/navigation/routes';
+import { PageHeader } from '@/components/PageHeader';
 
 type Range = 'today' | 'week' | 'month' | 'year';
 type AnalysisMetric = 'sales' | 'orders' | 'payments';
@@ -725,42 +726,47 @@ export function DashboardDataPage() {
         </ol>
       </section>
     )}
+    <PageHeader
+      title={ar ? `لوحة ${runtime.title.ar}` : `${runtime.title.en} Dashboard`}
+      subtitle={runtime.description[ar ? 'ar' : 'en'] || undefined}
+      primaryAction={canCreateSale && canAccessPath(APP_ROUTES.pos) ? (
+        <Link
+          to={APP_ROUTES.pos}
+          aria-label={ar ? 'نقطة البيع' : 'Open POS'}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ui-primary px-3 text-xs font-bold text-ui-primary-fg shadow-ui-sm transition hover:opacity-95 sm:h-10 sm:px-4 sm:text-sm"
+        >
+          <ShoppingCart className="h-4 w-4" />
+          <span className="hidden min-[440px]:inline">{ar ? 'نقطة البيع' : 'Open POS'}</span>
+        </Link>
+      ) : undefined}
+      actions={can('sales.view') && canAccessPath(APP_ROUTES.sales) ? (
+        <Link
+          to={APP_ROUTES.sales}
+          className="inline-flex items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3.5 py-2 text-xs font-semibold text-ui-text shadow-ui-sm transition hover:border-ui-border-strong hover:bg-ui-page-alt"
+        >
+          <ReceiptText className="h-3.5 w-3.5 text-ui-primary" />
+          <span>{ar ? 'سجل الفواتير' : 'View invoices'}</span>
+        </Link>
+      ) : undefined}
+    />
+
     <DashboardStandbyBar canCreateSale={canCreateSale && !quickRoutes.has(APP_ROUTES.pos)} />
 
-    <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      <div>
-        <h1 className="sr-only">
-          {ar ? `لوحة ${runtime.title.ar}` : `${runtime.title.en} Dashboard`}
-        </h1>
-        {(runtime.description.ar || runtime.description.en) && (
-          <p className="sr-only">{ar ? runtime.description.ar : runtime.description.en}</p>
-        )}
-        {can('sales.view') && canAccessPath(APP_ROUTES.sales) && !quickRoutes.has(APP_ROUTES.sales) && (
-          <div className="flex flex-wrap items-center gap-2">
-              <Link
-                to={APP_ROUTES.sales}
-                className="inline-flex items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-4 py-2 text-xs font-semibold text-ui-text shadow-ui-sm transition hover:border-ui-border-strong hover:bg-ui-page-alt"
-              >
-                <ReceiptText className="h-3.5 w-3.5 text-ui-primary" />
-                <span>{ar ? 'سجل الفواتير' : 'View invoices'}</span>
-              </Link>
-          </div>
-        )}
+    <section className="flex flex-wrap items-center justify-between gap-3">
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-ui-border bg-ui-surface p-1 shadow-ui-sm">
+        {(Object.keys(rangeLabels) as Range[]).map((item) => (
+          <button
+            key={item}
+            type="button"
+            aria-pressed={range === item}
+            onClick={() => updateView('range', item)}
+            className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${range === item ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
+          >
+            {rangeLabels[item][ar ? 0 : 1]}
+          </button>
+        ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-ui-border bg-ui-surface p-1 shadow-ui-sm">
-          {(Object.keys(rangeLabels) as Range[]).map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={range === item}
-              onClick={() => updateView('range', item)}
-              className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${range === item ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
-            >
-              {rangeLabels[item][ar ? 0 : 1]}
-            </button>
-          ))}
-        </div>
+      <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={() => void load()}

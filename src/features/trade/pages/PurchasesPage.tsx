@@ -1,5 +1,4 @@
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useState, useMemo, useRef, type KeyboardEvent } from 'react';
 import { Plus, Trash2, Eye, Download, Send, Check, X, PackageOpen, RotateCcw, Edit2 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -741,10 +740,10 @@ export function PurchasesPage() {
         />
       )}
 
-      <WorkspaceControls><div data-testid="purchases-search-panel">
-        <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="purchases-search" />
-      </div></WorkspaceControls>
       <DesignPanel testId="purchases-table-panel" className="ui-accent-purchase">
+        <div data-testid="purchases-search-panel" className="mb-3">
+          <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="purchases-search" />
+        </div>
         <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} onRowClick={viewPurchase}
           columnTotals={branchScope.selectedBranchIds.length === 1 ? [
             { key: 'total', label: lang === 'ar' ? 'إجمالي المشتريات المعروضة' : 'Visible purchases total', value: (row) => Number(row.total), format: (sum) => formatFinancialCurrency(sum, currency, lang) },

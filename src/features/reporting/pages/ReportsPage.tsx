@@ -1536,24 +1536,45 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const headerActions = <>
     <button type="button" data-testid="toggle-detail-filters"
       aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
-      className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text">
-      <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-      {lang === 'ar' ? 'الفلاتر' : 'Filters'}
+      className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
+      <SlidersHorizontal className="h-3.5 w-3.5 text-ui-primary" aria-hidden="true" />
+      <span>{lang === 'ar' ? 'الفلاتر' : 'Filters'}</span>
     </button>
     <button type="button" data-testid="report-output-actions" aria-haspopup="dialog" aria-expanded={reportToolsOpen}
       onClick={() => setReportToolsOpen(true)}
-      className="inline-flex min-h-10 items-center rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text">
+      className="inline-flex min-h-9 items-center rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
       {lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'}
     </button>
-    {showDate && <span dir="ltr" className="whitespace-nowrap text-xs text-ui-muted">
-      {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
-    </span>}
+    {can('reports.export') && (
+      <button type="button" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}
+        data-testid="report-quick-export-excel"
+        title={t('exportExcel')}
+        className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-ui-primary px-3.5 text-xs font-bold text-ui-primary-fg shadow-ui-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50">
+        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>{lang === 'ar' ? 'تصدير سريع' : 'Excel export'}</span>
+      </button>
+    )}
+    {can('reports.print') && (
+      <button type="button" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}
+        data-testid="report-quick-print"
+        title={t('print')}
+        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt disabled:cursor-not-allowed disabled:opacity-50">
+        <Printer className="h-3.5 w-3.5 text-ui-muted" aria-hidden="true" />
+        <span>{lang === 'ar' ? 'طباعة سريعة' : 'Quick print'}</span>
+      </button>
+    )}
+    {showDate && (
+      <span dir="ltr" data-testid="report-active-period" className="whitespace-nowrap text-xs text-ui-muted">
+        {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
+      </span>
+    )}
   </>;
 
   return (
     <div>
-      {standalone ? <WorkspaceControls>{headerActions}</WorkspaceControls> :
-        <PageHeader title={reportTypes.find(item => item.key === reportType)?.label ?? t('reports')} actions={headerActions} />}
+      {standalone ? <WorkspaceControls>{headerActions}</WorkspaceControls> : (
+        <PageHeader title={reportTypes.find(item => item.key === reportType)?.label ?? t('reports')} actions={headerActions} />
+      )}
       <Modal open={reportToolsOpen} onClose={() => setReportToolsOpen(false)}
         title={lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'} manageFocus>
         <div className="space-y-3" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
@@ -1755,10 +1776,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
                   ))}
                 </tbody>
                 {totalsByColumn.size > 0 && (
-                  <tfoot className="sticky bottom-0 z-[5] border-t-2 border-ui-border bg-ui-page-alt">
+                  <tfoot className="sticky bottom-0 z-[5] border-t-2 border-ui-border-strong bg-ui-page-alt text-ui-text shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
                     <tr>
                       {columns.map((key, index) => (
-                        <td key={key} className={`whitespace-nowrap px-3 py-2 font-bold tabular-nums ${index === 0 ? 'sticky start-0 bg-ui-page-alt' : ''}`}>
+                        <td key={key} className={`whitespace-nowrap px-3 py-2.5 text-sm font-extrabold tabular-nums ${index === 0 ? 'sticky start-0 bg-ui-page-alt' : ''}`}>
                           {totalsByColumn.has(key) ? formatFinancialCurrency(totalsByColumn.get(key), currency, lang) : index === 0 ? reportTotalLabel : null}
                         </td>
                       ))}
