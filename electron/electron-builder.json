@@ -5,7 +5,9 @@
     "output": "electron/release"
   },
   "files": [
-    "electron/**/*",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "electron/printerQueue.cjs",
     "dist/**/*"
   ],
   "extraMetadata": {
