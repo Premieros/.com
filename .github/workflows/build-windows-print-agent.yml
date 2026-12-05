@@ -18,7 +18,7 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,8 +34,16 @@ jobs:
           npm install --include=optional --no-audit --no-fund
           npm install --no-save --no-audit --no-fund @rollup/rollup-win32-x64-msvc@4.63.0
 
-      - name: Build web app
-        run: npm run build
+      - name: Build bundled web fallback
+        shell: pwsh
+        env:
+          VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+          VITE_WORK_AUTHORIZATION_GATE: "0"
+        run: |
+          $keyLine = Get-Content .github/workflows/deploy.yml | Select-String '^  VITE_SUPABASE_ANON_KEY: (sb_publishable_\w+)$'
+          if (!$keyLine) { throw 'Missing Premier public Supabase key' }
+          $env:VITE_SUPABASE_ANON_KEY = $keyLine.Matches[0].Groups[1].Value
+          npm run build
 
       - name: Install Print Agent dependencies
         working-directory: electron
@@ -44,18 +52,28 @@ jobs:
       - name: Test isolated printer queues
         run: node electron/printerQueue.test.cjs
 
-      - name: Build Windows installer and portable app
+      - name: Build Windows installer
         working-directory: electron
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run build:win
 
+      - name: Verify installer and write checksum
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem 'electron/release/Premier-Cashier-Print-Agent-Setup-*-x64.exe')
+          if ($setup.Count -ne 1) { throw 'Expected one Windows installer' }
+          $sha = (Get-FileHash -Algorithm SHA256 $setup[0].FullName).Hash.ToLowerInvariant()
+          "$sha  $($setup[0].Name)" | Set-Content -Encoding ascii electron/release/SHA256.txt
+          Copy-Item electron/README-CASHIER.md electron/release/README-CASHIER.md
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: premier-print-agent-windows
+          name: premier-cashier-print-agent-windows
           path: |
-            electron/release/*.exe
-            electron/release/*.blockmap
+            electron/release/Premier-Cashier-Print-Agent-Setup-*-x64.exe
+            electron/release/SHA256.txt
+            electron/release/README-CASHIER.md
           if-no-files-found: error
           retention-days: 14
