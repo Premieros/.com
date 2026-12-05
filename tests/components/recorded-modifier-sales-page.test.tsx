@@ -24,13 +24,17 @@ describe('Sales by Product saved modifier view',()=>{
   for(const key of ['select','in','gte','lt','order'] as const) builder[key].mockReturnValue(builder);
   mocked.from.mockReturnValue(builder);
   render(<MemoryRouter><ReportsPage standalone controlledReportType="sales_by_product" controlledFrom="2026-12-01" controlledTo="2026-12-02"/></MemoryRouter>);
+  const output = screen.getByRole('button', { name: 'Columns and output' });
+  fireEvent.click(output);
   await waitFor(()=>expect(screen.getByRole('button',{name:'exportExcel'})).toBeDisabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   const filters=screen.getByRole('button',{name:/filters/i});
   fireEvent.click(filters);
   fireEvent.click(await screen.findByRole('checkbox',{name:'Group by recorded modifiers'}));
   fireEvent.click(screen.getByRole('button',{name:'Run report'}));
   expect((await screen.findAllByText('Saved cheese')).length).toBeGreaterThan(0);
   expect(screen.getByRole('note')).toHaveTextContent('saved invoice lines');
+  fireEvent.click(output);
   fireEvent.click(screen.getByRole('button',{name:'exportExcel'}));
   expect(mocked.excel).toHaveBeenCalledWith(expect.objectContaining({
    data:[expect.objectContaining({Product:'Original line product','Recorded Modifiers':'Saved cheese','Net Quantity':1,'Recorded Line Net':20})],

@@ -9,7 +9,7 @@ const report = readFileSync(resolve(process.cwd(), 'src/features/reporting/pages
 
 describe('Premier Reports Center: reuse, access and truthful presentation', () => {
   it('keeps the existing /reports entry and operational/financial report engines', () => {
-    expect(center).toContain('data-testid="reports-compact-toolbar"');
+    expect(center).toContain('data-testid="reports-header-actions"');
     expect(center).toContain('data-testid="unified-reports-center"');
     expect(full).toContain('<ReportsPage key={allowedReport.key}');
     expect(full).toContain('<FinancialReportsPage hideViewPicker compactFilters />');

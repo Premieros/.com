@@ -28,7 +28,7 @@ describe('backoffice inventory and reporting presentation', () => {
     expect(reports).toContain('businessReportAllowed(runtime');
     expect(reports).toContain('history.clampRange');
     expect(reports).toContain('useBranchScope()');
-    expect(reports).toContain('data-testid="reports-compact-toolbar"');
+    expect(reports).toContain('data-testid="reports-header-actions"');
     expect(reports).toContain('data-testid="premier-reports-directory"');
     expect(reports).toContain('data-testid="apply-overview-dates"');
   });

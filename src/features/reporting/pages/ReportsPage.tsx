@@ -1,4 +1,4 @@
-import { WorkspaceDisclosure } from '@/components/WorkspaceToolbar';
+import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { loadRecordedModifierSales, summarizeRecordedModifierSales } from '../services/recordedModifierSales';
 import { readBranchBatches } from '../readBranchBatches';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -134,6 +134,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
 
   const initialScroll = useRef(restored?.scrollY);
   const [filtersDirty, setFiltersDirty] = useState(false);
+  const [reportToolsOpen, setReportToolsOpen] = useState(false);
   const [detailFiltersOpen, setDetailFiltersOpen] = useState(false);
   const filtersBeforeEditing = useRef<{ from: string; to: string; period: PeriodKey; filters: ReportFilters; dirty: boolean } | null>(null);
   const [queryVersion, setQueryVersion] = useState(0);
@@ -1532,21 +1533,31 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     </div>
   );
 
+  const headerActions = <>
+    <button type="button" data-testid="toggle-detail-filters"
+      aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
+      className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text">
+      <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+      {lang === 'ar' ? 'الفلاتر' : 'Filters'}
+    </button>
+    <button type="button" data-testid="report-output-actions" aria-haspopup="dialog" aria-expanded={reportToolsOpen}
+      onClick={() => setReportToolsOpen(true)}
+      className="inline-flex min-h-10 items-center rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text">
+      {lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'}
+    </button>
+    {showDate && <span dir="ltr" className="whitespace-nowrap text-xs text-ui-muted">
+      {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
+    </span>}
+  </>;
+
   return (
     <div>
-      <PageHeader title={reportTypes.find(item => item.key === reportType)?.label ?? t('reports')} />
-      <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-        <button type="button" data-testid="toggle-detail-filters"
-          aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text">
-          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-          {lang === 'ar' ? 'الفلاتر' : 'Filters'}
-        </button>
-        {showDate && <span dir="ltr" className="whitespace-nowrap text-xs text-ui-muted">
-          {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
-        </span>}
-        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-          <ColumnPicker
+      {standalone ? <WorkspaceControls>{headerActions}</WorkspaceControls> :
+        <PageHeader title={reportTypes.find(item => item.key === reportType)?.label ?? t('reports')} actions={headerActions} />}
+      <Modal open={reportToolsOpen} onClose={() => setReportToolsOpen(false)}
+        title={lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'} manageFocus>
+        <div className="space-y-3" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+          <ColumnPicker inline
             columns={allColumns}
             visibleColumns={visibleColumns}
             onToggle={(key) => toggleColumn(key, allColumns)}
@@ -1557,16 +1568,14 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             hiddenCount={hiddenCount}
           />
           {(can('reports.export') || can('reports.print')) && (
-            <WorkspaceDisclosure label={lang === 'ar' ? 'إخراج التقرير' : 'Report output'} testId="report-output-actions">
-              <div className="grid gap-1">
-          {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
-          {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {t('exportCsv')}</Button>}
-          {can('reports.print') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}><Printer className="w-4 h-4" /> {t('print')}</Button>}
-              </div>
-            </WorkspaceDisclosure>
+            <div className="grid gap-1">
+              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
+              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {t('exportCsv')}</Button>}
+              {can('reports.print') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}><Printer className="w-4 h-4" /> {t('print')}</Button>}
+            </div>
           )}
         </div>
-      </div>
+      </Modal>
 
       {data.length > 0 && columns.length === 0 && (
         <p role="status" className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-3 py-2 text-sm text-ui-warning">

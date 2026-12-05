@@ -18,7 +18,7 @@ describe('back-office table workspace sizing', () => {
   });
 
   it('uses viewport-relative bounds and reserves table footer space', () => {
-    expect(viewport).toContain('bottom - bounds.top - footerHeight - 16');
+    expect(viewport).toContain('window.innerHeight - bounds.top - footerHeight - 16');
     expect(viewport).not.toContain('bounds.top - window.scrollY');
     expect(viewport).toContain('[data-testid="data-table-footer"]');
   });

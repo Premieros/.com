@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/PageHeader';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLanguage } from '@/context/LanguageContext';
 import { useCan, type Permission } from '@/lib/permissions';
@@ -52,41 +53,34 @@ export function ConsumptionReportPage() {
 
   return (
     <section className="min-w-0 space-y-3" dir={ar ? 'rtl' : 'ltr'} data-testid="consumption-report-workspace">
-      <header className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-ui-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-black text-ui-text">{ar ? 'تقارير الاستهلاك' : 'Consumption reports'}</h1>
-            <p className="mt-1 text-xs text-ui-muted">
-              {ar ? 'نفس بيانات وصلاحيات تقارير Premier، دون حساب تكلفة بديل.' : 'Uses Premier report data and permissions, without a shadow costing engine.'}
-            </p>
-          </div>
-          <button type="button" onClick={() => navigate('/reports')}
-            className="rounded-lg border border-ui-border px-3 py-2 text-xs font-bold text-ui-text">
-            {ar ? 'العودة إلى التقارير' : 'Back to reports'}
-          </button>
-        </div>
-      </header>
+      <PageHeader title={ar ? 'تقارير الاستهلاك' : 'Consumption reports'} actions={<>
+        <button type="button" onClick={() => navigate('/reports')}
+          className="rounded-lg border border-ui-border px-3 py-2 text-xs font-bold text-ui-text">
+          {ar ? 'العودة إلى التقارير' : 'Back to reports'}
+        </button>
+        {(selected || recordedAllowed) && <label className="grid w-full gap-1 text-xs font-semibold text-ui-text">
+          {ar ? 'نوع تقرير الاستهلاك' : 'Consumption report type'}
+          <select value={recorded ? recordedType : selected ?? ''} onChange={event => {
+            const type = event.target.value;
+            if (isConsumptionReportType(type)) selectReport(type);
+            else if (type === recordedType && recordedAllowed) {
+              const next = new URLSearchParams(params);
+              next.set('type', recordedType);
+              setParams(next);
+            }
+          }} className="min-h-10 rounded-lg border border-ui-border bg-ui-surface px-2">
+            {!selected && !recorded && <option value="" disabled>{ar ? 'اختر التقرير' : 'Choose report'}</option>}
+            {permitted.map(type => <option key={type} value={type}>{label(type)}</option>)}
+            {recordedAllowed && <option value={recordedType}>{recordedLabel}</option>}
+          </select>
+        </label>}
+      </>} />
       {!selected && !recordedAllowed ? (
         <p role="alert" className="rounded-xl border border-ui-border bg-ui-surface p-4 text-sm text-ui-muted">
           {ar ? 'لا توجد تقارير استهلاك متاحة لصلاحياتك ونوع نشاط المؤسسة.' : 'No consumption reports are available for your role and business type.'}
         </p>
       ) : (
         <>
-          <nav aria-label={ar ? 'أنواع تقارير الاستهلاك' : 'Consumption report types'}
-            className="flex flex-wrap gap-2 rounded-xl border border-ui-border bg-ui-surface p-3">
-            {permitted.map(type => (
-              <button key={type} type="button" onClick={() => selectReport(type)}
-                aria-current={!recorded && selected === type ? 'page' : undefined}
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${!recorded && selected === type
-                  ? 'border-ui-primary bg-ui-primary text-ui-primary-fg'
-                  : 'border-ui-border bg-ui-page text-ui-text'}`}>
-                {label(type)}
-              </button>
-            ))}
-            {recordedAllowed && <button type="button" aria-current={recorded?'page':undefined}
-              className="rounded-lg border border-ui-border px-3 py-2 text-xs font-semibold"
-              onClick={()=>{ const next=new URLSearchParams(params);next.set('type',recordedType);setParams(next); }}>{recordedLabel}</button>}
-          </nav>
           {recorded ? <RecordedRawConsumptionPage key={params.get('from')+'|'+params.get('to')} initialFrom={params.get('from')} initialTo={params.get('to')} /> : selected && <>
           <p role="note" className="rounded-xl border border-ui-border bg-ui-page-alt px-3 py-2 text-xs text-ui-muted">
             {ar ? CONSUMPTION_REPORT_LABELS[selected].noteAr : CONSUMPTION_REPORT_LABELS[selected].noteEn}

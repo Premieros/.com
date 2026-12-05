@@ -1,4 +1,4 @@
-import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspaceScrollRow, WorkspaceToolbarTarget } from './WorkspaceToolbar';
+import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { BUNKER_BRANCH } from '@/features/qr/websiteInlineEditor';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -7,7 +7,7 @@ import {
   ChevronDown, ClipboardCheck, FileSpreadsheet, FileText, FlaskConical,
   Globe, GripVertical, HandCoins, HelpCircle, Keyboard, Landmark, Layers, LayoutDashboard, LayoutGrid, LogOut, Menu, Moon, NotebookPen,
   Package, Plus, Receipt, Scale, ScrollText, Settings, ShoppingCart, SlidersHorizontal, Store, Sun,
-  Tags, Timer, Trash2, Truck, UserCog, Users, Wallet, Warehouse, X,
+  Tags, Timer, Wrench, Trash2, Truck, UserCog, Users, Wallet, Warehouse, X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -26,7 +26,6 @@ import { CommandPalette, CommandPaletteTrigger } from './CommandPalette';
 import { Modal } from './Modal';
 import { useToast } from './Toast';
 import { OfflineStatusIndicator } from './OfflineStatusIndicator';
-import { PageUtilityControls } from './PageUtilityControls';
 import { ReturnContextBanner } from '@/core/guard/ReturnContextBanner';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { businessGroupLabel, businessMenuLabel } from '@/core/organizations/businessRuntime';
@@ -112,6 +111,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const quickNewRef = useRef<HTMLDivElement>(null);
+  const [primaryActionTarget, setPrimaryActionTarget] = useState<HTMLDivElement | null>(null);
+  const [titleTarget, setTitleTarget] = useState<HTMLDivElement | null>(null);
   const [filterTarget, setFilterTarget] = useState<HTMLDivElement | null>(null);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const preferenceKey = `premier:sidebar:${user?.id ?? 'guest'}`;
@@ -253,34 +254,13 @@ function AccountLayout({ children }: { children: ReactNode }) {
     });
   }
 
-  const mobilePrimaryItems = useMemo(() => {
-    const priority = runtime.navigation.order;
-    const picked = priority
-      .map((id) => visibleItems.find((item) => item.id === id))
-      .filter((item): item is (typeof visibleItems)[number] => !!item);
-
-    if (picked.length < 4) {
-      for (const item of visibleItems) {
-        if (picked.some((candidate) => candidate.id === item.id)) continue;
-        picked.push(item);
-        if (picked.length >= 4) break;
-      }
-    }
-
-    return picked.slice(0, 4);
-  }, [runtime.navigation.order, visibleItems]);
-
-  const mobilePrimaryRouteActive = mobilePrimaryItems.some((item) =>
-    location.pathname === item.route || location.pathname.startsWith(`${item.route}/`),
-  );
-
   return (
     <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-refresh-topbar-glass fixed top-2.5 inset-x-2.5 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-3 shadow-ui transition-all duration-200 sm:px-5"
       >
-        <div className="flex shrink-0 items-center gap-1.5 min-[360px]:min-w-0 min-[360px]:flex-1 sm:gap-2" data-testid="app-header-navigation">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2" data-testid="app-header-navigation">
           <button data-testid="sidebar-open" type="button" onClick={() => setMobileOpen(true)} className="shrink-0 rounded-full p-2 text-ui-muted hover:bg-ui-page-alt lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
             <Menu className="h-5 w-5" />
           </button>
@@ -346,7 +326,35 @@ function AccountLayout({ children }: { children: ReactNode }) {
           )}
         </div>
 
-        <div className="relative flex min-w-0 flex-1 items-center justify-end gap-1.5" data-testid="app-header-utilities">
+        <div className="flex min-w-0 flex-1 items-center gap-1" data-testid="contextual-header-controls">
+          <div ref={setTitleTarget} className="min-w-0 flex-1 empty:hidden" />
+          <div ref={setPrimaryActionTarget} className="shrink-0 empty:hidden" />
+          {sectionLinks.length > 1 && workspace && (
+            <WorkspaceDisclosure className="header-disclosure" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
+              label={<><Layers size={15} aria-hidden="true" /><span className="sr-only">{ar ? 'صفحات القسم' : 'Pages in this section'}</span></>}>
+              <nav data-testid="workspace-section-navigation" className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
+                {sectionLinks.map(link => (
+                  <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
+                    onFocus={() => prefetchAppRoute(link.route)}
+                    onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}
+                    className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ui-text hover:bg-ui-page-alt aria-[current=page]:bg-ui-primary-soft aria-[current=page]:font-semibold">
+                    {link.label[ar ? 0 : 1]}
+                  </Link>
+                ))}
+              </nav>
+            </WorkspaceDisclosure>
+          )}
+          <WorkspaceDisclosure className="header-disclosure header-actions-disclosure" testId="workspace-actions" closeKey={location.key}
+            label={<><Wrench size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'أدوات الشاشة' : 'Screen tools'}</span></>}>
+            <div ref={setToolbarTarget} className="flex min-w-0 flex-col gap-2" />
+          </WorkspaceDisclosure>
+          <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" closeKey={location.key}
+            label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
+            <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
+          </WorkspaceDisclosure>
+        </div>
+
+        <div className="relative flex shrink-0 items-center justify-end gap-1.5" data-testid="app-header-utilities">
           <CommandPaletteTrigger />
           <div className="hidden min-w-0 max-w-[135px] shrink lg:block xl:max-w-[180px]" data-testid="header-branch-wrapper"><BranchScopeSelector compact /></div>
           <div className="hidden shrink-0 xl:flex"><OfflineStatusIndicator /></div>
@@ -732,44 +740,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
       {mobileOpen && <button data-testid="mobile-sidebar-backdrop" type="button" className="fixed inset-0 z-40 bg-ui-text/20 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} aria-label={ar ? 'إغلاق' : 'Close'} />}
 
-      <div data-testid="app-content-shell" className={`min-h-screen pt-[68px] transition-all duration-200 ${desktopSidebarHidden ? 'lg:ms-[96px]' : 'lg:ms-[276px]'}`}>
-        <div className="workspace-toolbar sticky top-[68px] z-[35] mx-3 mt-2 flex min-w-0 items-center gap-1 rounded-2xl border border-ui-border bg-ui-surface shadow-ui-sm sm:mx-5">
-          {sectionLinks.length > 1 && workspace && (
-            <WorkspaceDisclosure className="ms-1 md:hidden" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
-              label={<><Layers size={15} aria-hidden="true" /><span className="sr-only">{ar ? 'صفحات القسم' : 'Pages in this section'}</span></>}>
-              <nav className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
-                {sectionLinks.map(link => (
-                  <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
-                    onFocus={() => prefetchAppRoute(link.route)}
-                    onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}
-                    className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ui-text hover:bg-ui-page-alt aria-[current=page]:bg-ui-primary-soft aria-[current=page]:font-semibold">
-                    {link.label[ar ? 0 : 1]}
-                  </Link>
-                ))}
-              </nav>
-            </WorkspaceDisclosure>
-          )}
-          <WorkspaceScrollRow className="flex-1 p-1" activePath={location.pathname}>
-            {sectionLinks.length > 1 && workspace && (
-              <nav aria-label={ar ? 'صفحات القسم' : 'Pages in this section'} data-testid="workspace-section-navigation" className="hidden shrink-0 items-center gap-1 md:flex">
-                {sectionLinks.map(link => {
-                  const active = workspace.route === link.route;
-                  return <Link key={link.route} to={link.route} aria-current={active ? 'page' : undefined}
-                    onPointerEnter={() => prefetchAppRoute(link.route)} onFocus={() => prefetchAppRoute(link.route)}
-                    className={`flex h-8 items-center whitespace-nowrap rounded-full px-3.5 text-[13px] ${active ? 'bg-ui-text font-semibold text-ui-surface' : 'font-medium text-ui-muted hover:text-ui-text'}`}>
-                    {link.label[ar ? 0 : 1]}
-                  </Link>;
-                })}
-              </nav>
-            )}
-            <div ref={setToolbarTarget} className="flex shrink-0 items-center gap-2 empty:hidden" />
-          </WorkspaceScrollRow>
-          <WorkspaceDisclosure className="workspace-filter-disclosure me-1" testId="workspace-filters" closeKey={location.pathname}
-            label={ar ? 'الفلاتر' : 'Filters'}>
-            <div ref={setFilterTarget} data-testid="workspace-filter-target" />
-          </WorkspaceDisclosure>
-        </div>
-
+      <div data-testid="app-content-shell" className={`min-h-screen pt-[78px] transition-all duration-200 ${desktopSidebarHidden ? 'lg:ms-[96px]' : 'lg:ms-[276px]'}`}>
         <ReturnContextBanner />
         {branchScope.isAggregate && (
           <div data-testid="aggregate-branch-action-banner" className="mx-3 mt-5 rounded-[20px] border border-ui-warning/30 bg-ui-warning-soft/60 px-4 py-2.5 sm:mx-5 lg:mx-6">
@@ -806,71 +777,21 @@ function AccountLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         )}
-        <main data-testid="app-main" className="min-h-[calc(100vh-68px)] bg-transparent px-3 pb-24 pt-3 sm:px-5 lg:px-6">
+        <main data-testid="app-main" className="min-h-[calc(100vh-78px)] bg-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5 lg:px-6">
           <div
             data-testid="design-content-surface"
-            className={`min-h-[calc(100vh-68px)] w-full min-w-0 space-y-5 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
+            className={`min-h-[calc(100vh-78px)] w-full min-w-0 space-y-5 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
           >
             <WorkspaceToolbarTarget.Provider value={toolbarTarget}>
-              <WorkspaceFilterTarget.Provider value={filterTarget}>{children}</WorkspaceFilterTarget.Provider>
+              <WorkspaceFilterTarget.Provider value={filterTarget}>
+                <WorkspaceTitleTarget.Provider value={titleTarget}>
+                  <WorkspacePrimaryActionTarget.Provider value={primaryActionTarget}>{children}</WorkspacePrimaryActionTarget.Provider>
+                </WorkspaceTitleTarget.Provider>
+              </WorkspaceFilterTarget.Provider>
             </WorkspaceToolbarTarget.Provider>
           </div>
         </main>
       </div>
-
-      <footer
-        data-testid="app-bottom-footer"
-        className={`premier-refresh-topbar-glass fixed bottom-2.5 inset-x-2.5 sm:inset-x-4 z-[55] rounded-[24px] border border-ui-border shadow-ui-lg transition-all duration-200 print:hidden ${desktopSidebarHidden ? 'lg:start-[96px] lg:end-5' : 'lg:start-[276px] lg:end-5'} ${mobileOpen ? 'hidden lg:block' : ''}`}
-      >
-        <div data-testid="app-bottom-toolbar" className="hidden h-12 items-center px-5 md:flex">
-          <PageUtilityControls />
-        </div>
-        <nav
-          data-testid="mobile-bottom-nav"
-          className="grid grid-flow-col auto-cols-fr gap-1 px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] md:hidden"
-          aria-label={ar ? 'التنقل السريع' : 'Quick navigation'}
-        >
-        {mobilePrimaryItems.map((item) => (
-          <NavLink
-            key={item.id}
-            to={item.route}
-            data-testid={`mobile-nav-${item.id}`}
-            onPointerEnter={() => prefetchAppRoute(item.route)}
-            onFocus={() => prefetchAppRoute(item.route)}
-            onTouchStart={() => prefetchAppRoute(item.route)}
-            className={({ isActive }) =>
-              `flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-[14px] px-1 py-1.5 text-[10px] font-bold transition ${
-                isActive
-                  ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm'
-                  : 'text-ui-subtle active:bg-ui-page-alt'
-              }`
-            }
-          >
-            <span className="flex h-6 items-center justify-center">{ICONS[item.icon]}</span>
-            <span className="w-full truncate text-center">
-              {businessMenuLabel(
-                runtime,
-                item.id,
-                ar ? 'ar' : 'en',
-                item.label ? item.label[ar ? 'ar' : 'en'] : item.labelKey ? t(item.labelKey) : item.id,
-              )}
-            </span>
-          </NavLink>
-        ))}
-        <button
-          data-testid="mobile-bottom-more"
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          className={`flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-[14px] px-1 py-1.5 text-[10px] font-bold transition ${
-            mobilePrimaryRouteActive ? 'text-ui-subtle' : 'bg-ui-primary text-ui-primary-fg'
-          }`}
-          aria-label={ar ? 'المزيد' : 'More'}
-        >
-          <span className="flex h-6 items-center justify-center"><Menu className="h-5 w-5" /></span>
-          <span>{ar ? 'المزيد' : 'More'}</span>
-        </button>
-        </nav>
-      </footer>
 
       <CommandPalette />
       <Modal open={accountOpen} onClose={() => setAccountOpen(false)} title={ar ? 'الحساب' : 'Account'} size="sm" manageFocus>

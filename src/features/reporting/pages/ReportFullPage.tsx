@@ -1,5 +1,7 @@
 import { ArrowRight } from 'lucide-react';
-import { WorkspaceDisclosure } from '@/components/WorkspaceToolbar';
+import { useState } from 'react';
+import { PageHeader } from '@/components/PageHeader';
+import { Modal } from '@/components/Modal';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ReportsPage } from './ReportsPage';
 import { FinancialReportsPage } from '@/features/accounting/pages/FinancialReportsPage';
@@ -14,6 +16,7 @@ import { businessDateISO, addIsoDays } from '@/lib/businessTime';
 import { comparisonPeriod } from '../reportComparison';
 
 export function ReportFullPage() {
+  const [compareOpen, setCompareOpen] = useState(false);
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const can = useCan();
@@ -64,6 +67,7 @@ export function ReportFullPage() {
   });
 
   const openComparison = (period: { from: string; to: string }) => {
+    setCompareOpen(false);
     const next = new URLSearchParams(params);
     next.set('from', period.from);
     next.set('to', period.to);
@@ -72,31 +76,35 @@ export function ReportFullPage() {
 
   return (
     <section className="min-w-0 space-y-3" dir={isAr ? 'rtl' : 'ltr'} data-testid="report-full-page">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-ui-border pb-2">
+      <PageHeader title={selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')} actions={<>
         <button type="button" onClick={() => navigate('/reports')}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
           <ArrowRight className={`h-4 w-4 ${isAr ? '' : 'rotate-180'}`} aria-hidden="true" />{isAr ? 'التقارير' : 'Reports'}
         </button>
-        <h1 className="min-w-0 flex-1 text-base font-semibold text-ui-text">{selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')}</h1>
         {isFinancial && <span dir="ltr" className="text-xs text-ui-muted">{from} — {to}</span>}
         {validDates && (allowedReport || financialAllowed) && (
-          <WorkspaceDisclosure label={isAr ? 'مقارنة الفترة' : 'Compare period'} testId="report-period-comparison" closeKey={params.toString()}>
-            <div className="grid gap-1">
-              {comparisonOptions.map(({ mode, period, allowed }) => (
-                <button key={mode} type="button"
-                  disabled={!allowed || !period}
-                  onClick={() => { if (allowed && period) openComparison(period); }}
-                  className="rounded-lg px-3 py-2 text-start text-xs font-semibold text-ui-text hover:bg-ui-page-alt disabled:cursor-not-allowed disabled:opacity-40">
-                  {mode === 'previous'
-                    ? (isAr ? 'الفترة السابقة' : 'Previous period')
-                    : (isAr ? 'نفس الفترة العام الماضي' : 'Same period last year')}
-                  {period && <span className="block text-start text-ui-muted" dir="ltr">{period.from} — {period.to}</span>}
-                </button>
-              ))}
-            </div>
-          </WorkspaceDisclosure>
+          <button type="button" aria-haspopup="dialog" aria-expanded={compareOpen} data-testid="report-period-comparison"
+            onClick={() => setCompareOpen(true)}
+            className="inline-flex min-h-10 items-center rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
+            {isAr ? 'مقارنة الفترة' : 'Compare period'}
+          </button>
         )}
-      </header>
+      </>} />
+      <Modal open={compareOpen} onClose={() => setCompareOpen(false)} title={isAr ? 'مقارنة الفترة' : 'Compare period'} manageFocus>
+        <div className="grid gap-1" dir={isAr ? 'rtl' : 'ltr'}>
+          {comparisonOptions.map(({ mode, period, allowed }) => (
+            <button key={mode} type="button"
+              disabled={!allowed || !period}
+              onClick={() => { if (allowed && period) openComparison(period); }}
+              className="rounded-lg px-3 py-2 text-start text-xs font-semibold text-ui-text hover:bg-ui-page-alt disabled:cursor-not-allowed disabled:opacity-40">
+              {mode === 'previous'
+                ? (isAr ? 'الفترة السابقة' : 'Previous period')
+                : (isAr ? 'نفس الفترة العام الماضي' : 'Same period last year')}
+              {period && <span className="block text-start text-ui-muted" dir="ltr">{period.from} — {period.to}</span>}
+            </button>
+          ))}
+        </div>
+      </Modal>
       {!validDates ? (
         <p role="alert" className="rounded-xl border border-ui-danger/30 bg-ui-danger-soft p-5 text-sm text-ui-danger">
           {isAr ? 'الفترة المحددة غير صحيحة أو خارج نطاق الوصول المسموح.' : 'Invalid dates or history outside your allowed access.'}

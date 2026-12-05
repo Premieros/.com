@@ -1,5 +1,6 @@
-import { WorkspaceControls, WorkspaceToolbarTarget } from './WorkspaceToolbar';
+import { WorkspaceControls, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { useContext, type HTMLAttributes, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
@@ -14,20 +15,26 @@ interface PageHeaderProps {
   title: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
+  primaryAction?: ReactNode;
   breadcrumbs?: BreadcrumbItem[];
 }
 
-export function PageHeader({ title, subtitle, actions, breadcrumbs }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, actions, primaryAction, breadcrumbs }: PageHeaderProps) {
   const embedded = useEmbeddedCenterPage();
   const toolbar = useContext(WorkspaceToolbarTarget);
-  if (!embedded && toolbar !== undefined) return <>
-    <div className="sr-only">
-      <h1 data-testid="page-title">{title}</h1>
-      {subtitle && <p data-testid="page-description">{subtitle}</p>}
-    </div>
+  const primaryActionTarget = useContext(WorkspacePrimaryActionTarget);
+  const titleTarget = useContext(WorkspaceTitleTarget);
+  if (toolbar !== undefined) return <>
+    {!embedded && titleTarget && createPortal(
+      <h1 data-testid="page-title" className="truncate text-sm font-semibold text-ui-text lg:text-base">{title}</h1>,
+      titleTarget,
+    )}
+    {!embedded && titleTarget === undefined && <h1 data-testid="page-title" className="sr-only">{title}</h1>}
+    {primaryAction && primaryActionTarget && createPortal(primaryAction, primaryActionTarget)}
+    {!embedded && subtitle && <p data-testid="page-description" className="sr-only">{subtitle}</p>}
     {actions && <WorkspaceControls>{actions}</WorkspaceControls>}
   </>;
-  if (embedded) return actions ? <div data-testid="page-actions" className="flex min-w-0 flex-wrap items-center gap-2 py-2">{actions}</div> : null;
+  if (embedded) return actions || primaryAction ? <div data-testid="page-actions" className="flex min-w-0 flex-wrap items-center gap-2 py-2">{primaryAction}{actions}</div> : null;
   return (
     <div data-testid="page-header" className="mb-5 grid min-w-0 grid-cols-1 items-center gap-x-5 gap-y-3 sm:min-h-16 sm:grid-cols-[minmax(0,1fr)_minmax(0,auto)]">
       <div className="min-w-0">
@@ -51,12 +58,12 @@ export function PageHeader({ title, subtitle, actions, breadcrumbs }: PageHeader
         {subtitle && <p data-testid="page-description" className="mb-0.5 text-[13px] font-medium leading-5 text-ui-muted">{subtitle}</p>}
         <h1 data-testid="page-title" className="text-[clamp(1.65rem,2.4vw,2.25rem)] font-semibold leading-[1.08] tracking-[-0.022em] text-ui-text">{title}</h1>
       </div>
-      {actions && (
+      {(actions || primaryAction) && (
         <div
           data-testid="page-actions"
           className="flex min-w-0 max-w-full flex-wrap items-center justify-start gap-2 sm:justify-end sm:flex-nowrap sm:overflow-x-auto sm:overscroll-x-contain sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden"
         >
-          {actions}
+          {primaryAction}{actions}
         </div>
       )}
     </div>

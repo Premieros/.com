@@ -32,7 +32,8 @@ for (const lang of ['ar', 'en'] as const) {
       if (url.pathname.endsWith('/get_login_email')) return json({ success: true, email });
       if (url.pathname.endsWith('/record_login_success')) return json({ success: true });
       if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Drawer Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'drawer-fixture' }]);
-      if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Drawer Test Branch', is_active: true }]);
+      if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Drawer Test Branch', is_active: true, organization_id: branch }]);
+      if (url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
       return json([]);
     });
     await page.goto('/#/login');
@@ -45,14 +46,14 @@ for (const lang of ['ar', 'en'] as const) {
     const drawer = page.getByTestId('app-navigation');
     await expect(shell).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
     await expect(html).not.toHaveCSS('overflow-y', 'hidden');
-    await expect(page.getByTestId('mobile-bottom-nav')).toBeVisible();
+    await expect(page.getByTestId('mobile-bottom-nav')).toHaveCount(0);
     await page.getByTestId('sidebar-open').click();
     await expect(shell).toHaveAttribute('data-mobile-sidebar-open', 'true');
     await expect(html).toHaveCSS('overflow-y', 'hidden');
     await expect(drawer).toHaveCSS('touch-action', 'pan-y');
     await expect(drawer).toHaveCSS('overscroll-behavior-y', 'contain');
     await expect(page.getByTestId('mobile-sidebar-backdrop')).toHaveCSS('touch-action', 'none');
-    await expect(page.getByTestId('mobile-bottom-nav')).toBeHidden();
+    await expect(page.getByTestId('app-bottom-footer')).toHaveCount(0);
 
     await expect.poll(() => drawer.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
     const windowScroll = await page.evaluate(() => window.scrollY);
@@ -64,11 +65,44 @@ for (const lang of ['ar', 'en'] as const) {
     await page.getByTestId('sidebar-close').click();
     await expect(shell).not.toHaveAttribute('data-mobile-sidebar-open', 'true');
     await expect(html).not.toHaveCSS('overflow-y', 'hidden');
-    await expect(page.getByTestId('mobile-bottom-nav')).toBeVisible();
+    await expect(page.getByTestId('mobile-bottom-nav')).toHaveCount(0);
+
+    await page.goto('/#/reports');
+    const header = page.getByTestId('app-header');
+    const main = page.getByTestId('app-main');
+    const actions = header.getByTestId('workspace-actions');
+    await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'التقارير' : 'Reports');
+    await expect(main.getByTestId('reports-header-actions')).toHaveCount(0);
+    await expect(header.getByTestId('workspace-mobile-pages').locator('summary')).toBeVisible();
+    await actions.locator('summary').click();
+    const filters = header.getByTestId('toggle-reports-filters');
+    await filters.click();
+    const filterDialog = page.getByRole('dialog', { name: lang === 'ar' ? 'الفترة والفرع' : 'Dates and branch' });
+    await expect(filterDialog).toBeVisible();
+    await expect(filterDialog.getByTestId('apply-summary-filters')).toBeVisible();
+    await filterDialog.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
+    await expect(actions).toHaveAttribute('open', '');
+
+    await page.keyboard.press('Escape');
+    await expect(filterDialog).toHaveCount(0);
+    await expect(filters).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(actions.locator('summary')).toBeFocused();
+
+    await page.goto('/#/kitchen-display');
+    await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'شاشة المطبخ' : 'Kitchen Display');
+    await header.getByRole('button', { name: lang === 'ar' ? 'ملء الشاشة' : 'Full screen', exact: true }).click();
+    await expect(header).toBeHidden();
+    await expect(page.getByTestId('kitchen-display')).toHaveClass(/kds-expanded/);
+    await expect(page.getByTestId('app-content-shell')).toHaveCSS('padding-top', '0px');
+    await page.getByRole('button', { name: lang === 'ar' ? 'إنهاء ملء الشاشة' : 'Exit full screen' }).click();
+    await expect(header).toBeVisible();
 
     await page.getByTestId('sidebar-open').click();
     await page.setViewportSize({ width: 1280, height: 720 });
     await expect(html).not.toHaveCSS('overflow-y', 'hidden');
     await expect(page.getByTestId('app-sidebar')).toBeVisible();
+    await expect(page.getByTestId('app-bottom-footer')).toHaveCount(0);
+    await expect(header.getByTestId('page-title')).toBeVisible();
   });
 }

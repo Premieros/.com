@@ -71,15 +71,15 @@
     touch-action: manipulation;
   }
 
-  [data-testid="app-content-shell"] {
-    padding-top: calc(56px + env(safe-area-inset-top)) !important;
+  .premier-backoffice:not(:has(.kds-expanded)) [data-testid="app-content-shell"] {
+    padding-top: calc(66px + env(safe-area-inset-top)) !important;
     min-height: 100dvh !important;
   }
 
-  [data-testid="app-main"] {
-    min-height: calc(100dvh - 56px - env(safe-area-inset-top)) !important;
+  .premier-backoffice:not(:has(.kds-expanded)) [data-testid="app-main"] {
+    min-height: calc(100dvh - 66px - env(safe-area-inset-top)) !important;
     padding: 0.75rem !important;
-    padding-bottom: calc(5.75rem + env(safe-area-inset-bottom)) !important;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom)) !important;
   }
 
   [data-testid="design-content-surface"] {
@@ -94,29 +94,6 @@
 
   [data-testid="design-content-surface"] > * + * {
     margin-top: 0.875rem !important;
-  }
-
-  [data-testid="mobile-bottom-nav"] {
-    min-height: calc(64px + env(safe-area-inset-bottom)) !important;
-    padding-bottom: max(0.25rem, env(safe-area-inset-bottom)) !important;
-  }
-
-  [data-testid="mobile-bottom-nav"] > a,
-  [data-testid="mobile-bottom-nav"] > button {
-    min-height: 54px !important;
-    touch-action: manipulation;
-  }
-
-  [data-testid="page-utility-controls"] {
-    bottom: calc(4.8rem + env(safe-area-inset-bottom)) !important;
-    inset-inline-end: 0.75rem !important;
-    flex-direction: row !important;
-    gap: 0.35rem !important;
-  }
-
-  [data-testid="page-utility-controls"] > button {
-    width: 44px !important;
-    height: 44px !important;
   }
 
   [data-testid="page-header"] {
@@ -171,15 +148,7 @@
     padding-inline: 0.625rem !important;
   }
 
-  [data-testid="mobile-bottom-nav"] {
-    padding-inline: 0 !important;
-  }
 
-  [data-testid="mobile-bottom-nav"] > a,
-  [data-testid="mobile-bottom-nav"] > button {
-    font-size: 9px !important;
-    padding-inline: 0.125rem !important;
-  }
 }
 
 @media (max-width: 1023px) {

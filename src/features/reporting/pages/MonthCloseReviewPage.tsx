@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/PageHeader';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan, type Permission } from '@/lib/permissions';
@@ -46,17 +47,8 @@ export function MonthCloseReviewPage() {
 
   return (
     <section className="min-w-0 space-y-4" dir={ar ? 'rtl' : 'ltr'} data-testid="month-close-review-page">
-      <header className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-ui-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-black text-ui-text">{ar ? 'مراجعة نهاية الشهر' : 'Month-end review'}</h1>
-            <p className="mt-1 text-xs text-ui-muted">
-              {ar
-                ? 'قائمة مراجعة يدوية تفتح تقارير Premier الأصلية. لا تنشئ قيودًا أو تقفل الفترة المحاسبية.'
-                : 'A manual checklist linked to Premier reports. It does not post entries or lock accounting periods.'}
-            </p>
-          </div>
-          {can('reports.view') && <button type="button" onClick={() => navigate(`/reports/period-documents?month=${encodeURIComponent(month)}`)}
+      <PageHeader title={ar ? 'مراجعة نهاية الشهر' : 'Month-end review'} actions={<>
+        {can('reports.view') && <button type="button" onClick={() => navigate(`/reports/period-documents?month=${encodeURIComponent(month)}`)}
             disabled={!completeHistory}
             className="rounded-lg border border-ui-border px-3 py-2 text-xs font-bold text-ui-primary disabled:opacity-40">
             {ar ? 'أدلة إقفال الفترة' : 'Period close evidence'}
@@ -70,8 +62,7 @@ export function MonthCloseReviewPage() {
             className="rounded-lg border border-ui-border px-3 py-2 text-xs font-bold text-ui-text">
             {ar ? 'العودة للتقارير' : 'Back to reports'}
           </button>
-        </div>
-      </header>
+      </>} />
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-ui-border bg-ui-surface p-4">
         <label className="text-sm font-semibold text-ui-text">

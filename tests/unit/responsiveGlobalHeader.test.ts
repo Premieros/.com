@@ -9,13 +9,13 @@ describe('compact RTL/LTR global header', () => {
   it('keeps header controls in bounded flex areas instead of overlapping them', () => {
     expect(layout).toContain('data-testid="app-header-navigation"');
     expect(layout).toContain('data-testid="app-header-utilities"');
-    expect(layout).toContain('flex min-w-0 flex-1 items-center justify-end');
+    expect(layout).toContain('flex shrink-0 items-center justify-end');
     expect(layout).toContain('data-testid="header-branch-wrapper"');
     expect(layout).toContain('max-w-[135px] shrink lg:block xl:max-w-[180px]');
     expect(layout).toContain('data-testid="header-pos-shortcut"');
   });
 
-  it('keeps account controls and section tabs accessible outside the header row', () => {
+  it('keeps account controls and section navigation accessible', () => {
     expect(layout).toContain('hidden 2xl:inline');
     expect(layout).toContain('data-testid="user-menu-button"');
     expect(layout).toContain('data-testid="language-toggle"');

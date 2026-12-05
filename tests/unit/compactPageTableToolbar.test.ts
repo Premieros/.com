@@ -11,7 +11,7 @@ const dataTable = read('src/components/DataTable.tsx');
 describe('compact above-table page controls', () => {
   it('preserves Premier global app header dimensions and actions', () => {
     expect(layout).toContain('h-[68px]');
-    expect(layout).toContain('pt-[68px]');
+    expect(layout).toContain('pt-[78px]');
     expect(layout).toContain('data-testid="header-pos-shortcut"');
   });
 
@@ -20,7 +20,10 @@ describe('compact above-table page controls', () => {
     expect(header).toContain('data-testid="page-header"');
     expect(header).toContain('sm:overflow-x-auto sm:overscroll-x-contain');
     expect(surface).toContain("'min-w-0 space-y-2'");
-    expect(layout).toContain('workspace-toolbar sticky');
+    const appHeader = layout.slice(layout.indexOf('<header'), layout.indexOf('</header>'));
+    expect(appHeader).toContain('data-testid="contextual-header-controls"');
+    expect(appHeader).toContain('testId="workspace-filters"');
+    expect(layout).not.toContain('data-testid="app-bottom-footer"');
     expect(header).toContain('className="sr-only"');
   });
 
