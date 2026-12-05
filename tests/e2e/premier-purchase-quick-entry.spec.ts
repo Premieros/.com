@@ -56,7 +56,7 @@ test('Premier purchase invoices: search by code and fill two editable approved p
   await expect(page).toHaveURL(/#\/dashboard$/);
   await page.goto('/#/purchases');
   await expect(page.getByTestId('purchases-page')).toBeVisible();
-  await page.getByRole('button', { name: /^(إضافة|Add)$/ }).click();
+  await page.getByTestId('app-header').getByRole('button', { name: /^(إضافة|Add)$/ }).click();
   const dialog = page.getByRole('dialog');
   const search = dialog.getByRole('searchbox');
   await search.fill('RICE-01');

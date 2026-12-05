@@ -327,7 +327,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
         </div>
 
         <div className="flex min-w-0 flex-1 items-center gap-1" data-testid="contextual-header-controls">
-          <div ref={setTitleTarget} className="min-w-0 flex-1 empty:hidden" />
+          <div ref={setTitleTarget} className="min-w-0 flex-1 empty:hidden lg:min-w-24" />
           <div ref={setPrimaryActionTarget} className="shrink-0 empty:hidden" />
           {sectionLinks.length > 1 && workspace && (
             <WorkspaceDisclosure className="header-disclosure" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
@@ -345,11 +345,11 @@ function AccountLayout({ children }: { children: ReactNode }) {
             </WorkspaceDisclosure>
           )}
           <WorkspaceDisclosure className="header-disclosure header-actions-disclosure" testId="workspace-actions" closeKey={location.key}
-            label={<><Wrench size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'أدوات الشاشة' : 'Screen tools'}</span></>}>
+            label={<><Wrench size={15} aria-hidden="true" /><span className="sr-only 2xl:not-sr-only">{ar ? 'أدوات الشاشة' : 'Screen tools'}</span></>}>
             <div ref={setToolbarTarget} className="flex min-w-0 flex-col gap-2" />
           </WorkspaceDisclosure>
           <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" closeKey={location.key}
-            label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
+            label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only 2xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
             <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
           </WorkspaceDisclosure>
         </div>
@@ -357,7 +357,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
         <div className="relative flex shrink-0 items-center justify-end gap-1.5" data-testid="app-header-utilities">
           <CommandPaletteTrigger />
           <div className="hidden min-w-0 max-w-[135px] shrink lg:block xl:max-w-[180px]" data-testid="header-branch-wrapper"><BranchScopeSelector compact /></div>
-          <div className="hidden shrink-0 xl:flex"><OfflineStatusIndicator /></div>
+          <div className="hidden shrink-0 2xl:flex"><OfflineStatusIndicator /></div>
           <ApprovalInbox ar={ar} />
           {canViewFloorPlan && (
             <button data-testid="active-orders-button" type="button" onPointerEnter={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onFocus={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onTouchStart={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onClick={() => navigate(APP_ROUTES.floorPlan)} className="relative flex h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition-colors hover:border-ui-border-strong hover:text-ui-text" aria-label={ar ? 'الطلبات النشطة' : 'Active orders'}>

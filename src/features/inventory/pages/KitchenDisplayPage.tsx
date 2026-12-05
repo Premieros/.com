@@ -396,7 +396,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
     <button ref={expandButton} type="button" onClick={toggleExpanded} aria-pressed={expanded}
       className="flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-lg border border-ui-border px-2 text-xs font-semibold text-ui-text hover:bg-ui-page-alt sm:px-3">
       {expanded ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
-      <span className={expanded ? '' : 'sr-only xl:not-sr-only'}>
+      <span className={expanded ? '' : 'sr-only 2xl:not-sr-only'}>
         {expanded ? (ar ? 'إنهاء ملء الشاشة' : 'Exit full screen') : (ar ? 'ملء الشاشة' : 'Full screen')}
       </span>
     </button>

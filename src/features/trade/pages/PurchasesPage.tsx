@@ -689,14 +689,15 @@ export function PurchasesPage() {
 
   return (
     <DesignSurface testId="purchases-page">
-      <DesignPageHeader title={t('purchases')} actions={
-        <>
-          <Button variant="outline" size="sm" onClick={handleExport}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>
-          {can('purchases.manage') && (
-            <Button size="sm" onClick={openAdd}><Plus className="w-4 h-4" /> {t('add')}</Button>
-          )}
-        </>
-      } />
+      <DesignPageHeader
+        title={t('purchases')}
+        primaryAction={can('purchases.manage') && (
+          <Button size="sm" onClick={openAdd} title={t('add')}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> <span className="sr-only sm:not-sr-only">{t('add')}</span>
+          </Button>
+        )}
+        actions={<Button variant="outline" size="sm" onClick={handleExport}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
+      />
 
       {!history.unlimited && (
         <div className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-4 py-3 text-sm text-ui-warning">

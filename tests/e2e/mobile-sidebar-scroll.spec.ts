@@ -103,6 +103,11 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(html).not.toHaveCSS('overflow-y', 'hidden');
     await expect(page.getByTestId('app-sidebar')).toBeVisible();
     await expect(page.getByTestId('app-bottom-footer')).toHaveCount(0);
-    await expect(header.getByTestId('page-title')).toBeVisible();
+    const title = header.getByTestId('page-title');
+    for (const width of [1024, 1280, 1536]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(title).toBeVisible();
+      await expect.poll(async () => (await title.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(96);
+    }
   });
 }
