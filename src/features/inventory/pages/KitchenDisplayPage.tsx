@@ -392,6 +392,16 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
     return v;
   };
 
+  const fullScreenAction = (
+    <button ref={expandButton} type="button" onClick={toggleExpanded} aria-pressed={expanded}
+      className="flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-lg border border-ui-border px-2 text-xs font-semibold text-ui-text hover:bg-ui-page-alt sm:px-3">
+      {expanded ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+      <span className={expanded ? '' : 'sr-only 2xl:not-sr-only'}>
+        {expanded ? (ar ? 'إنهاء ملء الشاشة' : 'Exit full screen') : (ar ? 'ملء الشاشة' : 'Full screen')}
+      </span>
+    </button>
+  );
+
   const controls = (
     <>
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -399,11 +409,6 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
           <option value="">{ar ? 'كل المحطات المسموح بها' : 'All Allowed Stations'}</option>
           {stations.filter(s => s.is_active).map(s => <option key={s.code} value={s.code}>{ar ? s.name_ar : s.name_en}</option>)}
         </Select>
-        <button ref={expandButton} type="button" onClick={toggleExpanded} aria-pressed={expanded}
-          className="flex min-h-10 items-center gap-2 rounded-lg border border-ui-border px-3 text-sm font-semibold text-ui-text hover:bg-ui-page-alt">
-          {expanded ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
-          {expanded ? (ar ? 'إنهاء ملء الشاشة' : 'Exit full screen') : (ar ? 'ملء الشاشة' : 'Full screen')}
-        </button>
         <Button onClick={() => void load()} variant="outline" disabled={!canViewKds}><RefreshCw className="h-4 w-4" /> {ar ? 'تحديث' : 'Refresh'}</Button>
         <button onClick={() => { setSoundEnabled(value => !value); if (!bell.ready && !soundEnabled) void bell.unlock(); }} className="rounded-lg p-2 text-ui-muted hover:bg-ui-muted/10 transition" title={soundEnabled ? (ar ? 'كتم الصوت' : 'Mute') : (ar ? 'تشغيل الصوت' : 'Unmute')}>
           {soundEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
@@ -439,11 +444,11 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
       {expanded ? (
         <div className="sticky top-0 z-30 flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-ui-border bg-ui-surface p-2 sm:p-3">
           <h1 className="text-sm font-bold text-ui-text">{ar ? 'شاشة المطبخ' : 'Kitchen Display'}{branchName && <span className="ms-2 font-medium text-ui-muted">{branchName}</span>}</h1>
-          {controls}
+          <div className="flex flex-wrap items-center gap-2">{fullScreenAction}{controls}</div>
         </div>
       ) : (
         <DesignPageHeader title={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
-          subtitle={branchName ? `${ar ? 'الفرع' : 'Branch'}: ${branchName}` : undefined} actions={controls} />
+          subtitle={branchName ? `${ar ? 'الفرع' : 'Branch'}: ${branchName}` : undefined} primaryAction={fullScreenAction} actions={controls} />
       )}
 
       <div className="space-y-4">

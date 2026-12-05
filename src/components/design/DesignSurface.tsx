@@ -29,14 +29,16 @@ export function DesignPageHeader({
   description,
   actions,
   breadcrumbs,
+  primaryAction,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
+  primaryAction?: ReactNode;
   breadcrumbs?: DesignBreadcrumb[];
 }) {
-  return <PageHeader title={title} subtitle={subtitle ?? description} actions={actions} breadcrumbs={breadcrumbs} />;
+  return <PageHeader title={title} subtitle={subtitle ?? description} actions={actions} primaryAction={primaryAction} breadcrumbs={breadcrumbs} />;
 }
 
 export function DesignFilterBar({ children }: { children: ReactNode }) {

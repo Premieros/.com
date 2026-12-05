@@ -639,9 +639,12 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     return pair ? pair[isAr ? 0 : 1] : (type || '-');
   };
 
+  const exportAction = <Button variant="outline" size="sm" disabled={loading || reportError || !effectiveBranchFilter || (hasCustomerPreset && !partyStmt)} onClick={exportData}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>;
+
   return (
     <DesignSurface testId="financial-reports-page">
-      <DesignPageHeader title={t('financialReports')} actions={<Button variant="outline" size="sm" disabled={loading || reportError || !effectiveBranchFilter || (hasCustomerPreset && !partyStmt)} onClick={exportData}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>} />
+      {hideViewPicker && compactFilters ? <WorkspaceControls>{exportAction}</WorkspaceControls> :
+        <DesignPageHeader title={t('financialReports')} actions={exportAction} />}
 
       {!history.unlimited && (
         <div className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-4 py-3 text-sm text-ui-warning">

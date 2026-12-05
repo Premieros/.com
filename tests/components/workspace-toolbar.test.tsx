@@ -1,20 +1,25 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { PageHeader } from '@/components/PageHeader';
-import { WorkspaceScrollRow, WorkspaceToolbarTarget } from '@/components/WorkspaceToolbar';
+import { WorkspaceScrollRow, WorkspaceTitleTarget, WorkspaceToolbarTarget } from '@/components/WorkspaceToolbar';
 
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'ar' }) }));
 
-it('places page actions in the toolbar and keeps title and description visually hidden', () => {
+it('places the current page title and actions in the shared header', () => {
   const toolbar = document.createElement('div');
+  const title = document.createElement('div');
   const action = vi.fn();
   const view = render(<WorkspaceToolbarTarget.Provider value={toolbar}>
-    <PageHeader title="المطبخ" subtitle="الطلبات" actions={<button onClick={action}>تحديث</button>} />
+    <WorkspaceTitleTarget.Provider value={title}>
+      <PageHeader title="المطبخ" subtitle="الطلبات" actions={<button onClick={action}>تحديث</button>} />
+    </WorkspaceTitleTarget.Provider>
   </WorkspaceToolbarTarget.Provider>);
-  expect(view.getByRole('heading', { name: 'المطبخ' }).parentElement).toHaveClass('sr-only');
+  expect(within(title).getByRole('heading', { name: 'المطبخ' })).toHaveClass('truncate');
+  expect(view.getByTestId('page-description')).toHaveClass('sr-only');
   fireEvent.click(within(toolbar).getByRole('button', { name: 'تحديث' }));
   expect(action).toHaveBeenCalledOnce();
   view.unmount();
+  expect(title).toBeEmptyDOMElement();
   expect(toolbar).toBeEmptyDOMElement();
 });
 

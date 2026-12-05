@@ -137,14 +137,17 @@ test('financial filters open without pushing report data down on mobile', async 
   await expect(filters.locator('summary')).toBeFocused();
 });
 
-test('catalog keeps search and add visible while filters and import tools are closed', async ({ page }) => {
+test('catalog exposes search, add, filters and import from a single header', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 740 });
   await login(page);
   await page.goto('/#/products');
   await expect(page.getByTestId('products-table-panel')).toBeVisible();
-  await expect(page.getByTestId('products-search')).toBeVisible();
-  await expect(page.getByTestId('products-add')).toBeVisible();
-  const filters = page.getByTestId('workspace-filters');
+  const header = page.getByTestId('app-header');
+  const actions = header.getByTestId('workspace-actions');
+  await actions.locator('summary').click();
+  await expect(actions.getByTestId('products-search')).toBeVisible();
+  await expect(actions.getByTestId('products-add')).toBeVisible();
+  const filters = header.getByTestId('workspace-filters');
   const sort = filters.getByRole('combobox', { name: 'Sort products' });
   await expect(sort).toBeHidden();
   await filters.locator('summary').click();
@@ -152,7 +155,8 @@ test('catalog keeps search and add visible while filters and import tools are cl
   await expect(filters.locator('[data-filter-active]')).toHaveCount(1);
   await sort.press('Escape');
   await expect(sort).toBeHidden();
-  await page.getByTestId('products-tools').click();
+  await actions.locator('summary').click();
+  await actions.getByTestId('products-tools').click();
   await expect(page.getByRole('dialog', { name: 'Catalog tools' }).getByTestId('products-import-button')).toBeVisible();
 });
 

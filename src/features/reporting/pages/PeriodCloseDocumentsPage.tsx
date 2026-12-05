@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/PageHeader';
 import { useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan, type Permission } from '@/lib/permissions';
@@ -60,15 +61,19 @@ export function PeriodCloseDocumentsPage() {
   };
 
   return <section className="min-w-0 space-y-4" dir={ar ? 'rtl' : 'ltr'} data-testid="period-close-documents">
-    <header className="rounded-xl border border-ui-border bg-ui-surface p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-bold">{ar ? 'أدلة إقفال الفترة' : 'Period close evidence'}</h1>
-        <button type="button" onClick={() => navigate(`/reports/month-review?month=${encodeURIComponent(month)}`)}
-          className="rounded-lg border border-ui-border px-3 py-2 text-sm">
-          {ar ? 'العودة لمراجعة الشهر' : 'Back to month review'}
-        </button>
-      </div>
-    </header>
+    <PageHeader title={ar ? 'أدلة إقفال الفترة' : 'Period close evidence'} actions={<>
+      <button type="button" onClick={() => navigate(`/reports/month-review?month=${encodeURIComponent(month)}`)}
+        className="rounded-lg border border-ui-border px-3 py-2 text-sm">
+        {ar ? 'العودة لمراجعة الشهر' : 'Back to month review'}
+      </button>
+      {monthAllowed && branchId && selected && <label className="grid w-full gap-1 text-xs font-semibold text-ui-text">
+        {ar ? 'نوع مستند المراجعة' : 'Review document type'}
+        <select value={selected.key} onChange={event => changeReport(event.target.value)}
+          className="min-h-10 rounded-lg border border-ui-border bg-ui-surface px-2">
+          {tabs.map(item => <option key={item.key} value={item.key}>{ar ? item.ar : item.en}</option>)}
+        </select>
+      </label>}
+    </>} />
 
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-ui-border bg-ui-surface p-3">
       <label className="text-xs font-semibold">{ar ? 'الشهر' : 'Month'}
@@ -96,15 +101,6 @@ export function PeriodCloseDocumentsPage() {
         {ar ? 'لا تتوفر مستندات مراجعة بصلاحياتك الحالية.' : 'No document reports are available with your current permissions.'}
       </p>
     ) : <>
-      <nav aria-label={ar ? 'أنواع مستندات المراجعة' : 'Review document types'}
-        className="flex flex-wrap gap-2 rounded-xl border border-ui-border bg-ui-surface p-3">
-        {tabs.map(item => <button type="button" key={item.key} onClick={() => changeReport(item.key)}
-          aria-current={selected.key === item.key ? 'page' : undefined}
-          className={`rounded-lg border px-3 py-2 text-xs font-bold ${selected.key === item.key
-            ? 'border-ui-primary bg-ui-primary text-ui-primary-fg' : 'border-ui-border text-ui-text'}`}>
-          {ar ? item.ar : item.en}
-        </button>)}
-      </nav>
       {selected.key === 'recorded_closes' && <RecordedPeriodCloseEvidence key={scope} branchId={branchId} period={period!} currency={currency!} />}
       {selected.key === 'recorded_consumption' && <RecordedRawConsumptionPage key={scope} evidence={{ branchId, period: period! }} />}
       {document && <ReportsPage key={scope + document.key} controlledReportType={document.key}

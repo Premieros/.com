@@ -1,5 +1,7 @@
+import { PageHeader } from '@/components/PageHeader';
+import { Modal } from '@/components/Modal';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Search, BarChart3, Star, LayoutGrid, SlidersHorizontal, ChevronDown } from 'lucide-react';
+import { Search, Star, LayoutGrid, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ReportsExecutiveKpis, type IncomeKpiVerified } from '../components/ReportsExecutiveKpis';
 import { ReportsShowcase } from '../components/ReportsShowcase';
@@ -271,57 +273,47 @@ export function ReportsCenterPage() {
 
   return (
     <section className="space-y-5" dir={isAr ? 'rtl' : 'ltr'} data-testid="unified-reports-center">
-      <header className="relative z-20 rounded-xl border-b border-ui-border bg-ui-surface px-1 py-4" data-testid="reports-compact-toolbar">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-2xl font-semibold text-ui-text">
-              <BarChart3 className="h-6 w-6 text-ui-primary" />{isAr ? 'التقارير' : 'Reports'}
-            </h1>
-            <p className="mt-1 text-sm text-ui-muted">{isAr ? 'ملخص مجمع مباشر — افتح التقرير للحصول على كل تفاصيله' : 'Live summary — open a report to see its complete details'}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory}
-              aria-controls="reports-type-directory" onClick={() => { setFiltersOpen(false); setShowDirectory((open) => !open); }}
-              className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
-              <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="sr-only">{isAr ? 'نوع التقرير' : 'Report type'}</span>
-              <span data-testid="reports-selected-type">{chosenLabel}</span>
-              <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
-            </button>
-            <span className="max-w-56 truncate rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs text-ui-muted" data-testid="reports-applied-range" dir="ltr">
-              {dateRange.from} — {dateRange.to}
-            </span>
-            {!hasReportWorkspaceTabs && permittedOperational.some(report => report.key === 'component_consumption' || report.key === 'raw_material_consumption' || report.key === 'top_consumed_components') && (
-              <button type="button" data-testid="open-consumption-workspace"
-                onClick={() => navigate('/reports/consumption')}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
-                {isAr ? 'تقارير الاستهلاك' : 'Consumption reports'}
-              </button>
-            )}
-            {!hasReportWorkspaceTabs && permittedOperational.some(report => ['sales', 'purchases', 'expenses', 'financial_reconciliation', 'profit'].includes(report.key)) && (
-              <button type="button" data-testid="open-month-review"
-                onClick={() => navigate('/reports/month-review')}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
-                {isAr ? 'مراجعة الشهر' : 'Month-end review'}
-              </button>
-            )}
-            <button type="button" data-testid="toggle-reports-filters" aria-expanded={filtersOpen}
-              aria-controls="reports-filters-popup" onClick={() => { setShowDirectory(false); setFiltersOpen((open) => !open); }}
+      <PageHeader title={isAr ? 'التقارير' : 'Reports'}
+        subtitle={isAr ? 'ملخص مجمع مباشر' : 'Live summary'}
+        actions={<div className="grid gap-2" data-testid="reports-header-actions">
+          <button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory} aria-haspopup="dialog"
+            aria-controls="reports-type-directory" onClick={() => { setFiltersOpen(false); setShowDirectory((open) => !open); }}
+            className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
+            <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="sr-only">{isAr ? 'نوع التقرير' : 'Report type'}</span>
+            <span data-testid="reports-selected-type">{chosenLabel}</span>
+            <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </button>
+          <span className="max-w-56 truncate rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs text-ui-muted" data-testid="reports-applied-range" dir="ltr">
+            {dateRange.from} — {dateRange.to}
+          </span>
+          {!hasReportWorkspaceTabs && permittedOperational.some(report => report.key === 'component_consumption' || report.key === 'raw_material_consumption' || report.key === 'top_consumed_components') && (
+            <button type="button" data-testid="open-consumption-workspace"
+              onClick={() => navigate('/reports/consumption')}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
-              <SlidersHorizontal className="h-4 w-4" />{isAr ? 'الفلاتر' : 'Filters'}<ChevronDown className="h-3.5 w-3.5" />
+              {isAr ? 'تقارير الاستهلاك' : 'Consumption reports'}
             </button>
-            <button type="button" onClick={applyOverviewDates} disabled={!defaultReport} data-testid="apply-overview-dates"
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-ui-primary px-4 text-sm font-bold text-ui-primary-fg shadow-ui-sm">
-              {isAr ? 'عرض التقرير التفصيلي' : 'View detailed report'}
+          )}
+          {!hasReportWorkspaceTabs && permittedOperational.some(report => ['sales', 'purchases', 'expenses', 'financial_reconciliation', 'profit'].includes(report.key)) && (
+            <button type="button" data-testid="open-month-review"
+              onClick={() => navigate('/reports/month-review')}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
+              {isAr ? 'مراجعة الشهر' : 'Month-end review'}
             </button>
-          </div>
-        </div>
-        {filtersOpen && <div id="reports-filters-popup" data-testid="reports-filters-popup"
-          className="absolute end-2 top-full z-40 mt-2 w-[min(92vw,540px)] rounded-xl border border-ui-border bg-ui-surface p-4 shadow-xl">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-black text-ui-text">{isAr ? 'الفترة والفرع' : 'Dates and branch'}</h2>
-            <button type="button" onClick={() => setFiltersOpen(false)} className="rounded-lg px-3 py-1.5 text-xs text-ui-muted hover:bg-ui-page-alt">{isAr ? 'إغلاق' : 'Close'}</button>
-          </div>
+          )}
+          <button type="button" data-testid="toggle-reports-filters" aria-expanded={filtersOpen} aria-haspopup="dialog"
+            aria-controls="reports-filters-popup" onClick={() => { setShowDirectory(false); setFiltersOpen((open) => !open); }}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
+            <SlidersHorizontal className="h-4 w-4" />{isAr ? 'الفلاتر' : 'Filters'}<ChevronDown className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" onClick={applyOverviewDates} disabled={!defaultReport} data-testid="apply-overview-dates"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-ui-primary px-4 text-sm font-bold text-ui-primary-fg shadow-ui-sm">
+            {isAr ? 'عرض التقرير التفصيلي' : 'View detailed report'}
+          </button>
+        </div>}
+      />
+      <Modal open={filtersOpen} onClose={() => setFiltersOpen(false)} title={isAr ? 'الفترة والفرع' : 'Dates and branch'} manageFocus>
+        <div id="reports-filters-popup" data-testid="reports-filters-popup" dir={isAr ? 'rtl' : 'ltr'}>
           <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label={isAr ? 'فترات سريعة' : 'Quick date ranges'}>
             {([1, 7, 30, 90] as const).map((days) => {
               const today = businessDateISO();
@@ -371,16 +363,20 @@ export function ReportsCenterPage() {
             className="mt-3 w-full rounded-lg bg-ui-primary px-3 py-2.5 text-xs font-black text-ui-primary-fg">
             {isAr ? 'تحديث الملخص المجمع' : 'Refresh summary'}
           </button>
-        </div>}
-      </header>
-      {periodError && <p role="alert" className="rounded-lg border border-ui-danger/30 bg-ui-danger-soft px-4 py-2 text-xs text-ui-danger">
+          {periodError && <p role="alert" className="mt-2 text-xs text-ui-danger">
+            {isAr ? 'الفترة غير صالحة أو خارج حدود تاريخ التقارير المسموح.' : 'Invalid period or outside authorized history.'}
+          </p>}
+        </div>
+      </Modal>
+      {periodError && !filtersOpen && <p role="alert" className="rounded-lg border border-ui-danger/30 bg-ui-danger-soft px-4 py-2 text-xs text-ui-danger">
         {isAr ? 'الفترة غير صالحة أو خارج حدود تاريخ التقارير المسموح.' : 'Invalid period or outside authorized history.'}
       </p>}
       <div className="relative min-w-0">
-        {showDirectory && <aside id="reports-type-directory" dir={isAr ? 'rtl' : 'ltr'}
-          className="absolute end-0 top-0 z-30 w-[min(88vw,320px)] max-h-[75vh] overflow-y-auto rounded-xl bg-ui-surface shadow-2xl" data-testid="reports-collapsible-directory">
-          {reportList}
-        </aside>}
+        <Modal open={showDirectory} onClose={() => setShowDirectory(false)} title={isAr ? 'نوع التقرير' : 'Report type'} manageFocus>
+          <div id="reports-type-directory" dir={isAr ? 'rtl' : 'ltr'} data-testid="reports-collapsible-directory">
+            {reportList}
+          </div>
+        </Modal>
         <main dir={isAr ? 'rtl' : 'ltr'} className="min-w-0 space-y-3" data-testid="premier-reports-content">
           {(
             <ReportsShowcase

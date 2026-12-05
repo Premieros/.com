@@ -5,13 +5,17 @@ import { useLanguage } from '@/context/LanguageContext';
 
 export const WorkspaceToolbarTarget = createContext<HTMLElement | null | undefined>(undefined);
 
+export const WorkspacePrimaryActionTarget = createContext<HTMLElement | null | undefined>(undefined);
+
+export const WorkspaceTitleTarget = createContext<HTMLElement | null | undefined>(undefined);
+
 export const WorkspaceFilterTarget = createContext<HTMLElement | null | undefined>(undefined);
 
 export function WorkspaceControls({ children, filters = false, active = false }: { children: ReactNode; filters?: boolean; active?: boolean }) {
   const toolbar = useContext(WorkspaceToolbarTarget);
   const filterTarget = useContext(WorkspaceFilterTarget);
   const target = filters && filterTarget !== undefined ? filterTarget : toolbar;
-  const controls = <div data-testid={filters ? 'page-filters' : 'page-actions'} data-filter-active={filters && active ? '' : undefined} className={filters ? 'min-w-0' : 'flex min-w-max shrink-0 items-center gap-2'}>{children}</div>;
+  const controls = <div data-testid={filters ? 'page-filters' : 'page-actions'} data-filter-active={filters && active ? '' : undefined} className={filters ? 'min-w-0' : 'flex min-w-0 flex-wrap items-center gap-2'}>{children}</div>;
   if (target === undefined) return controls;
   return target ? createPortal(controls, target) : null;
 }
@@ -26,7 +30,9 @@ export function WorkspaceDisclosure({ label, children, testId, closeKey, classNa
     if (!panel) return;
     panel.open = false;
     const dismiss = (event: PointerEvent | FocusEvent) => {
-      if (panel.open && event.target instanceof Node && !panel.contains(event.target)) panel.open = false;
+      const target = event.target;
+      if (target instanceof Element && target.closest('[data-testid="modal-root"]')) return;
+      if (panel.open && target instanceof Node && !panel.contains(target)) panel.open = false;
     };
     const dismissWithEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !panel.open || !(event.target instanceof Node) || !panel.contains(event.target)) return;

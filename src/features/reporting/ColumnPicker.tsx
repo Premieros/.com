@@ -11,9 +11,10 @@ interface ColumnPickerProps {
   onResetOrder?: () => void;
   lang: string;
   hiddenCount: number;
+  inline?: boolean;
 }
 
-export function ColumnPicker({ columns, visibleColumns, onToggle, onShowAll, onMove, onResetOrder, lang, hiddenCount }: ColumnPickerProps) {
+export function ColumnPicker({ columns, visibleColumns, onToggle, onShowAll, onMove, onResetOrder, lang, hiddenCount, inline = false }: ColumnPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -29,8 +30,8 @@ export function ColumnPicker({ columns, visibleColumns, onToggle, onShowAll, onM
   const isVisible = (col: string) => visibleColumns === null || visibleColumns.includes(col);
 
   return (
-    <div ref={ref} className="relative inline-flex">
-      <Button variant="outline" size="sm" aria-expanded={open} onClick={() => { setOpen((o) => !o); setSearch(''); }}>
+    <div ref={ref} className={inline ? "min-w-0" : "relative inline-flex"}>
+      {!inline && <Button variant="outline" size="sm" aria-expanded={open} onClick={() => { setOpen((o) => !o); setSearch(''); }}>
         <Columns className="w-4 h-4" />
         {lang === 'ar' ? 'الأعمدة' : 'Columns'}
         {hiddenCount > 0 && (
@@ -38,9 +39,9 @@ export function ColumnPicker({ columns, visibleColumns, onToggle, onShowAll, onM
             {hiddenCount}
           </span>
         )}
-      </Button>
-      {open && (
-        <div className="absolute end-0 top-full mt-1 z-50 w-72 max-w-[calc(100vw-2rem)] bg-ui-surface border border-ui-border rounded-ui shadow-lg p-2" onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+      </Button>}
+      {(inline || open) && (
+        <div className={inline ? 'rounded-ui border border-ui-border p-2' : 'absolute end-0 top-full z-50 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-ui border border-ui-border bg-ui-surface p-2 shadow-lg'} onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
           <input type="search" value={search} onChange={event => setSearch(event.target.value)}
             aria-label={lang === 'ar' ? 'بحث في الأعمدة' : 'Search columns'}
             placeholder={lang === 'ar' ? 'بحث في الأعمدة' : 'Search columns'}
