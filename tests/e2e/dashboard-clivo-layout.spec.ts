@@ -90,6 +90,24 @@ for (const lang of ['ar', 'en'] as const) {
     await page.setViewportSize({ width: viewportWidth, height: 1020 });
 
     await expect(main.getByTestId('dashboard-detail-metrics').getByTestId('kpi-average-order')).toBeVisible();
+    const detailGrid = main.getByTestId('dashboard-balanced-metrics');
+    for (const metric of ['kpi-accounting-net-profit', 'kpi-accounting-expenses', 'kpi-low-stock-count']) {
+      await expect(detailGrid.getByTestId(metric)).toHaveCount(1);
+    }
+    const uncovered = await detailGrid.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const rows = new Map<number, DOMRect[]>();
+      for (const card of element.children) {
+        const rect = card.getBoundingClientRect();
+        const row = Math.round(rect.top);
+        rows.set(row, [...(rows.get(row) ?? []), rect]);
+      }
+      return Math.max(...[...rows.values()].map(row => Math.max(
+        Math.min(...row.map(card => card.left)) - bounds.left,
+        bounds.right - Math.max(...row.map(card => card.right)),
+      )));
+    });
+    expect(uncovered).toBeLessThan(2);
     await expect(page.getByTestId('app-header')).toHaveCount(1);
     const header = page.getByTestId('app-header');
     await expect(header.getByTestId('premier-header-logo')).toBeVisible();

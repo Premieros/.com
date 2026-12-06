@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, BarChart3, CreditCard,
   RefreshCw, Wallet, ReceiptText,
-  Calculator, ShoppingCart,
+  Calculator, ShoppingCart, TrendingUp,
 } from 'lucide-react';
 import { reporting, supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -27,7 +27,7 @@ import { WorkspaceMeter, WorkspaceSparkline } from '@/components/design/Workspac
 import { businessDateISO } from '@/lib/businessTime';
 import { REPORT_REGISTRY } from '@/features/reporting/reportRegistry';
 import type { ReportType } from '@/features/reporting/reportFilters';
-import { businessReportAllowed } from '@/core/organizations/businessRuntime';
+import { businessFinancialViewAllowed, businessReportAllowed } from '@/core/organizations/businessRuntime';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { PageHeader } from '@/components/PageHeader';
 
@@ -161,7 +161,7 @@ function periodWindow(range: Range) {
   return { start, end, previousStart, previousEnd };
 }
 
-const formatOrderCount = (value: number) => formatNumber(value, 0);
+const formatOrderCount = (value: number) => value === 0 ? '0' : formatNumber(value, 0);
 
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <section className={`rounded-[22px] border border-ui-border bg-ui-surface p-3 sm:p-4 shadow-ui ${className}`}>{children}</section>;
@@ -178,9 +178,9 @@ function DataPending({ ar, loading }: { ar: boolean; loading?: boolean }) {
 }
 
 function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, detail, selected, onSelect, sparkValues }: {
-  testId: string; icon: typeof Wallet; title: string; value: number | null; format: (value: number) => string; previous: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
+  testId: string; icon: typeof Wallet; title: string; value: number | null; format: (value: number) => string; previous?: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
 }) {
-  const change = value !== null && previous > 0 ? ((value - previous) / previous) * 100 : null;
+  const change = value !== null && previous !== undefined && previous > 0 ? ((value - previous) / previous) * 100 : null;
   const positive = (change ?? 0) >= 0;
   const content = <>
     <div className="flex items-center justify-between gap-2">
@@ -199,7 +199,7 @@ function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, 
       )}
     </div>
     {detail && <div className="mt-2 text-xs font-semibold text-ui-muted">{detail}</div>}
-    {value !== null && <div className="mt-auto flex flex-wrap items-center gap-2 pt-2 text-xs">
+    {value !== null && previous !== undefined && <div className="mt-auto flex flex-wrap items-center gap-2 pt-2 text-xs">
       {change === null ? <span className="text-ui-subtle">—</span> : (
         <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold ${positive ? 'bg-ui-success-soft text-ui-success' : 'bg-ui-danger-soft text-ui-danger'}`}>
           {positive ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}{formatPercent(Math.abs(change), 1)}
@@ -575,7 +575,6 @@ export function DashboardDataPage() {
     return points;
   }, [chart, groupByWeek]);
 
-  const quick = (value: number | null, formatter: (value: number) => string) => value === null ? (ar ? 'غير متاح' : 'Unavailable') : formatter(value);
   const recent = snapshot?.recentSales ?? (canViewSales && recordedSales?.scope === salesScope ? [...recordedSales.values] : [])
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 10);
 
@@ -587,6 +586,11 @@ export function DashboardDataPage() {
       || !businessReportAllowed(runtime, type, report.category)) return undefined;
     return `${APP_ROUTES.reportView}?${new URLSearchParams({ type, from: dates.from, to: dates.to, ...(orderType ? { order_type: orderType } : {}) }).toString()}`;
   };
+  const incomeDetail = canViewFinancial && canAccessPath(APP_ROUTES.reportView) && businessFinancialViewAllowed(runtime, 'income')
+    ? `${APP_ROUTES.reportView}?${new URLSearchParams({ section: 'financial', view: 'income', from: financialFrom, to: financialTo })}`
+    : undefined;
+  const stockDetail = canAccessPath(APP_ROUTES.lowStockAlerts) ? APP_ROUTES.lowStockAlerts
+    : canAccessPath(APP_ROUTES.inventory) ? APP_ROUTES.inventory : undefined;
   const analysis = {
     sales: { title: ar ? 'حركة صافي المبيعات' : 'Net sales performance', href: reportLink('sales') },
     orders: { title: ar ? 'الطلبات حسب النوع' : 'Orders by type', href: reportLink('detailed_invoices') },
@@ -808,28 +812,31 @@ export function DashboardDataPage() {
         </section>
       )}
 
-      {(canViewSales || canViewPurchases || canViewExpenses || canViewBusinessRecords) && (
+      {(canViewSales || canViewPurchases || canViewExpenses || canViewBusinessRecords || canViewFinancial || canViewInventory) && (
         <section aria-labelledby="dashboard-detail-metrics-heading" data-testid="dashboard-detail-metrics">
           <h2 id="dashboard-detail-metrics-heading" className="mb-2 text-base font-bold text-ui-text">{ar ? 'مؤشرات إضافية' : 'More indicators'}</h2>
-          <div className="grid gap-2.5 dashboard-fill-grid">
+          <div className="dashboard-balanced-metrics" data-testid="dashboard-balanced-metrics">
             {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={salesAvailable ? (current.orders ? current.sales / current.orders : 0) : null} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
             {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={metricValue('discounts')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
             {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={metricValue('returns')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
             {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={ops.purchases} format={money} previous={0} href="/purchases" ar={ar} />}
             {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={ops.expenses} format={money} previous={0} href="/expenses" ar={ar} />}
             {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} format={formatOrderCount} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
+            {canViewFinancial && <Metric testId="kpi-accounting-expenses" icon={Wallet}
+              title={ar ? 'المصروفات المحاسبية' : 'Accounting expenses'} value={quickStats.expenses} format={money}
+              detail={ar ? 'من قائمة الدخل' : 'From the income statement'} href={incomeDetail} ar={ar} />}
+            {canViewFinancial && <Metric testId="kpi-accounting-net-profit" icon={TrendingUp}
+              title={ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'} value={quickStats.profit} format={money}
+              detail={ar ? 'من قائمة الدخل' : 'From the income statement'} href={incomeDetail} ar={ar} />}
+            {canViewInventory && <Metric testId="kpi-low-stock-count" icon={AlertTriangle}
+              title={ar ? 'أصناف بمخزون منخفض' : 'Low-stock items'} value={quickStats.lowStockCount} format={formatOrderCount}
+              detail={ar ? 'حسب الرصيد الحالي' : 'Based on current stock'} href={stockDetail} ar={ar} />}
           </div>
         </section>
       )}
 
       {canViewInventory && lowStock.length > 0 && <Card className="ui-accent-alert border-ui-warning/30"><div className="mb-3 flex items-center gap-2 font-black text-ui-warning"><AlertTriangle className="h-5 w-5" />{ar ? 'تنبيه المخزون المنخفض' : 'Low stock alert'}</div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{lowStock.map((row) => <Link key={row.key} to={canAccessPath(APP_ROUTES.stockBalances) ? `${APP_ROUTES.stockBalances}?record=${row.itemId}` : APP_ROUTES.inventory} className="rounded-xl bg-ui-page-alt p-3"><p className="truncate text-sm font-bold text-ui-text">{row.name || '—'}</p><p className="mt-1 text-xs text-ui-warning">{formatNumber(row.quantity, 3)} / {formatNumber(row.threshold, 3)}</p></Link>)}</div></Card>}
     </>
-    {(canViewFinancial || canViewInventory) && <Card><div className="mb-2"><h2 className="text-base font-bold text-ui-text">{ar ? `ملخص ${rangeLabels[range][0]}` : `${rangeLabels[range][1]} summary`}</h2><p className="text-xs text-ui-subtle">{ar ? 'المبيعات صافية بعد المرتجعات، والربح من قائمة الدخل المحاسبية' : 'Sales are net of refunds; profit comes from the accounting income statement'}</p></div><div className="grid gap-2.5 dashboard-fill-grid">
-      {canViewFinancial && <div className="min-w-0 rounded-[14px] border border-ui-border bg-ui-page-alt p-2.5"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'المصروفات المحاسبية' : 'Accounting expenses'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.expenses, money)}</p></div>}
-      {canViewFinancial && <div className="min-w-0 rounded-[14px] border border-ui-border bg-ui-page-alt p-2.5"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.profit, money)}</p></div>}
-      {canViewInventory && <div className="min-w-0 rounded-[14px] border border-ui-border bg-ui-page-alt p-2.5"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'تنبيهات المخزون' : 'Low stock alerts'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.lowStockCount, (value) => formatNumber(value, 0))}</p></div>}
-    </div></Card>}
-
     {visibleQuickActions.length > 0 && (
       <section data-testid="business-runtime-quick-actions" className="grid gap-2.5 dashboard-fill-grid">
         {visibleQuickActions.map((action) => (

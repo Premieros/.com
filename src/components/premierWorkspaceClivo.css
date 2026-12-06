@@ -97,3 +97,15 @@
 @media(max-width:479px) {
   .dashboard-key-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));}
 }
+
+/* Let the final indicator row fill the available width, even when permissions hide cards. */
+.dashboard-balanced-metrics {
+  --metric-gap: .625rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--metric-gap);
+}
+.dashboard-balanced-metrics > * {
+  flex: 1 1 max(calc((100% - 3 * var(--metric-gap)) / 4), min(100%, 10rem));
+  height: auto;
+}
