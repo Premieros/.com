@@ -117,12 +117,16 @@ describe('reports overview interactions', () => {
     expect(await screen.findByText('Cash')).toBeVisible();
     expect(screen.getByText('Takeaway')).toBeVisible();
 
-    fireEvent.click(screen.getByTestId('overview-kpi-orders'));
-    expect(screen.getByTestId('overview-kpi-orders')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('overview-kpi-orders')).toHaveAttribute('href', '/reports/view?type=detailed_invoices&from=2026-11-19&to=2026-11-25');
+    expect(screen.getByTestId('report-detail-shortcut-payment')).toHaveAttribute('href', '/reports/view?type=sales_by_payment&from=2026-11-19&to=2026-11-25');
+    expect(screen.getByTestId('overview-kpi-net').tagName).toBe('DIV');
+    fireEvent.click(screen.getByRole('button', { name: 'Focus chart: Orders by type' }));
+    expect(screen.getByRole('button', { name: 'Focus chart: Orders by type' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Takeaway')).toBeVisible();
     expect(screen.queryByText('Cash')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Net payments by method' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All analyses' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Focus chart: Net payments by method' }));
     expect(screen.getByText('Cash')).toBeVisible();
     expect(screen.queryByText('Takeaway')).toBeNull();
     expect(loadSnapshot).toHaveBeenCalledTimes(1);

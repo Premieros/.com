@@ -3,7 +3,10 @@
   --workspace-clivo-bg: #dce3eb;
   --workspace-clivo-card: #e9edf2;
   --workspace-clivo-outline: #f8faff;
-  --workspace-clivo-rail: #20221e;
+  --workspace-clivo-rail: #edf2f7;
+  --workspace-clivo-rail-accent: #dce6fc;
+  --workspace-clivo-rail-active: #cddcff;
+  --workspace-clivo-rail-selected: #182d56;
   --workspace-clivo-pill: #151b24;
   background-color: var(--workspace-clivo-bg);
 }
@@ -12,6 +15,9 @@
   --workspace-clivo-card: #2c3542;
   --workspace-clivo-outline: #435163;
   --workspace-clivo-rail: #10141a;
+  --workspace-clivo-rail-accent: #252e40;
+  --workspace-clivo-rail-active: #34476c;
+  --workspace-clivo-rail-selected: #edf1f8;
   --workspace-clivo-pill: #4155b5;
 }
 .premier-clivo-workspace [data-testid="app-header"] {
@@ -25,18 +31,21 @@
 }
 .premier-unified-sidebar [data-testid="app-navigation"], .premier-unified-sidebar .premier-sidebar-footer {
   background:var(--workspace-clivo-rail);
-  color:#eef2f7;
-  border-color:transparent;
+  color:rgb(var(--ui-text));
+  border-color:rgb(var(--ui-border));
   box-shadow:none;
-  --ui-surface:41 47 53; --ui-page-alt:54 61 69; --ui-text:238 242 247;
-  --ui-muted:222 230 241; --ui-subtle:194 205 219; --ui-border:79 87 98;
-  --ui-primary:231 237 246; --ui-primary-fg:26 33 42;
 }
-.premier-unified-sidebar [data-active-group] {background:#ffffff14;color:#fff}
-.premier-unified-sidebar [data-testid="app-navigation"] a[aria-current="page"] {background:#edf1f8;color:#1c2431}
+.premier-unified-sidebar [data-active-group] {
+  background:var(--workspace-clivo-rail-accent);
+  color:var(--workspace-clivo-rail-selected);
+}
+.premier-unified-sidebar [data-testid="app-navigation"] a[aria-current="page"] {
+  background:var(--workspace-clivo-rail-active);
+  color:var(--workspace-clivo-rail-selected);
+}
 .premier-unified-sidebar [data-testid="app-navigation"] :is(a,button):focus-visible,
 .premier-unified-sidebar .premier-sidebar-footer button:focus-visible {
-  outline:2px solid #dfe8ff;
+  outline:2px solid rgb(var(--ui-ring));
   outline-offset:-2px;
 }
 @media(min-width:1024px) {

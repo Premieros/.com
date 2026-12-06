@@ -411,6 +411,7 @@ export function ReportsCenterPage() {
             <ReportsShowcase
               isAr={isAr}
               allowedReportTypes={allowedReportTypes}
+              canViewIncome={canFinancial && businessFinancialViewAllowed(runtime, 'income')}
               verifiedIncome={verifiedIncome?.scopeKey === branchScope.scopeKey && verifiedIncome.from === dateRange.from && verifiedIncome.to === dateRange.to ? verifiedIncome : null}
               hasAuthorizedBranches={branchScope.selectedBranchIds.length > 0}
               from={dateRange.from}
