@@ -1126,6 +1126,7 @@ export function PosWorkspacePage() {
             <ProductBrowser
               branchId={effectiveBranch || null}
               userId={user?.id || null}
+              restaurantPresentation={posSurface.showRestaurantOrderControls}
               enableStationNavigation={posSurface.workflow === 'restaurant_service' && posSurface.showKitchen}
               products={products}
               stockMap={liveStockMap}

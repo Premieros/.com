@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ImagePlus, Loader2, LockKeyhole, Move, Package, Plus, ScanBarcode, Search, ShoppingCart, SlidersHorizontal, Timer, X } from 'lucide-react';
+import { Grid2X2, LayoutList, ImagePlus, Loader2, LockKeyhole, Move, Package, Plus, ScanBarcode, Search, ShoppingCart, SlidersHorizontal, Timer, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -20,6 +20,7 @@ interface ProductBrowserProps {
   branchId?: string | null;
   userId?: string | null;
   enableStationNavigation?: boolean;
+  restaurantPresentation?: boolean;
   products: Product[];
   stockMap?: Record<string, number>;
   showAvailableStock?: boolean;
@@ -38,7 +39,7 @@ interface ProductBrowserProps {
   inputRef?: React.Ref<HTMLInputElement>;
 }
 
-export function ProductBrowser({ branchId = null, userId = null, enableStationNavigation = false, products, stockMap = {}, showAvailableStock = false, categories, search, selectedCategory, currency, hasBranch, canModifyOrder, shiftChecked, shiftOpen, onSearch, onSelectCategory, onAddToCart, onConfigureProduct, inputRef }: ProductBrowserProps) {
+export function ProductBrowser({ branchId = null, userId = null, enableStationNavigation = false, restaurantPresentation = false, products, stockMap = {}, showAvailableStock = false, categories, search, selectedCategory, currency, hasBranch, canModifyOrder, shiftChecked, shiftOpen, onSearch, onSelectCategory, onAddToCart, onConfigureProduct, inputRef }: ProductBrowserProps) {
   const { t, lang } = useLanguage();
   const { show } = useToast();
   const isAr = lang === 'ar';
@@ -49,6 +50,8 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
   const [imageViewOverrides, setImageViewOverrides] = useState<Record<string, ProductImageView>>({});
   const [adjustingProduct, setAdjustingProduct] = useState<Product | null>(null);
   const [savingImageView, setSavingImageView] = useState(false);
+  const [compactCatalog, setCompactCatalog] = useState(false);
+  const compact = restaurantPresentation && compactCatalog;
 
   const filteredProducts = useMemo(() => products.filter((product) => (!selectedCategory || product.category_id === selectedCategory) && (!search || [product.name, product.name_en, product.barcode, product.sku].some((value) => value?.toLocaleLowerCase().includes(search.toLocaleLowerCase())))), [products, search, selectedCategory]);
   const counts = useMemo(() => products.reduce<Record<string, number>>((accumulator, product) => {
@@ -167,6 +170,19 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
     </div>
   );
 
+  const densityToggle = restaurantPresentation ? (
+    <button
+      type="button"
+      aria-pressed={compact}
+      aria-label={isAr ? 'عرض أصناف مضغوط' : 'Compact product layout'}
+      onClick={() => setCompactCatalog((value) => !value)}
+      className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-ui-border bg-ui-page-alt px-2.5 text-xs font-bold text-ui-muted outline-none aria-pressed:border-ui-primary aria-pressed:text-ui-primary focus-visible:ring-2 focus-visible:ring-ui-primary"
+    >
+      {compact ? <LayoutList aria-hidden="true" className="h-4 w-4" /> : <Grid2X2 aria-hidden="true" className="h-4 w-4" />}
+      <span className="hidden xl:inline">{isAr ? 'عرض مضغوط' : 'Compact'}</span>
+    </button>
+  ) : null;
+
   return (
     <section data-testid="pos-product-browser" className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-ui-page">
       <div data-testid="pos-mobile-catalog-header" className="flex-shrink-0 border-b border-ui-border bg-ui-surface px-3 pb-2.5 pt-3 lg:hidden">
@@ -181,7 +197,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
             {addBlockReason === 'shift' && can('shifts.view') && <button type="button" onClick={() => navigate(APP_ROUTES.shifts)} className="flex min-h-10 shrink-0 items-center gap-1 rounded-lg bg-ui-warning px-3 text-xs font-semibold text-ui-warning-fg"><Timer className="h-3 w-3" />{isAr ? 'الذهاب للشفتات' : 'Go to shifts'}</button>}
           </div>
         )}
-        {renderSearch(true)}
+        <div className="flex gap-2">{renderSearch(true)}{densityToggle}</div>
         <div className="mt-2">
           {enableStationNavigation ? (
             <MobileStationCategories
@@ -204,6 +220,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
         )}
         <div className="flex gap-2">
           {renderSearch(false)}
+          {densityToggle}
           <div className="hidden min-w-14 items-center justify-center rounded-xl border border-ui-border bg-ui-page-alt px-2 text-xs font-black text-ui-muted sm:flex">{filteredProducts.length}</div>
         </div>
         {renderCategories(false)}
@@ -214,7 +231,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
           {isAr ? 'جار التحقق من الوردية قبل إضافة الأصناف…' : 'Checking the shift before adding items…'}
         </p>}
         {!hasBranch ? <div className="flex h-full flex-col items-center justify-center text-center text-ui-subtle"><ShoppingCart className="mb-3 h-10 w-10 opacity-20" /><p className="font-black">{isAr ? 'اختر الفرع أولاً' : 'Select a branch first'}</p></div> : filteredProducts.length === 0 ? <div className="flex h-full flex-col items-center justify-center text-center text-ui-subtle"><Package className="mb-3 h-10 w-10 opacity-20" /><p className="font-black">{t('noData')}</p></div> : (
-          <div className="grid grid-cols-2 content-start items-start gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(175px,1fr))] xl:grid-cols-[repeat(auto-fill,minmax(190px,1fr))]" data-testid="pos-product-grid">
+          <div className={compact ? "grid grid-cols-1 content-start gap-2 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))]" : "grid grid-cols-2 content-start items-start gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(175px,1fr))] xl:grid-cols-[repeat(auto-fill,minmax(190px,1fr))]"} data-testid="pos-product-grid" data-density={compact ? "compact" : "cards"}>
             {filteredProducts.map((product) => {
               const gated = !canAddToCart;
               const productLabel = isAr ? product.name : product.name_en || product.name;
@@ -223,8 +240,8 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
               const uploading = uploadingProductId === product.id;
               const imageView = imageViewOverrides[product.id] || { x: Number(product.image_position_x) || 0, y: Number(product.image_position_y) || 0, zoom: Number(product.image_zoom) || 1 };
               return (
-                <article key={product.id} data-testid={`pos-product-card-${product.id}`} className={`group relative flex min-h-[188px] flex-col overflow-hidden rounded-[22px] border bg-ui-surface text-start shadow-ui-sm transition sm:min-h-[182px] ${gated ? 'border-ui-border opacity-55' : 'border-ui-border premier-interactive-card active:scale-[0.985] hover:-translate-y-0.5 hover:border-ui-primary hover:shadow-ui-md'}`}>
-                  <button type="button" disabled={gated} onClick={() => selectProduct(product)} className={`relative h-28 w-full overflow-hidden bg-white text-start sm:h-24 ${gated ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+                <article key={product.id} data-testid={`pos-product-card-${product.id}`} className={`group relative flex overflow-hidden rounded-[22px] border bg-ui-surface text-start shadow-ui-sm transition ${compact ? "min-h-[86px] flex-row" : "min-h-[188px] flex-col sm:min-h-[182px]"} ${gated ? 'border-ui-border opacity-55' : 'border-ui-border premier-interactive-card active:scale-[0.985] hover:-translate-y-0.5 hover:border-ui-primary hover:shadow-ui-md'}`}>
+                  <button type="button" disabled={gated} onClick={() => selectProduct(product)} className={`relative shrink-0 overflow-hidden bg-ui-page-alt text-start ${compact ? "min-h-[86px] w-[76px]" : "h-28 w-full sm:h-24"} ${gated ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
                     <ProductImage src={imageUrl} name={productLabel} category={categoryLabel} className="h-full w-full" imgClassName="h-full w-full bg-white object-contain p-1.5" positionX={imageView.x} positionY={imageView.y} zoom={imageView.zoom} />
                   </button>
                   {showAvailableStock && (
@@ -232,12 +249,12 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
                       data-testid={`pos-product-available-${product.id}`}
                       title={isAr ? 'الكمية المتاحة للبيع من مخزن الطلب' : 'Available to sell from order warehouse'}
                       aria-label={`${isAr ? 'المتاح للبيع' : 'Available to sell'}: ${stockMap[product.id] === undefined ? (isAr ? 'غير معروف' : 'Unknown') : Math.max(0, Number(stockMap[product.id]))}`}
-                      className={`absolute end-2 top-2 z-20 flex h-10 min-w-10 items-center justify-center rounded-full border-2 border-ui-surface px-1.5 text-xs font-black text-white shadow-lg ${stockMap[product.id] === undefined ? 'bg-slate-500' : Number(stockMap[product.id]) <= 0 ? 'bg-red-600' : Number(stockMap[product.id]) <= 5 ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                      className={`${compact ? "absolute start-1 top-1 h-6 min-w-6 text-[10px]" : "absolute end-2 top-2 h-10 min-w-10 text-xs"} z-20 flex items-center justify-center rounded-full border-2 border-ui-surface px-1.5 font-black text-white shadow-lg ${stockMap[product.id] === undefined ? 'bg-slate-500' : Number(stockMap[product.id]) <= 0 ? 'bg-red-600' : Number(stockMap[product.id]) <= 5 ? 'bg-amber-500' : 'bg-emerald-600'}`}
                     >
                       {stockMap[product.id] === undefined ? '?' : Math.max(0, Number(stockMap[product.id])).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', { maximumFractionDigits: 2 })}
                     </span>
                   )}
-                  {can('products.edit') && (
+                  {!compact && can('products.edit') && (
                     <>
                       <label onClick={(event) => event.stopPropagation()} className="absolute start-2 top-2 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/70 bg-ui-surface/95 text-ui-muted shadow-ui-sm backdrop-blur transition hover:text-ui-primary" title={isAr ? 'رفع صورة للمنتج' : 'Upload product photo'}>
                         {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
@@ -254,7 +271,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
                       </button>
                     </>
                   )}
-                  <div className="flex flex-1 flex-col p-2.5">
+                  <div className={compact ? "flex min-w-0 flex-1 flex-col justify-between p-2" : "flex min-w-0 flex-1 flex-col p-2.5"}>
                     <p className="line-clamp-2 min-h-10 text-[14px] font-black leading-5 text-ui-text" title={productLabel}>{productLabel}</p>
                     {categoryLabel && <p className="mt-0.5 truncate text-[11px] font-medium text-ui-subtle">{categoryLabel}</p>}
                     <div className="mt-auto flex items-center justify-between gap-2 pt-2">
