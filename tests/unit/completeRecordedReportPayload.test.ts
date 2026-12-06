@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   requireAgingSummaryAmounts, requireCompleteReportRow, requireCompleteReportRows, requireDailyClosingRows,
-  requireIncomeStatementAmounts,
+  requireIncomeStatementAmounts, readDailyClosingCoverage,
 } from '@/features/reporting/services/requireCompleteReportPayload';
 
 const branch = '0e9d0cee-ccd6-4bf9-a8ee-fc5448665d81';
@@ -45,6 +45,11 @@ describe('recorded report completeness', () => {
 
   it('accepts a complete date range crossing a month boundary, including zero-activity days', () => {
     expect(requireDailyClosingRows(range([day(from), day('2026-12-01'), day(to)]), branch, from, to)).toHaveLength(3);
+  });
+
+  it('retains recorded days and their present fields without replacing a missing amount', () => {
+    expect(readDailyClosingCoverage(range([day(from), { ...day('2026-12-01'), net_sales: null }, day(to)]), branch, from, to))
+      .toEqual({ complete: false, rows: [day(from), { ...day('2026-12-01'), net_sales: null }, day(to)] });
   });
 
   it.each([

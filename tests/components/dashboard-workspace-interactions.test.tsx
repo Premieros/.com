@@ -97,9 +97,11 @@ describe('dashboard workspace controls', () => {
   it('does not display sales figures when the authoritative snapshot is unavailable', async () => {
     loadSnapshot.mockRejectedValueOnce(new Error('missing branch'));
     render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('complete data could not be confirmed');
-    expect(screen.queryByTestId('kpi-net-sales')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('dashboard-operational-overview')).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('completeness could not be confirmed');
+    expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('Unavailable');
+    expect(screen.getByTestId('dashboard-operational-overview')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open report' })).toBeVisible();
+    expect(screen.queryByTestId('sales-chart')).not.toBeInTheDocument();
   });
 
 });

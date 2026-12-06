@@ -1,6 +1,7 @@
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { loadRecordedModifierSales, summarizeRecordedModifierSales } from '../services/recordedModifierSales';
 import { readBranchBatches } from '../readBranchBatches';
+import { retryTransientRead } from '../services/retryTransientRead';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ResponsiveContainer, BarChart as RechartsBarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
@@ -33,7 +34,7 @@ import { getReportExcelProfile } from '../reportExcelProfiles';
 import { requireFinancialReport } from '../services/requireFinancialReport';
 import {
   incompleteReportPayload, isRecordedNumber, requireCompleteReportRow, requireCompleteReportRows,
-  requireDailyClosingRows, requireIncomeStatementAmounts,
+  readDailyClosingCoverage, requireIncomeStatementAmounts,
 } from '../services/requireCompleteReportPayload';
 import type { SavedReportConfig } from '../useCustomReports';
 import { CustomReportBar } from '../CustomReportBar';
@@ -355,6 +356,19 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     setLoading(true);
     setReportError(false);
     setReportFailure(null);
+    const markIncomplete = (cause: unknown) => {
+      if (!current()) return;
+      setReportFailure(previous => previous ?? classifyReportFailure(cause, reportBranchIds));
+      setReportError(true);
+    };
+    const recordedBranchResults = async <T, R>(targets: readonly T[], read: (branch: T) => Promise<R>) => {
+      const outcomes = await readBranchBatches(targets, async branch => {
+        try { return { ok: true as const, value: await retryTransientRead(() => read(branch)) }; }
+        catch (cause) { return { ok: false as const, cause }; }
+      });
+      if (current()) outcomes.forEach(outcome => { if (!outcome.ok) markIncomplete(outcome.cause); });
+      return outcomes.flatMap(outcome => outcome.ok ? [outcome.value] : []);
+    };
     try {
       const allowed = history.clampRange(from, to);
       if (allowed.from !== from) setFrom(allowed.from);
@@ -434,11 +448,12 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         setSummary({ total: expenses.reduce((sum: number, expense: Record<string, unknown>) => sum + Number(expense.amount || 0), 0), count: expenses.length });
       } else if (reportType === 'profit') {
         const targetBranches = reportBranches;
-        const results = await readBranchBatches(targetBranches, async (branch) => {
+        const results = await recordedBranchResults(targetBranches, async (branch) => {
           const result = await reporting.getIncomeStatement({ p_branch_id: branch.id, p_from_date: from, p_to_date: to });
           const statement = requireIncomeStatementAmounts(requireFinancialReport(result, 'income', branch.id), branch.id);
           return { branch, statement };
         });
+        if (!current()) return;
         const rows = results.map(({ branch, statement }) => withBranch(branch.id, {
           [lang === 'ar' ? 'الفترة' : 'Period']: `${from} - ${to}`,
           [lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue']: Number(statement?.net_revenue || 0),
@@ -972,47 +987,53 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         setSummary({ total: totalNetSales, count: mismatchCount });
       } else if (reportType === 'daily_closing_range') {
         const targetBranches = reportBranches;
-        const results = await readBranchBatches(targetBranches, async (branch) => {
+        const results = await recordedBranchResults(targetBranches, async (branch) => {
           const result = await reporting.getDayClosingRangeReport({
             p_branch_id: branch.id,
             p_from_date: allowed.from,
             p_to_date: allowed.to,
           });
           const payload = requireFinancialReport(result, 'daily_closing_range', branch.id);
-          return { branchId: branch.id, rows: requireDailyClosingRows(payload, branch.id, allowed.from, allowed.to) };
+          return { branchId: branch.id, ...readDailyClosingCoverage(payload, branch.id, allowed.from, allowed.to) };
         });
+        if (results.some(result => !result.complete)) {
+          const branchId = results.find(result => !result.complete)?.branchId;
+          markIncomplete(new Error(`FINANCIAL_REPORT_INCOMPLETE:daily_closing_range:${branchId}:RECORDED_COVERAGE`));
+        }
+        if (!current()) return;
+        const recordedAmount = (value: unknown) => isRecordedNumber(value) ? Number(value) : '—';
         const rows = results.flatMap(({ branchId, rows: dayRows }) => dayRows.map((row) => withBranch(branchId, {
           [lang === 'ar' ? 'اليوم' : 'Business Date']: String(row.business_date || ''),
-          [lang === 'ar' ? 'إجمالي المبيعات' : 'Gross Sales']: Number(row.gross_sales || 0),
-          [lang === 'ar' ? 'الخصومات' : 'Discounts']: Number(row.discounts || 0),
-          [lang === 'ar' ? 'الضرائب' : 'Taxes']: Number(row.taxes || 0),
-          [lang === 'ar' ? 'المرتجعات' : 'Returns']: Number(row.returns || 0),
-          [lang === 'ar' ? 'صافي المبيعات' : 'Net Sales']: Number(row.net_sales || 0),
-          [lang === 'ar' ? 'كاش' : 'Cash']: Number(row.cash || 0),
-          [lang === 'ar' ? 'كارت' : 'Card']: Number(row.card || 0),
-          [lang === 'ar' ? 'تحويل' : 'Transfer']: Number(row.transfer || 0),
-          [lang === 'ar' ? 'آجل' : 'Credit']: Number(row.credit || 0),
-          [lang === 'ar' ? 'بنك تاريخي غير مصنف' : 'Legacy Bank']: Number(row.legacy_bank || 0),
-          [lang === 'ar' ? 'طرق دفع أخرى' : 'Other Payment']: Number(row.other_payment || 0),
-          [lang === 'ar' ? 'المصروفات' : 'Expenses']: Number(row.expenses || 0),
-          [lang === 'ar' ? 'مشتريات كاش' : 'Cash Purchases']: Number(row.cash_purchases || 0),
-          [lang === 'ar' ? 'صافي كاش بعد المنصرف' : 'Cash After Outflows']: Number(row.cash_after_outflows || 0),
-          [lang === 'ar' ? 'عدد الفواتير' : 'Invoices']: Number(row.invoice_count || 0),
-          [lang === 'ar' ? 'عدد الشفتات' : 'Shifts']: Number(row.shift_count || 0),
+          [lang === 'ar' ? 'إجمالي المبيعات' : 'Gross Sales']: recordedAmount(row.gross_sales),
+          [lang === 'ar' ? 'الخصومات' : 'Discounts']: recordedAmount(row.discounts),
+          [lang === 'ar' ? 'الضرائب' : 'Taxes']: recordedAmount(row.taxes),
+          [lang === 'ar' ? 'المرتجعات' : 'Returns']: recordedAmount(row.returns),
+          [lang === 'ar' ? 'صافي المبيعات' : 'Net Sales']: recordedAmount(row.net_sales),
+          [lang === 'ar' ? 'كاش' : 'Cash']: recordedAmount(row.cash),
+          [lang === 'ar' ? 'كارت' : 'Card']: recordedAmount(row.card),
+          [lang === 'ar' ? 'تحويل' : 'Transfer']: recordedAmount(row.transfer),
+          [lang === 'ar' ? 'آجل' : 'Credit']: recordedAmount(row.credit),
+          [lang === 'ar' ? 'بنك تاريخي غير مصنف' : 'Legacy Bank']: recordedAmount(row.legacy_bank),
+          [lang === 'ar' ? 'طرق دفع أخرى' : 'Other Payment']: recordedAmount(row.other_payment),
+          [lang === 'ar' ? 'المصروفات' : 'Expenses']: recordedAmount(row.expenses),
+          [lang === 'ar' ? 'مشتريات كاش' : 'Cash Purchases']: recordedAmount(row.cash_purchases),
+          [lang === 'ar' ? 'صافي كاش بعد المنصرف' : 'Cash After Outflows']: recordedAmount(row.cash_after_outflows),
+          [lang === 'ar' ? 'عدد الفواتير' : 'Invoices']: recordedAmount(row.invoice_count),
+          [lang === 'ar' ? 'عدد الشفتات' : 'Shifts']: recordedAmount(row.shift_count),
           [lang === 'ar' ? 'حالة اليوم' : 'Day Status']:
             row.daily_close_status === 'closed'
               ? (lang === 'ar' ? 'مغلق' : 'Closed')
-              : (lang === 'ar' ? 'مفتوح' : 'Open'),
+              : row.daily_close_status === 'open' ? (lang === 'ar' ? 'مفتوح' : 'Open') : '—',
         })));
         setData(rows);
         setChartData([]);
         setSummary({
-          total: rows.reduce((sum, row) => sum + Number(row[lang === 'ar' ? 'صافي المبيعات' : 'Net Sales'] || 0), 0),
+          total: results.flatMap(result => result.rows).reduce((sum, row) => sum + (isRecordedNumber(row.net_sales) ? Number(row.net_sales) : 0), 0),
           count: rows.length,
         });
       } else if (reportType === 'raw_material_consumption') {
         const targetBranches = reportBranches;
-        const results = await readBranchBatches(targetBranches, async (branch) => {
+        const results = await recordedBranchResults(targetBranches, async (branch) => {
           const result = await reporting.getRawMaterialConsumptionReport({
             p_branch_id: branch.id,
             p_from_date: allowed.from,
@@ -1029,6 +1050,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             }),
           };
         });
+        if (!current()) return;
         const rows = results.flatMap(({ branchId, rows: rawRows }) => rawRows.map((row) => withBranch(branchId, {
           [lang === 'ar' ? 'الخامة' : 'Raw Material']: row.raw_material_name || '-',
           [lang === 'ar' ? 'الكود' : 'Code']: row.raw_material_code || '',
@@ -1092,7 +1114,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         });
       } else if (reportType === 'raw_material_financial') {
         const targetBranches = reportBranches;
-        const results = await readBranchBatches(targetBranches, async (branch) => {
+        const results = await recordedBranchResults(targetBranches, async (branch) => {
           const result = await reporting.getRawMaterialFinancialReport({
             p_branch_id: branch.id,
             p_from_date: allowed.from,
@@ -1113,6 +1135,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             }),
           };
         });
+        if (!current()) return;
         const rows = results.flatMap(({ branchId, summary: financial, rows: rawRows }) => {
           const summaryRow = withBranch(branchId, {
             [lang === 'ar' ? 'الخامة' : 'Raw Material']: lang === 'ar' ? 'إجمالي الفترة' : 'Period Total',
@@ -1146,7 +1169,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         });
       } else if (reportType === 'sales_component_reconciliation') {
         const targetBranches = reportBranches;
-        const results = await readBranchBatches(targetBranches, async (branch) => {
+        const results = await recordedBranchResults(targetBranches, async (branch) => {
           const result = await reporting.getSalesComponentReconciliationReport({
             p_branch_id: branch.id,
             p_from_date: allowed.from,
@@ -1168,6 +1191,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             }),
           };
         });
+        if (!current()) return;
         const rows = results.flatMap(({ branchId, summary: reconciliation, rows: rawRows }) => {
           const summaryRow = withBranch(branchId, {
             [lang === 'ar' ? 'الخامة' : 'Raw Material']: lang === 'ar' ? 'إجمالي الفترة' : 'Period Total',
@@ -1388,6 +1412,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const summaryPresentation = reportType === 'sales_by_product' && appliedReport.current.filters.recorded_modifier_combinations
     ? { totalLabel: lang === 'ar' ? 'صافي البنود المسجل' : 'Recorded Line Net', countLabel: lang === 'ar' ? 'المجموعات' : 'Groups', totalIsQuantity: false, note: undefined }
     : reportSummaryPresentation(reportType, lang === 'ar' ? 'ar' : 'en');
+  const hasRealSubtotal = reportType !== 'daily_closing_range' || data.some(row => isRecordedNumber(row[lang === 'ar' ? 'صافي المبيعات' : 'Net Sales']));
+  const canShowAvailableSubtotal = hasRealSubtotal && data.length > 0 && (summaryPresentation.totalIsQuantity
+    || reportBranchIds.every(id => (effectiveSettings(id)?.currency || currency) === currency));
   const showDate = !lockDateRange && DATE_DRIVEN_REPORTS.has(reportType);
   const allColumns = orderReportColumns(data.length > 0 ? Object.keys(data[0]) : [], columnOrder);
   const columns = visibleColumns ? allColumns.filter((column) => visibleColumns.includes(column)) : allColumns;
@@ -1549,12 +1576,12 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         filterLabel={filterLabel}
         allLabel={allLabel}
         filterDimensions={REPORT_FILTER_DIMS[reportType]}
-        total={summary.total}
+        total={reportError && !canShowAvailableSubtotal ? null : summary.total}
         count={summary.count}
         currency={currency}
         lang={lang}
-        totalLabel={summaryPresentation.totalLabel}
-        countLabel={summaryPresentation.countLabel}
+        totalLabel={reportError && data.length > 0 ? (lang === 'ar' ? 'إجمالي السجلات المتاحة' : 'Subtotal of available records') : summaryPresentation.totalLabel}
+        countLabel={reportError && data.length > 0 ? (lang === 'ar' ? 'السجلات المتاحة' : 'Available records') : summaryPresentation.countLabel}
         totalIsQuantity={summaryPresentation.totalIsQuantity}
         summaryNote={summaryPresentation.note}
         financialTypes={canFinancial ? financialTypes : []}
@@ -1662,7 +1689,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
               {lang === 'ar' ? 'الفرع الذي تعذّر تحميل بياناته: ' : 'Branch whose data could not be loaded: '}
               <strong>{branchNameById(reportFailure.branchId)}</strong>
             </p>}
-            <p className="text-xs">{lang === 'ar' ? 'لن نعرض إجماليًا غير مكتمل حتى تتوفر نتائج جميع الفروع المختارة.' : 'No incomplete grand total will be shown while selected branches are missing.'}</p>
+            <p className="text-xs">{lang === 'ar' ? 'السجلات المتاحة تظل ظاهرة. أي مجموع معروض يخص هذه السجلات فقط، وليس إجمالي الفترة لكل الفروع.' : 'Available records remain visible. Any subtotal covers those records only and is not the full-period total for all branches.'}</p>
             <button type="button" onClick={() => setQueryVersion((v) => v + 1)}
               data-testid="retry-failed-report"
               className="rounded-lg border border-current px-3 py-1.5 text-xs font-bold">
@@ -1723,7 +1750,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             </select>
           </label>
           <p className="w-full text-xs text-ui-muted">
-            {lang === 'ar'
+            {reportError ? (lang === 'ar' ? `عرض ${pagedRows.first}–${pagedRows.last} من ${pagedRows.total} سجل متاح.` : `Showing ${pagedRows.first}–${pagedRows.last} of ${pagedRows.total} available records.`) : lang === 'ar'
               ? `عرض ${pagedRows.first}–${pagedRows.last} من ${pagedRows.total} نتيجة محمّلة ومصرّح بها. الإجمالي المالي بالأعلى من مصدر التقرير ولا يتغير ببحث الجدول.`
               : `Showing ${pagedRows.first}–${pagedRows.last} of ${pagedRows.total} loaded authorized rows. Financial total above comes from the report source and is unaffected by table search.`}
             {tableSearch.trim() && (lang === 'ar'

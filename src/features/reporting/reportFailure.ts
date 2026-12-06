@@ -1,4 +1,4 @@
-export type ReportFailureKind = 'permission' | 'schema' | 'timeout' | 'source';
+export type ReportFailureKind = 'permission' | 'schema' | 'timeout' | 'source' | 'recorded';
 export interface ReportFailure {
   kind: ReportFailureKind;
   code: string | null;
@@ -21,6 +21,7 @@ export function classifyReportFailure(cause: unknown, allowedBranchIds: readonly
   if (code && ['42501', 'PGRST301', 'PGRST302', '401', '403'].includes(code)) kind = 'permission';
   else if (code && ['42703', '42P01', '42883', 'PGRST200', 'PGRST201', 'PGRST202'].includes(code)) kind = 'schema';
   else if (code && ['57014', 'PGRST003'].includes(code)) kind = 'timeout';
+  else if (code === 'RECORDED_COVERAGE') kind = 'recorded';
   return { kind, code, branchId };
 }
 
@@ -34,6 +35,10 @@ export function describeReportFailure(
 ): { title: string; action: string } {
   const ar = lang === 'ar';
   switch (failure?.kind) {
+    case 'recorded':
+      return ar
+        ? { title: 'السجلات المحمّلة فيها أيام أو خانات غير مكتملة.', action: 'راجع السجلات المتاحة. الخانة غير المسجّلة تظهر بشرطة ولا تُحسب صفرًا.' }
+        : { title: 'The loaded records have missing days or fields.', action: 'Review the available records. A missing field is shown as a dash and is not counted as zero.' };
     case 'permission':
       return ar
         ? { title: 'ليست لديك صلاحية الاطلاع على بيانات هذا التقرير في الفروع المختارة.', action: 'اختر فرعًا لديك صلاحية الوصول إليه، أو اطلب من مدير النظام مراجعة صلاحياتك لهذا التقرير.' }

@@ -21,6 +21,7 @@ for (const lang of ['ar', 'en'] as const) {
       localStorage.setItem('pos_lang_preference_locked', '1');
     }, lang);
     await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => { ws.onMessage(() => {}); });
+    let incompleteSnapshot = false;
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (['127.0.0.1', 'localhost'].includes(url.hostname)) return route.continue();
@@ -48,7 +49,7 @@ for (const lang of ['ar', 'en'] as const) {
           created_at: base.toISOString(), order_type: 'takeaway', total, refunded_amount: 0,
         }));
         return json({
-          current: { sales: 15480, orders: 64, payments: 13920, returns: 240, discounts: 360 },
+          current: { sales: incompleteSnapshot ? null : 15480, orders: 64, payments: 13920, returns: 240, discounts: 360 },
           previous: { sales: 12780, orders: 52, payments: 11050, returns: 0, discounts: 0 },
           order_types: [{ key: 'takeaway', count: 64 }],
           payment_methods: [{ branch_id: branch, method: 'cash', total: 13920, count: 64 }],
@@ -136,5 +137,11 @@ for (const lang of ['ar', 'en'] as const) {
       await expect(page.getByTestId('sidebar-open')).toBeVisible();
     }
 
+    incompleteSnapshot = true;
+    await page.goto('/#/dashboard?range=week');
+    await expect(main.getByRole('alert')).toContainText(lang === 'ar' ? 'لم تكتمل بيانات المبيعات' : 'Sales completeness could not be confirmed');
+    await expect(grid.getByTestId('kpi-net-sales')).toContainText(lang === 'ar' ? 'غير متاح' : 'Unavailable');
+    await expect(main.getByText('DEMO-105', { exact: true })).toBeVisible();
+    await expect(main.getByTestId('dashboard-collection-meter')).toBeVisible();
   });
 }

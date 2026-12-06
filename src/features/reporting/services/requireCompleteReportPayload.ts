@@ -53,19 +53,20 @@ export function requireAgingSummaryAmounts<T>(value: T, branchId: string): T & R
   return row;
 }
 
-export function requireDailyClosingRows(
+export function readDailyClosingCoverage(
   value: unknown, branchId: string, from: string, to: string,
-): ReportRow[] {
+): { rows: ReportRow[]; complete: boolean } {
   const report = 'daily_closing_range';
   if (!isReportRecord(value) || value.branch_id !== branchId || value.from_date !== from || value.to_date !== to) {
     incompleteReportPayload(report, branchId);
   }
-  const rows = requireCompleteReportRows(value.rows, report, branchId, {
+  if (!Array.isArray(value.rows)) incompleteReportPayload(report, branchId);
+  const contract: ReportRowContract = {
     text: ['business_date', 'daily_close_status'],
     numbers: ['gross_sales', 'discounts', 'taxes', 'returns', 'net_sales', 'cash', 'card', 'transfer',
       'credit', 'legacy_bank', 'other_payment', 'expenses', 'cash_purchases', 'cash_after_outflows',
       'invoice_count', 'shift_count'],
-  });
+  };
   // The range contract emits one result per calendar day, including genuine zero-activity days.
   const dateKey = (value: unknown): number => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
@@ -75,18 +76,30 @@ export function requireDailyClosingRows(
   };
   const start = dateKey(from);
   const end = dateKey(to);
-  const seen = new Set<number>();
-  for (const row of rows) {
-    const day = dateKey(row.business_date);
-    if (!Number.isFinite(day) || day < start || day > end || seen.has(day)
-      || (row.daily_close_status !== 'open' && row.daily_close_status !== 'closed')) {
-      incompleteReportPayload(report, branchId);
-    }
-    seen.add(day);
-  }
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start
-    || seen.size !== ((end - start) / 86_400_000) + 1) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
     incompleteReportPayload(report, branchId);
   }
-  return rows;
+  const rowsByDay = new Map<number, ReportRow[]>();
+  for (const row of value.rows) {
+    if (!isReportRecord(row)) continue;
+    const day = dateKey(row.business_date);
+    if (!Number.isFinite(day) || day < start || day > end) continue;
+    rowsByDay.set(day, [...(rowsByDay.get(day) ?? []), row]);
+  }
+  const rows = [...rowsByDay].sort(([a], [b]) => a - b).flatMap(([, candidates]) => {
+    const row = candidates[0];
+    return candidates.length === 1 ? [row] : [];
+  });
+  return {
+    rows,
+    complete: rows.length === ((end - start) / 86_400_000) + 1 && rows.length === value.rows.length
+      && rows.every(row => (row.daily_close_status === 'open' || row.daily_close_status === 'closed')
+        && contract.numbers?.every(key => isRecordedNumber(row[key]))),
+  };
+}
+
+export function requireDailyClosingRows(value: unknown, branchId: string, from: string, to: string): ReportRow[] {
+  const coverage = readDailyClosingCoverage(value, branchId, from, to);
+  if (!coverage.complete) incompleteReportPayload('daily_closing_range', branchId);
+  return coverage.rows;
 }

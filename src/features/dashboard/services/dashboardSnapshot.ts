@@ -1,4 +1,5 @@
 import { reporting } from '@/api';
+import { retryTransientRead } from '@/features/reporting/services/retryTransientRead';
 import type { PaymentMethodAggregate } from '@/features/reporting/numericIntegrity';
 
 export type DashboardSummary = {
@@ -30,6 +31,7 @@ export type DashboardSalesSnapshot = {
   branches: DashboardBranchRow[];
   recentSales: DashboardRecentSale[];
   topProducts: DashboardProductRow[];
+  topProductsByBranch?: Array<{ branchId: string; products: DashboardProductRow[] }>;
   currentSeries: DashboardSeriesRow[];
   previousSeries: DashboardSeriesRow[];
   paymentMethods: PaymentMethodAggregate[];
@@ -81,21 +83,27 @@ function paymentRows(value: Array<Record<string, unknown>> | undefined): Payment
   }));
 }
 
+function parseRecentSale(row: Record<string, unknown>): DashboardRecentSale {
+  const createdAt = nonempty(row.created_at);
+  if (!Number.isFinite(Date.parse(createdAt))) throw invalidSnapshot();
+  return {
+    id: nonempty(row.id),
+    invoice_number: row.invoice_number == null ? null : String(row.invoice_number),
+    branch_id: row.branch_id == null ? null : String(row.branch_id),
+    created_at: createdAt,
+    order_type: row.order_type == null ? null : String(row.order_type),
+    total: n(row.total),
+    refunded_amount: row.refunded_amount === null ? null : n(row.refunded_amount),
+  };
+}
+
 function parseSnapshot(raw: RawSnapshot): DashboardSalesSnapshot {
   const snapshot = {
     current: summary(raw.current),
     previous: summary(raw.previous),
     orderTypes: rows(raw.order_types).map((row) => ({ key: nonempty(row.key), count: n(row.count) })),
     branches: rows(raw.branches).map((row) => ({ branchId: nonempty(row.branch_id), orders: n(row.orders), sales: n(row.sales) })),
-    recentSales: rows(raw.recent_sales).map((row) => ({
-      id: nonempty(row.id),
-      invoice_number: row.invoice_number == null ? null : String(row.invoice_number),
-      branch_id: row.branch_id == null ? null : String(row.branch_id),
-      created_at: nonempty(row.created_at),
-      order_type: row.order_type == null ? null : String(row.order_type),
-      total: n(row.total),
-      refunded_amount: row.refunded_amount === null ? null : n(row.refunded_amount),
-    })),
+    recentSales: rows(raw.recent_sales).map(parseRecentSale),
     topProducts: rows(raw.top_products).map((row) => ({ name: nonempty(row.name), quantity: n(row.quantity) })),
     currentSeries: rows(raw.current_series).map((row) => ({ bucket: nonempty(row.bucket), sales: n(row.sales) })),
     previousSeries: rows(raw.previous_series).map((row) => ({ bucket: nonempty(row.bucket), sales: n(row.sales) })),
@@ -126,6 +134,7 @@ async function loadSingle(args: {
   previousTo: string;
   granularity: 'hour' | 'day' | 'month';
   timezone?: string;
+  onRecordedSales?: (sales: DashboardRecentSale[]) => void;
 }): Promise<DashboardSalesSnapshot | null> {
   const result = await reporting.getDashboardSalesSnapshot({
     p_branch_id: args.branchId,
@@ -147,7 +156,18 @@ async function loadSingle(args: {
   if (!result.data || typeof result.data !== 'object') {
     throw new Error('DASHBOARD_SNAPSHOT_INVALID');
   }
-  return parseSnapshot(result.data as RawSnapshot);
+  const raw = result.data as RawSnapshot;
+  if (args.branchId && args.onRecordedSales && Array.isArray(raw.recent_sales)) {
+    args.onRecordedSales(raw.recent_sales.flatMap(row => {
+      try {
+        const sale = parseRecentSale(row);
+        const stamp = Date.parse(sale.created_at);
+        return sale.branch_id === args.branchId && stamp >= Date.parse(args.currentFrom)
+          && stamp <= Date.parse(args.currentTo) ? [sale] : [];
+      } catch { return []; }
+    }));
+  }
+  return parseSnapshot(raw);
 }
 
 function sumSummary(rows: DashboardSummary[]): DashboardSummary {
@@ -213,6 +233,8 @@ function mergeSnapshots(snapshots: DashboardSalesSnapshot[]): DashboardSalesSnap
   };
 }
 
+export type RecordedDashboardBranch = { branchId: string; snapshot: DashboardSalesSnapshot };
+
 export async function loadDashboardSalesSnapshot(args: {
   branchId: string | null;
   branchIds?: string[];
@@ -222,19 +244,29 @@ export async function loadDashboardSalesSnapshot(args: {
   previousTo: string;
   granularity: 'hour' | 'day' | 'month';
   timezone?: string;
+  onRecordedBranches?: (branches: RecordedDashboardBranch[]) => void;
+  onRecordedSales?: (sales: DashboardRecentSale[]) => void;
 }): Promise<DashboardSalesSnapshot | null> {
   const scopedBranchIds = [...new Set((args.branchIds || []).filter(Boolean))];
 
   if (scopedBranchIds.length <= 1) {
-    return loadSingle({
+    return retryTransientRead(() => loadSingle({
       ...args,
       branchId: scopedBranchIds[0] || args.branchId,
-    });
+    }));
   }
 
-  const snapshots = await Promise.all(
-    scopedBranchIds.map((branchId) => loadSingle({ ...args, branchId })),
+  const results = await Promise.allSettled(
+    scopedBranchIds.map((branchId) => retryTransientRead(() => loadSingle({ ...args, branchId }))),
   );
-  if (snapshots.some((snapshot) => !snapshot)) return null;
-  return mergeSnapshots(snapshots as DashboardSalesSnapshot[]);
+  const recorded = results.flatMap((result, index) => result.status === 'fulfilled' && result.value
+    ? [{ branchId: scopedBranchIds[index], snapshot: result.value }] : []);
+  args.onRecordedBranches?.(recorded);
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed?.status === 'rejected') throw failed.reason;
+  if (recorded.length !== scopedBranchIds.length) return null;
+  return {
+    ...mergeSnapshots(recorded.map(({ snapshot }) => snapshot)),
+    topProductsByBranch: recorded.map(({ branchId, snapshot }) => ({ branchId, products: snapshot.topProducts })),
+  };
 }

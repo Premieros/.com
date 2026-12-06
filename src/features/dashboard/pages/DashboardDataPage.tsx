@@ -15,7 +15,7 @@ import { useCan, type Permission } from '@/lib/permissions';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { formatFinancialCurrency, formatNumber, formatPercent } from '@/lib/format';
 import { netSaleAmount } from '@/features/reporting/numericIntegrity';
-import { loadDashboardSalesSnapshot, type DashboardSalesSnapshot } from '../services/dashboardSnapshot';
+import { loadDashboardSalesSnapshot, type DashboardSalesSnapshot, type RecordedDashboardBranch, type DashboardRecentSale } from '../services/dashboardSnapshot';
 import { completeDashboardRows, dashboardNumber, sumDashboardRows } from '../services/dashboardCompleteness';
 import { assessIncomeReadiness } from '@/features/reporting/incomeReadiness';
 import { DashboardStandbyBar } from '../components/DashboardStandbyBar';
@@ -171,6 +171,12 @@ function Empty({ ar }: { ar: boolean }) {
   return <div className="py-3 text-sm text-ui-subtle">{ar ? 'لا توجد بيانات فعلية للفترة المحددة' : 'No actual data for the selected period'}</div>;
 }
 
+function DataPending({ ar, loading }: { ar: boolean; loading?: boolean }) {
+  return <p className="py-2 text-sm text-ui-subtle">{loading
+    ? (ar ? 'جاري تحميل البيانات…' : 'Loading data…')
+    : (ar ? 'البيانات غير مكتملة' : 'Data incomplete')}</p>;
+}
+
 function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, detail, selected, onSelect, sparkValues }: {
   testId: string; icon: typeof Wallet; title: string; value: number | null; format: (value: number) => string; previous: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
 }) {
@@ -288,6 +294,8 @@ export function DashboardDataPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadedSnapshot, setLoadedSnapshot] = useState<{ scope: string; value: DashboardSalesSnapshot } | null>(null);
+  const [recordedBranches, setRecordedBranches] = useState<{ scope: string; values: RecordedDashboardBranch[] }>();
+  const [recordedSales, setRecordedSales] = useState<{ scope: string; values: DashboardRecentSale[] }>();
   const salesScope = JSON.stringify([branchScope.scopeKey, range, readBranchIds]);
   const snapshot = canViewSales && loadedSnapshot?.scope === salesScope ? loadedSnapshot.value : null;
   const salesAvailable = snapshot !== null;
@@ -308,6 +316,8 @@ export function DashboardDataPage() {
   const load = useCallback(async () => {
     const id = ++requestId.current;
     setError(null);
+    setRecordedBranches(undefined);
+    setRecordedSales(undefined);
     if (!canViewSales) {
       setLoadedSnapshot(null);
       setLoading(false);
@@ -327,13 +337,23 @@ export function DashboardDataPage() {
         previousTo: window.previousEnd.toISOString(),
         granularity: range === 'today' ? 'hour' : range === 'year' ? 'month' : 'day',
         timezone: 'Africa/Cairo',
+        onRecordedSales: values => {
+          if (requestId.current === id) setRecordedSales(previous => {
+            const merged = new Map((previous?.scope === salesScope ? previous.values : []).map(sale => [sale.id, sale]));
+            values.forEach(sale => merged.set(sale.id, sale));
+            return { scope: salesScope, values: [...merged.values()] };
+          });
+        },
+        onRecordedBranches: values => {
+          if (requestId.current === id) setRecordedBranches({ scope: salesScope, values });
+        },
       });
       if (!boundedSnapshot) throw new Error('DASHBOARD_SNAPSHOT_UNAVAILABLE');
       if (requestId.current === id) setLoadedSnapshot({ scope: salesScope, value: boundedSnapshot });
     } catch {
       if (requestId.current !== id) return;
       setLoadedSnapshot(null);
-      setError(ar ? 'مؤشرات المبيعات غير متاحة: لم تكتمل البيانات لكل الفروع والفترة المحددة.' : 'Sales indicators are unavailable: complete data could not be confirmed for the selected branches and period.');
+      setError(ar ? 'لم تكتمل بيانات المبيعات لكل الفروع والفترة المحددة. الأرقام المتاحة لا تشمل البيانات الناقصة.' : 'Sales completeness could not be confirmed for the selected branches and period. Available figures exclude missing data.');
     } finally {
       if (requestId.current === id) {
         setLoading(false);
@@ -485,7 +505,7 @@ export function DashboardDataPage() {
     return () => { cancelled = true; };
   }, [opsScope, range, canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds]);
 
-  // These defaults are internal only; the sales views are rendered only for a verified snapshot.
+  // Internal arithmetic defaults never replace an unverified displayed value.
   const emptySummary = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
   const current = snapshot?.current ?? emptySummary;
   const previous = snapshot?.previous ?? emptySummary;
@@ -497,12 +517,25 @@ export function DashboardDataPage() {
     return [...totals].sort((a, b) => b[1] - a[1]);
   }, [snapshot]);
   const orderRows = (snapshot?.orderTypes ?? []).map((row) => [row.key, row.count] as const);
+  const partial = canViewSales && !salesAvailable && recordedBranches?.scope === salesScope ? recordedBranches.values : [];
+  const partialCurrencies = partial.map(({ branchId }) => effectiveSettings(branchId)?.currency);
+  const canSubtotal = partial.length > 0 && partialCurrencies.every(currency => currency === (settings?.currency || 'EGP'));
+  const metricValue = (key: keyof typeof current, monetary = true) => snapshot?.current[key]
+    ?? (partial.length > 0 && (!monetary || canSubtotal)
+      ? partial.reduce((sum, branch) => sum + branch.snapshot.current[key], 0)
+      : null);
+  const subtotalNotice = !salesAvailable && partial.length > 0
+    ? (ar ? `إجمالي المتاح: ${partial.length} من ${readBranchIds.length} فروع`
+      : `Available subtotal: ${partial.length} of ${readBranchIds.length} branches`)
+    : undefined;
+  const byBranchProducts = snapshot?.topProductsByBranch ?? partial.map(({ branchId, snapshot }) => ({ branchId, products: snapshot.topProducts }));
+  const branchName = (id: string) => {
+    const branch = branches.find(item => item.id === id);
+    return (ar ? branch?.name : branch?.name_en || branch?.name) || (ar ? 'فرع غير مسمّى' : 'Unnamed branch');
+  };
   const productRows = (snapshot?.topProducts ?? []).map((row) => [row.name, row.quantity] as const);
-  const branchRows = (snapshot?.branches ?? []).map((row) => {
-    const branch = branches.find((item) => item.id === row.branchId);
-    const name = ar ? branch?.name || 'غير محدد' : branch?.name_en || branch?.name || 'Unknown';
-    return [name, { orders: row.orders, sales: row.sales }] as const;
-  });
+  const branchRows = (snapshot?.branches ?? partial.map(({ branchId, snapshot }) => ({ branchId, ...snapshot.current })))
+    .map(row => [row.branchId, { orders: row.orders, sales: row.sales }] as const);
   const lowStock = scopedQuick?.alerts.slice(0, 5) ?? [];
 
   const chart = useMemo<Point[]>(() => {
@@ -543,7 +576,8 @@ export function DashboardDataPage() {
   }, [chart, groupByWeek]);
 
   const quick = (value: number | null, formatter: (value: number) => string) => value === null ? (ar ? 'غير متاح' : 'Unavailable') : formatter(value);
-  const recent = snapshot?.recentSales ?? [];
+  const recent = snapshot?.recentSales ?? (canViewSales && recordedSales?.scope === salesScope ? [...recordedSales.values] : [])
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 10);
 
   const canCompare = history.unlimited;
   const reportLink = (type: ReportType, orderType?: string) => {
@@ -567,7 +601,7 @@ export function DashboardDataPage() {
   const collectionRatio = current.sales > 0 ? Math.min(100, Math.max(0, (current.payments / current.sales) * 100)) : 0;
   const showBranchHighlights = can('branches.manage') && branchRows.length > 0;
   const maxBranchSales = showBranchHighlights ? Math.max(1, ...branchRows.map(([, row]) => row.sales)) : 1;
-  const renderAnalysis = (large: boolean) => metric === 'sales' ? (
+  const renderAnalysis = (large: boolean) => !salesAvailable ? <DataPending ar={ar} loading={loading || refreshing} /> : metric === 'sales' ? (
     hasChart ? (
       <div className={`min-w-0 text-ui-primary ${large ? 'h-[min(55vh,24rem)]' : 'h-[clamp(11.5rem,25vh,16rem)]'}`} dir="ltr">
         <Suspense fallback={<div className="flex h-full items-center justify-center"><RefreshCw className="h-5 w-5 animate-spin" /></div>}>
@@ -652,17 +686,18 @@ export function DashboardDataPage() {
 
     {error && <div role="alert" className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
 
-    {loading ? <div role="status" className="flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm text-ui-muted"><RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin text-ui-primary" />{ar ? 'جاري تحميل المؤشرات…' : 'Loading indicators…'}</div> : <>
-      {(salesAvailable || canViewPos) && (
+    {loading ? <div role="status" className="flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm text-ui-muted"><RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin text-ui-primary" />{ar ? 'جاري تحميل المؤشرات…' : 'Loading indicators…'}</div> : null}
+    <>
+      {(canViewSales || canViewPos) && (
         <WorkspaceKpiGrid as="section" key={`${branchScope.scopeKey}:${range}:${settings?.currency || 'EGP'}`} data-testid="dashboard-permission-kpis" aria-label={ar ? 'المؤشرات الرئيسية' : 'Key indicators'} className="grid gap-2.5 dashboard-fill-grid dashboard-key-grid">
-          {salesAvailable && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={current.sales} format={money} previous={canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={chart.map((p) => p.sales)} ar={ar} />}
-          {salesAvailable && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={current.orders} format={formatOrderCount} previous={canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
-          {salesAvailable && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المدفوعات' : 'Net payments'} value={current.payments} format={money} previous={canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
+          {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={metricValue('sales')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={salesAvailable ? chart.map((p) => p.sales) : undefined} ar={ar} />}
+          {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={metricValue('orders', false)} detail={subtotalNotice} format={formatOrderCount} previous={salesAvailable && canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
+          {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المدفوعات' : 'Net payments'} value={metricValue('payments')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
           {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={ops.openOrderValue} format={money} previous={0} href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
         </WorkspaceKpiGrid>
       )}
 
-      {salesAvailable && (
+      {canViewSales && (
         <div data-testid="dashboard-operational-overview" className={`grid gap-3 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] ${hasChart && metric === 'sales' ? 'items-stretch' : 'items-start'}`}>
           <Card className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -707,46 +742,59 @@ export function DashboardDataPage() {
                 </Link>
               )}
             </div>
+            {!salesAvailable && recent.length > 0 && <p className="mb-1 text-xs text-ui-muted">{ar ? 'الطلبات المتاحة من الفروع التي تم تحميلها' : 'Recorded orders from available branches'}</p>}
             {recent.length ? (
               <ul className="flex flex-1 flex-col justify-evenly divide-y divide-ui-border">
                 {recent.map((sale) => (
                   <li key={sale.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-sm">
                     <span className="min-w-0 break-all font-semibold text-ui-text">{sale.invoice_number || '—'}</span>
-                    <span className="text-ui-muted tabular-nums">{money(netSaleAmount(sale))}</span>
+                    <span className="text-ui-muted tabular-nums">{formatFinancialCurrency(netSaleAmount(sale), effectiveSettings(sale.branch_id)?.currency || settings?.currency || 'EGP', lang)}</span>
                   </li>
                 ))}
               </ul>
-            ) : <Empty ar={ar} />}
+            ) : salesAvailable ? <Empty ar={ar} /> : <DataPending ar={ar} loading={loading || refreshing} />}
             <div className="mt-2 border-t border-ui-border pt-2" data-testid="dashboard-collection-meter">
               <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-ui-muted">{ar ? 'نسبة التحصيل من صافي المبيعات' : 'Collected of net sales'}</span>
-                <span className="font-bold tabular-nums text-ui-text">{formatPercent(collectionRatio, 1)}</span>
+                <span className="font-bold tabular-nums text-ui-text">{salesAvailable ? formatPercent(collectionRatio, 1) : (ar ? 'غير متاح' : 'Unavailable')}</span>
               </div>
-              <WorkspaceMeter value={collectionRatio} height="xs" />
+              {salesAvailable && <WorkspaceMeter value={collectionRatio} height="xs" />}
             </div>
           </Card>
         </div>
       )}
 
-      {salesAvailable && (showBranchHighlights || productRows.length > 0) && (
+      {canViewSales && (!salesAvailable || showBranchHighlights || productRows.length > 0 || byBranchProducts.some(group => group.products.length)) && (
         <section className="grid gap-3 dashboard-fill-grid" data-testid="dashboard-sales-highlights">
-          {showBranchHighlights && (
+          {can('branches.manage') && (showBranchHighlights || !salesAvailable) && (
             <Card className="min-w-0">
               <h2 className="mb-2 font-bold text-ui-text">{ar ? 'الفروع حسب صافي المبيعات' : 'Branches by net sales'}</h2>
-              {branchRows.map(([name, row]) => (
-                <div key={name} className="mb-2 last:mb-0">
+              {!salesAvailable && <DataPending ar={ar} loading={loading || refreshing} />}
+              {branchRows.map(([id, row]) => (
+                <div key={id} className="mb-2 last:mb-0">
                   <div className="mb-1 flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm">
-                    <span className="font-semibold text-ui-text">{name}</span>
-                    <span className="text-ui-muted tabular-nums">{formatNumber(row.orders, 0)} · {money(row.sales)}</span>
+                    <span className="font-semibold text-ui-text">{branchName(id)}</span>
+                    <span className="text-ui-muted tabular-nums">{formatNumber(row.orders, 0)} · {formatFinancialCurrency(row.sales, effectiveSettings(id)?.currency || settings?.currency || 'EGP', lang)}</span>
                   </div>
                   <WorkspaceMeter value={row.sales} max={maxBranchSales} tone="primary" height="xs" />
                 </div>
               ))}
             </Card>
           )}
-          {productRows.length > 0 && (
+          {(!salesAvailable || productRows.length > 0 || byBranchProducts.some(group => group.products.length)) && (
             <Card className="min-w-0">
               <h2 className="mb-2 font-bold text-ui-text">{ar ? 'أكثر الأصناف مبيعًا' : 'Top selling items'}</h2>
+              {!salesAvailable && <DataPending ar={ar} loading={loading || refreshing} />}
+              {byBranchProducts.filter(group => group.products.length > 0).map(({ branchId, products }) => (
+                <details key={branchId} className="py-1.5">
+                  <summary className="cursor-pointer text-sm font-semibold">{branchName(branchId)}</summary>
+                  <ul className="divide-y divide-ui-border">{products.map(row => (
+                    <li key={row.name} className="flex justify-between gap-2 py-1 text-sm">
+                      <span>{row.name}</span><span>{formatNumber(row.quantity, 2)}</span>
+                    </li>
+                  ))}</ul>
+                </details>
+              ))}
               <ul className="divide-y divide-ui-border">
                 {productRows.map(([name, qty]) => (
                   <li key={name} className="flex justify-between gap-2 py-1.5 text-sm">
@@ -760,13 +808,13 @@ export function DashboardDataPage() {
         </section>
       )}
 
-      {(salesAvailable || canViewPurchases || canViewExpenses || canViewBusinessRecords) && (
+      {(canViewSales || canViewPurchases || canViewExpenses || canViewBusinessRecords) && (
         <section aria-labelledby="dashboard-detail-metrics-heading" data-testid="dashboard-detail-metrics">
           <h2 id="dashboard-detail-metrics-heading" className="mb-2 text-base font-bold text-ui-text">{ar ? 'مؤشرات إضافية' : 'More indicators'}</h2>
           <div className="grid gap-2.5 dashboard-fill-grid">
-            {salesAvailable && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={current.orders ? current.sales / current.orders : 0} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
-            {salesAvailable && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={current.discounts} format={money} previous={canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
-            {salesAvailable && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={current.returns} format={money} previous={canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
+            {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={salesAvailable ? (current.orders ? current.sales / current.orders : 0) : null} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
+            {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={metricValue('discounts')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
+            {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={metricValue('returns')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
             {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={ops.purchases} format={money} previous={0} href="/purchases" ar={ar} />}
             {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={ops.expenses} format={money} previous={0} href="/expenses" ar={ar} />}
             {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} format={formatOrderCount} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
@@ -775,7 +823,7 @@ export function DashboardDataPage() {
       )}
 
       {canViewInventory && lowStock.length > 0 && <Card className="ui-accent-alert border-ui-warning/30"><div className="mb-3 flex items-center gap-2 font-black text-ui-warning"><AlertTriangle className="h-5 w-5" />{ar ? 'تنبيه المخزون المنخفض' : 'Low stock alert'}</div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{lowStock.map((row) => <Link key={row.key} to={canAccessPath(APP_ROUTES.stockBalances) ? `${APP_ROUTES.stockBalances}?record=${row.itemId}` : APP_ROUTES.inventory} className="rounded-xl bg-ui-page-alt p-3"><p className="truncate text-sm font-bold text-ui-text">{row.name || '—'}</p><p className="mt-1 text-xs text-ui-warning">{formatNumber(row.quantity, 3)} / {formatNumber(row.threshold, 3)}</p></Link>)}</div></Card>}
-    </>}
+    </>
     {(canViewFinancial || canViewInventory) && <Card><div className="mb-2"><h2 className="text-base font-bold text-ui-text">{ar ? `ملخص ${rangeLabels[range][0]}` : `${rangeLabels[range][1]} summary`}</h2><p className="text-xs text-ui-subtle">{ar ? 'المبيعات صافية بعد المرتجعات، والربح من قائمة الدخل المحاسبية' : 'Sales are net of refunds; profit comes from the accounting income statement'}</p></div><div className="grid gap-2.5 dashboard-fill-grid">
       {canViewFinancial && <div className="min-w-0 rounded-[14px] border border-ui-border bg-ui-page-alt p-2.5"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'المصروفات المحاسبية' : 'Accounting expenses'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.expenses, money)}</p></div>}
       {canViewFinancial && <div className="min-w-0 rounded-[14px] border border-ui-border bg-ui-page-alt p-2.5"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.profit, money)}</p></div>}

@@ -31,7 +31,7 @@ export interface ReportFilterBarProps {
   filterLabel: (dim: ReportFilterKey) => string;
   allLabel: (dim: ReportFilterKey) => string;
   filterDimensions: ReportFilterKey[];
-  total: number;
+  total: number | null;
   count: number;
   currency: string;
   lang: Language;
@@ -205,7 +205,7 @@ export function ReportFilterBar({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-1.5">
               <span className="text-ui-muted">{totalLabel || t('total')}: </span>
-              <span className="font-extrabold tabular-nums text-ui-accent">{totalIsQuantity ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(total) : formatFinancialCurrency(total, currency, lang)}</span>
+              <span className="font-extrabold tabular-nums text-ui-accent">{total === null ? (lang === 'ar' ? 'غير متاح' : 'Unavailable') : totalIsQuantity ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(total) : formatFinancialCurrency(total, currency, lang)}</span>
             </div>
             <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-1.5">
               <span className="text-ui-muted">{countLabel || t('count')}: </span>
