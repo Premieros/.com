@@ -85,6 +85,8 @@ describe('dashboard workspace controls', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(expand).toHaveFocus();
 
+    expect(screen.getByTestId('kpi-net-payments')).toHaveTextContent('Net collected');
+    expect(screen.getByTestId('kpi-net-payments')).toHaveTextContent('190');
     fireEvent.click(screen.getByTestId('kpi-net-payments'));
     expect(screen.getByRole('heading', { name: 'Net payments by method' })).toBeVisible();
     expect(screen.getByText('Cash')).toBeVisible();
