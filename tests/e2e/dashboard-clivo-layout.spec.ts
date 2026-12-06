@@ -38,14 +38,22 @@ for (const lang of ['ar', 'en'] as const) {
       if (url.pathname.endsWith('/get_dashboard_sales_snapshot')) {
         const { p_current_from: from, p_granularity: granularity } = route.request().postDataJSON();
         const base = new Date(from);
-        if (granularity === 'hour') return json({ current: { sales: 0, orders: 0, payments: 0 } });
+        if (granularity === 'hour') {
+          const empty = { sales: 0, orders: 0, payments: 0, returns: 0, discounts: 0 };
+          return json({ current: empty, previous: empty, order_types: [], branches: [], recent_sales: [],
+            top_products: [], current_series: [], previous_series: [], payment_methods: [], previous_payment_methods: [] });
+        }
         const recentSales = [480, 325, 240, 560, 195].map((total, index) => ({
           id: `fixture-${index}`, invoice_number: `DEMO-${105 - index}`, branch_id: branch,
           created_at: base.toISOString(), order_type: 'takeaway', total, refunded_amount: 0,
         }));
         return json({
           current: { sales: 15480, orders: 64, payments: 13920, returns: 240, discounts: 360 },
-          previous: { sales: 12780, orders: 52, payments: 11050 },
+          previous: { sales: 12780, orders: 52, payments: 11050, returns: 0, discounts: 0 },
+          order_types: [{ key: 'takeaway', count: 64 }],
+          payment_methods: [{ branch_id: branch, method: 'cash', total: 13920, count: 64 }],
+          previous_payment_methods: [{ branch_id: branch, method: 'cash', total: 11050, count: 52 }],
+          previous_series: [{ bucket: from.slice(0, 10), sales: 12780 }],
           branches: [{ branch_id: branch, sales: 15480, orders: 64 }],
           recent_sales: recentSales,
           top_products: [{ name: lang === 'ar' ? 'وجبة دجاج' : 'Chicken meal', quantity: 24 }],

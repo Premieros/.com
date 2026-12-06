@@ -49,51 +49,73 @@ type RawSnapshot = {
   previous_payment_methods?: Array<Record<string, unknown>>;
 };
 
+const invalidSnapshot = () => new Error('DASHBOARD_SNAPSHOT_INVALID');
 const n = (value: unknown): number => {
-  const parsed = Number(value ?? 0);
-  return Number.isFinite(parsed) ? parsed : 0;
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) throw invalidSnapshot();
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) throw invalidSnapshot();
+  return parsed;
 };
 
 function summary(row: Record<string, unknown> | undefined): DashboardSummary {
-  return {
-    orders: n(row?.orders),
-    sales: n(row?.sales),
-    payments: n(row?.payments),
-    returns: n(row?.returns),
-    discounts: n(row?.discounts),
-  };
+  if (!row || Array.isArray(row)) throw invalidSnapshot();
+  return { orders: n(row.orders), sales: n(row.sales), payments: n(row.payments), returns: n(row.returns), discounts: n(row.discounts) };
 }
 
-function paymentRows(rows: Array<Record<string, unknown>> | undefined): PaymentMethodAggregate[] {
-  return (rows || []).map((row) => ({
-    branchId: String(row.branch_id || ''),
-    method: String(row.method || 'other').toLowerCase(),
+function rows(value: Array<Record<string, unknown>> | undefined) {
+  if (!Array.isArray(value) || value.some(row => !row || typeof row !== 'object' || Array.isArray(row))) throw invalidSnapshot();
+  return value;
+}
+
+function nonempty(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) throw invalidSnapshot();
+  return value;
+}
+
+function paymentRows(value: Array<Record<string, unknown>> | undefined): PaymentMethodAggregate[] {
+  return rows(value).map((row) => ({
+    branchId: nonempty(row.branch_id),
+    method: nonempty(row.method).toLowerCase(),
     total: n(row.total),
     count: n(row.count),
   }));
 }
 
 function parseSnapshot(raw: RawSnapshot): DashboardSalesSnapshot {
-  return {
+  const snapshot = {
     current: summary(raw.current),
     previous: summary(raw.previous),
-    orderTypes: (raw.order_types || []).map((row) => ({ key: String(row.key || 'other'), count: n(row.count) })),
-    branches: (raw.branches || []).map((row) => ({ branchId: String(row.branch_id || ''), orders: n(row.orders), sales: n(row.sales) })),
-    recentSales: (raw.recent_sales || []).map((row) => ({
-      id: String(row.id || ''),
+    orderTypes: rows(raw.order_types).map((row) => ({ key: nonempty(row.key), count: n(row.count) })),
+    branches: rows(raw.branches).map((row) => ({ branchId: nonempty(row.branch_id), orders: n(row.orders), sales: n(row.sales) })),
+    recentSales: rows(raw.recent_sales).map((row) => ({
+      id: nonempty(row.id),
       invoice_number: row.invoice_number == null ? null : String(row.invoice_number),
       branch_id: row.branch_id == null ? null : String(row.branch_id),
-      created_at: String(row.created_at || ''),
+      created_at: nonempty(row.created_at),
       order_type: row.order_type == null ? null : String(row.order_type),
-      total: row.total == null ? null : n(row.total),
-      refunded_amount: row.refunded_amount == null ? null : n(row.refunded_amount),
+      total: n(row.total),
+      refunded_amount: row.refunded_amount === null ? null : n(row.refunded_amount),
     })),
-    topProducts: (raw.top_products || []).map((row) => ({ name: String(row.name || 'Unknown'), quantity: n(row.quantity) })),
-    currentSeries: (raw.current_series || []).map((row) => ({ bucket: String(row.bucket || ''), sales: n(row.sales) })),
-    previousSeries: (raw.previous_series || []).map((row) => ({ bucket: String(row.bucket || ''), sales: n(row.sales) })),
+    topProducts: rows(raw.top_products).map((row) => ({ name: nonempty(row.name), quantity: n(row.quantity) })),
+    currentSeries: rows(raw.current_series).map((row) => ({ bucket: nonempty(row.bucket), sales: n(row.sales) })),
+    previousSeries: rows(raw.previous_series).map((row) => ({ bucket: nonempty(row.bucket), sales: n(row.sales) })),
     paymentMethods: paymentRows(raw.payment_methods),
     previousPaymentMethods: paymentRows(raw.previous_payment_methods),
   };
+  const matches = (values: number[], total: number) =>
+    Math.abs(values.reduce((sum, value) => sum + value, 0) - total) < 0.01;
+  if (!matches(snapshot.currentSeries.map(row => row.sales), snapshot.current.sales)
+    || !matches(snapshot.previousSeries.map(row => row.sales), snapshot.previous.sales)
+    || !matches(snapshot.paymentMethods.map(row => row.total), snapshot.current.payments)
+    || !matches(snapshot.previousPaymentMethods.map(row => row.total), snapshot.previous.payments)
+    || new Set(snapshot.currentSeries.map(row => row.bucket)).size !== snapshot.currentSeries.length
+    || new Set(snapshot.previousSeries.map(row => row.bucket)).size !== snapshot.previousSeries.length) {
+    throw invalidSnapshot();
+  }
+  const omitted = snapshot.current.orders - snapshot.orderTypes.reduce((sum, row) => sum + row.count, 0);
+  if (omitted < 0) throw invalidSnapshot();
+  if (omitted > 0) snapshot.orderTypes.push({ key: 'unlisted', count: omitted });
+  return snapshot;
 }
 
 async function loadSingle(args: {
@@ -166,11 +188,8 @@ function mergeSnapshots(snapshots: DashboardSalesSnapshot[]): DashboardSalesSnap
       .flatMap((snapshot) => snapshot.recentSales)
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
       .slice(0, 10),
-    topProducts: mergeByKey(
-      snapshots.flatMap((snapshot) => snapshot.topProducts),
-      (row) => row.name,
-      (left, right) => ({ name: left.name, quantity: left.quantity + right.quantity }),
-    ).sort((a, b) => b.quantity - a.quantity).slice(0, 10),
+    // Only each branch's top five are available; they cannot establish an exact cross-branch ranking.
+    topProducts: [],
     currentSeries: mergeByKey(
       snapshots.flatMap((snapshot) => snapshot.currentSeries),
       (row) => row.bucket,

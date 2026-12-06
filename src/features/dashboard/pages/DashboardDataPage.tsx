@@ -14,13 +14,10 @@ import { useBranches } from '@/hooks/useBranches';
 import { useCan, type Permission } from '@/lib/permissions';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { formatFinancialCurrency, formatNumber, formatPercent } from '@/lib/format';
-import {
-  netSaleAmount,
-  netSaleItemQuantity,
-  type PaymentMethodAggregate,
-} from '@/features/reporting/numericIntegrity';
-import { loadDashboardPaymentAggregates } from '../services/dashboardPayments';
+import { netSaleAmount } from '@/features/reporting/numericIntegrity';
 import { loadDashboardSalesSnapshot, type DashboardSalesSnapshot } from '../services/dashboardSnapshot';
+import { completeDashboardRows, dashboardNumber, sumDashboardRows } from '../services/dashboardCompleteness';
+import { assessIncomeReadiness } from '@/features/reporting/incomeReadiness';
 import { DashboardStandbyBar } from '../components/DashboardStandbyBar';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { DashboardBreakdown } from '../components/DashboardBreakdown';
@@ -36,27 +33,11 @@ import { PageHeader } from '@/components/PageHeader';
 
 type Range = 'today' | 'week' | 'month' | 'year';
 type AnalysisMetric = 'sales' | 'orders' | 'payments';
-type RelatedName = { name?: string | null; name_en?: string | null; low_stock_threshold?: number | null };
-type Sale = {
-  id: string;
-  invoice_number: string | null;
-  total: number | null;
-  paid_amount: number | null;
-  payment_method: string | null;
-  status: string | null;
-  branch_id: string | null;
-  created_at: string;
-  order_type: string | null;
-  refunded_amount: number | null;
-  discount_amount: number | null;
-  branch?: RelatedName | RelatedName[] | null;
-};
 type StockAlert = { key: string; itemId: string; name: string; quantity: number; threshold: number };
 type RawStockMaster = { id: string; branch_id: string | null; name: string; min_stock: number | null; is_active: boolean | null };
 type RawStockBalance = { raw_material_id: string; branch_id: string | null; quantity: number | null };
 type UnitStockMaster = { id: string; branch_id: string | null; name: string; min_stock: number | null; low_stock_threshold: number | null; is_active: boolean | null };
 type UnitStockBatch = { unit_id: string; branch_id: string | null; quantity: number | null };
-type SaleItem = { quantity: number | null; refunded_quantity: number | null; product?: RelatedName | RelatedName[] | null };
 type Point = { label: string; sales: number; previous: number };
 type QuickStats = { expenses: number | null; profit: number | null; lowStockCount: number | null };
 type ActiveOrderRow = {
@@ -69,11 +50,13 @@ type ActiveOrderRow = {
   order_items?: Array<{ quantity: number | null }> | null;
 };
 type DashboardOps = {
-  openOrderValue: number;
-  purchases: number;
-  expenses: number;
-  businessRecords: number;
+  openOrderValue: number | null;
+  purchases: number | null;
+  expenses: number | null;
+  businessRecords: number | null;
 };
+const UNAVAILABLE_OPS: DashboardOps = { openOrderValue: null, purchases: null, expenses: null, businessRecords: null };
+const UNAVAILABLE_STATS: QuickStats = { expenses: null, profit: null, lowStockCount: null };
 
 const rangeLabels: Record<Range, [string, string]> = {
   today: ['اليوم', 'Today'],
@@ -84,6 +67,7 @@ const rangeLabels: Record<Range, [string, string]> = {
 const orderLabels: Record<string, [string, string]> = {
   dine_in: ['الصالة', 'Dine-in'], takeaway: ['تيك أواي', 'Takeaway'], delivery: ['دليفري', 'Delivery'],
   car: ['سيارة', 'Car'], quick: ['سريع', 'Quick'], other: ['أخرى', 'Other'],
+  unlisted: ['أنواع أخرى غير مفصّلة', 'Other order types (not itemized)'],
 };
 const paymentLabels: Record<string, [string, string]> = {
   cash: ['نقدي', 'Cash'], card: ['بطاقة', 'Card'], visa: ['فيزا / ماستركارد', 'Visa / Mastercard'],
@@ -97,9 +81,7 @@ const DashboardSalesChart = lazy(() =>
   })),
 );
 
-function relation<T extends RelatedName>(value: T | T[] | null | undefined): T | undefined {
-  return Array.isArray(value) ? value[0] : value || undefined;
-}
+
 
 function buildStockAlerts(
   rawMasters: RawStockMaster[],
@@ -190,9 +172,9 @@ function Empty({ ar }: { ar: boolean }) {
 }
 
 function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, detail, selected, onSelect, sparkValues }: {
-  testId: string; icon: typeof Wallet; title: string; value: number; format: (value: number) => string; previous: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
+  testId: string; icon: typeof Wallet; title: string; value: number | null; format: (value: number) => string; previous: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
 }) {
-  const change = previous > 0 ? ((value - previous) / previous) * 100 : null;
+  const change = value !== null && previous > 0 ? ((value - previous) / previous) * 100 : null;
   const positive = (change ?? 0) >= 0;
   const content = <>
     <div className="flex items-center justify-between gap-2">
@@ -205,20 +187,20 @@ function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, 
       {href && <ArrowUpRight className="h-4 w-4 shrink-0 text-ui-subtle transition group-hover:text-ui-primary" />}
     </div>
     <div className="mt-2.5 flex flex-wrap items-end justify-between gap-2">
-      <p className="min-w-0 break-words text-[clamp(1rem,2.1vw,1.45rem)] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums"><WorkspaceKpiNumber value={value} format={format} /></p>
+      <p className="min-w-0 break-words text-[clamp(1rem,2.1vw,1.45rem)] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums">{value === null ? (ar ? 'غير متاح' : 'Unavailable') : <WorkspaceKpiNumber value={value} format={format} />}</p>
       {sparkValues && sparkValues.some((v) => v > 0) && (
         <WorkspaceSparkline values={sparkValues.slice(-12)} tone={positive ? 'primary' : 'danger'} width={68} height={22} />
       )}
     </div>
     {detail && <div className="mt-2 text-xs font-semibold text-ui-muted">{detail}</div>}
-    <div className="mt-auto flex flex-wrap items-center gap-2 pt-2 text-xs">
+    {value !== null && <div className="mt-auto flex flex-wrap items-center gap-2 pt-2 text-xs">
       {change === null ? <span className="text-ui-subtle">—</span> : (
         <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold ${positive ? 'bg-ui-success-soft text-ui-success' : 'bg-ui-danger-soft text-ui-danger'}`}>
           {positive ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}{formatPercent(Math.abs(change), 1)}
         </span>
       )}
       <span className="text-ui-subtle">{ar ? 'مقارنة بالفترة السابقة' : 'vs previous period'}</span>
-    </div>
+    </div>}
   </>;
   const className = `flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] border border-ui-border bg-ui-surface p-3 sm:p-4 shadow-ui transition-all ${href ? 'group hover:-translate-y-0.5 hover:shadow-ui-lg' : ''}`;
   if (onSelect) return (
@@ -296,7 +278,6 @@ export function DashboardDataPage() {
   const groupByWeek = range === 'month' && params.get('group') === 'week';
   const [expanded, setExpanded] = useState(false);
   const requestId = useRef(0);
-  const lastSalesScope = useRef<string>();
   const updateView = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -306,137 +287,60 @@ export function DashboardDataPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<DashboardSalesSnapshot | null>(null);
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [previousSales, setPreviousSales] = useState<Sale[]>([]);
-  const [paymentAggregates, setPaymentAggregates] = useState<PaymentMethodAggregate[]>([]);
-  const [previousPaymentAggregates, setPreviousPaymentAggregates] = useState<PaymentMethodAggregate[]>([]);
-  const [stockAlerts, setStockAlerts] = useState<StockAlert[]>([]);
-  const [items, setItems] = useState<SaleItem[]>([]);
-  const [quickStats, setQuickStats] = useState<QuickStats>({ expenses: null, profit: null, lowStockCount: null });
-  const [ops, setOps] = useState<DashboardOps>({
-    openOrderValue: 0,
-    purchases: 0,
-    expenses: 0,
-    businessRecords: 0,
-  });
+  const [loadedSnapshot, setLoadedSnapshot] = useState<{ scope: string; value: DashboardSalesSnapshot } | null>(null);
+  const salesScope = JSON.stringify([branchScope.scopeKey, range, readBranchIds]);
+  const snapshot = canViewSales && loadedSnapshot?.scope === salesScope ? loadedSnapshot.value : null;
+  const salesAvailable = snapshot !== null;
+  const period = periodWindow(range);
+  const dates = history.clampRange(businessDateISO(period.start), businessDateISO(period.end));
+  const { from: financialFrom, to: financialTo } = dates;
+  const currencyScope = JSON.stringify(readBranchIds.map(id => [id, effectiveSettings(id)?.currency ?? null]));
+  const inventoryScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewInventory, canViewFinancial, financialFrom, financialTo, currencyScope]);
+  const [quickResult, setQuickResult] = useState<{ scope: string; values: QuickStats; alerts: StockAlert[] }>();
+  const scopedQuick = quickResult?.scope === inventoryScope ? quickResult : null;
+  const quickStats = scopedQuick?.values ?? UNAVAILABLE_STATS;
+  const [opsResult, setOpsResult] = useState<{ scope: string; values: DashboardOps }>();
+  const opsScope = JSON.stringify([salesScope, canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId]);
+  const ops = opsResult?.scope === opsScope ? opsResult.values : UNAVAILABLE_OPS;
   const settings = effectiveSettings(branchFilter);
   const money = useCallback((value: number) => formatFinancialCurrency(value, settings?.currency || 'EGP', lang), [settings?.currency, lang]);
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
-    const scope = `${branchScope.scopeKey}:${range}`;
-    if (!canViewSales || lastSalesScope.current !== scope) {
-      setSnapshot(null);
-      setSales([]);
-      setPreviousSales([]);
-      setPaymentAggregates([]);
-      setPreviousPaymentAggregates([]);
-      setItems([]);
-    }
-    setRefreshing(true);
     setError(null);
     if (!canViewSales) {
-      lastSalesScope.current = undefined;
+      setLoadedSnapshot(null);
       setLoading(false);
       setRefreshing(false);
       return;
     }
-    const effectiveRange: Range = range;
-    const window = periodWindow(effectiveRange);
-    let boundedSnapshot: DashboardSalesSnapshot | null;
+    setRefreshing(true);
+    const window = periodWindow(range);
     try {
-      boundedSnapshot = await loadDashboardSalesSnapshot({
+      if (!readBranchIds.length) throw new Error('DASHBOARD_BRANCH_SCOPE_MISSING');
+      const boundedSnapshot = await loadDashboardSalesSnapshot({
         branchId: branchFilter || null,
         branchIds: readBranchIds,
         currentFrom: window.start.toISOString(),
         currentTo: window.end.toISOString(),
         previousFrom: window.previousStart.toISOString(),
         previousTo: window.previousEnd.toISOString(),
-        granularity: effectiveRange === 'today' ? 'hour' : effectiveRange === 'year' ? 'month' : 'day',
+        granularity: range === 'today' ? 'hour' : range === 'year' ? 'month' : 'day',
         timezone: 'Africa/Cairo',
       });
+      if (!boundedSnapshot) throw new Error('DASHBOARD_SNAPSHOT_UNAVAILABLE');
+      if (requestId.current === id) setLoadedSnapshot({ scope: salesScope, value: boundedSnapshot });
     } catch {
       if (requestId.current !== id) return;
-      // Keep the last successful dashboard instead of turning a slow/failed
-      // snapshot into a burst of raw sales, sale-items and payment queries.
-      setError(ar ? 'تعذر تحديث ملخص المبيعات. أعد المحاولة.' : 'Sales summary could not refresh. Please retry.');
-      setLoading(false);
-      setRefreshing(false);
-      return;
+      setLoadedSnapshot(null);
+      setError(ar ? 'مؤشرات المبيعات غير متاحة: لم تكتمل البيانات لكل الفروع والفترة المحددة.' : 'Sales indicators are unavailable: complete data could not be confirmed for the selected branches and period.');
+    } finally {
+      if (requestId.current === id) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-
-    if (requestId.current !== id) return;
-    if (boundedSnapshot) {
-      lastSalesScope.current = scope;
-      setSnapshot(boundedSnapshot);
-      setSales([]);
-      setPreviousSales([]);
-      setItems([]);
-      setPaymentAggregates(boundedSnapshot.paymentMethods);
-      setPreviousPaymentAggregates(boundedSnapshot.previousPaymentMethods);
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
-
-    setSnapshot(null);
-    const fields = 'id,invoice_number,total,paid_amount,payment_method,status,branch_id,created_at,order_type,refunded_amount,discount_amount,branch:branches(name,name_en)';
-    const previousFields = 'id,total,paid_amount,payment_method,branch_id,created_at,refunded_amount,discount_amount';
-    let currentQuery = supabase.from('sales').select(fields).gte('created_at', window.start.toISOString()).lte('created_at', window.end.toISOString()).order('created_at', { ascending: false }).limit(5000);
-    let previousQuery = supabase.from('sales').select(previousFields).gte('created_at', window.previousStart.toISOString()).lte('created_at', window.previousEnd.toISOString()).order('created_at', { ascending: false }).limit(5000);
-    if (readBranchIds.length) {
-      currentQuery = currentQuery.in('branch_id', readBranchIds);
-      previousQuery = previousQuery.in('branch_id', readBranchIds);
-    }
-
-    const [currentResult, previousResult] = await Promise.all([currentQuery, previousQuery]);
-    if (requestId.current !== id) return;
-    const currentRows = currentResult.error ? [] : ((currentResult.data || []) as unknown as Sale[]);
-    const previousRows = previousResult.error ? [] : ((previousResult.data || []) as unknown as Sale[]);
-    setSales(currentRows);
-    setPreviousSales(previousRows);
-    if (currentResult.error) setError(ar ? 'تعذر تحميل بيانات المبيعات. أعد المحاولة.' : 'Sales data could not be loaded. Please retry.');
-
-    const paymentPromise = Promise.allSettled([
-      loadDashboardPaymentAggregates({
-        sales: currentRows,
-        from: window.start.toISOString(),
-        to: window.end.toISOString(),
-      }),
-      loadDashboardPaymentAggregates({
-        sales: previousRows,
-        from: window.previousStart.toISOString(),
-        to: window.previousEnd.toISOString(),
-      }),
-    ]);
-    let itemPromise: PromiseLike<{ data: unknown[] | null; error: { message?: string } | null }> = Promise.resolve({ data: [], error: null });
-    if (currentRows.length) {
-      let itemQuery = supabase
-        .from('sale_items')
-        .select('quantity,refunded_quantity,product:products(name),sale:sales!inner(created_at,branch_id)')
-        .gte('sale.created_at', window.start.toISOString())
-        .lte('sale.created_at', window.end.toISOString())
-        .limit(5000);
-      if (readBranchIds.length) itemQuery = itemQuery.in('sale.branch_id', readBranchIds);
-      itemPromise = itemQuery;
-    }
-
-    const [paymentResults, itemResult] = await Promise.all([paymentPromise, itemPromise]);
-    if (requestId.current !== id) return;
-    const currentPaymentResult = paymentResults[0];
-    const previousPaymentResult = paymentResults[1];
-    setPaymentAggregates(currentPaymentResult.status === 'fulfilled' ? currentPaymentResult.value : []);
-    setPreviousPaymentAggregates(previousPaymentResult.status === 'fulfilled' ? previousPaymentResult.value : []);
-    if (paymentResults.some((result) => result.status === 'rejected')) {
-      setError(ar ? 'تعذر تحميل تفاصيل طرق الدفع. أعد المحاولة.' : 'Payment-method details could not be loaded. Please retry.');
-    }
-    setItems(itemResult.error ? [] : ((itemResult.data || []) as unknown as SaleItem[]));
-    if (!currentResult.error) lastSalesScope.current = scope;
-
-    setLoading(false);
-    setRefreshing(false);
-  }, [ar, branchFilter, branchScope.scopeKey, range, canViewSales, readBranchIds]);
+  }, [ar, branchFilter, range, canViewSales, readBranchIds, salesScope]);
 
   useEffect(() => {
     setLoading(true);
@@ -447,11 +351,11 @@ export function DashboardDataPage() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const now = new Date();
-      let rawMasterQuery = canViewInventory ? supabase.from('raw_materials').select('id,branch_id,name,min_stock,is_active').eq('is_active', true) : null;
-      let rawBalanceQuery = canViewInventory ? supabase.from('raw_material_inventory').select('raw_material_id,branch_id,quantity') : null;
-      let unitMasterQuery = canViewInventory ? supabase.from('inventory_units').select('id,branch_id,name,min_stock,low_stock_threshold,is_active').eq('is_active', true) : null;
-      let unitBatchQuery = canViewInventory ? supabase.from('inventory_unit_batches').select('unit_id,branch_id,quantity') : null;
+      if (!readBranchIds.length) return;
+      let rawMasterQuery = canViewInventory ? supabase.from('raw_materials').select('id,branch_id,name,min_stock,is_active', { count: 'exact' }).eq('is_active', true) : null;
+      let rawBalanceQuery = canViewInventory ? supabase.from('raw_material_inventory').select('raw_material_id,branch_id,quantity', { count: 'exact' }) : null;
+      let unitMasterQuery = canViewInventory ? supabase.from('inventory_units').select('id,branch_id,name,min_stock,low_stock_threshold,is_active', { count: 'exact' }).eq('is_active', true) : null;
+      let unitBatchQuery = canViewInventory ? supabase.from('inventory_unit_batches').select('unit_id,branch_id,quantity', { count: 'exact' }) : null;
       if (readBranchIds.length) {
         if (rawMasterQuery) rawMasterQuery = rawMasterQuery.in('branch_id', readBranchIds);
         if (rawBalanceQuery) rawBalanceQuery = rawBalanceQuery.in('branch_id', readBranchIds);
@@ -465,35 +369,47 @@ export function DashboardDataPage() {
         unitBatchQuery ?? Promise.resolve({ data: [], error: null }),
       ]);
       if (cancelled) return;
-      const stockQueryFailed = !canViewInventory || Boolean(rawMastersResult.error || rawBalancesResult.error || unitMastersResult.error || unitBatchesResult.error);
-      const alerts = stockQueryFailed ? [] : buildStockAlerts(
-        (rawMastersResult.data || []) as RawStockMaster[],
-        (rawBalancesResult.data || []) as RawStockBalance[],
-        (unitMastersResult.data || []) as UnitStockMaster[],
-        (unitBatchesResult.data || []) as UnitStockBatch[],
+      const stockReads = [rawMastersResult, rawBalancesResult, unitMastersResult, unitBatchesResult]
+        .map(result => completeDashboardRows(result as { count?: number | null; data: unknown[] | null; error?: unknown }));
+      const stockComplete = canViewInventory && stockReads.every(result => result !== null)
+        && (stockReads[1] as RawStockBalance[] | null)?.every(row => dashboardNumber(row.quantity) !== null)
+        && (stockReads[3] as UnitStockBatch[] | null)?.every(row => dashboardNumber(row.quantity) !== null);
+      const alerts = stockComplete ? buildStockAlerts(
+        stockReads[0] as RawStockMaster[],
+        stockReads[1] as RawStockBalance[],
+        stockReads[2] as UnitStockMaster[],
+        stockReads[3] as UnitStockBatch[],
         Number(settings?.low_stock_threshold ?? 5),
-      );
-      setStockAlerts(alerts);
-      const lowStockCount = stockQueryFailed ? null : alerts.length;
-      const from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-      const to = now.toISOString().slice(0, 10);
+      ) : [];
+      const lowStockCount = stockComplete ? alerts.length : null;
+      const currencies = new Map<string, string | null>(JSON.parse(currencyScope));
       const selectedBranchSet = new Set(readBranchIds);
       const targetBranches = branches.filter((branch) => selectedBranchSet.has(branch.id));
       const statements = canViewFinancial
-        ? await Promise.all(targetBranches.map((branch) => reporting.getIncomeStatement({ p_branch_id: branch.id, p_from_date: from, p_to_date: to })))
+        ? await Promise.allSettled(targetBranches.map((branch) => reporting.getIncomeStatement({ p_branch_id: branch.id, p_from_date: financialFrom, p_to_date: financialTo })))
         : [];
       if (cancelled) return;
-      const validStatements = statements.filter((result) => !result.error && result.data);
-      const expenses = canViewFinancial && targetBranches.length && validStatements.length === targetBranches.length ? validStatements.reduce((sum, result) => sum + Number(result.data?.expenses || 0), 0) : null;
-      const profit = canViewFinancial && targetBranches.length && validStatements.length === targetBranches.length ? validStatements.reduce((sum, result) => sum + Number(result.data?.net_income || 0), 0) : null;
-      setQuickStats({ expenses, profit, lowStockCount });
-    })();
+      const readiness = canViewFinancial && targetBranches.length === selectedBranchSet.size
+        ? assessIncomeReadiness(targetBranches.map((branch, index) => {
+            const response = statements[index];
+            const result = response?.status === 'fulfilled' ? response.value : null;
+            return {
+              branchId: branch.id, branchName: branch.name, currency: currencies.get(branch.id) ?? null,
+              report: result?.data, fetchFailed: !result || Boolean(result.error) || (result.data as { success?: boolean } | null)?.success === false,
+            };
+          }))
+        : null;
+      setQuickResult({ scope: inventoryScope, values: { expenses: readiness?.total?.expenses ?? null, profit: readiness?.total?.net_income ?? null, lowStockCount }, alerts });
+    })().catch(() => {
+      if (!cancelled) setQuickResult({ scope: inventoryScope, values: UNAVAILABLE_STATS, alerts: [] });
+    });
     return () => { cancelled = true; };
-  }, [readBranchIds, branches, settings?.low_stock_threshold, canViewInventory, canViewFinancial]);
+  }, [readBranchIds, branches, settings?.low_stock_threshold, canViewInventory, canViewFinancial, inventoryScope, currencyScope, financialFrom, financialTo]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      if (!readBranchIds.length) return;
       const effectiveRange: Range = range;
       const window = periodWindow(effectiveRange);
       const fromIso = window.start.toISOString();
@@ -503,7 +419,7 @@ export function DashboardDataPage() {
         ? (() => {
             let q = supabase
               .from('orders')
-              .select('id,status,order_type,table_id,branch_id,total,order_items(quantity)')
+              .select('id,status,order_type,table_id,branch_id,total,order_items(quantity)', { count: 'exact' })
               .in('status', ['open', 'held'])
               .limit(5000);
             if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
@@ -513,7 +429,7 @@ export function DashboardDataPage() {
 
       const purchasePromise = canViewPurchases
         ? (() => {
-            let q = supabase.from('purchases').select('total,returned_amount,branch_id,created_at').gte('created_at', fromIso);
+            let q = supabase.from('purchases').select('total,returned_amount,branch_id,created_at', { count: 'exact' }).gte('created_at', fromIso);
             if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
             return q;
           })()
@@ -521,7 +437,7 @@ export function DashboardDataPage() {
 
       const expensePromise = canViewExpenses
         ? (() => {
-            let q = supabase.from('expenses').select('amount,branch_id,expense_date,status').gte('expense_date', fromDate).neq('status', 'voided');
+            let q = supabase.from('expenses').select('amount,branch_id,expense_date,status', { count: 'exact' }).gte('expense_date', fromDate).neq('status', 'voided');
             if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
             return q;
           })()
@@ -544,105 +460,63 @@ export function DashboardDataPage() {
       ]);
       if (cancelled) return;
 
-      const activeOrders = ((ordersRes.data || []) as unknown as ActiveOrderRow[]).filter((order) =>
-        (order.order_items || []).some((item) => Number(item.quantity || 0) > 0),
-      );
-      setOps({
-        openOrderValue: activeOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
-        purchases: (purchasesRes.data || []).reduce((sum: number, row: Record<string, unknown>) => sum + Math.max(0, Number(row.total || 0) - Number(row.returned_amount || 0)), 0),
-        expenses: (expensesRes.data || []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount || 0), 0),
-        businessRecords: Number(businessRecordsRes.count || 0),
-      });
-    })();
+      const activeOrders = completeDashboardRows(ordersRes) as ActiveOrderRow[] | null;
+      const purchases = completeDashboardRows(purchasesRes);
+      const expenses = completeDashboardRows(expensesRes);
+      setOpsResult({ scope: opsScope, values: {
+        openOrderValue: sumDashboardRows(activeOrders, order => {
+          if (!Array.isArray(order.order_items) || order.order_items.some(item => dashboardNumber(item.quantity) === null)) return null;
+          if (!order.order_items.some(item => (dashboardNumber(item.quantity) ?? 0) > 0)) return 0;
+          const total = dashboardNumber(order.total);
+          return total === null ? null : Math.max(0, total);
+        }),
+        purchases: sumDashboardRows(purchases, row => {
+          const total = dashboardNumber(row.total);
+          const returned = row.returned_amount === null ? 0 : dashboardNumber(row.returned_amount);
+          return total === null || returned === null ? null : Math.max(0, total - returned);
+        }),
+        expenses: sumDashboardRows(expenses, row => dashboardNumber(row.amount)),
+        businessRecords: !organizationId || businessRecordsRes.error ? null : dashboardNumber(businessRecordsRes.count),
+      } });
+    })().catch(() => {
+      if (!cancelled) setOpsResult({ scope: opsScope, values: UNAVAILABLE_OPS });
+    });
 
     return () => { cancelled = true; };
-  }, [
-    branchFilter, branchScope.scopeKey, range,
-    canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds,
-  ]);
+  }, [opsScope, range, canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds]);
 
-  const current = useMemo(() => {
-    if (snapshot) return snapshot.current;
-    const methods = paymentAggregates;
-    return {
-      orders: sales.length,
-      sales: sales.reduce((sum, sale) => sum + netSaleAmount(sale), 0),
-      payments: methods.reduce((sum, row) => sum + row.total, 0),
-      returns: sales.reduce((sum, sale) => sum + Number(sale.refunded_amount || 0), 0),
-      discounts: sales.reduce((sum, sale) => sum + Number(sale.discount_amount || 0), 0),
-    };
-  }, [sales, paymentAggregates, snapshot]);
-  const previous = useMemo(() => {
-    if (snapshot) return snapshot.previous;
-    const methods = previousPaymentAggregates;
-    return {
-      orders: previousSales.length,
-      sales: previousSales.reduce((sum, sale) => sum + netSaleAmount(sale), 0),
-      payments: methods.reduce((sum, row) => sum + row.total, 0),
-      returns: previousSales.reduce((sum, sale) => sum + Number(sale.refunded_amount || 0), 0),
-      discounts: previousSales.reduce((sum, sale) => sum + Number(sale.discount_amount || 0), 0),
-    };
-  }, [previousSales, previousPaymentAggregates, snapshot]);
+  // These defaults are internal only; the sales views are rendered only for a verified snapshot.
+  const emptySummary = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
+  const current = snapshot?.current ?? emptySummary;
+  const previous = snapshot?.previous ?? emptySummary;
   const paymentRows = useMemo(() => {
     const totals = new Map<string, number>();
-    for (const { method, total } of paymentAggregates) {
+    for (const { method, total } of snapshot?.paymentMethods ?? []) {
       totals.set(method, (totals.get(method) ?? 0) + total);
     }
     return [...totals].sort((a, b) => b[1] - a[1]);
-  }, [paymentAggregates]);
-  const orderRows = useMemo(() => {
-    if (snapshot) return snapshot.orderTypes.map((row) => [row.key, row.count] as [string, number]);
-    const map = new Map<string, number>();
-    sales.forEach((sale) => map.set(sale.order_type || 'other', (map.get(sale.order_type || 'other') || 0) + 1));
-    return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  }, [sales, snapshot]);
-  const productRows = useMemo(() => {
-    if (snapshot) return snapshot.topProducts.map((row) => [row.name, row.quantity] as [string, number]);
-    const map = new Map<string, number>();
-    items.forEach((item) => {
-      const product = relation(item.product);
-      const name = product?.name || (ar ? 'غير محدد' : 'Unknown');
-      map.set(name, (map.get(name) || 0) + netSaleItemQuantity(item));
-    });
-    return [...map.entries()].filter(([, qty]) => qty > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  }, [ar, items, snapshot]);
-  const branchRows = useMemo(() => {
-    if (snapshot) {
-      return snapshot.branches.map((row) => {
-        const branch = branches.find((item) => item.id === row.branchId);
-        const name = ar ? branch?.name || 'غير محدد' : branch?.name_en || branch?.name || 'Unknown';
-        return [name, { orders: row.orders, sales: row.sales }] as [string, { orders: number; sales: number }];
-      });
-    }
-    const map = new Map<string, { orders: number; sales: number }>();
-    sales.forEach((sale) => {
-      const branch = relation(sale.branch);
-      const name = ar ? branch?.name || 'غير محدد' : branch?.name_en || branch?.name || 'Unknown';
-      const row = map.get(name) || { orders: 0, sales: 0 };
-      row.orders += 1; row.sales += netSaleAmount(sale); map.set(name, row);
-    });
-    return [...map.entries()].sort((a, b) => b[1].sales - a[1].sales).slice(0, 5);
-  }, [ar, branches, sales, snapshot]);
-  const lowStock = useMemo(() => stockAlerts.slice(0, 5), [stockAlerts]);
+  }, [snapshot]);
+  const orderRows = (snapshot?.orderTypes ?? []).map((row) => [row.key, row.count] as const);
+  const productRows = (snapshot?.topProducts ?? []).map((row) => [row.name, row.quantity] as const);
+  const branchRows = (snapshot?.branches ?? []).map((row) => {
+    const branch = branches.find((item) => item.id === row.branchId);
+    const name = ar ? branch?.name || 'غير محدد' : branch?.name_en || branch?.name || 'Unknown';
+    return [name, { orders: row.orders, sales: row.sales }] as const;
+  });
+  const lowStock = scopedQuick?.alerts.slice(0, 5) ?? [];
 
   const chart = useMemo<Point[]>(() => {
     const effectiveRange: Range = range;
     const window = periodWindow(effectiveRange);
     const currentMap = new Map<string, number>();
     const previousMap = new Map<string, number>();
-    const key = (date: Date) => effectiveRange === 'today' ? String(date.getHours()) : effectiveRange === 'year' ? String(date.getMonth()) : date.toISOString().slice(0, 10);
-    if (snapshot) {
-      const snapshotKey = (bucket: string) => effectiveRange === 'today'
-        ? String(Number(bucket.slice(11, 13)))
-        : effectiveRange === 'year'
+    const snapshotKey = (bucket: string) => effectiveRange === 'today'
+      ? String(Number(bucket.slice(11, 13)))
+      : effectiveRange === 'year'
         ? String(Math.max(0, Number(bucket.slice(5, 7)) - 1))
         : bucket.slice(0, 10);
-      snapshot.currentSeries.forEach((row) => currentMap.set(snapshotKey(row.bucket), row.sales));
-      snapshot.previousSeries.forEach((row) => previousMap.set(snapshotKey(row.bucket), row.sales));
-    } else {
-      sales.forEach((sale) => currentMap.set(key(new Date(sale.created_at)), (currentMap.get(key(new Date(sale.created_at))) || 0) + netSaleAmount(sale)));
-      previousSales.forEach((sale) => previousMap.set(key(new Date(sale.created_at)), (previousMap.get(key(new Date(sale.created_at))) || 0) + netSaleAmount(sale)));
-    }
+    snapshot?.currentSeries.forEach((row) => currentMap.set(snapshotKey(row.bucket), row.sales));
+    snapshot?.previousSeries.forEach((row) => previousMap.set(snapshotKey(row.bucket), row.sales));
     if (effectiveRange === 'today') return Array.from({ length: 24 }, (_, hour) => ({ label: `${String(hour).padStart(2, '0')}:00`, sales: currentMap.get(String(hour)) || 0, previous: previousMap.get(String(hour)) || 0 }));
     if (effectiveRange === 'year') return Array.from({ length: 12 }, (_, month) => ({ label: new Date(window.start.getFullYear(), month, 1).toLocaleDateString(ar ? 'ar-EG' : 'en-US', { month: 'short' }), sales: currentMap.get(String(month)) || 0, previous: previousMap.get(String(month)) || 0 }));
     const dayCount = effectiveRange === 'month' ? new Date(window.start.getFullYear(), window.start.getMonth() + 1, 0).getDate() : 7;
@@ -652,7 +526,7 @@ export function DashboardDataPage() {
       const prevDate = new Date(window.previousStart); prevDate.setDate(prevDate.getDate() + index);
       return { label: date.toLocaleDateString(ar ? 'ar-EG' : 'en-US', { day: 'numeric', month: 'short' }), sales: currentMap.get(dateKey) || 0, previous: previousMap.get(prevDate.toISOString().slice(0, 10)) || 0 };
     });
-  }, [ar, previousSales, range, sales, snapshot]);
+  }, [ar, range, snapshot]);
 
   const displayedChart = useMemo(() => {
     if (!groupByWeek) return chart;
@@ -668,11 +542,9 @@ export function DashboardDataPage() {
     return points;
   }, [chart, groupByWeek]);
 
-  const quick = (value: number | null, formatter: (value: number) => string) => value === null ? '—' : formatter(value);
-  const recent = snapshot ? snapshot.recentSales : sales.slice(0, 5);
+  const quick = (value: number | null, formatter: (value: number) => string) => value === null ? (ar ? 'غير متاح' : 'Unavailable') : formatter(value);
+  const recent = snapshot?.recentSales ?? [];
 
-  const period = periodWindow(range);
-  const dates = history.clampRange(businessDateISO(period.start), businessDateISO(period.end));
   const canCompare = history.unlimited;
   const reportLink = (type: ReportType, orderType?: string) => {
     const report = REPORT_REGISTRY.find((entry) => entry.key === type);
@@ -688,7 +560,7 @@ export function DashboardDataPage() {
   }[metric];
   const orderBreakdown = orderRows.map(([key, value]) => ({
     key, label: orderLabels[key]?.[ar ? 0 : 1] || key, value,
-    href: key === 'other' ? undefined : reportLink('detailed_invoices', key),
+    href: key === 'other' || key === 'unlisted' ? undefined : reportLink('detailed_invoices', key),
   }));
   const paymentBreakdown = paymentRows.map(([key, value]) => ({ key, label: paymentLabels[key]?.[ar ? 0 : 1] || key, value }));
   const hasChart = current.orders > 0 || (compare && canCompare && previous.orders > 0);
@@ -778,19 +650,19 @@ export function DashboardDataPage() {
 
     <DashboardStandbyBar />
 
-    {error && <div className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
+    {error && <div role="alert" className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
 
     {loading ? <div role="status" className="flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm text-ui-muted"><RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin text-ui-primary" />{ar ? 'جاري تحميل المؤشرات…' : 'Loading indicators…'}</div> : <>
-      {(canViewSales || canViewPos) && (
+      {(salesAvailable || canViewPos) && (
         <WorkspaceKpiGrid as="section" key={`${branchScope.scopeKey}:${range}:${settings?.currency || 'EGP'}`} data-testid="dashboard-permission-kpis" aria-label={ar ? 'المؤشرات الرئيسية' : 'Key indicators'} className="grid gap-2.5 dashboard-fill-grid dashboard-key-grid">
-          {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={current.sales} format={money} previous={canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={chart.map((p) => p.sales)} ar={ar} />}
-          {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={current.orders} format={formatOrderCount} previous={canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
-          {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المدفوعات' : 'Net payments'} value={current.payments} format={money} previous={canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
+          {salesAvailable && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={current.sales} format={money} previous={canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={chart.map((p) => p.sales)} ar={ar} />}
+          {salesAvailable && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={current.orders} format={formatOrderCount} previous={canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
+          {salesAvailable && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المدفوعات' : 'Net payments'} value={current.payments} format={money} previous={canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
           {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={ops.openOrderValue} format={money} previous={0} href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
         </WorkspaceKpiGrid>
       )}
 
-      {canViewSales && (
+      {salesAvailable && (
         <div data-testid="dashboard-operational-overview" className={`grid gap-3 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] ${hasChart && metric === 'sales' ? 'items-stretch' : 'items-start'}`}>
           <Card className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -856,7 +728,7 @@ export function DashboardDataPage() {
         </div>
       )}
 
-      {canViewSales && (showBranchHighlights || productRows.length > 0) && (
+      {salesAvailable && (showBranchHighlights || productRows.length > 0) && (
         <section className="grid gap-3 dashboard-fill-grid" data-testid="dashboard-sales-highlights">
           {showBranchHighlights && (
             <Card className="min-w-0">
@@ -888,13 +760,13 @@ export function DashboardDataPage() {
         </section>
       )}
 
-      {(canViewSales || canViewPurchases || canViewExpenses || canViewBusinessRecords) && (
+      {(salesAvailable || canViewPurchases || canViewExpenses || canViewBusinessRecords) && (
         <section aria-labelledby="dashboard-detail-metrics-heading" data-testid="dashboard-detail-metrics">
           <h2 id="dashboard-detail-metrics-heading" className="mb-2 text-base font-bold text-ui-text">{ar ? 'مؤشرات إضافية' : 'More indicators'}</h2>
           <div className="grid gap-2.5 dashboard-fill-grid">
-            {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={current.orders ? current.sales / current.orders : 0} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
-            {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={current.discounts} format={money} previous={canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
-            {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={current.returns} format={money} previous={canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
+            {salesAvailable && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={current.orders ? current.sales / current.orders : 0} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
+            {salesAvailable && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={current.discounts} format={money} previous={canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
+            {salesAvailable && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={current.returns} format={money} previous={canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
             {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={ops.purchases} format={money} previous={0} href="/purchases" ar={ar} />}
             {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={ops.expenses} format={money} previous={0} href="/expenses" ar={ar} />}
             {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} format={formatOrderCount} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}

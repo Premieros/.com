@@ -31,6 +31,10 @@ import { ColumnPicker } from '../ColumnPicker';
 import { useCustomReports } from '../useCustomReports';
 import { getReportExcelProfile } from '../reportExcelProfiles';
 import { requireFinancialReport } from '../services/requireFinancialReport';
+import {
+  incompleteReportPayload, isRecordedNumber, requireCompleteReportRow, requireCompleteReportRows,
+  requireDailyClosingRows, requireIncomeStatementAmounts,
+} from '../services/requireCompleteReportPayload';
 import type { SavedReportConfig } from '../useCustomReports';
 import { CustomReportBar } from '../CustomReportBar';
 import { ReportFilterBar } from '../ReportFilterBar';
@@ -432,7 +436,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         const targetBranches = reportBranches;
         const results = await readBranchBatches(targetBranches, async (branch) => {
           const result = await reporting.getIncomeStatement({ p_branch_id: branch.id, p_from_date: from, p_to_date: to });
-          return { branch, statement: requireFinancialReport(result, 'income', branch.id) };
+          const statement = requireIncomeStatementAmounts(requireFinancialReport(result, 'income', branch.id), branch.id);
+          return { branch, statement };
         });
         const rows = results.map(({ branch, statement }) => withBranch(branch.id, {
           [lang === 'ar' ? 'الفترة' : 'Period']: `${from} - ${to}`,
@@ -762,36 +767,48 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             result: await costing.getOverview({ p_branch_id: branchId }),
           })),
         );
-        if (overviewResults.some(({ result }) => result.error)) {
-          setData([]); setChartData([]); setSummary({ total: 0, count: 0 }); return;
-        }
+        const overviewRows = overviewResults.flatMap(({ branchId, result }) => {
+          const overview = requireFinancialReport(result, 'recipe_costs', branchId);
+          if (!Array.isArray(overview)) incompleteReportPayload('recipe_costs', branchId);
+          return overview.map((row) => ({
+            ...requireCompleteReportRow(row, 'recipe_costs', branchId, {
+              text: ['product_id', 'product_name'], numbers: ['recipe_item_count', 'actual_cost'],
+            }),
+            __branch_id: branchId,
+          }));
+        });
         // Current offer prices come from one catalog contract, not a costing snapshot.
         const currentPrices = new Map<string, number>();
         for (const branchId of reportBranchIds) {
           for (let offset = 0; ; offset += 1000) {
             const { data, error } = await supabase.from('v_current_sale_prices')
               .select('item_id,sale_price').eq('item_type', 'product')
-              .eq('branch_id', branchId).range(offset, offset + 999);
+              .eq('branch_id', branchId).order('item_id').range(offset, offset + 999);
             if (error) throw error;
-            const batch = data || [];
-            for (const price of batch) currentPrices.set(branchId + ':' + price.item_id, Number(price.sale_price || 0));
+            if (!Array.isArray(data)) incompleteReportPayload('recipe_costs', branchId);
+            const batch = data;
+            for (const price of batch) {
+              if (!isRecordedNumber(price.sale_price) || !price.item_id) incompleteReportPayload('recipe_costs', branchId);
+              currentPrices.set(branchId + ':' + price.item_id, Number(price.sale_price));
+            }
             if (batch.length < 1000) break;
           }
         }
         const catName = filters.category ? options.categories.find((category) => category.id === filters.category)?.name ?? filters.category : '';
-        const overviewRows = overviewResults.flatMap(({ branchId, result }) =>
-          (result.data || []).map((row) => ({ ...row, __branch_id: branchId })),
-        );
         const rows = overviewRows
           .filter((row) => row.recipe_item_count > 0)
           .filter((row) => !filters.product || row.product_id === filters.product)
           .filter((row) => !catName || row.category_name === catName)
-          .map((row) => { const salePrice = currentPrices.get(row.__branch_id + ':' + row.product_id) ?? 0; return withBranch(row.__branch_id, {
-            [lang === 'ar' ? 'المنتج' : 'Product']: row.product_name,
-            [lang === 'ar' ? 'تكلفة المكونات' : 'Component Cost']: Number(row.actual_cost),
-            [lang === 'ar' ? 'سعر البيع' : 'Sale Price']: salePrice,
-            [lang === 'ar' ? 'الهامش' : 'Margin']: salePrice - Number(row.actual_cost),
-          }); });
+          .map((row) => {
+            const salePrice = currentPrices.get(row.__branch_id + ':' + row.product_id);
+            if (salePrice === undefined) incompleteReportPayload('recipe_costs', row.__branch_id);
+            return withBranch(row.__branch_id, {
+              [lang === 'ar' ? 'المنتج' : 'Product']: row.product_name,
+              [lang === 'ar' ? 'تكلفة المكونات' : 'Component Cost']: Number(row.actual_cost),
+              [lang === 'ar' ? 'سعر البيع' : 'Sale Price']: salePrice,
+              [lang === 'ar' ? 'الهامش' : 'Margin']: salePrice - Number(row.actual_cost),
+            });
+          });
         setData(rows);
         setChartData(rows.slice(0, 10).map((row) => ({ name: String(row[lang === 'ar' ? 'المنتج' : 'Product']), value: Number(row[lang === 'ar' ? 'الهامش' : 'Margin']) })));
         setSummary({ total: rows.reduce((sum, row) => sum + Number(row[lang === 'ar' ? 'تكلفة المكونات' : 'Component Cost'] || 0), 0), count: rows.length });
@@ -961,12 +978,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             p_from_date: allowed.from,
             p_to_date: allowed.to,
           });
-          if (result.error) throw result.error;
-          const payload = (result.data || {}) as Record<string, unknown>;
-          return {
-            branchId: branch.id,
-            rows: Array.isArray(payload.rows) ? payload.rows as Record<string, unknown>[] : [],
-          };
+          const payload = requireFinancialReport(result, 'daily_closing_range', branch.id);
+          return { branchId: branch.id, rows: requireDailyClosingRows(payload, branch.id, allowed.from, allowed.to) };
         });
         const rows = results.flatMap(({ branchId, rows: dayRows }) => dayRows.map((row) => withBranch(branchId, {
           [lang === 'ar' ? 'اليوم' : 'Business Date']: String(row.business_date || ''),
@@ -1005,8 +1018,16 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             p_from_date: allowed.from,
             p_to_date: allowed.to,
           });
-          if (result.error) throw result.error;
-          return { branchId: branch.id, rows: Array.isArray(result.data) ? result.data as Record<string, unknown>[] : [] };
+          const payload = requireFinancialReport(result, 'raw_material_consumption', branch.id);
+          return {
+            branchId: branch.id,
+            rows: requireCompleteReportRows(payload, 'raw_material_consumption', branch.id, {
+              text: ['raw_material_id', 'raw_material_name'],
+              numbers: ['opening_quantity', 'purchase_quantity', 'transfer_in_quantity', 'transfer_out_quantity',
+                'sales_consumption_quantity', 'sales_consumption_value', 'waste_quantity', 'other_net_quantity',
+                'closing_quantity', 'closing_value'],
+            }),
+          };
         });
         const rows = results.flatMap(({ branchId, rows: rawRows }) => rawRows.map((row) => withBranch(branchId, {
           [lang === 'ar' ? 'الخامة' : 'Raw Material']: row.raw_material_name || '-',
@@ -1077,12 +1098,19 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             p_from_date: allowed.from,
             p_to_date: allowed.to,
           });
-          if (result.error) throw result.error;
-          const payload = (result.data || {}) as Record<string, unknown>;
+          const report = 'raw_material_financial';
+          const payload = requireFinancialReport(result, report, branch.id);
           return {
             branchId: branch.id,
-            summary: (payload.summary || {}) as Record<string, unknown>,
-            rows: Array.isArray(payload.rows) ? payload.rows as Record<string, unknown>[] : [],
+            summary: requireCompleteReportRow(payload.summary, report, branch.id, {
+              numbers: ['opening_inventory_value', 'purchases_value', 'net_sales', 'sales_consumption_value',
+                'closing_inventory_value', 'gross_profit', 'food_cost_pct'],
+            }),
+            rows: requireCompleteReportRows(payload.rows, report, branch.id, {
+              text: ['raw_material_id', 'raw_material_name'],
+              numbers: ['opening_quantity', 'opening_value', 'purchase_quantity', 'purchase_value',
+                'sales_consumption_quantity', 'sales_consumption_value', 'closing_quantity', 'closing_value'],
+            }),
           };
         });
         const rows = results.flatMap(({ branchId, summary: financial, rows: rawRows }) => {
@@ -1124,12 +1152,20 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             p_from_date: allowed.from,
             p_to_date: allowed.to,
           });
-          if (result.error) throw result.error;
-          const payload = (result.data || {}) as Record<string, unknown>;
+          const report = 'sales_component_reconciliation';
+          const payload = requireFinancialReport(result, report, branch.id);
           return {
             branchId: branch.id,
-            summary: (payload.summary || {}) as Record<string, unknown>,
-            rows: Array.isArray(payload.rows) ? payload.rows as Record<string, unknown>[] : [],
+            summary: requireCompleteReportRow(payload.summary, report, branch.id, {
+              numbers: ['theoretical_quantity', 'actual_quantity', 'theoretical_value', 'actual_value',
+                'value_difference', 'theoretical_food_cost_pct', 'actual_food_cost_pct', 'mismatched_raws',
+                'unmatched_sale_rows', 'componentless_products'],
+            }),
+            rows: requireCompleteReportRows(payload.rows, report, branch.id, {
+              text: ['raw_material_id', 'raw_material_name', 'price_source', 'status'],
+              numbers: ['product_count', 'theoretical_quantity', 'actual_quantity', 'quantity_difference',
+                'compare_unit_cost', 'theoretical_value', 'actual_value', 'value_difference', 'variance_pct'],
+            }),
           };
         });
         const rows = results.flatMap(({ branchId, summary: reconciliation, rows: rawRows }) => {

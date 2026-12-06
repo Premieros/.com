@@ -19,6 +19,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { businessMetricLabel } from '@/lib/businessMetrics';
 import { requireFinancialReport } from '@/features/reporting/services/requireFinancialReport';
+import { requireAgingSummaryAmounts, requireIncomeStatementAmounts } from '@/features/reporting/services/requireCompleteReportPayload';
 import type {
   TrialBalanceRow, GeneralLedgerRow, TrialBalanceSummary,
   IncomeStatementResult, BalanceSheetResult, ArAgingRow, ApAgingRow,
@@ -334,7 +335,10 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         const results = await Promise.all(summaryBranchIds.map((branchId) =>
           api.reporting.getIncomeStatement({ p_branch_id: branchId, p_from_date: safeFrom, p_to_date: safeTo })
         ));
-        const rows = results.map((result, index) => requireFinancialReport(result, 'income', summaryBranchIds[index]));
+        const rows = results.map((result, index) => {
+          const branchId = summaryBranchIds[index];
+          return requireIncomeStatementAmounts(requireFinancialReport(result, 'income', branchId), branchId);
+        });
         setIncome(rows.reduce<IncomeStatementResult>((acc, row) => ({
           revenue: acc.revenue + Number(row.revenue || 0),
           discount: acc.discount + Number(row.discount || 0),
@@ -374,7 +378,11 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         const results = await Promise.all(summaryBranchIds.map((branchId) =>
           api.reporting.getAgingSummary({ p_branch_id: branchId, p_as_of: safeTo })
         ));
-        const rows = results.map((result, index) => requireFinancialReport(result, 'aging_summary', summaryBranchIds[index]));
+        const rows = results.map((result, index) => {
+          const report = 'aging_summary';
+          const branchId = summaryBranchIds[index];
+          return requireAgingSummaryAmounts(requireFinancialReport(result, report, branchId), branchId);
+        });
         setAgingSummary(rows.reduce<AgingSummaryResult>((acc, row) => ({
           as_of: safeTo,
           ar_open: acc.ar_open + Number(row.ar_open || 0),

@@ -93,6 +93,15 @@ describe('dashboard workspace controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Month$/ }));
     await waitFor(() => expect(loadSnapshot).toHaveBeenCalledTimes(2));
   });
+
+  it('does not display sales figures when the authoritative snapshot is unavailable', async () => {
+    loadSnapshot.mockRejectedValueOnce(new Error('missing branch'));
+    render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('complete data could not be confirmed');
+    expect(screen.queryByTestId('kpi-net-sales')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-operational-overview')).not.toBeInTheDocument();
+  });
+
 });
 
 describe('reports overview interactions', () => {

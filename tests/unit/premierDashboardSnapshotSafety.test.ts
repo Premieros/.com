@@ -41,16 +41,16 @@ describe('Premier dashboard snapshot failure containment', () => {
   it('parses a valid bounded snapshot as a successful result', async () => {
     mocks.read.mockResolvedValue({
       data: {
-        current: { orders: 2, sales: 120, payments: 120 },
-        previous: { orders: 1, sales: 60, payments: 60 },
+        current: { orders: 2, sales: 120, payments: 120, returns: 0, discounts: 0 },
+        previous: { orders: 1, sales: 60, payments: 60, returns: 0, discounts: 0 },
         order_types: [],
         branches: [],
         recent_sales: [],
         top_products: [],
-        current_series: [],
-        previous_series: [],
-        payment_methods: [],
-        previous_payment_methods: [],
+        current_series: [{ bucket: "2026-11-01", sales: 120 }],
+        previous_series: [{ bucket: "2026-10-23", sales: 60 }],
+        payment_methods: [{ branch_id: "branch-1", method: "cash", total: 120, count: 2 }],
+        previous_payment_methods: [{ branch_id: "branch-1", method: "cash", total: 60, count: 1 }],
       },
       error: null,
     });
@@ -58,5 +58,19 @@ describe('Premier dashboard snapshot failure containment', () => {
       current: { orders: 2, sales: 120 },
       previous: { orders: 1, sales: 60 },
     });
+  });
+
+  it('rejects missing summary amounts and incomplete breakdowns instead of showing zero', async () => {
+    const empty = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
+    const data = { current: empty, previous: empty, order_types: [], branches: [], recent_sales: [],
+      top_products: [], current_series: [], previous_series: [], payment_methods: [], previous_payment_methods: [] };
+    mocks.read.mockResolvedValueOnce({ data: { ...data, current: { ...empty, sales: null } }, error: null })
+      .mockResolvedValueOnce({ data: { ...data, current: { ...empty, sales: 120 } }, error: null })
+      .mockResolvedValueOnce({ data: { ...data, previous_payment_methods: undefined }, error: null })
+      .mockResolvedValueOnce({ data, error: null });
+    for (let n = 0; n < 3; n++) {
+      await expect(loadDashboardSalesSnapshot(options)).rejects.toThrow('DASHBOARD_SNAPSHOT_INVALID');
+    }
+    await expect(loadDashboardSalesSnapshot(options)).resolves.toMatchObject({ current: empty });
   });
 });
