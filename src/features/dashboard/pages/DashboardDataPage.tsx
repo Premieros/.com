@@ -26,6 +26,7 @@ import { DashboardStandbyBar } from '../components/DashboardStandbyBar';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { DashboardBreakdown } from '../components/DashboardBreakdown';
 import { Modal } from '@/components/Modal';
+import { WorkspaceKpiGrid, WorkspaceKpiNumber } from '@/components/design/WorkspaceKpiMotion';
 import { WorkspaceMeter, WorkspaceSparkline } from '@/components/design/WorkspaceIndicators';
 import { businessDateISO } from '@/lib/businessTime';
 import { REPORT_REGISTRY } from '@/features/reporting/reportRegistry';
@@ -179,6 +180,8 @@ function periodWindow(range: Range) {
   return { start, end, previousStart, previousEnd };
 }
 
+const formatOrderCount = (value: number) => formatNumber(value, 0);
+
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <section className={`rounded-[22px] border border-ui-border bg-ui-surface p-5 shadow-ui ${className}`}>{children}</section>;
 }
@@ -187,8 +190,8 @@ function Empty({ ar }: { ar: boolean }) {
   return <div className="flex min-h-[120px] items-center justify-center text-sm text-ui-subtle">{ar ? 'لا توجد بيانات فعلية للفترة المحددة' : 'No actual data for the selected period'}</div>;
 }
 
-function Metric({ testId, icon: Icon, title, value, display, previous, href, ar, detail, selected, onSelect, sparkValues }: {
-  testId: string; icon: typeof Wallet; title: string; value: number; display: string; previous: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
+function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, detail, selected, onSelect, sparkValues }: {
+  testId: string; icon: typeof Wallet; title: string; value: number; format: (value: number) => string; previous: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
 }) {
   const change = previous > 0 ? ((value - previous) / previous) * 100 : null;
   const positive = (change ?? 0) >= 0;
@@ -203,7 +206,7 @@ function Metric({ testId, icon: Icon, title, value, display, previous, href, ar,
       {href && <ArrowUpRight className="h-4 w-4 shrink-0 text-ui-subtle transition group-hover:text-ui-primary" />}
     </div>
     <div className="mt-4 flex flex-wrap items-end justify-between gap-2">
-      <p className="min-w-0 truncate text-[26px] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums">{display}</p>
+      <p className="min-w-0 truncate text-[26px] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums"><WorkspaceKpiNumber value={value} format={format} /></p>
       {sparkValues && sparkValues.some((v) => v > 0) && (
         <WorkspaceSparkline values={sparkValues.slice(-12)} tone={positive ? 'primary' : 'danger'} width={68} height={22} />
       )}
@@ -802,18 +805,18 @@ export function DashboardDataPage() {
     </div></Card>}
 
     {loading ? <div className="flex h-64 items-center justify-center rounded-3xl border border-ui-border bg-ui-surface"><RefreshCw className="h-7 w-7 animate-spin text-ui-primary" /></div> : <>
-      <section data-testid="dashboard-permission-kpis" className="premier-refresh-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={ops.openOrderValue} display={money(ops.openOrderValue)} previous={0} href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={current.sales} display={money(current.sales)} previous={canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={chart.map((p) => p.sales)} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={current.orders} display={formatNumber(current.orders, 0)} previous={canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={current.orders ? current.sales / current.orders : 0} display={money(current.orders ? current.sales / current.orders : 0)} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المدفوعات' : 'Net payments'} value={current.payments} display={money(current.payments)} previous={canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={current.discounts} display={money(current.discounts)} previous={canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={current.returns} display={money(current.returns)} previous={canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
-        {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={ops.purchases} display={money(ops.purchases)} previous={0} href="/purchases" ar={ar} />}
-        {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={ops.expenses} display={money(ops.expenses)} previous={0} href="/expenses" ar={ar} />}
-        {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} display={formatNumber(ops.businessRecords, 0)} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
-      </section>
+      <WorkspaceKpiGrid as="section" key={`${branchScope.scopeKey}:${range}:${settings?.currency || 'EGP'}`} data-testid="dashboard-permission-kpis" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={ops.openOrderValue} format={money} previous={0} href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
+        {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={current.sales} format={money} previous={canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={chart.map((p) => p.sales)} ar={ar} />}
+        {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={current.orders} format={formatOrderCount} previous={canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
+        {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={current.orders ? current.sales / current.orders : 0} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
+        {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المدفوعات' : 'Net payments'} value={current.payments} format={money} previous={canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
+        {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={current.discounts} format={money} previous={canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
+        {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={current.returns} format={money} previous={canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
+        {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={ops.purchases} format={money} previous={0} href="/purchases" ar={ar} />}
+        {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={ops.expenses} format={money} previous={0} href="/expenses" ar={ar} />}
+        {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} format={formatOrderCount} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
+      </WorkspaceKpiGrid>
 
       {canViewSales && (
         <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">

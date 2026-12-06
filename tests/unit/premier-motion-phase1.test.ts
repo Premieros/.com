@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 const layout = readFileSync('src/components/Layout.tsx', 'utf8');
 const dashboard = readFileSync('src/features/dashboard/pages/DashboardEnhancedPage.tsx', 'utf8');
+const dashboardData = readFileSync('src/features/dashboard/pages/DashboardDataPage.tsx', 'utf8');
 const styles = readFileSync('src/index.css', 'utf8');
 
 describe('Premier motion phase one', () => {
@@ -17,13 +18,15 @@ describe('Premier motion phase one', () => {
     expect(layout).toContain('onPointerEnter={() => prefetchAppRoute(item.route)}');
   });
 
-  it('uses the existing dashboard markup with entrance-only motion', () => {
-    expect(dashboard).toContain('dashboard-compact-cleanup premier-motion-dashboard');
-    expect(styles).toContain('[data-testid="dashboard-permission-kpis"] > *');
+  it('replaces the legacy dashboard animation without changing the page layout', () => {
+    expect(dashboard).toContain('dashboard-compact-cleanup');
+    expect(dashboard).not.toContain('premier-motion-dashboard');
+    expect(dashboardData).toContain('data-testid="dashboard-permission-kpis"');
+    expect(styles).not.toContain('.premier-motion-dashboard');
     expect(styles).toContain('premier-content-enter');
   });
 
-  it('does not add a dependency and respects reduced motion', () => {
+  it('keeps the CSS-only sidebar reduced-motion behavior', () => {
     const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
     expect(pkg.dependencies?.gsap).toBeUndefined();
     expect(pkg.dependencies?.['framer-motion']).toBeUndefined();

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, BarChart3, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { reporting } from '@/api';
+import { WorkspaceKpiGrid } from '@/components/design/WorkspaceKpiMotion';
 import { useLanguage } from '@/context/LanguageContext';
 import { useSettings } from '@/context/SettingsContext';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
@@ -196,7 +197,7 @@ export function ReportsExecutiveKpis({ controlledFrom, controlledTo, onVerifiedT
         {total ? (isAr ? 'إجمالي مكتمل للفروع المختارة' : 'Complete total for selected branches')
           : (isAr ? 'لا يمكن حساب الإجمالي بعد؛ راجع البنود الناقصة لكل فرع بالأسفل' : 'The combined total is not ready; review missing items for each branch below')}
       </p>
-      <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <WorkspaceKpiGrid className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {METRICS.map((metric, index) => (
           <div key={metric.key}
             className={`min-w-0 rounded-xl border border-ui-border/70 bg-gradient-to-br p-4 shadow-ui-xs ${[
@@ -216,7 +217,7 @@ export function ReportsExecutiveKpis({ controlledFrom, controlledTo, onVerifiedT
             </p>
           </div>
         ))}
-      </div>
+      </WorkspaceKpiGrid>
 
       {readiness && (
         <>

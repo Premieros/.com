@@ -997,16 +997,6 @@
 .premier-motion-stagger > :nth-child(5) { animation-delay: calc(var(--premier-motion-stagger) * 4); }
 .premier-motion-stagger > :nth-child(6) { animation-delay: calc(var(--premier-motion-stagger) * 5); }
 
-/* Representative page: content-only entrance; existing dashboard cards stay unchanged. */
-.premier-motion-dashboard {
-  animation: premier-content-enter var(--premier-motion-content) var(--premier-motion-easing) both;
-}
-.premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > * {
-  animation: premier-content-enter var(--premier-motion-content) var(--premier-motion-easing) both;
-}
-.premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > :nth-child(2) { animation-delay: var(--premier-motion-stagger); }
-.premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > :nth-child(3) { animation-delay: calc(var(--premier-motion-stagger) * 2); }
-.premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > :nth-child(4) { animation-delay: calc(var(--premier-motion-stagger) * 3); }
 @keyframes premier-content-enter {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
@@ -1019,8 +1009,6 @@
     transform: none !important;
   }
   .premier-motion-navigation [data-testid^="nav-item-"][aria-current="page"],
-  .premier-motion-dashboard,
-  .premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > *,
   .premier-motion-fade-up,
   .premier-motion-scale-up,
   .premier-motion-slide-in,
