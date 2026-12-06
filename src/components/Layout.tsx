@@ -116,9 +116,12 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const [filterTarget, setFilterTarget] = useState<HTMLDivElement | null>(null);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const preferenceKey = `premier:sidebar:${user?.id ?? 'guest'}`;
-  const [desktopSidebarHidden, setDesktopSidebarHidden] = useState(
-    () => readSidebarPreference(`${preferenceKey}:hidden`, false) === true,
-  );
+  const [desktopSidebarPreference, setDesktopSidebarHidden] = useState<boolean | null>(() => {
+    const saved = readSidebarPreference(`${preferenceKey}:hidden`, null);
+    return typeof saved === 'boolean' ? saved : null;
+  });
+  // Default to the compact rail on the overview only. User choices still win on every page.
+  const desktopSidebarHidden = desktopSidebarPreference ?? (location.pathname === APP_ROUTES.dashboard);
   const [sectionOrder, setSectionOrder] = useState(() => {
     const saved = readSidebarPreference(`${preferenceKey}:order`, []);
     const valid = Array.isArray(saved)
@@ -239,9 +242,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     saveSidebarPreference(`${preferenceKey}:collapsed`, collapsed);
-    saveSidebarPreference(`${preferenceKey}:hidden`, desktopSidebarHidden);
+    if (desktopSidebarPreference !== null) saveSidebarPreference(`${preferenceKey}:hidden`, desktopSidebarPreference);
     saveSidebarPreference(`${preferenceKey}:order`, sectionOrder);
-  }, [preferenceKey, collapsed, desktopSidebarHidden, sectionOrder]);
+  }, [preferenceKey, collapsed, desktopSidebarPreference, sectionOrder]);
 
   const visibleSections = sectionOrder.filter((section) => grouped[section]?.length);
 

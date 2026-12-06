@@ -1,0 +1,102 @@
+import { expect, test } from '@playwright/test';
+
+const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
+const uid = '00000000-0000-0000-0000-000000000041';
+const branch = '00000000-0000-0000-0000-000000000042';
+
+for (const lang of ['ar', 'en'] as const) {
+  test(`Clivo-inspired dashboard keeps Premier controls in ${lang}`, async ({ page }) => {
+    await page.setViewportSize({ width: lang === 'ar' ? 1440 : 360, height: 1020 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const email = 'drawer-fixture@example.test';
+    const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const session = {
+      access_token: [encode({ alg: 'none', typ: 'JWT' }), encode({ ...user, sub: uid, exp }), 'mock-drawer-signature'].join('.'),
+      refresh_token: 'mock-drawer-refresh', expires_in: 3600, expires_at: exp, token_type: 'bearer', user,
+    };
+    await page.addInitScript((locale) => {
+      localStorage.setItem('pos_lang', locale);
+      localStorage.setItem('pos_lang_preference_locked', '1');
+    }, lang);
+    await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => { ws.onMessage(() => {}); });
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      if (['127.0.0.1', 'localhost'].includes(url.hostname)) return route.continue();
+      const json = (value: unknown) => route.fulfill({ json: value });
+      if (url.origin !== project) {
+        return route.fulfill({ status: 200, contentType: route.request().resourceType() === 'stylesheet' ? 'text/css' : 'application/javascript', body: '' });
+      }
+      if (url.pathname.endsWith('/token')) return json(session);
+      if (url.pathname.endsWith('/auth/v1/user')) return json(user);
+      if (url.pathname.endsWith('/get_login_email')) return json({ success: true, email });
+      if (url.pathname.endsWith('/record_login_success')) return json({ success: true });
+      if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Drawer Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'drawer-fixture' }]);
+      if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Drawer Test Branch', is_active: true, organization_id: branch }]);
+      if (url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
+      if (url.pathname.endsWith('/get_dashboard_sales_snapshot')) {
+        const { p_current_from: from, p_granularity: granularity } = route.request().postDataJSON();
+        const base = new Date(from);
+        const recentSales = [480, 325, 240, 560, 195].map((total, index) => ({
+          id: `fixture-${index}`, invoice_number: `DEMO-${105 - index}`, branch_id: branch,
+          created_at: base.toISOString(), order_type: 'takeaway', total, refunded_amount: 0,
+        }));
+        return json({
+          current: { sales: 15480, orders: 64, payments: 13920, returns: 240, discounts: 360 },
+          previous: { sales: 12780, orders: 52, payments: 11050 },
+          branches: [{ branch_id: branch, sales: 15480, orders: 64 }],
+          recent_sales: recentSales,
+          top_products: [{ name: lang === 'ar' ? 'وجبة دجاج' : 'Chicken meal', quantity: 24 }],
+          current_series: [1200, 1820, 1510, 2410, 1990, 2725, 3825].map((sales, index) => ({
+            bucket: granularity === 'hour' ? String(index + 9).padStart(2, '0') + ':00'
+              : new Date(base.getTime() + index * 864e5).toISOString().slice(0, 10),
+            sales,
+          })),
+        });
+      }
+      return json([]);
+    });
+    await page.goto('/#/login');
+    await page.locator('#login-username').fill('drawer-fixture');
+    await page.locator('#login-pin').fill('1234');
+    await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
+    await expect(page).toHaveURL(/#\/dashboard$/);
+
+    const main = page.getByTestId('app-main');
+    const grid = main.getByTestId('dashboard-permission-kpis');
+    await expect(grid).toBeVisible();
+    const cardIds = await grid.locator(':scope > *').evaluateAll(cards => cards.map(card => card.getAttribute('data-testid')));
+    expect(cardIds).toEqual(['kpi-net-sales', 'kpi-orders', 'kpi-net-payments', 'kpi-open-order-value']);
+    await expect(main.getByTestId('dashboard-operational-overview').getByRole('heading', { name: lang === 'ar' ? 'أحدث الطلبات' : 'Recent orders' })).toBeVisible();
+    await expect(main.getByTestId('dashboard-operational-overview').getByText('DEMO-105')).toBeVisible();
+    await expect(main.getByTestId('dashboard-detail-metrics').getByTestId('kpi-average-order')).toBeVisible();
+    await expect(page.getByTestId('app-header')).toHaveCount(1);
+    await expect(main.getByTestId('dashboard-period-tools')).toHaveCount(0);
+    if (process.env.CLIVO_SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-Clivo-${lang}.png` });
+    }
+    const headerTools = page.getByTestId('app-header').getByTestId('workspace-actions');
+    await headerTools.locator('summary').click();
+    await expect(headerTools.getByTestId('dashboard-period-tools')).toBeVisible();
+    await headerTools.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
+    await expect(page).toHaveURL(/range=today/);
+    await expect(grid).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
+    if (lang === 'ar') {
+      await expect(page.getByTestId('app-sidebar-rail')).toBeVisible();
+      const bounds = await grid.locator(':scope > *').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().x));
+      expect(bounds).toEqual([...bounds].sort((a,b) => b-a));
+      await page.getByTestId('app-sidebar-rail').getByRole('button', { name: 'توسيع القائمة الجانبية' }).click();
+      await expect(page.getByTestId('app-sidebar-rail')).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByTestId('desktop-sidebar-hide')).toBeVisible();
+      await page.getByTestId('desktop-sidebar-hide').click();
+      await expect(page.getByTestId('app-sidebar-rail')).toBeVisible();
+    } else {
+      await expect(page.getByTestId('sidebar-open')).toBeVisible();
+    }
+
+  });
+}
