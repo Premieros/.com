@@ -81,7 +81,7 @@ export function ConsumptionReportPage() {
         </p>
       ) : (
         <>
-          {recorded ? <RecordedRawConsumptionPage key={params.get('from')+'|'+params.get('to')} initialFrom={params.get('from')} initialTo={params.get('to')} /> : selected && <>
+          {recorded ? <RecordedRawConsumptionPage key={params.get('from')+'|'+params.get('to')} initialFrom={params.get('from')} initialTo={params.get('to')} autoRun={params.get('autorun')==='1'} /> : selected && <>
           <p role="note" className="rounded-xl border border-ui-border bg-ui-page-alt px-3 py-2 text-xs text-ui-muted">
             {ar ? CONSUMPTION_REPORT_LABELS[selected].noteAr : CONSUMPTION_REPORT_LABELS[selected].noteEn}
           </p>

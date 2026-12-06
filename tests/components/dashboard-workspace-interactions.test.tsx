@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReportsShowcase } from '@/features/reporting/components/ReportsShowcase';
 import { DashboardDataPage } from '@/features/dashboard/pages/DashboardDataPage';
 
-const { loadSnapshot } = vi.hoisted(() => ({
+const { loadSnapshot, selectedBranches, branchCurrency } = vi.hoisted(() => ({
+  selectedBranches: ['branch-1'],
+  branchCurrency: new Map([['branch-1', 'EGP'], ['branch-2', 'USD']]),
   loadSnapshot: vi.fn(async () => ({
     current: { orders: 3, sales: 250, payments: 190, returns: 0, discounts: 0 },
     previous: { orders: 2, sales: 180, payments: 150, returns: 0, discounts: 0 },
@@ -22,14 +24,14 @@ const { loadSnapshot } = vi.hoisted(() => ({
 vi.mock('@/api', () => ({ supabase: {}, reporting: {} }));
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en' }) }));
 vi.mock('@/context/SettingsContext', () => ({
-  useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }),
+  useSettings: () => ({ effectiveSettings: (id?: string) => ({ currency: branchCurrency.get(id ?? 'branch-1') }) }),
 }));
 vi.mock('@/lib/permissions', () => ({
   useCan: () => (permission: string) => ['sales.view', 'reports.view', 'history.unlimited'].includes(permission),
 }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => 'branch-1' }));
 vi.mock('@/lib/branchScope', () => {
-  const scopedBranches = { selectedBranchIds: ['branch-1'], organizationBranches: [], scopeKey: 'branch-1' };
+  const scopedBranches = { selectedBranchIds: selectedBranches, organizationBranches: [], scopeKey: 'branch-1' };
   return { useBranchScope: () => scopedBranches };
 });
 vi.mock('@/hooks/useBranches', () => {
@@ -104,6 +106,22 @@ describe('dashboard workspace controls', () => {
     expect(screen.getByTestId('dashboard-operational-overview')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open report' })).toBeVisible();
     expect(screen.queryByTestId('sales-chart')).not.toBeInTheDocument();
+  });
+
+  it('does not show summed money as a single currency when branches differ, but keeps counts and detail links', async () => {
+    selectedBranches.push('branch-2');
+    try {
+      render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+      expect((await screen.findAllByText('Amounts cannot be combined across missing or different currencies.')).length).toBeGreaterThan(0);
+      await waitFor(() => expect(screen.getByTestId('kpi-orders')).toHaveTextContent('3'));
+      expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('Unavailable');
+      expect(screen.getByTestId('kpi-net-payments')).toHaveTextContent('Unavailable');
+      expect(screen.getByTestId('kpi-orders')).toHaveTextContent('3');
+      expect(screen.getByRole('link', { name: 'Open report' })).toBeVisible();
+      expect(screen.queryByTestId('sales-chart')).not.toBeInTheDocument();
+    } finally {
+      selectedBranches.pop();
+    }
   });
 
 });

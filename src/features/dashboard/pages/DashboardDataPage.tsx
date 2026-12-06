@@ -41,7 +41,7 @@ type RawStockBalance = { raw_material_id: string; branch_id: string | null; quan
 type UnitStockMaster = { id: string; branch_id: string | null; name: string; min_stock: number | null; low_stock_threshold: number | null; is_active: boolean | null };
 type UnitStockBatch = { unit_id: string; branch_id: string | null; quantity: number | null };
 type Point = { label: string; sales: number; previous: number };
-type QuickStats = { expenses: number | null; profit: number | null; lowStockCount: number | null };
+type PeriodFinance = { expenses: number | null; profit: number | null };
 type ActiveOrderRow = {
   id: string;
   status: string | null;
@@ -52,13 +52,12 @@ type ActiveOrderRow = {
   order_items?: Array<{ quantity: number | null }> | null;
 };
 type DashboardOps = {
-  openOrderValue: number | null;
   purchases: number | null;
   expenses: number | null;
   businessRecords: number | null;
 };
-const UNAVAILABLE_OPS: DashboardOps = { openOrderValue: null, purchases: null, expenses: null, businessRecords: null };
-const UNAVAILABLE_STATS: QuickStats = { expenses: null, profit: null, lowStockCount: null };
+const UNAVAILABLE_OPS: DashboardOps = { purchases: null, expenses: null, businessRecords: null };
+const UNAVAILABLE_FINANCE: PeriodFinance = { expenses: null, profit: null };
 
 const rangeLabels: Record<Range, [string, string]> = {
   today: ['اليوم', 'Today'],
@@ -310,14 +309,19 @@ export function DashboardDataPage() {
   const dates = history.clampRange(period.start, period.today);
   const { from: financialFrom, to: financialTo } = dates;
   const currencyScope = JSON.stringify(readBranchIds.map(id => [id, effectiveSettings(id)?.currency ?? null]));
-  const inventoryScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewInventory, canViewFinancial, financialFrom, financialTo, currencyScope]);
-  const [quickResult, setQuickResult] = useState<{ scope: string; values: QuickStats; alerts: StockAlert[] }>();
-  const scopedQuick = quickResult?.scope === inventoryScope ? quickResult : null;
-  const quickStats = scopedQuick?.values ?? UNAVAILABLE_STATS;
-  const [opsResult, setOpsResult] = useState<{ scope: string; values: DashboardOps }>();
-  const opsScope = JSON.stringify([salesScope, canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId]);
-  const ops = opsResult?.scope === opsScope ? opsResult.values : UNAVAILABLE_OPS;
   const [priorityRefresh, setPriorityRefresh] = useState(0);
+  const inventoryScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewInventory, priorityRefresh]);
+  const [stockAlertsResult, setStockAlertsResult] = useState<{ scope: string; count: number | null; alerts: StockAlert[] }>();
+  const scopedStockAlerts = stockAlertsResult?.scope === inventoryScope ? stockAlertsResult : null;
+  const financeScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewFinancial, financialFrom, financialTo, currencyScope, priorityRefresh]);
+  const [financeResult, setFinanceResult] = useState<{ scope: string; values: PeriodFinance }>();
+  const finance = financeResult?.scope === financeScope ? financeResult.values : UNAVAILABLE_FINANCE;
+  const [opsResult, setOpsResult] = useState<{ scope: string; values: DashboardOps }>();
+  const opsScope = JSON.stringify([salesScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, priorityRefresh]);
+  const ops = opsResult?.scope === opsScope ? opsResult.values : UNAVAILABLE_OPS;
+  const openOrderScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewPos, priorityRefresh]);
+  const [openOrderResult, setOpenOrderResult] = useState<{ scope: string; value: number | null }>();
+  const openOrderValue = openOrderResult?.scope === openOrderScope ? openOrderResult.value : null;
   const supportsConsumption = canViewReports && can('reports.costing')
     && businessReportAllowed(runtime, 'raw_material_consumption', 'inventory');
   const supportsStock = canViewInventory && can('reports.costing') && canAccessPath(APP_ROUTES.stockBalances);
@@ -340,7 +344,7 @@ export function DashboardDataPage() {
   const payables = balance?.payables ?? { value: null, incomplete: false };
 
   const settings = effectiveSettings(branchFilter);
-  const money = useCallback((value: number) => formatFinancialCurrency(value, settings?.currency || 'EGP', lang), [settings?.currency, lang]);
+  const money = useCallback((value: number) => formatFinancialCurrency(value, priorityCurrency || 'EGP', lang), [priorityCurrency, lang]);
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
@@ -401,37 +405,35 @@ export function DashboardDataPage() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      if (!readBranchIds.length) return;
-      let rawMasterQuery = canViewInventory ? supabase.from('raw_materials').select('id,branch_id,name,min_stock,is_active', { count: 'exact' }).eq('is_active', true) : null;
-      let rawBalanceQuery = canViewInventory ? supabase.from('raw_material_inventory').select('raw_material_id,branch_id,quantity', { count: 'exact' }) : null;
-      let unitMasterQuery = canViewInventory ? supabase.from('inventory_units').select('id,branch_id,name,min_stock,low_stock_threshold,is_active', { count: 'exact' }).eq('is_active', true) : null;
-      let unitBatchQuery = canViewInventory ? supabase.from('inventory_unit_batches').select('unit_id,branch_id,quantity', { count: 'exact' }) : null;
-      if (readBranchIds.length) {
-        if (rawMasterQuery) rawMasterQuery = rawMasterQuery.in('branch_id', readBranchIds);
-        if (rawBalanceQuery) rawBalanceQuery = rawBalanceQuery.in('branch_id', readBranchIds);
-        if (unitMasterQuery) unitMasterQuery = unitMasterQuery.in('branch_id', readBranchIds);
-        if (unitBatchQuery) unitBatchQuery = unitBatchQuery.in('branch_id', readBranchIds);
-      }
-      const [rawMastersResult, rawBalancesResult, unitMastersResult, unitBatchesResult] = await Promise.all([
-        rawMasterQuery ?? Promise.resolve({ data: [], error: null }),
-        rawBalanceQuery ?? Promise.resolve({ data: [], error: null }),
-        unitMasterQuery ?? Promise.resolve({ data: [], error: null }),
-        unitBatchQuery ?? Promise.resolve({ data: [], error: null }),
+      if (!canViewInventory || !readBranchIds.length) return;
+      const results = await Promise.all([
+        supabase.from('raw_materials').select('id,branch_id,name,min_stock,is_active', { count: 'exact' }).eq('is_active', true).in('branch_id', readBranchIds),
+        supabase.from('raw_material_inventory').select('raw_material_id,branch_id,quantity', { count: 'exact' }).in('branch_id', readBranchIds),
+        supabase.from('inventory_units').select('id,branch_id,name,min_stock,low_stock_threshold,is_active', { count: 'exact' }).eq('is_active', true).in('branch_id', readBranchIds),
+        supabase.from('inventory_unit_batches').select('unit_id,branch_id,quantity', { count: 'exact' }).in('branch_id', readBranchIds),
       ]);
       if (cancelled) return;
-      const stockReads = [rawMastersResult, rawBalancesResult, unitMastersResult, unitBatchesResult]
-        .map(result => completeDashboardRows(result as { count?: number | null; data: unknown[] | null; error?: unknown }));
-      const stockComplete = canViewInventory && stockReads.every(result => result !== null)
-        && (stockReads[1] as RawStockBalance[] | null)?.every(row => dashboardNumber(row.quantity) !== null)
-        && (stockReads[3] as UnitStockBatch[] | null)?.every(row => dashboardNumber(row.quantity) !== null);
+      const [rawMasters, rawBalances, unitMasters, unitBatches] = results.map(result =>
+        completeDashboardRows(result as { count?: number | null; data: unknown[] | null; error?: unknown }));
+      const stockComplete = rawMasters && unitMasters && rawBalances && unitBatches
+        && (rawBalances as RawStockBalance[]).every(row => dashboardNumber(row.quantity) !== null)
+        && (unitBatches as UnitStockBatch[]).every(row => dashboardNumber(row.quantity) !== null);
       const alerts = stockComplete ? buildStockAlerts(
-        stockReads[0] as RawStockMaster[],
-        stockReads[1] as RawStockBalance[],
-        stockReads[2] as UnitStockMaster[],
-        stockReads[3] as UnitStockBatch[],
+        rawMasters as RawStockMaster[], rawBalances as RawStockBalance[],
+        unitMasters as UnitStockMaster[], unitBatches as UnitStockBatch[],
         Number(settings?.low_stock_threshold ?? 5),
       ) : [];
-      const lowStockCount = stockComplete ? alerts.length : null;
+      setStockAlertsResult({ scope: inventoryScope, count: stockComplete ? alerts.length : null, alerts });
+    })().catch(() => {
+      if (!cancelled) setStockAlertsResult({ scope: inventoryScope, count: null, alerts: [] });
+    });
+    return () => { cancelled = true; };
+  }, [readBranchIds, settings?.low_stock_threshold, canViewInventory, inventoryScope]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (!canViewFinancial || !readBranchIds.length) return;
       const currencies = new Map<string, string | null>(JSON.parse(currencyScope));
       const selectedBranchSet = new Set(readBranchIds);
       const targetBranches = branches.filter((branch) => selectedBranchSet.has(branch.id));
@@ -449,30 +451,18 @@ export function DashboardDataPage() {
             };
           }))
         : null;
-      setQuickResult({ scope: inventoryScope, values: { expenses: readiness?.total?.expenses ?? null, profit: readiness?.total?.net_income ?? null, lowStockCount }, alerts });
+      setFinanceResult({ scope: financeScope, values: { expenses: readiness?.total?.expenses ?? null, profit: readiness?.total?.net_income ?? null } });
     })().catch(() => {
-      if (!cancelled) setQuickResult({ scope: inventoryScope, values: UNAVAILABLE_STATS, alerts: [] });
+      if (!cancelled) setFinanceResult({ scope: financeScope, values: UNAVAILABLE_FINANCE });
     });
     return () => { cancelled = true; };
-  }, [readBranchIds, branches, settings?.low_stock_threshold, canViewInventory, canViewFinancial, inventoryScope, currencyScope, financialFrom, financialTo]);
+  }, [readBranchIds, branches, canViewFinancial, financeScope, currencyScope, financialFrom, financialTo]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       if (!readBranchIds.length) return;
       const { startIso: fromIso, endExclusiveIso: toIso } = reportDateRangeUtc(financialFrom, financialTo);
-
-      const orderPromise = canViewPos
-        ? (() => {
-            let q = supabase
-              .from('orders')
-              .select('id,status,order_type,table_id,branch_id,total,order_items(quantity)', { count: 'exact' })
-              .in('status', ['open', 'held'])
-              .limit(5000);
-            if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
-            return q;
-          })()
-        : Promise.resolve({ data: [], error: null });
 
       const purchasePromise = canViewPurchases
         ? (() => {
@@ -503,21 +493,14 @@ export function DashboardDataPage() {
           })()
         : Promise.resolve({ count: 0, data: [], error: null });
 
-      const [ordersRes, purchasesRes, expensesRes, businessRecordsRes] = await Promise.all([
-        orderPromise, purchasePromise, expensePromise, businessRecordsPromise,
+      const [purchasesRes, expensesRes, businessRecordsRes] = await Promise.all([
+        purchasePromise, expensePromise, businessRecordsPromise,
       ]);
       if (cancelled) return;
 
-      const activeOrders = completeDashboardRows(ordersRes) as ActiveOrderRow[] | null;
       const purchases = completeDashboardRows(purchasesRes);
       const expenses = completeDashboardRows(expensesRes);
       setOpsResult({ scope: opsScope, values: {
-        openOrderValue: sumDashboardRows(activeOrders, order => {
-          if (!Array.isArray(order.order_items) || order.order_items.some(item => dashboardNumber(item.quantity) === null)) return null;
-          if (!order.order_items.some(item => (dashboardNumber(item.quantity) ?? 0) > 0)) return 0;
-          const total = dashboardNumber(order.total);
-          return total === null ? null : Math.max(0, total);
-        }),
         purchases: sumDashboardRows(purchases, row => {
           const total = dashboardNumber(row.total);
           const returned = row.returned_amount === null ? 0 : dashboardNumber(row.returned_amount);
@@ -531,7 +514,28 @@ export function DashboardDataPage() {
     });
 
     return () => { cancelled = true; };
-  }, [opsScope, financialFrom, financialTo, canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds]);
+  }, [opsScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds]);
+
+  useEffect(() => {
+    if (!canViewPos || !readBranchIds.length) return;
+    let cancelled = false;
+    void (async () => {
+      const result = await supabase.from('orders')
+        .select('id,status,order_type,table_id,branch_id,total,order_items(quantity)', { count: 'exact' })
+        .in('status', ['open', 'held']).in('branch_id', readBranchIds);
+      const activeOrders = completeDashboardRows(result) as ActiveOrderRow[] | null;
+      const value = sumDashboardRows(activeOrders, order => {
+        if (!Array.isArray(order.order_items) || order.order_items.some(item => dashboardNumber(item.quantity) === null)) return null;
+        if (!order.order_items.some(item => (dashboardNumber(item.quantity) ?? 0) > 0)) return 0;
+        const total = dashboardNumber(order.total);
+        return total === null ? null : Math.max(0, total);
+      });
+      if (!cancelled) setOpenOrderResult({ scope: openOrderScope, value });
+    })().catch(() => {
+      if (!cancelled) setOpenOrderResult({ scope: openOrderScope, value: null });
+    });
+    return () => { cancelled = true; };
+  }, [openOrderScope, canViewPos, readBranchIds]);
 
   // Internal arithmetic defaults never replace an unverified displayed value.
   const emptySummary = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
@@ -546,12 +550,12 @@ export function DashboardDataPage() {
   }, [snapshot]);
   const orderRows = (snapshot?.orderTypes ?? []).map((row) => [row.key, row.count] as const);
   const partial = canViewSales && !salesAvailable && recordedBranches?.scope === salesScope ? recordedBranches.values : [];
-  const partialCurrencies = partial.map(({ branchId }) => effectiveSettings(branchId)?.currency);
-  const canSubtotal = partial.length > 0 && partialCurrencies.every(currency => currency === (settings?.currency || 'EGP'));
-  const metricValue = (key: keyof typeof current, monetary = true) => snapshot?.current[key]
-    ?? (partial.length > 0 && (!monetary || canSubtotal)
-      ? partial.reduce((sum, branch) => sum + branch.snapshot.current[key], 0)
-      : null);
+  // Currency is checked against the selected scope, not just the branches that replied.
+  const metricValue = (key: keyof typeof current, monetary = true) => {
+    if (monetary && !priorityCurrency) return null;
+    return snapshot?.current[key] ?? (partial.length > 0
+      ? partial.reduce((sum, branch) => sum + branch.snapshot.current[key], 0) : null);
+  };
   const subtotalNotice = !salesAvailable && partial.length > 0
     ? (ar ? `إجمالي المتاح: ${partial.length} من ${readBranchIds.length} فروع`
       : `Available subtotal: ${partial.length} of ${readBranchIds.length} branches`)
@@ -562,9 +566,14 @@ export function DashboardDataPage() {
     return (ar ? branch?.name : branch?.name_en || branch?.name) || (ar ? 'فرع غير مسمّى' : 'Unnamed branch');
   };
   const productRows = (snapshot?.topProducts ?? []).map((row) => [row.name, row.quantity] as const);
+  const branchAmount = (amount: number, id: string | null) => {
+    const currency = id ? effectiveSettings(id)?.currency : null;
+    return currency ? formatFinancialCurrency(amount, currency, lang)
+      : `${formatNumber(amount, 2)} (${ar ? 'العملة غير محددة' : 'currency unknown'})`;
+  };
   const branchRows = (snapshot?.branches ?? partial.map(({ branchId, snapshot }) => ({ branchId, ...snapshot.current })))
     .map(row => [row.branchId, { orders: row.orders, sales: row.sales }] as const);
-  const lowStock = scopedQuick?.alerts.slice(0, 5) ?? [];
+  const lowStock = scopedStockAlerts?.alerts.slice(0, 5) ?? [];
 
   const chart = useMemo<Point[]>(() => {
     const effectiveRange: Range = range;
@@ -625,7 +634,7 @@ export function DashboardDataPage() {
         : (ar ? 'إجمالي البيانات المتاحة فقط' : 'Available data subtotal only'))
       : label;
   const consumptionDetail = canAccessPath(APP_ROUTES.consumptionReport)
-    ? `${APP_ROUTES.consumptionReport}?${new URLSearchParams({ type: 'recorded_raw_consumption', from: financialFrom, to: financialTo })}` : undefined;
+    ? `${APP_ROUTES.consumptionReport}?${new URLSearchParams({ type: 'recorded_raw_consumption', from: financialFrom, to: financialTo, autorun: '1' })}` : undefined;
   const creditReport = canAccessPath(APP_ROUTES.reportView)
     ? `${APP_ROUTES.reportView}?${new URLSearchParams({ section: 'financial', view: 'aging_summary', from: asOf, to: asOf })}` : undefined;
   const payablesDetail = canAccessPath(APP_ROUTES.reportView)
@@ -642,11 +651,14 @@ export function DashboardDataPage() {
     href: key === 'other' || key === 'unlisted' ? undefined : reportLink('detailed_invoices', key),
   }));
   const paymentBreakdown = paymentRows.map(([key, value]) => ({ key, label: paymentLabels[key]?.[ar ? 0 : 1] || key, value }));
-  const hasChart = current.orders > 0 || (compare && canCompare && previous.orders > 0);
+  const hasChart = Boolean(priorityCurrency) && (current.orders > 0 || (compare && canCompare && previous.orders > 0));
   const collectionRatio = current.sales > 0 ? Math.min(100, Math.max(0, (current.payments / current.sales) * 100)) : 0;
   const showBranchHighlights = can('branches.manage') && branchRows.length > 0;
   const maxBranchSales = showBranchHighlights ? Math.max(1, ...branchRows.map(([, row]) => row.sales)) : 1;
-  const renderAnalysis = (large: boolean) => !salesAvailable ? <DataPending ar={ar} loading={loading || refreshing} /> : metric === 'sales' ? (
+  const currencyNotice = ar ? 'لا يمكن جمع مبالغ فروع بعملات مختلفة أو غير محددة.' : 'Amounts cannot be combined across missing or different currencies.';
+  const renderAnalysis = (large: boolean) => metric !== 'orders' && !priorityCurrency
+    ? <p className="py-2 text-sm text-ui-subtle">{currencyNotice}</p>
+    : !salesAvailable ? <DataPending ar={ar} loading={loading || refreshing} /> : metric === 'sales' ? (
     hasChart ? (
       <div className={`min-w-0 text-ui-primary ${large ? 'h-[min(55vh,24rem)]' : 'h-[clamp(11.5rem,25vh,16rem)]'}`} dir="ltr">
         <Suspense fallback={<div className="flex h-full items-center justify-center"><RefreshCw className="h-5 w-5 animate-spin" /></div>}>
@@ -729,16 +741,18 @@ export function DashboardDataPage() {
 
     <DashboardStandbyBar />
 
-    {error && <div role="alert" className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
+    {!priorityCurrency && !loading && readBranchIds.length > 0 && (canViewSales || canViewPurchases || canViewExpenses) &&
+      <p role="status" className="rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-3 py-2 text-sm text-ui-warning">{currencyNotice}</p>}
+    {error && <div role="alert"  className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
 
     {loading ? <div role="status" className="flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm text-ui-muted"><RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin text-ui-primary" />{ar ? 'جاري تحميل المؤشرات…' : 'Loading indicators…'}</div> : null}
     <>
       {(canViewSales || canViewPos) && (
         <WorkspaceKpiGrid as="section" key={`${branchScope.scopeKey}:${range}:${settings?.currency || 'EGP'}`} data-testid="dashboard-permission-kpis" aria-label={ar ? 'المؤشرات الرئيسية' : 'Key indicators'} className="grid gap-2.5 dashboard-fill-grid dashboard-key-grid">
-          {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={metricValue('sales')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={salesAvailable ? chart.map((p) => p.sales) : undefined} ar={ar} />}
+          {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={metricValue('sales')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={salesAvailable && priorityCurrency ? chart.map((p) => p.sales) : undefined} ar={ar} />}
           {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={metricValue('orders', false)} detail={subtotalNotice} format={formatOrderCount} previous={salesAvailable && canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
           {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المبلغ المحصّل' : 'Net collected'} value={metricValue('payments')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
-          {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={ops.openOrderValue} format={money} previous={0} href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
+          {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={priorityCurrency ? openOrderValue : null} format={money} previous={0} href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
         </WorkspaceKpiGrid>
       )}
 
@@ -793,7 +807,7 @@ export function DashboardDataPage() {
                 {recent.map((sale) => (
                   <li key={sale.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-sm">
                     <span className="min-w-0 break-all font-semibold text-ui-text">{sale.invoice_number || '—'}</span>
-                    <span className="text-ui-muted tabular-nums">{formatFinancialCurrency(netSaleAmount(sale), effectiveSettings(sale.branch_id)?.currency || settings?.currency || 'EGP', lang)}</span>
+                    <span className="text-ui-muted tabular-nums">{branchAmount(netSaleAmount(sale), sale.branch_id)}</span>
                   </li>
                 ))}
               </ul>
@@ -801,9 +815,9 @@ export function DashboardDataPage() {
             <div className="mt-2 border-t border-ui-border pt-2" data-testid="dashboard-collection-meter">
               <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-ui-muted">{ar ? 'نسبة التحصيل من صافي المبيعات' : 'Collected of net sales'}</span>
-                <span className="font-bold tabular-nums text-ui-text">{salesAvailable ? formatPercent(collectionRatio, 1) : (ar ? 'غير متاح' : 'Unavailable')}</span>
+                <span className="font-bold tabular-nums text-ui-text">{salesAvailable && priorityCurrency ? formatPercent(collectionRatio, 1) : (ar ? 'غير متاح' : 'Unavailable')}</span>
               </div>
-              {salesAvailable && <WorkspaceMeter value={collectionRatio} height="xs" />}
+              {salesAvailable && priorityCurrency && <WorkspaceMeter value={collectionRatio} height="xs" />}
             </div>
           </Card>
         </div>
@@ -819,9 +833,9 @@ export function DashboardDataPage() {
                 <div key={id} className="mb-2 last:mb-0">
                   <div className="mb-1 flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm">
                     <span className="font-semibold text-ui-text">{branchName(id)}</span>
-                    <span className="text-ui-muted tabular-nums">{formatNumber(row.orders, 0)} · {formatFinancialCurrency(row.sales, effectiveSettings(id)?.currency || settings?.currency || 'EGP', lang)}</span>
+                    <span className="text-ui-muted tabular-nums">{formatNumber(row.orders, 0)} · {branchAmount(row.sales, id)}</span>
                   </div>
-                  <WorkspaceMeter value={row.sales} max={maxBranchSales} tone="primary" height="xs" />
+                  {priorityCurrency && <WorkspaceMeter value={row.sales} max={maxBranchSales} tone="primary" height="xs" />}
                 </div>
               ))}
             </Card>
@@ -863,7 +877,7 @@ export function DashboardDataPage() {
               href={readBranchIds.length === 1 ? consumptionDetail : undefined} ar={ar} />}
             {supportsStock && <Metric testId="kpi-current-stock-value" icon={Package}
               title={ar ? 'قيمة المخزون الحالية' : 'Current stock value'} value={stockValue.value} format={priorityMoney}
-              detail={priorityDetail(stockValue, ar ? 'بالأسعار المعتمدة حاليًا' : 'At current authoritative cost')} href={APP_ROUTES.stockBalances} ar={ar} />}
+              detail={priorityDetail(stockValue, ar ? 'بالأسعار المعتمدة حاليًا' : 'At current authoritative cost')} href={`${APP_ROUTES.stockBalances}?scope=selected`} ar={ar} />}
             {supportsCredit && <Metric testId="kpi-customer-credit" icon={CreditCard}
               title={ar ? 'الآجل المستحق لنا' : 'Outstanding receivables'} value={credit.value} format={priorityMoney}
               detail={priorityDetail(credit, ar ? 'رصيد الذمم المدينة حتى اليوم' : 'Receivable balance as of today')}
@@ -879,20 +893,20 @@ export function DashboardDataPage() {
         <section aria-labelledby="dashboard-detail-metrics-heading" data-testid="dashboard-detail-metrics">
           <h2 id="dashboard-detail-metrics-heading" className="mb-2 text-base font-bold text-ui-text">{ar ? 'مؤشرات إضافية' : 'More indicators'}</h2>
           <div className="dashboard-balanced-metrics" data-testid="dashboard-balanced-metrics">
-            {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={salesAvailable ? (current.orders ? current.sales / current.orders : 0) : null} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
+            {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={salesAvailable && priorityCurrency ? (current.orders ? current.sales / current.orders : 0) : null} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
             {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={metricValue('discounts')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
             {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={metricValue('returns')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
-            {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={ops.purchases} format={money} previous={0} href="/purchases" ar={ar} />}
-            {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={ops.expenses} format={money} previous={0} href="/expenses" ar={ar} />}
+            {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={priorityCurrency ? ops.purchases : null} format={money} previous={0} href="/purchases" ar={ar} />}
+            {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={priorityCurrency ? ops.expenses : null} format={money} previous={0} href="/expenses" ar={ar} />}
             {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} format={formatOrderCount} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
             {canViewFinancial && <Metric testId="kpi-accounting-expenses" icon={Wallet}
-              title={ar ? 'المصروفات المحاسبية' : 'Accounting expenses'} value={quickStats.expenses} format={money}
+              title={ar ? 'المصروفات المحاسبية' : 'Accounting expenses'} value={finance.expenses} format={money}
               detail={ar ? 'من قائمة الدخل' : 'From the income statement'} href={incomeDetail} ar={ar} />}
             {canViewFinancial && <Metric testId="kpi-accounting-net-profit" icon={TrendingUp}
-              title={ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'} value={quickStats.profit} format={money}
+              title={ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'} value={finance.profit} format={money}
               detail={ar ? 'من قائمة الدخل' : 'From the income statement'} href={incomeDetail} ar={ar} />}
             {canViewInventory && <Metric testId="kpi-low-stock-count" icon={AlertTriangle}
-              title={ar ? 'أصناف بمخزون منخفض' : 'Low-stock items'} value={quickStats.lowStockCount} format={formatOrderCount}
+              title={ar ? 'أصناف بمخزون منخفض' : 'Low-stock items'} value={scopedStockAlerts?.count ?? null} format={formatOrderCount}
               detail={ar ? 'حسب الرصيد الحالي' : 'Based on current stock'} href={stockDetail} ar={ar} />}
           </div>
         </section>
