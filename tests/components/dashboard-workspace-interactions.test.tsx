@@ -98,6 +98,20 @@ describe('dashboard workspace controls', () => {
     await waitFor(() => expect(loadSnapshot).toHaveBeenCalledTimes(2));
   });
 
+  it('shows a verified empty period as zero for amounts and order count', async () => {
+    const empty = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
+    loadSnapshot.mockResolvedValueOnce({
+      current: empty, previous: empty, orderTypes: [], branches: [], recentSales: [], topProducts: [],
+      currentSeries: [], previousSeries: [], paymentMethods: [], previousPaymentMethods: [],
+    });
+    render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('0.00'));
+    expect(screen.getByTestId('kpi-net-payments')).toHaveTextContent('0.00');
+    expect(screen.getByTestId('kpi-orders')).toHaveTextContent('0');
+    expect(screen.getByTestId('kpi-orders')).not.toHaveTextContent('Unavailable');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('does not display sales figures when the authoritative snapshot is unavailable', async () => {
     loadSnapshot.mockRejectedValueOnce(new Error('missing branch'));
     render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);

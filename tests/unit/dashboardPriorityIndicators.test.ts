@@ -35,6 +35,23 @@ describe('dashboard priority indicators', () => {
     await expect(loadPriorityIndicator('consumption', ['A'], '2026-12-02', to)).resolves.toEqual({ value: null, incomplete: true });
   });
 
+  it('returns confirmed zero stock, consumption and balances, but does not substitute zero on a failed read', async () => {
+    const day = '2026-12-06';
+    const zero = { value: 0, incomplete: false };
+    const query = { select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn() };
+    api.stock.mockReturnValue(query);
+    query.range.mockResolvedValueOnce({ count: 0, data: [], error: null });
+    query.range.mockResolvedValueOnce({ count: 0, data: null, error: { message: 'timeout' } });
+    api.readAging.mockResolvedValue({ data: { as_of: day, ar_open: 0, ap_open: 0 } });
+    api.readConsumption.mockResolvedValue({ data: {
+      branch_id: 'A', pricing_basis: 'recorded_ledger', from: day, to: day, rows: [], summary: { total: 0 },
+    } });
+    await expect(loadPriorityIndicator('stock', ['A'], day, day)).resolves.toEqual(zero);
+    await expect(loadPriorityIndicator('consumption', ['A'], day, day)).resolves.toEqual(zero);
+    await expect(loadOutstandingBalances(['A'], day)).resolves.toEqual({ credit: zero, payables: zero });
+    await expect(loadPriorityIndicator('stock', ['A'], day, day)).resolves.toEqual({ value: null, incomplete: true });
+  });
+
   it('does not treat inventory rows without an authoritative cost as true zero', async () => {
     const query = { select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn() };
     api.stock.mockReturnValue(query);
