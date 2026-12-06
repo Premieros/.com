@@ -182,11 +182,11 @@ function periodWindow(range: Range) {
 const formatOrderCount = (value: number) => formatNumber(value, 0);
 
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-[22px] border border-ui-border bg-ui-surface p-5 shadow-ui ${className}`}>{children}</section>;
+  return <section className={`rounded-[22px] border border-ui-border bg-ui-surface p-3 sm:p-4 shadow-ui ${className}`}>{children}</section>;
 }
 
 function Empty({ ar }: { ar: boolean }) {
-  return <div className="flex min-h-[120px] items-center justify-center text-sm text-ui-subtle">{ar ? 'لا توجد بيانات فعلية للفترة المحددة' : 'No actual data for the selected period'}</div>;
+  return <div className="py-3 text-sm text-ui-subtle">{ar ? 'لا توجد بيانات فعلية للفترة المحددة' : 'No actual data for the selected period'}</div>;
 }
 
 function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, detail, selected, onSelect, sparkValues }: {
@@ -197,21 +197,21 @@ function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, 
   const content = <>
     <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ui-primary-soft text-ui-primary">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ui-primary-soft text-ui-primary">
           <Icon className="h-4 w-4" />
         </div>
-        <p className="truncate text-[13px] font-semibold text-ui-muted">{title}</p>
+        <p className="min-w-0 break-words text-[13px] font-semibold text-ui-muted">{title}</p>
       </div>
       {href && <ArrowUpRight className="h-4 w-4 shrink-0 text-ui-subtle transition group-hover:text-ui-primary" />}
     </div>
-    <div className="mt-4 flex flex-wrap items-end justify-between gap-2">
-      <p className="min-w-0 truncate text-[26px] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums"><WorkspaceKpiNumber value={value} format={format} /></p>
+    <div className="mt-2.5 flex flex-wrap items-end justify-between gap-2">
+      <p className="min-w-0 break-words text-[clamp(1rem,2.1vw,1.45rem)] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums"><WorkspaceKpiNumber value={value} format={format} /></p>
       {sparkValues && sparkValues.some((v) => v > 0) && (
         <WorkspaceSparkline values={sparkValues.slice(-12)} tone={positive ? 'primary' : 'danger'} width={68} height={22} />
       )}
     </div>
     {detail && <div className="mt-2 text-xs font-semibold text-ui-muted">{detail}</div>}
-    <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 text-xs">
+    <div className="mt-auto flex flex-wrap items-center gap-2 pt-2 text-xs">
       {change === null ? <span className="text-ui-subtle">—</span> : (
         <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold ${positive ? 'bg-ui-success-soft text-ui-success' : 'bg-ui-danger-soft text-ui-danger'}`}>
           {positive ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}{formatPercent(Math.abs(change), 1)}
@@ -220,7 +220,7 @@ function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, 
       <span className="text-ui-subtle">{ar ? 'مقارنة بالفترة السابقة' : 'vs previous period'}</span>
     </div>
   </>;
-  const className = `flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] border border-ui-border bg-ui-surface p-5 shadow-ui transition-all ${href ? 'group hover:-translate-y-0.5 hover:shadow-ui-lg' : ''}`;
+  const className = `flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] border border-ui-border bg-ui-surface p-3 sm:p-4 shadow-ui transition-all ${href ? 'group hover:-translate-y-0.5 hover:shadow-ui-lg' : ''}`;
   if (onSelect) return (
     <button type="button" data-testid={testId} aria-pressed={selected} onClick={onSelect}
       className={`${className} text-start transition-colors hover:border-ui-primary/50 focus-visible:outline-2 focus-visible:outline-ui-ring ${selected ? 'border-ui-primary ring-2 ring-ui-primary/25' : ''}`}>
@@ -691,17 +691,21 @@ export function DashboardDataPage() {
     href: key === 'other' ? undefined : reportLink('detailed_invoices', key),
   }));
   const paymentBreakdown = paymentRows.map(([key, value]) => ({ key, label: paymentLabels[key]?.[ar ? 0 : 1] || key, value }));
+  const hasChart = current.orders > 0 || (compare && canCompare && previous.orders > 0);
+  const collectionRatio = current.sales > 0 ? Math.min(100, Math.max(0, (current.payments / current.sales) * 100)) : 0;
+  const showBranchHighlights = can('branches.manage') && branchRows.length > 0;
+  const maxBranchSales = showBranchHighlights ? Math.max(1, ...branchRows.map(([, row]) => row.sales)) : 1;
   const renderAnalysis = (large: boolean) => metric === 'sales' ? (
-    <div className={`min-w-0 text-ui-primary ${large ? 'h-[min(55vh,24rem)]' : 'h-72'}`} dir="ltr">
-      {current.orders > 0 || (compare && canCompare && previous.orders > 0) ? (
+    hasChart ? (
+      <div className={`min-w-0 text-ui-primary ${large ? 'h-[min(55vh,24rem)]' : 'h-[clamp(11.5rem,25vh,16rem)]'}`} dir="ltr">
         <Suspense fallback={<div className="flex h-full items-center justify-center"><RefreshCw className="h-5 w-5 animate-spin" /></div>}>
           <DashboardSalesChart data={displayedChart} formatValue={money} compare={compare && canCompare}
             labels={{ current: ar ? 'الفترة الحالية' : 'Current period', previous: ar ? 'الفترة السابقة' : 'Previous period' }} />
         </Suspense>
-      ) : <Empty ar={ar} />}
-    </div>
+      </div>
+    ) : <Empty ar={ar} />
   ) : (
-    <div className="mt-4">
+    <div className="mt-2">
       {(metric === 'orders' ? orderBreakdown.length : paymentBreakdown.length) ? (
         <DashboardBreakdown rows={metric === 'orders' ? orderBreakdown : paymentBreakdown}
           formatValue={metric === 'orders' ? (value) => formatNumber(value, 0) : money} />
@@ -709,10 +713,10 @@ export function DashboardDataPage() {
     </div>
   );
 
-  return <div dir={ar ? 'rtl' : 'ltr'} className="min-h-[calc(100vh-64px)] w-full min-w-0 bg-transparent py-2 sm:py-3" data-testid="dashboard-surface"><div className="w-full min-w-0 space-y-5">
+  return <div dir={ar ? 'rtl' : 'ltr'} className="w-full min-w-0 bg-transparent" data-testid="dashboard-surface"><div className="w-full min-w-0 space-y-3">
     {navigationState?.showFirstBranchSetup && !hideFirstBranchSetup && setupLinks.length > 0 && (
       <section aria-labelledby="first-branch-setup-title" className="rounded-2xl border border-ui-border bg-ui-surface p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 id="first-branch-setup-title" className="font-semibold text-ui-text">{ar ? 'تجهيز أول فرع' : 'Set up your first branch'}</h2>
           <button type="button" onClick={() => setHideFirstBranchSetup(true)}
             className="min-h-10 rounded-lg px-2 text-sm font-medium text-ui-muted hover:bg-ui-page-alt">
@@ -776,9 +780,9 @@ export function DashboardDataPage() {
 
     {error && <div className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
 
-    {loading ? <div className="flex h-64 items-center justify-center rounded-3xl border border-ui-border bg-ui-surface"><RefreshCw className="h-7 w-7 animate-spin text-ui-primary" /></div> : <>
+    {loading ? <div role="status" className="flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm text-ui-muted"><RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin text-ui-primary" />{ar ? 'جاري تحميل المؤشرات…' : 'Loading indicators…'}</div> : <>
       {(canViewSales || canViewPos) && (
-        <WorkspaceKpiGrid as="section" key={`${branchScope.scopeKey}:${range}:${settings?.currency || 'EGP'}`} data-testid="dashboard-permission-kpis" aria-label={ar ? 'المؤشرات الرئيسية' : 'Key indicators'} className="grid gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4">
+        <WorkspaceKpiGrid as="section" key={`${branchScope.scopeKey}:${range}:${settings?.currency || 'EGP'}`} data-testid="dashboard-permission-kpis" aria-label={ar ? 'المؤشرات الرئيسية' : 'Key indicators'} className="grid gap-2.5 dashboard-fill-grid dashboard-key-grid">
           {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={current.sales} format={money} previous={canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={chart.map((p) => p.sales)} ar={ar} />}
           {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={current.orders} format={formatOrderCount} previous={canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
           {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المدفوعات' : 'Net payments'} value={current.payments} format={money} previous={canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
@@ -787,9 +791,9 @@ export function DashboardDataPage() {
       )}
 
       {canViewSales && (
-        <div data-testid="dashboard-operational-overview" className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
+        <div data-testid="dashboard-operational-overview" className={`grid gap-3 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] ${hasChart && metric === 'sales' ? 'items-stretch' : 'items-start'}`}>
           <Card className="min-w-0">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 aria-live="polite" className="text-lg font-bold text-ui-text">{analysis.title}</h2>
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
                 {metric === 'sales' && range === 'month' && (
@@ -822,8 +826,8 @@ export function DashboardDataPage() {
             </Modal>
           </Card>
 
-          <Card className="min-w-0">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <Card className="flex min-w-0 flex-col">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-bold text-ui-text">{ar ? 'أحدث الطلبات' : 'Recent orders'}</h2>
               {canAccessPath(APP_ROUTES.sales) && (
                 <Link to={APP_ROUTES.sales} className="text-xs font-semibold text-ui-primary underline-offset-4 hover:underline">
@@ -832,90 +836,62 @@ export function DashboardDataPage() {
               )}
             </div>
             {recent.length ? (
-              <ul className="divide-y divide-ui-border">
+              <ul className="flex flex-1 flex-col justify-evenly divide-y divide-ui-border">
                 {recent.map((sale) => (
-                  <li key={sale.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-3 text-sm">
+                  <li key={sale.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-sm">
                     <span className="min-w-0 break-all font-semibold text-ui-text">{sale.invoice_number || '—'}</span>
                     <span className="text-ui-muted tabular-nums">{money(netSaleAmount(sale))}</span>
                   </li>
                 ))}
               </ul>
             ) : <Empty ar={ar} />}
+            <div className="mt-2 border-t border-ui-border pt-2" data-testid="dashboard-collection-meter">
+              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-ui-muted">{ar ? 'نسبة التحصيل من صافي المبيعات' : 'Collected of net sales'}</span>
+                <span className="font-bold tabular-nums text-ui-text">{formatPercent(collectionRatio, 1)}</span>
+              </div>
+              <WorkspaceMeter value={collectionRatio} height="xs" />
+            </div>
           </Card>
         </div>
       )}
 
-      {canViewSales && <section className={`grid gap-4 sm:grid-cols-2 ${can('branches.manage') ? 'xl:grid-cols-3' : ''}`}>
-          <Card className="flex min-w-0 flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-ui-text">{ar ? 'نظرة التحصيل والمبيعات' : 'Sales & collection'}</h2>
-              <span className="rounded-full bg-ui-page-alt px-2.5 py-1 text-[11px] font-semibold text-ui-muted">
-                {rangeLabels[range][ar ? 0 : 1]}
-              </span>
-            </div>
-            {(() => {
-              const ratio = current.sales > 0 ? Math.min(100, Math.max(0, (current.payments / current.sales) * 100)) : 0;
-              const ticks = 36;
-              const filled = Math.round((ratio / 100) * ticks);
-              return (
-                <div className="my-4 flex flex-col items-center">
-                  <svg viewBox="0 0 220 124" className="w-full max-w-[240px]" aria-label={formatPercent(ratio, 1)}>
-                    {Array.from({ length: ticks }).map((_, idx) => {
-                      const angle = Math.PI - (idx / (ticks - 1)) * Math.PI;
-                      const r1 = 78;
-                      const r2 = 96;
-                      const x1 = 110 + Math.cos(angle) * r1;
-                      const y1 = 110 - Math.sin(angle) * r1;
-                      const x2 = 110 + Math.cos(angle) * r2;
-                      const y2 = 110 - Math.sin(angle) * r2;
-                      return (
-                        <line
-                          key={idx}
-                          x1={x1}
-                          y1={y1}
-                          x2={x2}
-                          y2={y2}
-                          stroke={idx < filled ? 'rgb(var(--ui-primary))' : 'rgb(var(--ui-border-strong))'}
-                          strokeWidth="3"
-                          strokeLinecap="round"
-                          opacity={idx < filled ? 1 : 0.45}
-                        />
-                      );
-                    })}
-                    <text
-                      x="110"
-                      y="102"
-                      textAnchor="middle"
-                      fill="rgb(var(--ui-text))"
-                      style={{ fontSize: '26px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      {formatPercent(ratio, 1)}
-                    </text>
-                  </svg>
-                  <p className="mt-1 text-center text-xs font-medium text-ui-muted">{ar ? 'نسبة المحصل من صافي المبيعات' : 'Collected of net sales'}</p>
+      {canViewSales && (showBranchHighlights || productRows.length > 0) && (
+        <section className="grid gap-3 dashboard-fill-grid" data-testid="dashboard-sales-highlights">
+          {showBranchHighlights && (
+            <Card className="min-w-0">
+              <h2 className="mb-2 font-bold text-ui-text">{ar ? 'الفروع حسب صافي المبيعات' : 'Branches by net sales'}</h2>
+              {branchRows.map(([name, row]) => (
+                <div key={name} className="mb-2 last:mb-0">
+                  <div className="mb-1 flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm">
+                    <span className="font-semibold text-ui-text">{name}</span>
+                    <span className="text-ui-muted tabular-nums">{formatNumber(row.orders, 0)} · {money(row.sales)}</span>
+                  </div>
+                  <WorkspaceMeter value={row.sales} max={maxBranchSales} tone="primary" height="xs" />
                 </div>
-              );
-            })()}
-          </Card>
-        {can('branches.manage') && <Card className="min-w-0"><h2 className="mb-3 font-bold text-ui-text">{ar ? 'الفروع حسب صافي المبيعات' : 'Branches by net sales'}</h2>{branchRows.length ? (() => {
-        const maxSales = Math.max(1, ...branchRows.map(([, r]) => r.sales));
-        return branchRows.map(([name, row]) => (
-          <div key={name} className="mb-3 last:mb-0">
-            <div className="mb-1 flex justify-between gap-3 text-sm">
-              <span className="font-semibold text-ui-text">{name}</span>
-              <span className="text-ui-muted tabular-nums">{formatNumber(row.orders, 0)} · {money(row.sales)}</span>
-            </div>
-            <WorkspaceMeter value={row.sales} max={maxSales} tone="primary" height="sm" />
-          </div>
-        ));
-      })() : <Empty ar={ar} />}</Card>}
-      <Card className="min-w-0"><h2 className="mb-3 font-black text-ui-text">{ar ? 'أكثر الأصناف مبيعًا' : 'Top selling items'}</h2>{productRows.length ? productRows.map(([name, qty]) => <div key={name} className="mb-3 flex justify-between gap-3 text-sm"><span className="font-semibold text-ui-text">{name}</span><span className="text-ui-muted">{formatNumber(qty, 2)}</span></div>) : <Empty ar={ar} />}</Card>
-</section>}
+              ))}
+            </Card>
+          )}
+          {productRows.length > 0 && (
+            <Card className="min-w-0">
+              <h2 className="mb-2 font-bold text-ui-text">{ar ? 'أكثر الأصناف مبيعًا' : 'Top selling items'}</h2>
+              <ul className="divide-y divide-ui-border">
+                {productRows.map(([name, qty]) => (
+                  <li key={name} className="flex justify-between gap-2 py-1.5 text-sm">
+                    <span className="break-words font-semibold text-ui-text">{name}</span>
+                    <span className="shrink-0 text-ui-muted">{formatNumber(qty, 2)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </section>
+      )}
 
       {(canViewSales || canViewPurchases || canViewExpenses || canViewBusinessRecords) && (
         <section aria-labelledby="dashboard-detail-metrics-heading" data-testid="dashboard-detail-metrics">
-          <h2 id="dashboard-detail-metrics-heading" className="mb-3 text-base font-bold text-ui-text">{ar ? 'مؤشرات إضافية' : 'More indicators'}</h2>
-          <div className="grid gap-3 min-[480px]:grid-cols-2 xl:grid-cols-3">
+          <h2 id="dashboard-detail-metrics-heading" className="mb-2 text-base font-bold text-ui-text">{ar ? 'مؤشرات إضافية' : 'More indicators'}</h2>
+          <div className="grid gap-2.5 dashboard-fill-grid">
             {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={current.orders ? current.sales / current.orders : 0} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
             {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={current.discounts} format={money} previous={canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
             {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={current.returns} format={money} previous={canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
@@ -928,19 +904,19 @@ export function DashboardDataPage() {
 
       {canViewInventory && lowStock.length > 0 && <Card className="ui-accent-alert border-ui-warning/30"><div className="mb-3 flex items-center gap-2 font-black text-ui-warning"><AlertTriangle className="h-5 w-5" />{ar ? 'تنبيه المخزون المنخفض' : 'Low stock alert'}</div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{lowStock.map((row) => <Link key={row.key} to={canAccessPath(APP_ROUTES.stockBalances) ? `${APP_ROUTES.stockBalances}?record=${row.itemId}` : APP_ROUTES.inventory} className="rounded-xl bg-ui-page-alt p-3"><p className="truncate text-sm font-bold text-ui-text">{row.name || '—'}</p><p className="mt-1 text-xs text-ui-warning">{formatNumber(row.quantity, 3)} / {formatNumber(row.threshold, 3)}</p></Link>)}</div></Card>}
     </>}
-    {(canViewFinancial || canViewInventory) && <Card><div className="mb-4"><h2 className="text-lg font-bold text-ui-text">{ar ? `ملخص ${rangeLabels[range][0]}` : `${rangeLabels[range][1]} summary`}</h2><p className="text-xs text-ui-subtle">{ar ? 'المبيعات صافية بعد المرتجعات، والربح من قائمة الدخل المحاسبية' : 'Sales are net of refunds; profit comes from the accounting income statement'}</p></div><div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {canViewFinancial && <div className="min-w-0 rounded-[18px] border border-ui-border bg-ui-page-alt p-4"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'المصروفات المحاسبية' : 'Accounting expenses'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.expenses, money)}</p></div>}
-      {canViewFinancial && <div className="min-w-0 rounded-[18px] border border-ui-border bg-ui-page-alt p-4"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.profit, money)}</p></div>}
-      {canViewInventory && <div className="min-w-0 rounded-[18px] border border-ui-border bg-ui-page-alt p-4"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'تنبيهات المخزون' : 'Low stock alerts'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.lowStockCount, (value) => formatNumber(value, 0))}</p></div>}
+    {(canViewFinancial || canViewInventory) && <Card><div className="mb-2"><h2 className="text-base font-bold text-ui-text">{ar ? `ملخص ${rangeLabels[range][0]}` : `${rangeLabels[range][1]} summary`}</h2><p className="text-xs text-ui-subtle">{ar ? 'المبيعات صافية بعد المرتجعات، والربح من قائمة الدخل المحاسبية' : 'Sales are net of refunds; profit comes from the accounting income statement'}</p></div><div className="grid gap-2.5 dashboard-fill-grid">
+      {canViewFinancial && <div className="min-w-0 rounded-[14px] border border-ui-border bg-ui-page-alt p-2.5"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'المصروفات المحاسبية' : 'Accounting expenses'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.expenses, money)}</p></div>}
+      {canViewFinancial && <div className="min-w-0 rounded-[14px] border border-ui-border bg-ui-page-alt p-2.5"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.profit, money)}</p></div>}
+      {canViewInventory && <div className="min-w-0 rounded-[14px] border border-ui-border bg-ui-page-alt p-2.5"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'تنبيهات المخزون' : 'Low stock alerts'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.lowStockCount, (value) => formatNumber(value, 0))}</p></div>}
     </div></Card>}
 
     {visibleQuickActions.length > 0 && (
-      <section data-testid="business-runtime-quick-actions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section data-testid="business-runtime-quick-actions" className="grid gap-2.5 dashboard-fill-grid">
         {visibleQuickActions.map((action) => (
           <Link
             key={action.id}
             to={action.route}
-            className="flex items-center justify-between gap-2 rounded-[18px] border border-ui-border bg-ui-surface px-4 py-3.5 text-sm font-semibold text-ui-text shadow-ui-sm transition hover:-translate-y-0.5 hover:border-ui-primary/40 hover:shadow-ui"
+            className="flex items-center justify-between gap-2 rounded-[18px] border border-ui-border bg-ui-surface px-3 py-2.5 text-sm font-semibold text-ui-text shadow-ui-sm transition hover:-translate-y-0.5 hover:border-ui-primary/40 hover:shadow-ui"
           >
             <span>{ar ? action.ar : action.en}</span>
             <span className="grid h-7 w-7 place-items-center rounded-full bg-ui-primary-soft text-xs font-bold text-ui-primary">→</span>

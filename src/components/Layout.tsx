@@ -654,10 +654,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         )}
-        <main data-testid="app-main" className="min-h-[calc(100vh-78px)] bg-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5 lg:px-6">
+        <main data-testid="app-main" className="min-h-[calc(100vh-78px)] bg-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:px-5">
           <div
             data-testid="design-content-surface"
-            className={`min-h-[calc(100vh-78px)] w-full min-w-0 space-y-5 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
+            className={`w-full min-w-0 space-y-3 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
           >
             <div className="premier-page-tools" data-testid="page-top-controls" role="group" aria-label={ar ? 'أدوات الصفحة' : 'Page tools'}>
               <div ref={setPrimaryActionTarget} data-testid="workspace-primary-target" className="shrink-0 empty:hidden" />

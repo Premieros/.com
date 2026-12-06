@@ -38,6 +38,7 @@ for (const lang of ['ar', 'en'] as const) {
       if (url.pathname.endsWith('/get_dashboard_sales_snapshot')) {
         const { p_current_from: from, p_granularity: granularity } = route.request().postDataJSON();
         const base = new Date(from);
+        if (granularity === 'hour') return json({ current: { sales: 0, orders: 0, payments: 0 } });
         const recentSales = [480, 325, 240, 560, 195].map((total, index) => ({
           id: `fixture-${index}`, invoice_number: `DEMO-${105 - index}`, branch_id: branch,
           created_at: base.toISOString(), order_type: 'takeaway', total, refunded_amount: 0,
@@ -70,6 +71,15 @@ for (const lang of ['ar', 'en'] as const) {
     expect(cardIds).toEqual(['kpi-net-sales', 'kpi-orders', 'kpi-net-payments', 'kpi-open-order-value']);
     await expect(main.getByTestId('dashboard-operational-overview').getByRole('heading', { name: lang === 'ar' ? 'أحدث الطلبات' : 'Recent orders' })).toBeVisible();
     await expect(main.getByTestId('dashboard-operational-overview').getByText('DEMO-105')).toBeVisible();
+    await expect(main.getByTestId('dashboard-collection-meter')).toBeVisible();
+    await expect(main.getByTestId('dashboard-sales-highlights')).toBeVisible();
+    const viewportWidth = lang === 'ar' ? 1440 : 360;
+    await page.setViewportSize({ width: 768, height: 900 });
+    const idle = page.getByTestId('dashboard-standby-bar').locator('.dashboard-standby-viewport');
+    expect((await idle.boundingBox())?.height ?? 1000).toBeLessThan(196);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await page.setViewportSize({ width: viewportWidth, height: 1020 });
+
     await expect(main.getByTestId('dashboard-detail-metrics').getByTestId('kpi-average-order')).toBeVisible();
     await expect(page.getByTestId('app-header')).toHaveCount(1);
     const header = page.getByTestId('app-header');
@@ -86,6 +96,8 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(headerTools.getByTestId('dashboard-period-tools')).toBeVisible();
     await headerTools.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
     await expect(page).toHaveURL(/range=today/);
+    await expect(main.getByTestId('dashboard-sales-highlights')).toHaveCount(0);
+    await expect(main.getByTestId('dashboard-collection-meter')).toBeVisible();
     await expect(grid).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 

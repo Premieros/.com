@@ -79,3 +79,12 @@
 @media (prefers-reduced-motion:reduce) {
   .premier-main-tabs a,.premier-tabs-pill,.premier-unified-sidebar { transition:none; }
 }
+
+/* Compact shared frame and fill available dashboard columns without reserving blanks. */
+.premier-clivo-workspace .premier-page-tools { margin-block-end:0; gap:.375rem; }
+.dashboard-fill-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));}
+.dashboard-key-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));}
+[data-testid="dashboard-sales-highlights"] {grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));}
+@media(max-width:479px) {
+  .dashboard-key-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));}
+}
