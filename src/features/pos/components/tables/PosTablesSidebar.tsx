@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bike, Car, ListOrdered, Pencil, Search, ShoppingBag, Utensils } from 'lucide-react';
+import { Bike, Car, Grid2X2, Map, ListOrdered, Pencil, Search, ShoppingBag, Utensils } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { Modal } from '@/components/Modal';
@@ -66,6 +66,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   const canManageFloorPlan = can('floor_plan.manage');
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<TableFilter>('all');
+  const [floorView, setFloorView] = useState(false);
   const [flowStarted, setFlowStarted] = useState(false);
   const [selectedAreaId, setSelectedAreaId] = useState('');
   const [countModalOpen, setCountModalOpen] = useState(false);
@@ -317,6 +318,17 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
             <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={isAr ? 'ابحث برقم الطاولة أو الطلب...' : 'Search table or order...'} className="h-9 w-full rounded-xl border border-ui-border bg-ui-page ps-9 pe-3 text-xs font-bold text-ui-text outline-none focus:border-ui-primary sm:h-10 sm:text-sm" />
           </div>
 
+          <button
+            type="button"
+            data-testid="pos-floor-view-toggle"
+            aria-pressed={floorView}
+            onClick={() => setFloorView((value) => !value)}
+            className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-ui-border bg-ui-page px-2.5 text-xs font-black text-ui-muted aria-pressed:border-ui-primary aria-pressed:bg-ui-primary-soft aria-pressed:text-ui-primary focus-visible:ring-2 focus-visible:ring-ui-primary"
+          >
+            {floorView ? <Grid2X2 aria-hidden="true" className="h-4 w-4" /> : <Map aria-hidden="true" className="h-4 w-4" />}
+            {isAr ? 'خريطة الصالة' : 'Floor map'}
+          </button>
+
           <div className="grid min-w-0 grid-cols-3 gap-1.5" data-testid="pos-table-filters">
             {filters.map((item) => (
               <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black transition sm:py-2 ${filter === item.id ? 'border-ui-primary bg-ui-primary text-ui-primary-fg' : 'border-ui-border bg-ui-page text-ui-muted hover:border-ui-primary'}`}>
@@ -337,7 +349,25 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
         </ul>
         {visibleGroups.length > 0 ? (
           <div data-testid="pos-table-grid" className="space-y-4">
-            {visibleGroups.map((group) => (
+            {visibleGroups.map((group) => {
+              const ordered = floorView
+                ? [...group.visible].sort((a, b) => (a.layout?.y ?? 0) - (b.layout?.y ?? 0) || (a.layout?.x ?? 0) - (b.layout?.x ?? 0))
+                : group.visible;
+              // Use stored geometry only if all visible tiles fit without collisions.
+              // Default table sets often all start at (0, 0); keep those readable in a grid.
+              const tiles = ordered.map((table) => ({
+                left: Number(table.layout?.x),
+                top: Number(table.layout?.y),
+                width: Math.max(112, Number(table.layout?.w) || 112),
+                height: Math.max(106, Number(table.layout?.h) || 106),
+              }));
+              const positioned = floorView && tiles.every((tile, index) =>
+                tile.left >= 0 && tile.top >= 0 && tile.left + tile.width <= 3000 && tile.top + tile.height <= 2200
+                && tiles.slice(0, index).every((other) =>
+                  tile.left + tile.width <= other.left || other.left + other.width <= tile.left
+                  || tile.top + tile.height <= other.top || other.top + other.height <= tile.top),
+              );
+              return (
               <section key={group.id} aria-label={group.name}>
                 <div className="mb-2 flex flex-wrap items-baseline justify-between gap-1">
                   <h3 className="text-sm font-bold text-ui-text">{group.name}</h3>
@@ -345,21 +375,32 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                     {group.tables.filter(isOccupied).length}/{group.tables.length} {isAr ? 'مشغولة' : 'occupied'}
                   </span>
                 </div>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))]">
-                  {group.visible.map((table) => (
-                    <TableCard key={table.id} table={table} orders={ordersByTable[table.id] || []}
+                <div className={positioned ? "overflow-auto rounded-2xl border border-ui-border bg-ui-page-alt p-3" : undefined}>
+                <div
+                  data-testid={floorView ? `pos-floor-map-${group.id}` : undefined}
+                  className={positioned ? "relative" : floorView
+                    ? "grid grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-2 rounded-2xl border border-dashed border-ui-border-strong bg-ui-page-alt p-3 sm:gap-3 sm:p-4"
+                    : "grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))]"}
+                  style={positioned ? { minWidth: Math.max(...tiles.map((tile) => tile.left + tile.width)), minHeight: Math.max(...tiles.map((tile) => tile.top + tile.height)) } : undefined}
+                >
+                  {ordered.map((table, index) => (
+                    <div key={table.id} className={positioned ? "absolute" : "min-w-0"} style={positioned ? tiles[index] : undefined}>
+                    <TableCard table={table} orders={ordersByTable[table.id] || []}
                       itemsByOrder={itemsByOrder} kitchenSendsByOrder={kitchenSendsByOrder}
-                      currency={currency} isSelected={activeTableId === table.id}
+                      currency={currency} isSelected={activeTableId === table.id} mapTile={floorView}
                       onSelect={(selectedTable) => {
                         if (onSelectOrder && (ordersByTable[selectedTable.id] || []).length > 1) {
                           setBillSelectionTable(selectedTable);
                         } else onSelectTable(selectedTable);
                       }}
                       onTransfer={onTransferOrder} />
+                    </div>
                   ))}
                 </div>
+                </div>
               </section>
-            ))}
+              );
+            })}
           </div>
         ) : <div className="py-12 text-center text-sm font-bold text-ui-muted">{isAr ? 'لا توجد طاولات مطابقة' : 'No matching tables'}</div>}
       </div>

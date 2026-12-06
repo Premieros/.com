@@ -23,11 +23,12 @@ interface TableCardProps {
   kitchenSendsByOrder: Record<string, OrderKitchenSend[]>;
   currency: string;
   isSelected: boolean;
+  mapTile?: boolean;
   onSelect: (table: DiningTable) => void;
   onTransfer?: (order: Order, table: DiningTable) => void;
 }
 
-export function TableCard({ table, orders, itemsByOrder, kitchenSendsByOrder, currency, isSelected, onSelect, onTransfer }: TableCardProps) {
+export function TableCard({ table, orders, itemsByOrder, kitchenSendsByOrder, currency, isSelected, mapTile = false, onSelect, onTransfer }: TableCardProps) {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
   const perms = usePosPermissions();
@@ -52,10 +53,12 @@ export function TableCard({ table, orders, itemsByOrder, kitchenSendsByOrder, cu
     activeOrder && formatCurrency(total, currency, lang), operator].filter(Boolean).join(' · ');
 
   return (
-    <div className="group relative min-w-0">
+    <div className={mapTile ? "group relative h-full min-w-0" : "group relative min-w-0"}>
       <button type="button" aria-label={label} title={label} aria-pressed={isSelected} onClick={() => onSelect(table)}
-        className={`flex aspect-square w-full flex-col items-start justify-between gap-0.5 overflow-hidden rounded-xl border p-1.5 text-start transition-colors hover:border-ui-primary focus-visible:ring-2 focus-visible:ring-ui-primary ${tone} ${isSelected ? 'ring-2 ring-ui-primary' : ''}`}>
+        className={`flex w-full flex-col items-start justify-between gap-0.5 overflow-hidden border text-start transition-colors ${mapTile ? "h-full min-h-24 px-2 py-2 " + (table.shape === "round" ? "rounded-[22px]" : "rounded-xl") : "aspect-square rounded-xl p-1.5"} hover:border-ui-primary focus-visible:ring-2 focus-visible:ring-ui-primary ${tone} ${isSelected ? 'ring-2 ring-ui-primary' : ''}`}>
         <span className="w-full truncate text-xs font-bold tabular-nums">{table.name}</span>
+        {mapTile && <span className="w-full truncate text-[10px] font-semibold">{statusLabel} · {table.capacity} {ar ? 'مقاعد' : 'seats'}</span>}
+        {mapTile && activeOrder && <span className="w-full truncate pe-6 text-[10px] font-bold tabular-nums">{formatCurrency(total, currency, lang)}</span>}
         {operator && <span data-testid={`pos-table-operator-${table.id}`} className="w-full truncate text-[9px]">{operator}</span>}
         {orders.length > 1 && <span className="text-[9px] font-bold tabular-nums">{orders.length} {ar ? 'حسابات' : 'bills'}</span>}
       </button>
