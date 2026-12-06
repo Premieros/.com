@@ -1022,13 +1022,12 @@
 .header-disclosure { position: static; }
 .header-disclosure > div { max-width: 100%; }
 .header-disclosure > summary { min-width: 36px; justify-content: center; }
-.header-actions-disclosure:not(:has([data-testid='page-actions'])),
 .workspace-filter-disclosure:not(:has([data-testid='page-filters'])) { display: none; }
 .workspace-filter-disclosure:has([data-filter-active]) > .workspace-disclosure-trigger {
   @apply border-ui-primary bg-ui-primary-soft text-ui-primary;
 }
-.header-disclosure :is([data-testid='page-actions'], [data-testid='page-filters']) :where(.flex, .grid) { min-width: 0; flex-wrap: wrap; }
-.header-disclosure :is([data-testid='page-actions'], [data-testid='page-filters']) :where(input, select) { max-width: 100%; }
+.header-disclosure [data-testid='page-filters'] :where(.flex, .grid) { min-width: 0; flex-wrap: wrap; }
+.header-disclosure [data-testid='page-filters'] :where(input, select) { max-width: 100%; }
 .workspace-kitchen-cards [class~='w-max'] { align-items: stretch; }
 .workspace-kitchen-cards [class~='w-max'] > * { width: clamp(240px, 30vw, 340px); flex-shrink: 0; }
 

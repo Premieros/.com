@@ -9,7 +9,7 @@ import {
   ChevronDown, ClipboardCheck, FileSpreadsheet, FileText, FlaskConical,
   Globe, GripVertical, HandCoins, HelpCircle, Keyboard, Landmark, Layers, LayoutDashboard, LayoutGrid, LogOut, Menu, Moon, NotebookPen,
   Package, Plus, Receipt, Scale, ScrollText, Settings, ShoppingCart, SlidersHorizontal, Store, Sun,
-  Tags, Timer, Wrench, Trash2, Truck, UserCog, Users, Wallet, Warehouse, X,
+  Tags, Timer, Trash2, Truck, UserCog, Users, Wallet, Warehouse, X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -676,10 +676,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   </nav>
                 </WorkspaceDisclosure>
               )}
-              <WorkspaceDisclosure className="header-disclosure header-actions-disclosure" testId="workspace-actions" align="start" closeKey={location.key}
-                label={<><Wrench size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'أدوات الشاشة' : 'Screen tools'}</span></>}>
-                <div ref={setToolbarTarget} className="flex min-w-0 flex-col gap-2" />
-              </WorkspaceDisclosure>
+              <div ref={setToolbarTarget} data-testid="workspace-actions" className="workspace-inline-actions empty:hidden" />
               <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" align="start" closeKey={location.key}
                 label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
                 <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />

@@ -119,8 +119,19 @@ for (const lang of ['ar', 'en'] as const) {
       await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-Clivo-${lang}.png` });
     }
     const headerTools = main.getByTestId('page-top-controls').getByTestId('workspace-actions');
-    await headerTools.locator('summary').click();
+    await expect(headerTools.locator('summary')).toHaveCount(0);
     await expect(headerTools.getByTestId('dashboard-period-tools')).toBeVisible();
+    if (lang === 'ar') {
+      const actionMidY = await main.getByTestId('workspace-primary-target').evaluate(e => {
+        const box = e.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+      const periodsMidY = await headerTools.getByTestId('dashboard-period-tools').evaluate(e => {
+        const box = e.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+      expect(Math.abs(actionMidY - periodsMidY)).toBeLessThan(2);
+    }
     await headerTools.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
     await expect(page).toHaveURL(/range=today/);
     await expect(main.getByTestId('dashboard-sales-highlights')).toHaveCount(0);

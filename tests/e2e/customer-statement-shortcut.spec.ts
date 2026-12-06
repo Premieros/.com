@@ -147,7 +147,7 @@ test('catalog places search, add, filters and import at the top of the page', as
   await expect(page.getByTestId('products-table-panel')).toBeVisible();
   const pageTools = page.getByTestId('page-top-controls');
   const actions = pageTools.getByTestId('workspace-actions');
-  await actions.locator('summary').click();
+  await expect(actions.locator('summary')).toHaveCount(0);
   await expect(actions.getByTestId('products-search')).toBeVisible();
   await expect(actions.getByTestId('products-add')).toBeVisible();
   const filters = pageTools.getByTestId('workspace-filters');
@@ -158,7 +158,6 @@ test('catalog places search, add, filters and import at the top of the page', as
   await expect(filters.locator('[data-filter-active]')).toHaveCount(1);
   await sort.press('Escape');
   await expect(sort).toBeHidden();
-  await actions.locator('summary').click();
   await actions.getByTestId('products-tools').click();
   await expect(page.getByRole('dialog', { name: 'Catalog tools' }).getByTestId('products-import-button')).toBeVisible();
 });

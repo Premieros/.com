@@ -75,20 +75,18 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'التقارير' : 'Reports');
     await expect(header.getByTestId('reports-header-actions')).toHaveCount(0);
     await expect(pageTools.getByTestId('workspace-mobile-pages').locator('summary')).toBeVisible();
-    await actions.locator('summary').click();
+    await expect(actions.locator('summary')).toHaveCount(0);
     const filters = pageTools.getByTestId('toggle-reports-filters');
     await filters.click();
     const filterDialog = page.getByRole('dialog', { name: lang === 'ar' ? 'الفترة والفرع' : 'Dates and branch' });
     await expect(filterDialog).toBeVisible();
     await expect(filterDialog.getByTestId('apply-summary-filters')).toBeVisible();
     await filterDialog.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
-    await expect(actions).toHaveAttribute('open', '');
+    await expect(filters).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(filterDialog).toHaveCount(0);
     await expect(filters).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(actions.locator('summary')).toBeFocused();
 
     await page.goto('/#/kitchen-display');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'شاشة المطبخ' : 'Kitchen Display');

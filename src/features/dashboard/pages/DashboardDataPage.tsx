@@ -706,7 +706,7 @@ export function DashboardDataPage() {
         </Link>
       ) : undefined}
       actions={(
-        <div className="flex flex-wrap items-center gap-2" data-testid="dashboard-period-tools">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-2" data-testid="dashboard-period-tools">
           <div role="group" aria-label={ar ? 'فترة لوحة التحكم' : 'Dashboard period'} className="inline-flex flex-wrap items-center gap-1 rounded-full border border-ui-border bg-ui-surface p-1 shadow-ui-sm">
             {(Object.keys(rangeLabels) as Range[]).map((item) => (
               <button
@@ -714,7 +714,7 @@ export function DashboardDataPage() {
                 type="button"
                 aria-pressed={range === item}
                 onClick={() => updateView('range', item)}
-                className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${range === item ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
+                className={`rounded-full px-2 py-1.5 text-xs font-semibold transition-all sm:px-3.5 sm:text-[13px] ${range === item ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
               >
                 {rangeLabels[item][ar ? 0 : 1]}
               </button>
