@@ -1,3 +1,5 @@
+import './premierWorkspaceClivo.css';
+import { WorkspaceNavigationTabs } from './WorkspaceNavigationTabs';
 import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { BUNKER_BRANCH } from '@/features/qr/websiteInlineEditor';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +9,7 @@ import {
   ChevronDown, ClipboardCheck, FileSpreadsheet, FileText, FlaskConical,
   Globe, GripVertical, HandCoins, HelpCircle, Keyboard, Landmark, Layers, LayoutDashboard, LayoutGrid, LogOut, Menu, Moon, NotebookPen,
   Package, Plus, Receipt, Scale, ScrollText, Settings, ShoppingCart, SlidersHorizontal, Store, Sun,
-  Tags, Timer, Wrench, Trash2, Truck, UserCog, Users, Wallet, Warehouse, X,
+  Tags, Timer, Wrench, Trash2, Truck, UserCog, Users, Wallet, Warehouse, X, Zap,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -168,8 +170,15 @@ function AccountLayout({ children }: { children: ReactNode }) {
       )
       .sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
   }, [can, user?.role, isAdmin, canAccessModule, canAccessPath, runtime]);
-  // POS has a permanent top-bar shortcut. Reuse the exact same permission,
+  // Reuse the exact same permission,
   // organization-module and route filters as every other navigation entry.
+  const workspaceTabs = [
+    [APP_ROUTES.dashboard, 'نظرة عامة', 'Overview'],
+    [APP_ROUTES.sales, 'الطلبات', 'Orders'],
+    [APP_ROUTES.customers, 'العملاء', 'Customers'],
+    [APP_ROUTES.reports, 'التقارير', 'Reports'],
+  ].filter(([href]) => visibleItems.some(item => item.route === href))
+    .map(([href, arLabel, enLabel]) => ({ href, label: ar ? arLabel : enLabel }));
   const canOpenPos = visibleItems.some((item) => item.id === 'pos');
   const canOpenKitchen = visibleItems.some((item) => item.id === 'kitchen-display');
   const orderTrackingEnabled = canAccessModule('pos') && canAccessPath(APP_ROUTES.floorPlan) && !isPosRoute && (canViewFloorPlan || canOpenPos);
@@ -258,7 +267,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-refresh-topbar-glass fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"
@@ -267,8 +276,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
           <button data-testid="sidebar-open" type="button" onClick={() => setMobileOpen(true)} className="shrink-0 rounded-full p-2 text-ui-muted hover:bg-ui-page-alt lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
             <Menu className="h-5 w-5" />
           </button>
-          <Link to={APP_ROUTES.dashboard} className="hidden items-center gap-2.5 pe-1 lg:flex">
-            <Logo variant="horizontal" size={32} tone="navy" showTagline={false} />
+          <Link to={APP_ROUTES.dashboard} className="flex shrink-0 items-center pe-1" aria-label="Premier" data-testid="premier-header-logo">
+            <span className="lg:hidden"><Logo variant="mark" size={28} tone="navy" showTagline={false} /></span>
+            <span className="hidden lg:inline-flex"><Logo variant="horizontal" size={32} tone="navy" showTagline={false} /></span>
           </Link>
           {desktopSidebarHidden && (
             <button
@@ -298,63 +308,11 @@ function AccountLayout({ children }: { children: ReactNode }) {
               <span className="hidden 2xl:inline">{ar ? 'رجوع' : 'Back'}</span>
             </button>
           )}
-          {canOpenPos && (
-            <NavLink
-              data-testid="header-pos-shortcut"
-              to={APP_ROUTES.pos}
-              onPointerEnter={() => prefetchAppRoute(APP_ROUTES.pos)}
-              onFocus={() => prefetchAppRoute(APP_ROUTES.pos)}
-              onTouchStart={() => prefetchAppRoute(APP_ROUTES.pos)}
-              aria-label={ar ? 'نقطة البيع' : 'Point of Sale'}
-              title={ar ? 'نقطة البيع' : 'Point of Sale'}
-              className={`hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 lg:flex 2xl:w-auto 2xl:px-3 ${isPosRoute ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
-            >
-              <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden 2xl:inline">{ar ? 'نقطة البيع' : 'Point of Sale'}</span>
-            </NavLink>
-          )}
-          {canOpenKitchen && (
-            <NavLink
-              data-testid="header-kitchen-shortcut"
-              to={APP_ROUTES.kitchenDisplay}
-              onPointerEnter={() => prefetchAppRoute(APP_ROUTES.kitchenDisplay)}
-              onFocus={() => prefetchAppRoute(APP_ROUTES.kitchenDisplay)}
-              aria-label={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
-              title={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
-              className={({ isActive }) => `hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 lg:flex 2xl:w-auto 2xl:px-3 ${isActive ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
-            >
-              <ChefHat className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden 2xl:inline">{ar ? 'شاشة المطبخ' : 'Kitchen Display'}</span>
-            </NavLink>
-          )}
         </div>
 
         <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5" data-testid="contextual-header-controls">
-          <div ref={setTitleTarget} className="min-w-0 flex-1 empty:hidden lg:min-w-24" />
-          <div ref={setPrimaryActionTarget} className="shrink-0 empty:hidden" />
-          {sectionLinks.length > 1 && workspace && (
-            <WorkspaceDisclosure className="header-disclosure" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
-              label={<><Layers size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'القسم' : 'Section'}</span></>}>
-              <nav data-testid="workspace-section-navigation" className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
-                {sectionLinks.map(link => (
-                  <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
-                    onFocus={() => prefetchAppRoute(link.route)}
-                    onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}
-                    className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ui-text hover:bg-ui-page-alt aria-[current=page]:bg-ui-primary-soft aria-[current=page]:font-semibold">
-                    {link.label[ar ? 0 : 1]}
-                  </Link>
-                ))}
-              </nav>
-            </WorkspaceDisclosure>
-          )}
-          <WorkspaceDisclosure className="header-disclosure header-actions-disclosure" testId="workspace-actions" closeKey={location.key}
-            label={<><Wrench size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'أدوات الشاشة' : 'Screen tools'}</span></>}>
-            <div ref={setToolbarTarget} className="flex min-w-0 flex-col gap-2" />
-          </WorkspaceDisclosure>
-          <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" closeKey={location.key}
-            label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
-            <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
-          </WorkspaceDisclosure>
+          <div ref={setTitleTarget} className="min-w-0 flex-1 empty:hidden" />
+          <WorkspaceNavigationTabs links={workspaceTabs} pathname={location.pathname} label={ar ? 'التنقّل الرئيسي' : 'Main navigation'} />
         </div>
 
         <div className="relative flex shrink-0 items-center justify-end gap-1 sm:gap-1.5" data-testid="app-header-utilities">
@@ -785,6 +743,68 @@ function AccountLayout({ children }: { children: ReactNode }) {
             data-testid="design-content-surface"
             className={`min-h-[calc(100vh-78px)] w-full min-w-0 space-y-5 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
           >
+            <div className="premier-page-tools" data-testid="page-top-controls" role="group" aria-label={ar ? 'أدوات الصفحة' : 'Page tools'}>
+              <div ref={setPrimaryActionTarget} data-testid="workspace-primary-target" className="shrink-0 empty:hidden" />
+              {sectionLinks.length > 1 && workspace && (
+                <WorkspaceDisclosure className="header-disclosure" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
+                  label={<><Layers size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'القسم' : 'Section'}</span></>}>
+                  <nav data-testid="workspace-section-navigation" className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
+                    {sectionLinks.map(link => (
+                      <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
+                        onFocus={() => prefetchAppRoute(link.route)}
+                        onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}
+                        className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ui-text hover:bg-ui-page-alt aria-[current=page]:bg-ui-primary-soft aria-[current=page]:font-semibold">
+                        {link.label[ar ? 0 : 1]}
+                      </Link>
+                    ))}
+                  </nav>
+                </WorkspaceDisclosure>
+              )}
+              <WorkspaceDisclosure className="header-disclosure header-actions-disclosure" testId="workspace-actions" align="start" closeKey={location.key}
+                label={<><Wrench size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'أدوات الشاشة' : 'Screen tools'}</span></>}>
+                <div ref={setToolbarTarget} className="flex min-w-0 flex-col gap-2" />
+              </WorkspaceDisclosure>
+              <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" align="start" closeKey={location.key}
+                label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
+                <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
+              </WorkspaceDisclosure>
+              {(canOpenPos || canOpenKitchen) && (
+                <WorkspaceDisclosure className="header-disclosure premier-page-shortcuts" testId="page-top-shortcuts" align="start" closeKey={location.key}
+                  label={<><Zap size={15} aria-hidden="true" />{ar ? 'اختصارات' : 'Shortcuts'}</>}>
+                  <div className="flex flex-wrap gap-2">
+                    {canOpenPos && (
+                      <NavLink
+                        data-testid="header-pos-shortcut"
+                        to={APP_ROUTES.pos}
+                        onPointerEnter={() => prefetchAppRoute(APP_ROUTES.pos)}
+                        onFocus={() => prefetchAppRoute(APP_ROUTES.pos)}
+                        onTouchStart={() => prefetchAppRoute(APP_ROUTES.pos)}
+                        aria-label={ar ? 'نقطة البيع' : 'Point of Sale'}
+                        title={ar ? 'نقطة البيع' : 'Point of Sale'}
+                        className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 px-3 ${isPosRoute ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
+                      >
+                        <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
+                        <span className="inline">{ar ? 'نقطة البيع' : 'Point of Sale'}</span>
+                      </NavLink>
+                    )}
+                    {canOpenKitchen && (
+                      <NavLink
+                        data-testid="header-kitchen-shortcut"
+                        to={APP_ROUTES.kitchenDisplay}
+                        onPointerEnter={() => prefetchAppRoute(APP_ROUTES.kitchenDisplay)}
+                        onFocus={() => prefetchAppRoute(APP_ROUTES.kitchenDisplay)}
+                        aria-label={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
+                        title={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
+                        className={({ isActive }) => `inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 px-3 ${isActive ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
+                      >
+                        <ChefHat className="h-3.5 w-3.5 shrink-0" />
+                        <span className="inline">{ar ? 'شاشة المطبخ' : 'Kitchen Display'}</span>
+                      </NavLink>
+                    )}
+                  </div>
+                </WorkspaceDisclosure>
+              )}
+            </div>
             <WorkspaceToolbarTarget.Provider value={toolbarTarget}>
               <WorkspaceFilterTarget.Provider value={filterTarget}>
                 <WorkspaceTitleTarget.Provider value={titleTarget}>

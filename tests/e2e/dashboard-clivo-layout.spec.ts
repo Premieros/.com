@@ -72,11 +72,13 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(main.getByTestId('dashboard-operational-overview').getByText('DEMO-105')).toBeVisible();
     await expect(main.getByTestId('dashboard-detail-metrics').getByTestId('kpi-average-order')).toBeVisible();
     await expect(page.getByTestId('app-header')).toHaveCount(1);
-    await expect(main.getByTestId('dashboard-period-tools')).toHaveCount(0);
+    const header = page.getByTestId('app-header');
+    await expect(header.getByTestId('premier-header-logo')).toBeVisible();
+    await expect(header.getByTestId('workspace-actions')).toHaveCount(0);
     if (process.env.CLIVO_SCREENSHOT_DIR) {
       await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-Clivo-${lang}.png` });
     }
-    const headerTools = page.getByTestId('app-header').getByTestId('workspace-actions');
+    const headerTools = main.getByTestId('page-top-controls').getByTestId('workspace-actions');
     await headerTools.locator('summary').click();
     await expect(headerTools.getByTestId('dashboard-period-tools')).toBeVisible();
     await headerTools.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
@@ -86,6 +88,7 @@ for (const lang of ['ar', 'en'] as const) {
 
     if (lang === 'ar') {
       await expect(page.getByTestId('app-sidebar-rail')).toBeVisible();
+      await expect(header.getByTestId('workspace-main-tabs').locator('[aria-current=page]')).toBeVisible();
       const bounds = await grid.locator(':scope > *').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().x));
       expect(bounds).toEqual([...bounds].sort((a,b) => b-a));
       await page.getByTestId('app-sidebar-rail').getByRole('button', { name: 'توسيع القائمة الجانبية' }).click();

@@ -1,0 +1,60 @@
+/* Clivo-inspired workspace composition; Premier's real logo, controls and data stay in place. */
+.premier-clivo-workspace {
+  --workspace-clivo-bg: #dce3eb;
+  --workspace-clivo-card: #e9edf2;
+  --workspace-clivo-outline: #f8faff;
+  --workspace-clivo-rail: #20221e;
+  --workspace-clivo-pill: #151b24;
+  background-color: var(--workspace-clivo-bg);
+}
+.dark .premier-clivo-workspace, .premier-clivo-workspace.dark {
+  --workspace-clivo-bg: #222a35;
+  --workspace-clivo-card: #2c3542;
+  --workspace-clivo-outline: #435163;
+  --workspace-clivo-rail: #10141a;
+  --workspace-clivo-pill: #4155b5;
+}
+.premier-clivo-workspace [data-testid="app-header"] {
+  background: var(--workspace-clivo-bg);
+  border-color: transparent;
+  box-shadow: none;
+}
+.premier-clivo-workspace [data-testid="app-sidebar-rail"] > :is(nav, div) {
+  background: var(--workspace-clivo-rail);
+  border-color: transparent;
+  box-shadow: none;
+}
+.premier-clivo-workspace [data-testid="app-sidebar-rail"] :is(a,button) { color:#f4f6fb; border-radius:50%; }
+.premier-clivo-workspace [data-testid="app-sidebar-rail"] :is(a,button):hover { background:#ffffff20; }
+.premier-clivo-workspace [data-testid="app-sidebar-rail"] [aria-current="page"] { background:#edf1f8; color:#1c2431; }
+.premier-main-tabs { display:none; }
+@media (min-width: 1200px) {
+  .premier-main-tabs { position:relative; isolation:isolate; display:flex; align-items:center; flex:none; gap:3px; }
+}
+.premier-main-tabs a { z-index:1; display:flex; align-items:center; min-height:36px; padding-inline:10px; color:inherit; font-size:12px; font-weight:700; white-space:nowrap; border-radius:99px; transition:color .16s ease; }
+.premier-main-tabs a[aria-current="page"] { color:#fff; }
+.premier-main-tabs a:focus-visible { outline:2px solid rgb(var(--ui-primary)); outline-offset:2px; }
+.premier-tabs-pill { position:absolute; left:0; width:var(--tab-width,0); height:36px; transform:translateX(var(--tab-offset,0)); background:var(--workspace-clivo-pill); border-radius:99px; transition:width .32s cubic-bezier(.22,1,.36,1),transform .32s cubic-bezier(.22,1,.36,1); }
+.premier-page-tools {
+ display:flex; position:relative; z-index:1; isolation:isolate; align-items:center; flex-wrap:wrap; gap:.5rem; margin-block:0 .625rem; min-width:0;
+}
+.premier-page-tools:not(:has([data-testid="workspace-primary-target"]:not(:empty), [data-testid="page-actions"], [data-testid="page-filters"], [data-testid="workspace-mobile-pages"], [data-testid="page-top-shortcuts"])) { display:none; }
+.premier-page-tools .header-disclosure { position:relative; }
+.premier-page-tools .header-disclosure > div { max-width:min(25rem,calc(100vw - 1.5rem)); }
+.premier-backoffice:has(.kds-expanded) .premier-page-tools { display:none; }
+.premier-clivo-workspace [data-testid="dashboard-permission-kpis"] > * {
+ background:var(--kpi-surface); border-color:transparent; box-shadow:none;
+}
+.premier-clivo-workspace [data-testid="dashboard-permission-kpis"] > :nth-child(1) { --kpi-surface:#304fe9; --ui-text:255 255 255; --ui-muted:242 246 255; --ui-subtle:222 231 254; }
+.premier-clivo-workspace [data-testid="dashboard-permission-kpis"] > :nth-child(2) { --kpi-surface:#256580; --ui-text:255 255 255; --ui-muted:233 247 254; --ui-subtle:220 241 252; }
+.premier-clivo-workspace [data-testid="dashboard-permission-kpis"] > :nth-child(3) { --kpi-surface:#181c23; --ui-text:255 255 255; --ui-muted:243 246 252; --ui-subtle:219 228 238; }
+.premier-clivo-workspace [data-testid="dashboard-permission-kpis"] > :nth-child(4) { --kpi-surface:#f4e858; --ui-text:22 26 33; --ui-muted:40 47 56; --ui-subtle:53 58 62; }
+.premier-clivo-workspace [data-testid="dashboard-permission-kpis"] > * { --ui-primary-soft:247 249 255; --ui-primary:32 44 78; }
+.premier-clivo-workspace [data-testid="dashboard-permission-kpis"] > [aria-pressed="true"] { outline:2px solid rgb(var(--ui-text)); outline-offset:-4px; }
+.premier-clivo-workspace [data-testid="dashboard-operational-overview"] > section { background:var(--workspace-clivo-card); border-color:var(--workspace-clivo-outline); }
+@media (max-width:639px) {
+  .premier-page-tools .header-disclosure > div { top:122px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .premier-main-tabs a,.premier-tabs-pill { transition:none; }
+}

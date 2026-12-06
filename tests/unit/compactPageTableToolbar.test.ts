@@ -22,7 +22,9 @@ describe('compact above-table page controls', () => {
     expect(surface).toContain("'min-w-0 space-y-2'");
     const appHeader = layout.slice(layout.indexOf('<header'), layout.indexOf('</header>'));
     expect(appHeader).toContain('data-testid="contextual-header-controls"');
-    expect(appHeader).toContain('testId="workspace-filters"');
+    expect(appHeader).not.toContain('testId="workspace-filters"');
+    const pageControls = layout.slice(layout.indexOf('data-testid="page-top-controls"'), layout.indexOf('<WorkspaceToolbarTarget.Provider'));
+    expect(pageControls).toContain('testId="workspace-filters"');
     expect(layout).not.toContain('data-testid="app-bottom-footer"');
     expect(header).toContain('className="sr-only"');
   });

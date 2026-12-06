@@ -66,9 +66,10 @@ test('monthly evidence loads only the selected branch and distinguishes missing 
   expect(calls).toEqual([{ p_branch_id: branch, p_from_date: '2026-11-01', p_to_date: '2026-11-30' }]);
   const header = page.getByTestId('app-header');
   await expect(header.getByTestId('page-title')).toHaveText('Period close evidence');
-  await header.getByTestId('workspace-actions').locator('summary').click();
-  await expect(header.getByRole('combobox', { name: 'Review document type' })).toHaveValue('recorded_closes');
-  await header.getByRole('button', { name: 'Back to month review' }).click();
+  const tools = page.getByTestId('page-top-controls');
+  await tools.getByTestId('workspace-actions').locator('summary').click();
+  await expect(tools.getByRole('combobox', { name: 'Review document type' })).toHaveValue('recorded_closes');
+  await tools.getByRole('button', { name: 'Back to month review' }).click();
   await expect(page.getByTestId('month-review-picker')).toHaveValue('2026-11');
 });
 

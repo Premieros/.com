@@ -140,17 +140,17 @@ test('financial filters open without pushing report data down on mobile', async 
   await expect(filters.locator('summary')).toBeFocused();
 });
 
-test('catalog exposes search, add, filters and import from a single header', async ({ page }) => {
+test('catalog places search, add, filters and import at the top of the page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 740 });
   await login(page);
   await page.goto('/#/products');
   await expect(page.getByTestId('products-table-panel')).toBeVisible();
-  const header = page.getByTestId('app-header');
-  const actions = header.getByTestId('workspace-actions');
+  const pageTools = page.getByTestId('page-top-controls');
+  const actions = pageTools.getByTestId('workspace-actions');
   await actions.locator('summary').click();
   await expect(actions.getByTestId('products-search')).toBeVisible();
   await expect(actions.getByTestId('products-add')).toBeVisible();
-  const filters = header.getByTestId('workspace-filters');
+  const filters = pageTools.getByTestId('workspace-filters');
   const sort = filters.getByRole('combobox', { name: 'Sort products' });
   await expect(sort).toBeHidden();
   await filters.locator('summary').click();
