@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, BarChart3, CreditCard,
   RefreshCw, Wallet, ReceiptText,
-  Calculator, ShoppingCart, TrendingUp,
+  Calculator, ShoppingCart, TrendingUp, Package, Layers3,
 } from 'lucide-react';
 import { reporting, supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -16,6 +16,8 @@ import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { formatFinancialCurrency, formatNumber, formatPercent } from '@/lib/format';
 import { netSaleAmount } from '@/features/reporting/numericIntegrity';
 import { loadDashboardSalesSnapshot, type DashboardSalesSnapshot, type RecordedDashboardBranch, type DashboardRecentSale } from '../services/dashboardSnapshot';
+import { loadOutstandingBalances, loadPriorityIndicator, type PriorityIndicator, type PriorityScope } from '../services/priorityIndicators';
+import { sharedReportCurrency } from '@/features/reporting/reportCurrency';
 import { completeDashboardRows, dashboardNumber, sumDashboardRows } from '../services/dashboardCompleteness';
 import { assessIncomeReadiness } from '@/features/reporting/incomeReadiness';
 import { DashboardStandbyBar } from '../components/DashboardStandbyBar';
@@ -24,7 +26,7 @@ import { DashboardBreakdown } from '../components/DashboardBreakdown';
 import { Modal } from '@/components/Modal';
 import { WorkspaceKpiGrid, WorkspaceKpiNumber } from '@/components/design/WorkspaceKpiMotion';
 import { WorkspaceMeter, WorkspaceSparkline } from '@/components/design/WorkspaceIndicators';
-import { businessDateISO } from '@/lib/businessTime';
+import { addIsoDays, businessDateISO, reportDateRangeUtc } from '@/lib/businessTime';
 import { REPORT_REGISTRY } from '@/features/reporting/reportRegistry';
 import type { ReportType } from '@/features/reporting/reportFilters';
 import { businessFinancialViewAllowed, businessReportAllowed } from '@/core/organizations/businessRuntime';
@@ -133,32 +135,25 @@ function buildStockAlerts(
     .sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name));
 }
 
-function periodWindow(range: Range) {
-  const now = new Date();
-  const end = new Date(now);
-  let start: Date;
-  let previousStart: Date;
-  let previousEnd: Date;
-
-  if (range === 'today') {
-    start = new Date(now); start.setHours(0, 0, 0, 0);
-    previousStart = new Date(start); previousStart.setDate(previousStart.getDate() - 1);
-    previousEnd = new Date(end); previousEnd.setDate(previousEnd.getDate() - 1);
-  } else if (range === 'week') {
-    start = new Date(now); start.setDate(start.getDate() - 6); start.setHours(0, 0, 0, 0);
-    previousEnd = new Date(start); previousEnd.setMilliseconds(-1);
-    previousStart = new Date(start); previousStart.setDate(previousStart.getDate() - 7);
-  } else if (range === 'month') {
-    start = new Date(now.getFullYear(), now.getMonth(), 1);
-    previousStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const prevLastDay = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
-    previousEnd = new Date(now.getFullYear(), now.getMonth() - 1, Math.min(now.getDate(), prevLastDay), now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds());
-  } else {
-    start = new Date(now.getFullYear(), 0, 1);
-    previousStart = new Date(now.getFullYear() - 1, 0, 1);
-    previousEnd = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds());
-  }
-  return { start, end, previousStart, previousEnd };
+function periodWindow(range: Range, now = new Date()) {
+  const today = businessDateISO(now);
+  const [year, month, day] = today.split('-').map(Number);
+  const dayKey = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d, 12)).toISOString().slice(0, 10);
+  const start = range === 'today' ? today : range === 'week' ? addIsoDays(today, -6)
+    : dayKey(year, range === 'month' ? month : 1, 1);
+  const previousStart = range === 'today' ? addIsoDays(today, -1) : range === 'week' ? addIsoDays(start, -7)
+    : range === 'month' ? dayKey(year, month - 1, 1) : dayKey(year - 1, 1, 1);
+  const previousDay = range === 'today' || range === 'week' ? addIsoDays(start, -1)
+    : range === 'month' ? dayKey(year, month - 1, Math.min(day, new Date(Date.UTC(year, month - 1, 0)).getUTCDate()))
+    : dayKey(year - 1, month, Math.min(day, new Date(Date.UTC(year - 1, month, 0)).getUTCDate()));
+  const previousRange = reportDateRangeUtc(previousStart, previousDay);
+  const elapsedToday = now.getTime() - Date.parse(reportDateRangeUtc(today, today).startIso);
+  const endOfPrevious = Date.parse(previousRange.endExclusiveIso) - 1;
+  const previousDayStart = Date.parse(reportDateRangeUtc(previousDay, previousDay).startIso);
+  return {
+    start, today, now, previousStart, previousFrom: previousRange.startIso,
+    previousTo: new Date(range === 'week' ? endOfPrevious : Math.min(endOfPrevious, previousDayStart + elapsedToday)).toISOString(),
+  };
 }
 
 const formatOrderCount = (value: number) => value === 0 ? '0' : formatNumber(value, 0);
@@ -217,6 +212,18 @@ function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, 
   );
   if (!href) return <div data-testid={testId} className={className}>{content}</div>;
   return <Link data-testid={testId} to={href} className={className}>{content}</Link>;
+}
+
+function usePriorityValue(kind: PriorityScope, enabled: boolean, branchIds: string[], currency: string | null, from: string, to: string, refresh: number) {
+  const key = JSON.stringify([enabled, branchIds, currency, from, to, refresh]);
+  const [result, setResult] = useState<{ key: string; data: PriorityIndicator }>();
+  useEffect(() => {
+    if (!enabled || !currency || !branchIds.length) return;
+    let active = true;
+    void loadPriorityIndicator(kind, branchIds, from, to).then(data => { if (active) setResult({ key, data }); });
+    return () => { active = false; };
+  }, [kind, key, enabled, currency, branchIds, from, to]);
+  return result?.key === key ? result.data : { value: null, incomplete: false };
 }
 
 export function DashboardDataPage() {
@@ -300,7 +307,7 @@ export function DashboardDataPage() {
   const snapshot = canViewSales && loadedSnapshot?.scope === salesScope ? loadedSnapshot.value : null;
   const salesAvailable = snapshot !== null;
   const period = periodWindow(range);
-  const dates = history.clampRange(businessDateISO(period.start), businessDateISO(period.end));
+  const dates = history.clampRange(period.start, period.today);
   const { from: financialFrom, to: financialTo } = dates;
   const currencyScope = JSON.stringify(readBranchIds.map(id => [id, effectiveSettings(id)?.currency ?? null]));
   const inventoryScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewInventory, canViewFinancial, financialFrom, financialTo, currencyScope]);
@@ -310,6 +317,28 @@ export function DashboardDataPage() {
   const [opsResult, setOpsResult] = useState<{ scope: string; values: DashboardOps }>();
   const opsScope = JSON.stringify([salesScope, canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId]);
   const ops = opsResult?.scope === opsScope ? opsResult.values : UNAVAILABLE_OPS;
+  const [priorityRefresh, setPriorityRefresh] = useState(0);
+  const supportsConsumption = canViewReports && can('reports.costing')
+    && businessReportAllowed(runtime, 'raw_material_consumption', 'inventory');
+  const supportsStock = canViewInventory && can('reports.costing') && canAccessPath(APP_ROUTES.stockBalances);
+  const supportsCredit = canViewFinancial && businessFinancialViewAllowed(runtime, 'ar_aging');
+  const supportsPayables = canViewFinancial && businessFinancialViewAllowed(runtime, 'ap_aging');
+  const priorityCurrency = sharedReportCurrency((JSON.parse(currencyScope) as [string, string | null][]).map(([, currency]) => currency));
+  const asOf = businessDateISO(new Date());
+  const consumption = usePriorityValue('consumption', supportsConsumption, readBranchIds, priorityCurrency, financialFrom, financialTo, priorityRefresh);
+  const stockValue = usePriorityValue('stock', supportsStock, readBranchIds, priorityCurrency, asOf, asOf, priorityRefresh);
+  const balanceScope = JSON.stringify([supportsCredit, supportsPayables, readBranchIds, priorityCurrency, asOf, priorityRefresh]);
+  const [balanceResult, setBalanceResult] = useState<{ scope: string; data: Awaited<ReturnType<typeof loadOutstandingBalances>> }>();
+  useEffect(() => {
+    if ((!supportsCredit && !supportsPayables) || !priorityCurrency || !readBranchIds.length) return;
+    let active = true;
+    void loadOutstandingBalances(readBranchIds, asOf).then(data => { if (active) setBalanceResult({ scope: balanceScope, data }); });
+    return () => { active = false; };
+  }, [balanceScope, supportsCredit, supportsPayables, priorityCurrency, readBranchIds, asOf]);
+  const balance = balanceResult?.scope === balanceScope ? balanceResult.data : null;
+  const credit = balance?.credit ?? { value: null, incomplete: false };
+  const payables = balance?.payables ?? { value: null, incomplete: false };
+
   const settings = effectiveSettings(branchFilter);
   const money = useCallback((value: number) => formatFinancialCurrency(value, settings?.currency || 'EGP', lang), [settings?.currency, lang]);
 
@@ -327,14 +356,15 @@ export function DashboardDataPage() {
     setRefreshing(true);
     const window = periodWindow(range);
     try {
+      const { startIso, endExclusiveIso } = reportDateRangeUtc(financialFrom, financialTo);
       if (!readBranchIds.length) throw new Error('DASHBOARD_BRANCH_SCOPE_MISSING');
       const boundedSnapshot = await loadDashboardSalesSnapshot({
         branchId: branchFilter || null,
         branchIds: readBranchIds,
-        currentFrom: window.start.toISOString(),
-        currentTo: window.end.toISOString(),
-        previousFrom: window.previousStart.toISOString(),
-        previousTo: window.previousEnd.toISOString(),
+        currentFrom: startIso,
+        currentTo: new Date(Math.min(window.now.getTime(), Date.parse(endExclusiveIso) - 1)).toISOString(),
+        previousFrom: window.previousFrom,
+        previousTo: window.previousTo,
         granularity: range === 'today' ? 'hour' : range === 'year' ? 'month' : 'day',
         timezone: 'Africa/Cairo',
         onRecordedSales: values => {
@@ -360,7 +390,7 @@ export function DashboardDataPage() {
         setRefreshing(false);
       }
     }
-  }, [ar, branchFilter, range, canViewSales, readBranchIds, salesScope]);
+  }, [ar, branchFilter, range, canViewSales, readBranchIds, salesScope, financialFrom, financialTo]);
 
   useEffect(() => {
     setLoading(true);
@@ -430,10 +460,7 @@ export function DashboardDataPage() {
     let cancelled = false;
     void (async () => {
       if (!readBranchIds.length) return;
-      const effectiveRange: Range = range;
-      const window = periodWindow(effectiveRange);
-      const fromIso = window.start.toISOString();
-      const fromDate = fromIso.slice(0, 10);
+      const { startIso: fromIso, endExclusiveIso: toIso } = reportDateRangeUtc(financialFrom, financialTo);
 
       const orderPromise = canViewPos
         ? (() => {
@@ -449,7 +476,7 @@ export function DashboardDataPage() {
 
       const purchasePromise = canViewPurchases
         ? (() => {
-            let q = supabase.from('purchases').select('total,returned_amount,branch_id,created_at', { count: 'exact' }).gte('created_at', fromIso);
+            let q = supabase.from('purchases').select('total,returned_amount,branch_id,created_at', { count: 'exact' }).gte('created_at', fromIso).lt('created_at', toIso);
             if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
             return q;
           })()
@@ -457,7 +484,7 @@ export function DashboardDataPage() {
 
       const expensePromise = canViewExpenses
         ? (() => {
-            let q = supabase.from('expenses').select('amount,branch_id,expense_date,status', { count: 'exact' }).gte('expense_date', fromDate).neq('status', 'voided');
+            let q = supabase.from('expenses').select('amount,branch_id,expense_date,status', { count: 'exact' }).gte('expense_date', financialFrom).lte('expense_date', financialTo).neq('status', 'voided');
             if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
             return q;
           })()
@@ -469,6 +496,7 @@ export function DashboardDataPage() {
               .from('business_records')
               .select('id', { count: 'exact', head: true })
               .eq('organization_id', organizationId)
+              .gte('created_at', fromIso).lt('created_at', toIso)
               .neq('status', 'cancelled');
             if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
             return q;
@@ -503,7 +531,7 @@ export function DashboardDataPage() {
     });
 
     return () => { cancelled = true; };
-  }, [opsScope, range, canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds]);
+  }, [opsScope, financialFrom, financialTo, canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds]);
 
   // Internal arithmetic defaults never replace an unverified displayed value.
   const emptySummary = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
@@ -551,15 +579,15 @@ export function DashboardDataPage() {
     snapshot?.currentSeries.forEach((row) => currentMap.set(snapshotKey(row.bucket), row.sales));
     snapshot?.previousSeries.forEach((row) => previousMap.set(snapshotKey(row.bucket), row.sales));
     if (effectiveRange === 'today') return Array.from({ length: 24 }, (_, hour) => ({ label: `${String(hour).padStart(2, '0')}:00`, sales: currentMap.get(String(hour)) || 0, previous: previousMap.get(String(hour)) || 0 }));
-    if (effectiveRange === 'year') return Array.from({ length: 12 }, (_, month) => ({ label: new Date(window.start.getFullYear(), month, 1).toLocaleDateString(ar ? 'ar-EG' : 'en-US', { month: 'short' }), sales: currentMap.get(String(month)) || 0, previous: previousMap.get(String(month)) || 0 }));
-    const dayCount = effectiveRange === 'month' ? new Date(window.start.getFullYear(), window.start.getMonth() + 1, 0).getDate() : 7;
+    if (effectiveRange === 'year') return Array.from({ length: 12 }, (_, month) => ({ label: new Date(Date.UTC(Number(window.start.slice(0,4)), month, 1, 12)).toLocaleDateString(ar ? 'ar-EG' : 'en-US', { month: 'short', timeZone: 'Africa/Cairo' }), sales: currentMap.get(String(month)) || 0, previous: previousMap.get(String(month)) || 0 }));
+    const dayCount = Math.max(0, Math.floor((Date.parse(financialTo) - Date.parse(financialFrom)) / 86_400_000) + 1);
+    const previousOffset = Math.max(0, Math.round((Date.parse(financialFrom) - Date.parse(window.start)) / 86_400_000));
     return Array.from({ length: dayCount }, (_, index) => {
-      const date = new Date(window.start); date.setDate(date.getDate() + index);
-      const dateKey = date.toISOString().slice(0, 10);
-      const prevDate = new Date(window.previousStart); prevDate.setDate(prevDate.getDate() + index);
-      return { label: date.toLocaleDateString(ar ? 'ar-EG' : 'en-US', { day: 'numeric', month: 'short' }), sales: currentMap.get(dateKey) || 0, previous: previousMap.get(prevDate.toISOString().slice(0, 10)) || 0 };
+      const dateKey = addIsoDays(financialFrom, index);
+      const previousDate = addIsoDays(window.previousStart, index + previousOffset);
+      return { label: new Date(`${dateKey}T12:00:00Z`).toLocaleDateString(ar ? 'ar-EG' : 'en-US', { day: 'numeric', month: 'short', timeZone: 'Africa/Cairo' }), sales: currentMap.get(dateKey) || 0, previous: previousMap.get(previousDate) || 0 };
     });
-  }, [ar, range, snapshot]);
+  }, [ar, range, snapshot, financialFrom, financialTo]);
 
   const displayedChart = useMemo(() => {
     if (!groupByWeek) return chart;
@@ -589,6 +617,19 @@ export function DashboardDataPage() {
   const incomeDetail = canViewFinancial && canAccessPath(APP_ROUTES.reportView) && businessFinancialViewAllowed(runtime, 'income')
     ? `${APP_ROUTES.reportView}?${new URLSearchParams({ section: 'financial', view: 'income', from: financialFrom, to: financialTo })}`
     : undefined;
+  const priorityMoney = (value: number) => formatFinancialCurrency(value, priorityCurrency || 'EGP', lang);
+  const priorityDetail = (state: PriorityIndicator, label: string) => !priorityCurrency
+    ? (ar ? 'عملة واحدة مطلوبة لعرض الإجمالي' : 'One known currency required')
+    : state.incomplete
+      ? (state.value === null ? (ar ? 'تعذّر التحقق من المصدر' : 'Source could not be verified')
+        : (ar ? 'إجمالي البيانات المتاحة فقط' : 'Available data subtotal only'))
+      : label;
+  const consumptionDetail = canAccessPath(APP_ROUTES.consumptionReport)
+    ? `${APP_ROUTES.consumptionReport}?${new URLSearchParams({ type: 'recorded_raw_consumption', from: financialFrom, to: financialTo })}` : undefined;
+  const creditReport = canAccessPath(APP_ROUTES.reportView)
+    ? `${APP_ROUTES.reportView}?${new URLSearchParams({ section: 'financial', view: 'aging_summary', from: asOf, to: asOf })}` : undefined;
+  const payablesDetail = canAccessPath(APP_ROUTES.reportView)
+    ? `${APP_ROUTES.reportView}?${new URLSearchParams({ section: 'financial', view: 'ap_aging', from: asOf, to: asOf })}` : undefined;
   const stockDetail = canAccessPath(APP_ROUTES.lowStockAlerts) ? APP_ROUTES.lowStockAlerts
     : canAccessPath(APP_ROUTES.inventory) ? APP_ROUTES.inventory : undefined;
   const analysis = {
@@ -670,7 +711,7 @@ export function DashboardDataPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={() => { void load(); setPriorityRefresh(value => value + 1); }}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-ui-border bg-ui-surface text-ui-muted shadow-ui-sm transition hover:border-ui-border-strong hover:text-ui-text"
               aria-label={ar ? 'تحديث' : 'Refresh'}
             >
@@ -809,6 +850,28 @@ export function DashboardDataPage() {
               </ul>
             </Card>
           )}
+        </section>
+      )}
+
+      {(supportsConsumption || supportsStock || supportsCredit || supportsPayables) && (
+        <section aria-labelledby="dashboard-priority-title" data-testid="dashboard-priority-indicators">
+          <h2 id="dashboard-priority-title" className="mb-2 text-base font-bold text-ui-text">{ar ? 'المخزون والآجل' : 'Stock and outstanding balances'}</h2>
+          <div className="dashboard-balanced-metrics">
+            {supportsConsumption && <Metric testId="kpi-consumption-value" icon={Layers3}
+              title={ar ? 'صافي قيمة الاستهلاك' : 'Net consumption value'} value={consumption.value} format={priorityMoney}
+              detail={priorityDetail(consumption, ar ? 'استهلاك الخامات المسجّل خلال الفترة' : 'Recorded raw consumption in the period')}
+              href={readBranchIds.length === 1 ? consumptionDetail : undefined} ar={ar} />}
+            {supportsStock && <Metric testId="kpi-current-stock-value" icon={Package}
+              title={ar ? 'قيمة المخزون الحالية' : 'Current stock value'} value={stockValue.value} format={priorityMoney}
+              detail={priorityDetail(stockValue, ar ? 'بالأسعار المعتمدة حاليًا' : 'At current authoritative cost')} href={APP_ROUTES.stockBalances} ar={ar} />}
+            {supportsCredit && <Metric testId="kpi-customer-credit" icon={CreditCard}
+              title={ar ? 'الآجل المستحق لنا' : 'Outstanding receivables'} value={credit.value} format={priorityMoney}
+              detail={priorityDetail(credit, ar ? 'رصيد الذمم المدينة حتى اليوم' : 'Receivable balance as of today')}
+              href={creditReport} ar={ar} />}
+            {supportsPayables && <Metric testId="kpi-supplier-outstanding" icon={ReceiptText}
+              title={ar ? 'المستحق للموردين' : 'Due to suppliers'} value={payables.value} format={priorityMoney}
+              detail={priorityDetail(payables, ar ? 'رصيد غير مسدّد حتى اليوم' : 'Unpaid balance as of today')} href={payablesDetail} ar={ar} />}
+          </div>
         </section>
       )}
 
