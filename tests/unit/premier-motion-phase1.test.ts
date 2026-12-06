@@ -11,10 +11,12 @@ describe('Premier motion phase one', () => {
     expect(layout).toContain('data-testid="app-sidebar"');
     expect(layout).toContain('premier-motion-navigation');
     expect(layout).toContain('data-testid={`nav-group-panel-${group}`}');
-    expect(layout).toContain('aria-hidden={collapsed[group]}');
-    expect(layout).toContain('tabIndex={collapsed[group] ? -1 : undefined}');
+    expect(layout).toContain('aria-hidden={groupClosed}');
+    expect(layout).toContain('tabIndex={groupClosed ? -1 : undefined}');
     expect(layout).not.toContain('{!collapsed[group] && (');
-    expect(layout).toContain('onClick={() => setCollapsed((v) => ({ ...v, [group]: !v[group] }))}');
+    expect(layout).toContain('setCollapsed((v) => ({ ...v, [group]: !v[group] }));');
+    expect(layout).not.toContain('data-testid="app-sidebar-rail"');
+    expect(layout).toContain('data-desktop-collapsed={compactSidebar}');
     expect(layout).toContain('onPointerEnter={() => prefetchAppRoute(item.route)}');
   });
 

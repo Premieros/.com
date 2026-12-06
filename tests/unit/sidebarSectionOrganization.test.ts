@@ -52,13 +52,11 @@ describe('Premier sidebar section organization', () => {
     });
   });
 
-  it('keeps POS available in the top bar and the Orders section', () => {
+  it('keeps POS in the Orders section without repeating its shortcut', () => {
     const layout = readFileSync('src/components/Layout.tsx', 'utf8');
-    expect(layout).toContain('data-testid="header-pos-shortcut"');
-    expect(layout).toContain('to={APP_ROUTES.pos}');
+    expect(layout).not.toContain('data-testid="header-pos-shortcut"');
     expect(layout).toContain("const canOpenPos = visibleItems.some((item) => item.id === 'pos')");
     expect(layout).not.toContain("if (item.id === 'pos') return acc");
-    expect(layout).toContain("{canOpenPos && (");
     expect(MENU_ITEMS.find((item) => item.id === 'pos')).toMatchObject({
       route: '/pos', permission: 'pos.view',
     });

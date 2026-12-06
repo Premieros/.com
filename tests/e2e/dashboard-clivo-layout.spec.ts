@@ -75,6 +75,9 @@ for (const lang of ['ar', 'en'] as const) {
     const header = page.getByTestId('app-header');
     await expect(header.getByTestId('premier-header-logo')).toBeVisible();
     await expect(header.getByTestId('workspace-actions')).toHaveCount(0);
+    await expect(main.getByTestId('dashboard-permission-shortcuts')).toHaveCount(0);
+    await expect(main.getByTestId('page-top-shortcuts')).toHaveCount(0);
+    await expect(main.getByTestId('workspace-primary-target').getByRole('link', { name: lang === 'ar' ? 'نقطة البيع' : 'Open POS' })).toHaveCount(1);
     if (process.env.CLIVO_SCREENSHOT_DIR) {
       await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-Clivo-${lang}.png` });
     }
@@ -87,16 +90,28 @@ for (const lang of ['ar', 'en'] as const) {
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 
     if (lang === 'ar') {
-      await expect(page.getByTestId('app-sidebar-rail')).toBeVisible();
+      const sidebar = page.getByTestId('app-sidebar');
+      const toggle = sidebar.getByTestId('desktop-sidebar-toggle');
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
+      await expect(sidebar.getByTestId('app-navigation')).toHaveCount(1);
+      await expect(page.getByTestId('app-sidebar-rail')).toHaveCount(0);
       await expect(header.getByTestId('workspace-main-tabs').locator('[aria-current=page]')).toBeVisible();
       const bounds = await grid.locator(':scope > *').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().x));
       expect(bounds).toEqual([...bounds].sort((a,b) => b-a));
-      await page.getByTestId('app-sidebar-rail').getByRole('button', { name: 'توسيع القائمة الجانبية' }).click();
-      await expect(page.getByTestId('app-sidebar-rail')).toHaveCount(0);
+      await sidebar.evaluate(node => node.setAttribute('data-test-same-node', 'yes'));
+      await toggle.click();
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
+      await expect(sidebar).toHaveAttribute('data-test-same-node', 'yes');
       await page.reload();
-      await expect(page.getByTestId('desktop-sidebar-hide')).toBeVisible();
-      await page.getByTestId('desktop-sidebar-hide').click();
-      await expect(page.getByTestId('app-sidebar-rail')).toBeVisible();
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
+      await toggle.click();
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
+      const ordersGroup = sidebar.getByTestId('nav-group-toggle-orders');
+      await expect(ordersGroup).toHaveAttribute('aria-expanded', 'false');
+      await ordersGroup.click();
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
+      await expect(ordersGroup).toHaveAttribute('aria-expanded', 'true');
+      await expect(sidebar.getByTestId('nav-item-pos')).toBeVisible();
     } else {
       await expect(page.getByTestId('sidebar-open')).toBeVisible();
     }

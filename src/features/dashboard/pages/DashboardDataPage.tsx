@@ -3,8 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, BarChart3, CreditCard,
   RefreshCw, Wallet, ReceiptText,
-  Calculator, ShoppingCart, ChefHat,
-  Settings, History as HistoryIcon, Landmark,
+  Calculator, ShoppingCart,
 } from 'lucide-react';
 import { reporting, supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -260,9 +259,6 @@ export function DashboardDataPage() {
   const canViewKds = can('pos.kds_view') && canAccessPath(APP_ROUTES.kitchenDisplay);
   const canViewFinancial = can('reports.financial') && canAccessModule('accounting') && dashboardSections.has('finance');
   const canViewBusinessRecords = can('customers.view') && dashboardSections.has('business_records') && runtime.recordTypes.length > 0;
-  const canViewAudit = can('audit.view') && canAccessModule('audit_logs') && canAccessPath(APP_ROUTES.auditLog);
-  const canViewSettings = can('settings.manage') && canAccessPath(APP_ROUTES.settings);
-  const canViewTreasury = can('accounts.view') && canAccessModule('accounting') && canAccessPath(APP_ROUTES.treasury);
   const quickActionPermitted = (route: string): boolean => {
     if (route === APP_ROUTES.pos) return can('pos.view');
     if (route === APP_ROUTES.floorPlan) return canViewFloorPlan;
@@ -279,9 +275,9 @@ export function DashboardDataPage() {
     (!action.module || canAccessModule(action.module))
     && (!action.capability || runtime.capabilities.has(action.capability))
     && canAccessPath(action.route)
-    && quickActionPermitted(action.route),
+    && quickActionPermitted(action.route)
+    && !(canCreateSale && action.route === APP_ROUTES.pos),
   );
-  const quickRoutes = new Set(visibleQuickActions.map((action) => action.route));
   const { state: navigationState } = useLocation();
   const [hideFirstBranchSetup, setHideFirstBranchSetup] = useState(false);
   const setupLinks = [
@@ -732,7 +728,7 @@ export function DashboardDataPage() {
     <PageHeader
       title={ar ? `لوحة ${runtime.title.ar}` : `${runtime.title.en} Dashboard`}
       subtitle={runtime.description[ar ? 'ar' : 'en'] || undefined}
-      primaryAction={canCreateSale && canAccessPath(APP_ROUTES.pos) ? (
+      primaryAction={canCreateSale ? (
         <Link
           to={APP_ROUTES.pos}
           aria-label={ar ? 'نقطة البيع' : 'Open POS'}
@@ -776,7 +772,7 @@ export function DashboardDataPage() {
       )}
     />
 
-    <DashboardStandbyBar canCreateSale={canCreateSale && !quickRoutes.has(APP_ROUTES.pos)} />
+    <DashboardStandbyBar />
 
     {error && <div className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
 
@@ -900,16 +896,6 @@ export function DashboardDataPage() {
                 </div>
               );
             })()}
-            <div className="grid grid-cols-2 gap-3 border-t border-ui-border pt-4">
-              <div>
-                <p className="text-xs text-ui-muted">{ar ? 'عدد الطلبات' : 'Orders'}</p>
-                <p className="mt-1 text-lg font-bold text-ui-text tabular-nums">{formatNumber(current.orders, 0)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-ui-muted">{ar ? 'صافي المبيعات' : 'Net sales'}</p>
-                <p className="mt-1 text-lg font-bold text-ui-text tabular-nums">{money(current.sales)}</p>
-              </div>
-            </div>
           </Card>
         {can('branches.manage') && <Card className="min-w-0"><h2 className="mb-3 font-bold text-ui-text">{ar ? 'الفروع حسب صافي المبيعات' : 'Branches by net sales'}</h2>{branchRows.length ? (() => {
         const maxSales = Math.max(1, ...branchRows.map(([, r]) => r.sales));
@@ -937,15 +923,6 @@ export function DashboardDataPage() {
             {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={ops.expenses} format={money} previous={0} href="/expenses" ar={ar} />}
             {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} format={formatOrderCount} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
           </div>
-        </section>
-      )}
-
-      {((canViewKds && !quickRoutes.has(APP_ROUTES.kitchenDisplay)) || (canViewTreasury && !quickRoutes.has(APP_ROUTES.treasury)) || (canViewAudit && !quickRoutes.has(APP_ROUTES.auditLog)) || (canViewSettings && !quickRoutes.has(APP_ROUTES.settings))) && (
-        <section data-testid="dashboard-permission-shortcuts" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {canViewKds && !quickRoutes.has(APP_ROUTES.kitchenDisplay) && <Link to={APP_ROUTES.kitchenDisplay} className="ui-accent-card ui-accent-system rounded-2xl border border-ui-border bg-ui-surface p-4 font-extrabold text-ui-text shadow-ui-sm"><ChefHat className="mb-2 h-5 w-5 text-ui-primary" />{ar ? 'شاشة المطبخ' : 'Kitchen display'}</Link>}
-          {canViewTreasury && !quickRoutes.has(APP_ROUTES.treasury) && <Link to={APP_ROUTES.treasury} className="ui-accent-card ui-accent-finance rounded-2xl border border-ui-border bg-ui-surface p-4 font-extrabold text-ui-text shadow-ui-sm"><Landmark className="mb-2 h-5 w-5 text-ui-primary" />{ar ? 'الخزينة' : 'Treasury'}</Link>}
-          {canViewAudit && !quickRoutes.has(APP_ROUTES.auditLog) && <Link to={APP_ROUTES.auditLog} className="ui-accent-card ui-accent-neutral rounded-2xl border border-ui-border bg-ui-surface p-4 font-extrabold text-ui-text shadow-ui-sm"><HistoryIcon className="mb-2 h-5 w-5 text-ui-primary" />{ar ? 'سجل العمليات' : 'Audit log'}</Link>}
-          {canViewSettings && !quickRoutes.has(APP_ROUTES.settings) && <Link to={APP_ROUTES.settings} className="ui-accent-card ui-accent-system rounded-2xl border border-ui-border bg-ui-surface p-4 font-extrabold text-ui-text shadow-ui-sm"><Settings className="mb-2 h-5 w-5 text-ui-primary" />{ar ? 'الإعدادات' : 'Settings'}</Link>}
         </section>
       )}
 

@@ -191,7 +191,7 @@ function MiniCalendar({ now, ar }: { now: Date; ar: boolean }) {
   );
 }
 
-export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean }) {
+export function DashboardStandbyBar() {
   const { lang } = useLanguage();
   const { user } = useAuth();
   const can = useCan();
@@ -421,15 +421,6 @@ export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean 
               </p>
               <p className="mt-1 text-xs font-bold text-[#ffd166]">{weekday} · {dayNumber} {monthName} {year}</p>
               {branchName && <p className="mt-1 max-w-full break-words text-xs font-bold leading-5 text-[#67e8f9]">{branchName}</p>}
-              {canCreateSale && (
-                <Link
-                  to="/pos" tabIndex={showEvent ? -1 : undefined}
-                  className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#2563eb] px-3.5 py-2 text-xs font-black text-white shadow-[0_6px_18px_rgba(37,99,235,0.30)] transition-colors hover:bg-[#3b82f6]"
-                >
-                  <ShoppingCart className="h-4 w-4" />
-                  {ar ? 'إنشاء بيع' : 'New sale'}
-                </Link>
-              )}
             </div>
 
             {canViewAudit && (

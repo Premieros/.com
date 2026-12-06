@@ -12,7 +12,7 @@ describe('compact above-table page controls', () => {
   it('preserves Premier global app header dimensions and actions', () => {
     expect(layout).toContain('h-[68px]');
     expect(layout).toContain('pt-[78px]');
-    expect(layout).toContain('data-testid="header-pos-shortcut"');
+    expect(layout).not.toContain('data-testid="header-pos-shortcut"');
   });
 
   it('compacts the shared title, buttons and whitespace without clipping actions', () => {
