@@ -1,5 +1,6 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
-import { BarChart3, CalendarDays, Layers3, RefreshCw, Store, Trophy, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, BarChart3, CalendarDays, Layers3, RefreshCw, Store, Trophy, TrendingUp } from 'lucide-react';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Legend,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -34,7 +35,7 @@ const PANELS: Panel[] = [
 type Loaded = { snapshot: DashboardSalesSnapshot; scopeKey: string; from: string; to: string };
 
 export function ReportsShowcase({
-  isAr, allowedReportTypes, from, to, hasAuthorizedBranches, verifiedIncome,
+  isAr, allowedReportTypes, from, to, hasAuthorizedBranches, verifiedIncome, canViewIncome = false,
 }: {
   isAr: boolean;
   allowedReportTypes: ReadonlySet<ReportType>;
@@ -42,6 +43,7 @@ export function ReportsShowcase({
   to: string;
   hasAuthorizedBranches: boolean;
   verifiedIncome: IncomeKpiVerified | null;
+  canViewIncome?: boolean;
 }) {
   const branchScope = useBranchScope();
   const can = useCan();
@@ -128,12 +130,19 @@ export function ReportsShowcase({
     drive_thru: { ar: 'طلبات السيارات', en: 'Drive through' },
     online: { ar: 'الطلبات الإلكترونية', en: 'Online' },
   };
-  const orderDetailRoute = `${APP_ROUTES.reportView}?${new URLSearchParams({ type: 'detailed_invoices', from, to })}`;
+  const detailRoute = (type: ReportType) => `${APP_ROUTES.reportView}?${new URLSearchParams({ type, from, to })}`;
+  const orderDetailRoute = detailRoute('detailed_invoices');
+  const incomeDetail = canViewIncome ? `${APP_ROUTES.reportView}?${new URLSearchParams({ section: 'financial', view: 'income', from, to })}` : undefined;
+  const detailForSummary = (id: string) => {
+    if (id === 'cogs' || id === 'margin' || id === 'net') return incomeDetail;
+    const type: ReportType = id === 'orders' ? 'detailed_invoices' : 'sales';
+    return allowedReportTypes.has(type) ? detailRoute(type) : undefined;
+  };
   const orderTypes = (current?.orderTypes || []).map(({ key, count }) => ({
     key,
     label: (channelNames[key] || { ar: key, en: key })[isAr ? 'ar' : 'en'],
     value: count,
-    href: key === 'other' ? undefined : `${orderDetailRoute}&order_type=${encodeURIComponent(key)}`,
+    href: key === 'other' || key === 'unlisted' ? undefined : `${orderDetailRoute}&order_type=${encodeURIComponent(key)}`,
   }));
   const paymentTotals = new Map<string, number>();
   for (const { method, total } of current?.paymentMethods ?? []) {
@@ -249,7 +258,7 @@ export function ReportsShowcase({
     { id: 'sales', ar: 'صافي المبيعات', en: 'Net sales', value: current && commonCurrency ? money(current.current.sales) : null, tone: 'from-emerald-50 to-green-100/70 dark:from-emerald-950/30 dark:to-ui-surface' },
     { id: 'cogs', ar: 'تكلفة المواد (COGS)', en: 'Cost of goods sold', value: comparableIncome ? money(comparableIncome.cogs) : null, tone: 'from-sky-50 to-blue-100/60 dark:from-sky-950/30 dark:to-ui-surface' },
     { id: 'margin', ar: 'معدل الربح الصافي', en: 'Net profit margin', value: margin === null ? null : `${margin.toFixed(1)}%`, tone: 'from-amber-50 to-orange-100/70 dark:from-amber-950/30 dark:to-ui-surface' },
-    { id: 'net', ar: 'الربح الصافي', en: 'Net profit', value: comparableIncome ? money(comparableIncome.net_income) : null, tone: 'from-violet-50 to-purple-100/70 dark:from-violet-950/30 dark:to-ui-surface' },
+    { id: 'net', ar: 'الربح الصافي', en: 'Net profit', value: comparableIncome ? money(comparableIncome.net_income) : null, tone: 'from-teal-50 to-emerald-100/70 dark:from-teal-950/30 dark:to-ui-surface' },
   ];
 
   return (
@@ -258,21 +267,21 @@ export function ReportsShowcase({
         <h2 className="mb-3.5 flex items-center gap-2 text-base font-bold text-ui-text"><BarChart3 className="h-5 w-5 text-ui-primary" />{isAr ? 'ملخص الأداء' : 'Performance summary'}</h2>
         <div className="premier-refresh-stagger grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
           {summaryCards.map((card) => {
-            const target = card.id === 'orders' ? 'orders' : card.id === 'sales' ? 'time' : null;
-            const available = target && panels.some((panel) => panel.id === target);
+            const href = detailForSummary(card.id);
             const content = <>
-              <span className="block text-xs font-semibold text-ui-muted">{isAr ? card.ar : card.en}</span>
+              <span className="flex items-start justify-between gap-1 text-xs font-semibold text-ui-muted">{isAr ? card.ar : card.en}
+                {href && <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ui-primary" />}
+              </span>
               <span className="mt-2 block break-words text-lg font-bold tabular-nums text-ui-text">
                 {card.value ?? (loading ? (isAr ? 'جارٍ التحميل' : 'Loading') : (isAr ? 'غير متاح' : 'Unavailable'))}
               </span>
             </>;
             const classes = `min-w-0 rounded-[18px] border border-ui-border bg-ui-page-alt p-3.5 transition`;
-            return available ? (
-              <button type="button" key={card.id} className={`${classes} text-start hover:border-ui-primary/50 focus-visible:ring-2 focus-visible:ring-ui-ring aria-pressed:border-ui-primary aria-pressed:ring-2 aria-pressed:ring-ui-primary/25`}
-                data-testid={`overview-kpi-${card.id}`} aria-pressed={activePanel?.id === target}
-                onClick={() => setFocusedPanel(activePanel?.id === target ? null : target)}>
+            return href ? (
+              <Link key={card.id} to={href} data-testid={`overview-kpi-${card.id}`}
+                className={`${classes} block text-start hover:border-ui-primary/50 focus-visible:ring-2 focus-visible:ring-ui-ring`}>
                 {content}
-              </button>
+              </Link>
             ) : <div key={card.id} className={classes} data-testid={`overview-kpi-${card.id}`}>{content}</div>;
           })}
         </div>
@@ -303,10 +312,11 @@ export function ReportsShowcase({
           {isAr ? 'كل التحليلات' : 'All analyses'}
         </button>
         {panels.map((panel) => (
-          <button type="button" key={panel.id} aria-pressed={activePanel?.id === panel.id} onClick={() => setFocusedPanel(panel.id)}
-            className="rounded-full border border-ui-border bg-ui-surface px-3.5 py-1.5 text-xs font-semibold text-ui-muted transition aria-pressed:border-ui-text aria-pressed:bg-ui-text aria-pressed:text-ui-surface">
+          <Link key={panel.id} to={detailRoute(panel.report)} data-testid={`report-detail-shortcut-${panel.id}`}
+            className="inline-flex items-center gap-1 rounded-full border border-ui-border bg-ui-surface px-3.5 py-1.5 text-xs font-semibold text-ui-muted transition hover:border-ui-primary/50 focus-visible:ring-2 focus-visible:ring-ui-ring">
             {isAr ? panel.ar : panel.en}
-          </button>
+            <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          </Link>
         ))}
       </div>
       <div className={`premier-refresh-stagger grid gap-4 ${activePanel ? '' : 'md:grid-cols-2'}`}>
@@ -320,12 +330,21 @@ export function ReportsShowcase({
                   <Icon className="h-5 w-5 shrink-0 text-ui-primary" />
                   {isAr ? panel.ar : panel.en}
                 </h3>
+                <div className="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                 {panel.id === 'time' && can('history.unlimited') && (
                   <button type="button" aria-pressed={showComparison} onClick={() => setCompare((value) => !value)}
                     className="ms-auto rounded-full border border-ui-border px-3 py-1.5 text-xs font-semibold aria-pressed:border-ui-primary aria-pressed:bg-ui-primary-soft aria-pressed:text-ui-primary">
                     {isAr ? 'مقارنة بالفترة السابقة' : 'Compare previous period'}
                   </button>
                 )}
+                <button type="button" aria-pressed={activePanel?.id === panel.id}
+                  aria-label={isAr ? `تركيز الرسم: ${panel.ar}` : `Focus chart: ${panel.en}`}
+                  title={isAr ? 'تركيز الرسم' : 'Focus chart'}
+                  className="rounded-full border border-ui-border p-1.5 text-ui-muted hover:text-ui-primary aria-pressed:text-ui-primary"
+                  onClick={() => setFocusedPanel(activePanel?.id === panel.id ? null : panel.id)}>
+                  <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+                </div>
               </div>
               <div className="mt-4 min-h-44 rounded-[16px] bg-ui-page-alt/60 py-2">
                 {chart(panel.id)}

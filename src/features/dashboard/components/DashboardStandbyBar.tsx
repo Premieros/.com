@@ -172,16 +172,16 @@ function MiniCalendar({ now, ar }: { now: Date; ar: boolean }) {
 
   return (
     <div className="min-w-0">
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-xs font-black uppercase tracking-[0.16em] text-[#ff5c82]">{monthLabel}</span>
         <CalendarDays className="h-4 w-4 text-[#67e8f9]" />
       </div>
-      <div className="grid grid-cols-7 gap-x-2 gap-y-1 text-center text-[10px] sm:text-[11px]">
+      <div className="grid grid-cols-7 gap-x-1.5 gap-y-0.5 text-center text-[10px]">
         {week.map((day, index) => <span key={`${day}-${index}`} className="font-bold text-white/70">{day}</span>)}
         {cells.map((day, index) => (
           <span
             key={`calendar-${index}`}
-            className={`flex h-5 items-center justify-center rounded-full font-bold ${day === now.getDate() ? 'bg-[#ff4f78] text-white shadow-[0_0_16px_rgba(255,79,120,0.55)]' : 'text-white'}`}
+            className={`flex h-4 items-center justify-center rounded-full font-bold ${day === now.getDate() ? 'bg-[#ff4f78] text-white shadow-[0_0_16px_rgba(255,79,120,0.55)]' : 'text-white'}`}
           >
             {day ?? ''}
           </span>
@@ -191,7 +191,7 @@ function MiniCalendar({ now, ar }: { now: Date; ar: boolean }) {
   );
 }
 
-export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean }) {
+export function DashboardStandbyBar() {
   const { lang } = useLanguage();
   const { user } = useAuth();
   const can = useCan();
@@ -392,45 +392,35 @@ export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean 
     <section
       data-testid="dashboard-standby-bar"
       dir={ar ? 'rtl' : 'ltr'}
-      className="relative rounded-[28px] border border-white/15 bg-black text-white shadow-[0_14px_38px_rgba(0,0,0,0.30)]"
+      className="relative rounded-[24px] border border-ui-border/80 bg-[#0d1717] text-white shadow-[0_12px_30px_rgba(13,23,23,0.22)]"
     >
-      <div className="dashboard-standby-viewport relative h-[238px] overflow-hidden rounded-[27px] bg-black sm:h-[220px] md:h-[168px]">
-        <div className="pointer-events-none absolute inset-0 bg-black" />
-        <div className="pointer-events-none absolute -end-10 -top-16 h-40 w-40 rounded-full bg-rose-500/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 -start-10 h-44 w-44 rounded-full bg-cyan-400/10 blur-3xl" />
+      <div className={`dashboard-standby-viewport relative overflow-hidden rounded-[23px] bg-gradient-to-br from-[#0f1d1d] via-[#132626] to-[#0c1616] ${showEvent ? 'min-h-[212px] sm:min-h-[196px] xl:min-h-[164px]' : ''}`}>
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_end,rgba(198,125,74,0.16),transparent_52%)]" />
+        <div className="pointer-events-none absolute -bottom-16 -start-10 h-40 w-40 rounded-full bg-[#0b758b]/18 blur-3xl" />
 
         <div
           aria-hidden={showEvent}
-          className={`dashboard-standby-slide-layer absolute inset-0 grid h-full grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] grid-rows-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-4 transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-6 md:grid-cols-[minmax(220px,0.92fr)_minmax(300px,1.08fr)_minmax(235px,0.9fr)] md:grid-rows-1 md:gap-x-5 md:px-7 md:py-5 ${idleTransform} ${showEvent ? 'pointer-events-none' : ''}`}
+          className={`dashboard-standby-slide-layer relative grid grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] grid-rows-[auto_auto] items-center gap-x-3 gap-y-2 px-3 py-2.5 transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-4 md:grid-cols-[minmax(0,0.68fr)_minmax(0,1fr)_minmax(0,1.2fr)] md:grid-rows-1 xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)_minmax(0,0.9fr)] xl:grid-rows-1 xl:gap-x-5 xl:gap-y-0 xl:px-5 xl:py-3 ${idleTransform} ${showEvent ? 'pointer-events-none' : ''}`}
         >
-          <div className="flex min-w-0 items-center justify-center gap-3 border-white/15 md:h-full md:justify-start md:border-e md:pe-6">
+          <div className="flex min-w-0 items-center justify-center gap-3 border-white/15 md:h-full md:justify-start md:border-e md:pe-2 xl:pe-6">
             <div className="min-w-0 shrink">
-              <p className="text-base font-black leading-tight text-[#ff6b8a] sm:text-lg md:text-xl">{weekday}</p>
+              <p className="text-base font-black leading-tight text-[#ff6b8a] sm:text-lg xl:text-xl">{weekday}</p>
               <p className="mt-1 text-xs font-black text-[#ff9bb0] sm:text-sm">{monthName}</p>
             </div>
-            <div className="shrink-0 text-[56px] font-black leading-[0.85] tracking-[-0.055em] text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.12)] sm:text-[64px] md:text-[68px]">{dayNumber}</div>
+            <div className="shrink-0 text-[48px] font-black leading-[0.85] tracking-[-0.055em] text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.12)] sm:text-[52px] xl:text-[63px]">{dayNumber}</div>
           </div>
 
-          <div className="min-w-0 md:px-2">
+          <div className="min-w-0 xl:px-2">
             <MiniCalendar now={now} ar={ar} />
           </div>
 
-          <div className="col-span-2 flex min-w-0 items-center justify-between gap-3 border-t border-white/15 pt-3 md:col-span-1 md:h-full md:border-s md:border-t-0 md:ps-6 md:pt-0">
+          <div className="col-span-2 flex min-w-0 items-center justify-between gap-2 border-t border-white/15 pt-2 md:col-span-1 md:h-full md:border-s md:border-t-0 md:ps-2 md:pt-0 xl:gap-3 xl:ps-6">
             <div className="min-w-0 flex-1">
               <p className="max-w-full break-words text-[clamp(1.05rem,2vw,1.45rem)] font-black leading-[1.25] text-white">
                 {ar ? `مرحباً، ${user?.full_name || 'مدير النظام'}` : `Welcome, ${user?.full_name || 'Admin'}`}
               </p>
               <p className="mt-1 text-xs font-bold text-[#ffd166]">{weekday} · {dayNumber} {monthName} {year}</p>
               {branchName && <p className="mt-1 max-w-full break-words text-xs font-bold leading-5 text-[#67e8f9]">{branchName}</p>}
-              {canCreateSale && (
-                <Link
-                  to="/pos" tabIndex={showEvent ? -1 : undefined}
-                  className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#2563eb] px-3.5 py-2 text-xs font-black text-white shadow-[0_6px_18px_rgba(37,99,235,0.30)] transition-colors hover:bg-[#3b82f6]"
-                >
-                  <ShoppingCart className="h-4 w-4" />
-                  {ar ? 'إنشاء بيع' : 'New sale'}
-                </Link>
-              )}
             </div>
 
             {canViewAudit && (

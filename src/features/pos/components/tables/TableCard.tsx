@@ -44,7 +44,7 @@ export function TableCard({ table, orders, itemsByOrder, kitchenSendsByOrder, cu
   }
   const status = orders.some((order) => order.status === 'held') ? 'held'
     : sent && unsent ? 'additions' : sent ? 'sent' : activeOrder ? 'occupied' : table.status;
-  const { tone, ar: statusAr, en: statusEn } = TABLE_TILE_STATES[status];
+  const { tone, ar: statusAr, en: statusEn } = TABLE_TILE_STATES[status] ?? TABLE_TILE_STATES.vacant;
   const statusLabel = ar ? statusAr : statusEn;
   const total = orders.reduce((sum, order) => sum + (Number(order.total) || 0), 0);
   const label = [table.name, statusLabel, activeOrder && `#${activeOrder.order_number}`,

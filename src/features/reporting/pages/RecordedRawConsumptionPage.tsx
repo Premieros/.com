@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { reporting } from '@/api';
 import type { RecordedRawConsumption } from '@/api/domains/reporting';
 import { useAuth } from '@/context/AuthContext';
@@ -32,8 +32,8 @@ function hasRecordedValues(rows: RecordedRawConsumption['rows']): boolean {
   });
 }
 
-export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence}:{
- initialFrom?:string|null; initialTo?:string|null;
+export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence,autoRun=false}:{
+ initialFrom?:string|null; initialTo?:string|null; autoRun?:boolean;
  evidence?: { branchId:string; period:MonthReviewPeriod };
 }) {
  const {lang}=useLanguage(); const {user}=useAuth(); const activeBranch=useBranchFilter(); const branch=evidence?.branchId ?? activeBranch;
@@ -103,6 +103,14 @@ export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence}:{
    }
   } finally { if(id===request.current)setPending(null); }
  }
+ const firstRun = useRef(false);
+ useEffect(() => {
+  if (firstRun.current || !autoRun || !allowed || !valid || !isIsoDate(initialFrom) || !isIsoDate(initialTo)) return;
+  firstRun.current = true;
+  void run();
+  // The deep link executes once after the selected branch resolves. User date edits still require Run report.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ }, [autoRun, allowed, valid, branch, initialFrom, initialTo]);
  if(!allowed)return <p role="alert">{tr('يتطلب التقرير صلاحية عرض التقارير والتكلفة.','Report and costing permissions are required.')}</p>;
  return <section className="space-y-3" data-testid="recorded-raw-consumption">
   <p role="note" className="text-sm text-ui-muted">{sourceNote}</p>

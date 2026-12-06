@@ -26,7 +26,7 @@ describe('consistent page opening layout in Premier', () => {
     const layout = read('src/components/Layout.tsx');
     const table = read('src/components/DataTable.tsx');
     expect(layout).toContain('h-[68px]');
-    expect(layout).toContain('data-testid="header-pos-shortcut"');
+    expect(layout).not.toContain('data-testid="header-pos-shortcut"');
     expect(table).toContain('data-testid="data-table-scroll"');
     expect(table).toContain('sticky top-0 z-20');
   });

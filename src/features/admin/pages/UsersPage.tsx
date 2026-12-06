@@ -1,5 +1,4 @@
 import { useBranchScope } from '@/lib/branchScope';
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useMemo, useState } from 'react';
 import { Edit2, Plus, Shield, Trash2 } from 'lucide-react';
 import { supabase } from '@/api';
@@ -288,13 +287,13 @@ export function UsersPage() {
 
   return (
     <DesignSurface testId="users-page">
-      <DesignPageHeader title={t('users')} actions={
+      <DesignPageHeader title={t('users')} primaryAction={
         canCreateUsers ? <Button size="sm" onClick={openAdd} data-testid="users-add"><Plus className="w-4 h-4" /> {t('addUser')}</Button> : undefined
       } />
-      <WorkspaceControls><div data-testid="users-search-panel">
-        <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="users-search" />
-      </div></WorkspaceControls>
       <DesignPanel testId="users-table-panel" className="ui-accent-system">
+        <div data-testid="users-search-panel" className="mb-3">
+          <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="users-search" />
+        </div>
         <DataTable columns={columns} data={filtered} loading={loading} emptyMessage={t('noData')} />
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>

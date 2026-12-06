@@ -1,3 +1,5 @@
+import './premierWorkspaceClivo.css';
+import { WorkspaceNavigationTabs } from './WorkspaceNavigationTabs';
 import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { BUNKER_BRANCH } from '@/features/qr/websiteInlineEditor';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +9,7 @@ import {
   ChevronDown, ClipboardCheck, FileSpreadsheet, FileText, FlaskConical,
   Globe, GripVertical, HandCoins, HelpCircle, Keyboard, Landmark, Layers, LayoutDashboard, LayoutGrid, LogOut, Menu, Moon, NotebookPen,
   Package, Plus, Receipt, Scale, ScrollText, Settings, ShoppingCart, SlidersHorizontal, Store, Sun,
-  Tags, Timer, Wrench, Trash2, Truck, UserCog, Users, Wallet, Warehouse, X,
+  Tags, Timer, Trash2, Truck, UserCog, Users, Wallet, Warehouse, X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -116,9 +118,21 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const [filterTarget, setFilterTarget] = useState<HTMLDivElement | null>(null);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const preferenceKey = `premier:sidebar:${user?.id ?? 'guest'}`;
-  const [desktopSidebarHidden, setDesktopSidebarHidden] = useState(
-    () => readSidebarPreference(`${preferenceKey}:hidden`, false) === true,
-  );
+  const [desktopSidebarPreference, setDesktopSidebarHidden] = useState<boolean | null>(() => {
+    const saved = readSidebarPreference(`${preferenceKey}:hidden`, null);
+    return typeof saved === 'boolean' ? saved : null;
+  });
+  // Default to the compact rail on the overview only. User choices still win on every page.
+  const desktopSidebarHidden = desktopSidebarPreference ?? (location.pathname === APP_ROUTES.dashboard);
+  const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
+  useEffect(() => {
+    const breakpoint = window.matchMedia('(min-width: 1024px)');
+    const sync = () => setDesktopWide(breakpoint.matches);
+    breakpoint.addEventListener('change', sync);
+    sync();
+    return () => breakpoint.removeEventListener('change', sync);
+  }, []);
+  const compactSidebar = desktopWide && desktopSidebarHidden;
   const [sectionOrder, setSectionOrder] = useState(() => {
     const saved = readSidebarPreference(`${preferenceKey}:order`, []);
     const valid = Array.isArray(saved)
@@ -165,10 +179,16 @@ function AccountLayout({ children }: { children: ReactNode }) {
       )
       .sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
   }, [can, user?.role, isAdmin, canAccessModule, canAccessPath, runtime]);
-  // POS has a permanent top-bar shortcut. Reuse the exact same permission,
+  // Reuse the exact same permission,
   // organization-module and route filters as every other navigation entry.
+  const workspaceTabs = [
+    [APP_ROUTES.dashboard, 'نظرة عامة', 'Overview'],
+    [APP_ROUTES.sales, 'الطلبات', 'Orders'],
+    [APP_ROUTES.customers, 'العملاء', 'Customers'],
+    [APP_ROUTES.reports, 'التقارير', 'Reports'],
+  ].filter(([href]) => visibleItems.some(item => item.route === href))
+    .map(([href, arLabel, enLabel]) => ({ href, label: ar ? arLabel : enLabel }));
   const canOpenPos = visibleItems.some((item) => item.id === 'pos');
-  const canOpenKitchen = visibleItems.some((item) => item.id === 'kitchen-display');
   const orderTrackingEnabled = canAccessModule('pos') && canAccessPath(APP_ROUTES.floorPlan) && !isPosRoute && (canViewFloorPlan || canOpenPos);
   const activeOrderCount = useActiveOrderCount(branchFilter || user?.branch_id || '', orderTrackingEnabled);
   const quickCreateActions = useMemo(() => [
@@ -239,9 +259,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     saveSidebarPreference(`${preferenceKey}:collapsed`, collapsed);
-    saveSidebarPreference(`${preferenceKey}:hidden`, desktopSidebarHidden);
+    if (desktopSidebarPreference !== null) saveSidebarPreference(`${preferenceKey}:hidden`, desktopSidebarPreference);
     saveSidebarPreference(`${preferenceKey}:order`, sectionOrder);
-  }, [preferenceKey, collapsed, desktopSidebarHidden, sectionOrder]);
+  }, [preferenceKey, collapsed, desktopSidebarPreference, sectionOrder]);
 
   const visibleSections = sectionOrder.filter((section) => grouped[section]?.length);
 
@@ -255,30 +275,19 @@ function AccountLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
-        className="premier-refresh-topbar-glass fixed top-2.5 inset-x-2.5 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-3 shadow-ui transition-all duration-200 sm:px-5"
+        className="premier-refresh-topbar-glass fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"
       >
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2" data-testid="app-header-navigation">
           <button data-testid="sidebar-open" type="button" onClick={() => setMobileOpen(true)} className="shrink-0 rounded-full p-2 text-ui-muted hover:bg-ui-page-alt lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
             <Menu className="h-5 w-5" />
           </button>
-          <Link to={APP_ROUTES.dashboard} className="hidden items-center gap-2.5 pe-1 lg:flex">
-            <Logo variant="horizontal" size={32} tone="navy" showTagline={false} />
+          <Link to={APP_ROUTES.dashboard} className="flex shrink-0 items-center pe-1" aria-label="Premier" data-testid="premier-header-logo">
+            <span className="lg:hidden"><Logo variant="mark" size={28} tone="navy" showTagline={false} /></span>
+            <span className="hidden lg:inline-flex"><Logo variant="horizontal" size={32} tone="navy" showTagline={false} /></span>
           </Link>
-          {desktopSidebarHidden && (
-            <button
-              data-testid="desktop-sidebar-toggle"
-              type="button"
-              onClick={() => setDesktopSidebarHidden(false)}
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted shadow-ui-sm transition hover:border-ui-border-strong hover:text-ui-text lg:inline-flex"
-              aria-label={ar ? 'توسيع القائمة الجانبية' : 'Expand sidebar'}
-              title={ar ? 'توسيع القائمة الجانبية' : 'Expand sidebar'}
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-          )}
           {showBackButton && (
             <button
               data-testid="header-back-button"
@@ -295,78 +304,26 @@ function AccountLayout({ children }: { children: ReactNode }) {
               <span className="hidden 2xl:inline">{ar ? 'رجوع' : 'Back'}</span>
             </button>
           )}
-          {canOpenPos && (
-            <NavLink
-              data-testid="header-pos-shortcut"
-              to={APP_ROUTES.pos}
-              onPointerEnter={() => prefetchAppRoute(APP_ROUTES.pos)}
-              onFocus={() => prefetchAppRoute(APP_ROUTES.pos)}
-              onTouchStart={() => prefetchAppRoute(APP_ROUTES.pos)}
-              aria-label={ar ? 'نقطة البيع' : 'Point of Sale'}
-              title={ar ? 'نقطة البيع' : 'Point of Sale'}
-              className={`hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 min-[360px]:flex 2xl:w-auto 2xl:px-3 ${isPosRoute ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
-            >
-              <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden 2xl:inline">{ar ? 'نقطة البيع' : 'Point of Sale'}</span>
-            </NavLink>
-          )}
-          {canOpenKitchen && (
-            <NavLink
-              data-testid="header-kitchen-shortcut"
-              to={APP_ROUTES.kitchenDisplay}
-              onPointerEnter={() => prefetchAppRoute(APP_ROUTES.kitchenDisplay)}
-              onFocus={() => prefetchAppRoute(APP_ROUTES.kitchenDisplay)}
-              aria-label={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
-              title={ar ? 'شاشة المطبخ' : 'Kitchen Display'}
-              className={({ isActive }) => `hidden h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition active:scale-95 min-[360px]:flex 2xl:w-auto 2xl:px-3 ${isActive ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-page-alt text-ui-text hover:border-ui-border-strong hover:bg-ui-surface-raised'}`}
-            >
-              <ChefHat className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden 2xl:inline">{ar ? 'شاشة المطبخ' : 'Kitchen Display'}</span>
-            </NavLink>
-          )}
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center gap-1" data-testid="contextual-header-controls">
-          <div ref={setTitleTarget} className="min-w-0 flex-1 empty:hidden lg:min-w-24" />
-          <div ref={setPrimaryActionTarget} className="shrink-0 empty:hidden" />
-          {sectionLinks.length > 1 && workspace && (
-            <WorkspaceDisclosure className="header-disclosure" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
-              label={<><Layers size={15} aria-hidden="true" /><span className="sr-only">{ar ? 'صفحات القسم' : 'Pages in this section'}</span></>}>
-              <nav data-testid="workspace-section-navigation" className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
-                {sectionLinks.map(link => (
-                  <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
-                    onFocus={() => prefetchAppRoute(link.route)}
-                    onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}
-                    className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ui-text hover:bg-ui-page-alt aria-[current=page]:bg-ui-primary-soft aria-[current=page]:font-semibold">
-                    {link.label[ar ? 0 : 1]}
-                  </Link>
-                ))}
-              </nav>
-            </WorkspaceDisclosure>
-          )}
-          <WorkspaceDisclosure className="header-disclosure header-actions-disclosure" testId="workspace-actions" closeKey={location.key}
-            label={<><Wrench size={15} aria-hidden="true" /><span className="sr-only 2xl:not-sr-only">{ar ? 'أدوات الشاشة' : 'Screen tools'}</span></>}>
-            <div ref={setToolbarTarget} className="flex min-w-0 flex-col gap-2" />
-          </WorkspaceDisclosure>
-          <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" closeKey={location.key}
-            label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only 2xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
-            <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
-          </WorkspaceDisclosure>
+        <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5" data-testid="contextual-header-controls">
+          <div ref={setTitleTarget} className="min-w-0 flex-1 empty:hidden" />
+          <WorkspaceNavigationTabs links={workspaceTabs} pathname={location.pathname} label={ar ? 'التنقّل الرئيسي' : 'Main navigation'} />
         </div>
 
-        <div className="relative flex shrink-0 items-center justify-end gap-1.5" data-testid="app-header-utilities">
+        <div className="relative flex shrink-0 items-center justify-end gap-1 sm:gap-1.5" data-testid="app-header-utilities">
           <CommandPaletteTrigger />
           <div className="hidden min-w-0 max-w-[135px] shrink lg:block xl:max-w-[180px]" data-testid="header-branch-wrapper"><BranchScopeSelector compact /></div>
           <div className="hidden shrink-0 2xl:flex"><OfflineStatusIndicator /></div>
           <ApprovalInbox ar={ar} />
           {canViewFloorPlan && (
-            <button data-testid="active-orders-button" type="button" onPointerEnter={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onFocus={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onTouchStart={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onClick={() => navigate(APP_ROUTES.floorPlan)} className="relative flex h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition-colors hover:border-ui-border-strong hover:text-ui-text" aria-label={ar ? 'الطلبات النشطة' : 'Active orders'}>
+            <button data-testid="active-orders-button" type="button" onPointerEnter={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onFocus={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onTouchStart={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onClick={() => navigate(APP_ROUTES.floorPlan)} className="relative hidden h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition-colors hover:border-ui-border-strong hover:text-ui-text sm:flex" aria-label={ar ? 'الطلبات النشطة' : 'Active orders'}>
               <Activity className="h-4 w-4" />
               {activeOrderCount > 0 && <span data-testid="active-orders-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg">{activeOrderCount}</span>}
             </button>
           )}
           {quickCreateActions.length > 0 && (
-            <div ref={quickNewRef} className="relative hidden sm:block">
+            <div ref={quickNewRef} className="relative hidden lg:block">
               <button
                 type="button"
                 data-testid="header-quick-new"
@@ -413,37 +370,16 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
       <aside
         data-testid="app-sidebar"
-        className={`fixed top-0 bottom-0 start-0 z-50 flex w-[272px] flex-col gap-2.5 bg-ui-page p-3 text-ui-text transition-transform duration-200 ease-[var(--ui-ease)] lg:top-[88px] lg:bottom-4 lg:start-4 lg:w-[252px] lg:bg-transparent lg:p-0 ${mobileOpen ? 'translate-x-0' : ar ? 'translate-x-full' : '-translate-x-full'} ${desktopSidebarHidden ? 'lg:hidden' : 'lg:translate-x-0'}`}
+        data-desktop-collapsed={compactSidebar}
+        aria-label={ar ? 'القائمة الجانبية' : 'Sidebar'}
+        className={`premier-unified-sidebar fixed top-0 bottom-0 start-0 z-50 flex w-[272px] flex-col gap-2.5 bg-ui-page p-3 text-ui-text lg:visible lg:top-[88px] lg:bottom-4 lg:start-4 lg:translate-x-0 lg:bg-transparent lg:p-0 ${mobileOpen ? 'visible translate-x-0' : ar ? 'invisible translate-x-full' : 'invisible -translate-x-full'} ${compactSidebar ? 'lg:w-[72px]' : 'lg:w-[252px]'}`}
       >
         <div className="flex items-center justify-between rounded-[20px] border border-ui-border bg-ui-surface px-4 py-3 shadow-ui lg:hidden">
-          <Logo variant="horizontal" size={32} tone="navy" showTagline={false} />
+          <span className="font-bold">{ar ? 'القائمة' : 'Menu'}</span>
           <button data-testid="sidebar-close" type="button" onClick={() => setMobileOpen(false)} className="rounded-full p-1.5 text-ui-muted hover:bg-ui-page-alt" aria-label={ar ? 'إغلاق القائمة' : 'Close sidebar'}><X className="h-5 w-5" /></button>
         </div>
 
-        <div className="hidden items-center justify-between rounded-[22px] border border-ui-border bg-ui-surface p-1.5 shadow-ui lg:flex">
-          <div className="grid flex-1 grid-cols-2 gap-1">
-            <button
-              type="button"
-              onClick={() => theme !== 'light' && toggleTheme()}
-              className={`flex h-9 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-all ${theme === 'light' ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
-              aria-label={ar ? 'الوضع النهاري' : 'Light mode'}
-            >
-              <Sun className="h-3.5 w-3.5" />
-              <span>{ar ? 'نهاري' : 'Light'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => theme !== 'dark' && toggleTheme()}
-              className={`flex h-9 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-all ${theme === 'dark' ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
-              aria-label={ar ? 'الوضع الليلي' : 'Dark mode'}
-            >
-              <Moon className="h-3.5 w-3.5" />
-              <span>{ar ? 'ليلي' : 'Dark'}</span>
-            </button>
-          </div>
-        </div>
-
-        <nav data-testid="app-navigation" className="premier-motion-navigation min-h-0 flex-1 overflow-y-auto rounded-[22px] border border-ui-border bg-ui-surface p-2.5 shadow-ui">
+        <nav id="premier-sidebar-navigation" data-testid="app-navigation" className="premier-motion-navigation min-h-0 flex-1 overflow-y-auto rounded-[22px] border border-ui-border bg-ui-surface p-2.5 shadow-ui">
           <section data-testid="mobile-sidebar-controls" className="mb-4 grid gap-3 rounded-[18px] border border-ui-border bg-ui-page-alt p-3 lg:hidden">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ui-primary-soft text-sm font-bold text-ui-primary">
@@ -489,7 +425,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
               </button>
             </div>
 
-            {canOpenSettings && (
+            {canOpenSettings && !visibleItems.some(item => item.route === APP_ROUTES.settings) && (
               <button
                 type="button"
                 onClick={() => {
@@ -504,7 +440,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
             )}
           </section>
 
-          {user && visibleSections.length > 1 && (
+          {user && visibleSections.length > 1 && !compactSidebar && (
             <div className="mb-2 flex items-center justify-between gap-1 px-2 text-[11px]">
               <button
                 type="button"
@@ -524,7 +460,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
           {visibleSections.map((group, index) => {
             const items = grouped[group] ?? [];
-            if (editingSidebar) {
+            if (editingSidebar && !compactSidebar) {
               const label = sidebarSectionLabel(group);
               const previous = visibleSections[index - 1];
               const next = visibleSections[index + 1];
@@ -563,11 +499,15 @@ function AccountLayout({ children }: { children: ReactNode }) {
             }
             if (group === 'delivery' || group === 'main' || group === 'marketplace') {
               const item = items[0];
+              const label = group === 'marketplace' ? (ar ? 'متجر التطبيقات' : 'Marketplace')
+                : businessMenuLabel(runtime, item.id, lang, item.label?.[lang] ?? t(item.labelKey));
               return (
                 <section key={group} data-testid={`nav-group-${group}`} className="mb-1">
                   <NavLink
                     to={item.route}
                     data-testid={`nav-item-${item.id}`}
+                    aria-label={label}
+                    title={compactSidebar ? label : undefined}
                     onPointerEnter={() => prefetchAppRoute(item.route)}
                     onFocus={() => prefetchAppRoute(item.route)}
                     onTouchStart={() => prefetchAppRoute(item.route)}
@@ -575,37 +515,44 @@ function AccountLayout({ children }: { children: ReactNode }) {
                     className={({ isActive }) => `group flex min-h-[42px] items-center gap-3 rounded-[14px] px-3.5 text-[13.5px] transition-all ${isActive ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}
                   >
                     {group === 'marketplace' ? <LayoutGrid className="h-[18px] w-[18px] shrink-0" /> : ICONS[item.icon]}
-                    <span className="flex-1 truncate">{group === 'marketplace'
-                      ? (ar ? 'متجر التطبيقات' : 'Marketplace')
-                      : businessMenuLabel(
-                      runtime, item.id, ar ? 'ar' : 'en',
-                      item.label ? item.label[ar ? 'ar' : 'en'] : t(item.labelKey),
-                    )}</span>
+                    <span className="premier-sidebar-label flex-1 truncate">{label}</span>
                   </NavLink>
                 </section>
               );
             }
+            const groupClosed = compactSidebar || collapsed[group];
+            const label = sidebarSectionLabel(group);
             return (
               <section key={group} data-testid={`nav-group-${group}`} className="mb-1">
                 <button
                   data-testid={`nav-group-toggle-${group}`}
                   type="button"
-                  onClick={() => setCollapsed((v) => ({ ...v, [group]: !v[group] }))}
-                  aria-expanded={!collapsed[group]}
+                  onClick={() => {
+                    if (compactSidebar) {
+                      setDesktopSidebarHidden(false);
+                      setCollapsed(v => ({ ...v, [group]: false }));
+                      return;
+                    }
+                    setCollapsed((v) => ({ ...v, [group]: !v[group] }));
+                  }}
+                  aria-label={label}
+                  title={compactSidebar ? label : undefined}
+                  data-active-group={activeMenuGroup === group ? '' : undefined}
+                  aria-expanded={!groupClosed}
                   aria-controls={`nav-group-items-${group}`}
                   className="flex min-h-[42px] w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-[13.5px] font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
                 >
                   <span className="flex min-w-0 items-center gap-3 text-start">
                     <span className="shrink-0">{ICONS[items[0]?.icon] || <LayoutDashboard className="h-[18px] w-[18px]" />}</span>
-                    <span className="truncate">{sidebarSectionLabel(group)}</span>
+                    <span className="premier-sidebar-label truncate">{label}</span>
                   </span>
-                  <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-150 ${collapsed[group] ? '-rotate-90' : ''}`} />
+                  <ChevronDown className={`premier-sidebar-label h-4 w-4 shrink-0 transition-transform duration-150 ${groupClosed ? '-rotate-90' : ''}`} />
                 </button>
                 <div
                   id={`nav-group-items-${group}`}
                   data-testid={`nav-group-panel-${group}`}
-                  aria-hidden={collapsed[group]}
-                  className={`premier-motion-nav-panel ${collapsed[group] ? 'premier-motion-nav-panel--closed' : ''}`}
+                  aria-hidden={groupClosed}
+                  className={`premier-motion-nav-panel ${groupClosed ? 'premier-motion-nav-panel--closed' : ''}`}
                 >
                   <div className="premier-motion-nav-panel-inner">
                     <div className="mt-0.5 space-y-0.5 pb-1.5">
@@ -618,7 +565,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                         onFocus={() => prefetchAppRoute(item.route)}
                         onTouchStart={() => prefetchAppRoute(item.route)}
                         onClick={() => setMobileOpen(false)}
-                        tabIndex={collapsed[group] ? -1 : undefined}
+                        tabIndex={groupClosed ? -1 : undefined}
                         aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}
                         className={`group flex min-h-[38px] items-center gap-2.5 rounded-[12px] ps-10 pe-3 text-[13px] transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}
                       >
@@ -638,105 +585,35 @@ function AccountLayout({ children }: { children: ReactNode }) {
           })}
         </nav>
 
-        <div className="hidden flex-col gap-1 rounded-[22px] border border-ui-border bg-ui-surface p-2 shadow-ui lg:flex">
+        <div className="premier-sidebar-footer hidden flex-col gap-1 rounded-[22px] border border-ui-border p-2 lg:flex">
           <button
             type="button"
             onClick={() => setHelpOpen(true)}
+            aria-label={ar ? 'الاختصارات والمساعدة' : 'Help & keys'}
+            title={ar ? 'الاختصارات والمساعدة' : 'Help & keys'}
             className="flex h-10 w-full items-center gap-3 rounded-[14px] px-3 text-[13px] font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
           >
             <HelpCircle className="h-4 w-4 shrink-0" />
-            <span>{ar ? 'الاختصارات والمساعدة' : 'Help & keys'}</span>
+            <span className="premier-sidebar-label">{ar ? 'الاختصارات والمساعدة' : 'Help & keys'}</span>
           </button>
           <button
-            data-testid="desktop-sidebar-hide"
+            data-testid="desktop-sidebar-toggle"
             type="button"
-            onClick={() => setDesktopSidebarHidden(true)}
+            onClick={() => {
+              setEditingSidebar(false);
+              setDesktopSidebarHidden(!compactSidebar);
+            }}
+            aria-controls="premier-sidebar-navigation"
+            aria-expanded={!compactSidebar}
             className="flex h-10 w-full items-center gap-3 rounded-[14px] px-3 text-[13px] font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
-            aria-label={ar ? 'تصغير القائمة الجانبية' : 'Collapse sidebar'}
-            title={ar ? 'تصغير القائمة الجانبية' : 'Collapse sidebar'}
+            aria-label={compactSidebar ? (ar ? 'توسيع القائمة الجانبية' : 'Expand sidebar') : (ar ? 'تصغير القائمة الجانبية' : 'Collapse sidebar')}
+            title={compactSidebar ? (ar ? 'توسيع القائمة الجانبية' : 'Expand sidebar') : (ar ? 'تصغير القائمة الجانبية' : 'Collapse sidebar')}
           >
-            <ArrowLeft className={`h-4 w-4 shrink-0 ${ar ? 'rotate-180' : ''}`} />
-            <span>{ar ? 'طي القائمة' : 'Collapse'}</span>
+            {compactSidebar !== ar ? <ArrowRight className="h-4 w-4 shrink-0" /> : <ArrowLeft className="h-4 w-4 shrink-0" />}
+            <span className="premier-sidebar-label">{compactSidebar ? (ar ? 'توسيع القائمة' : 'Expand') : (ar ? 'طي القائمة' : 'Collapse')}</span>
           </button>
         </div>
       </aside>
-
-      {desktopSidebarHidden && (
-        <aside
-          aria-label={ar ? 'الأقسام الرئيسية' : 'Main sections'}
-          data-testid="app-sidebar-rail"
-          className="fixed top-[88px] bottom-4 start-4 z-50 hidden w-[72px] flex-col items-center gap-2.5 lg:flex"
-        >
-          <div className="flex w-full flex-col items-center gap-1 rounded-[26px] border border-ui-border bg-ui-surface p-1.5 shadow-ui">
-            <button
-              type="button"
-              onClick={() => theme !== 'light' && toggleTheme()}
-              aria-label={ar ? 'الوضع النهاري' : 'Light mode'}
-              title={ar ? 'الوضع النهاري' : 'Light mode'}
-              className={`grid h-10 w-10 place-items-center rounded-full transition-all ${theme === 'light' ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
-            >
-              <Sun className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => theme !== 'dark' && toggleTheme()}
-              aria-label={ar ? 'الوضع الليلي' : 'Dark mode'}
-              title={ar ? 'الوضع الليلي' : 'Dark mode'}
-              className={`grid h-10 w-10 place-items-center rounded-full transition-all ${theme === 'dark' ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
-            >
-              <Moon className="h-4 w-4" />
-            </button>
-          </div>
-
-          <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto rounded-[26px] border border-ui-border bg-ui-surface p-2 shadow-ui [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {visibleSections.flatMap((section) => {
-              const entries = new Map<string, (typeof visibleItems)[number]>();
-              for (const item of grouped[section] ?? []) {
-                const anchor = workspaceSectionForPath(item.route)?.section.anchor ?? item.route;
-                if (!entries.has(anchor) || item.route === anchor) entries.set(anchor, item);
-              }
-              return [...entries].map(([anchor, item]) => {
-                const label = businessMenuLabel(runtime, item.id, lang, item.label?.[lang] ?? t(item.labelKey));
-                const active = workspace ? workspace.section.anchor === anchor : location.pathname === item.route;
-                return (
-                  <Link key={item.id} to={item.route} aria-label={label} title={label}
-                    aria-current={active ? 'page' : undefined}
-                    onPointerEnter={() => prefetchAppRoute(item.route)} onFocus={() => prefetchAppRoute(item.route)}
-                    className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-[15px] transition-all focus-visible:outline-2 focus-visible:outline-ui-ring ${active ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}>
-                    {ICONS[item.icon]}
-                    {item.id === 'sales-invoices' && activeOrderCount > 0 && (
-                      <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg tabular-nums">
-                        {activeOrderCount}
-                      </span>
-                    )}
-                  </Link>
-                );
-              });
-            })}
-          </nav>
-
-          <div className="flex w-full flex-col items-center gap-1 rounded-[26px] border border-ui-border bg-ui-surface p-1.5 shadow-ui">
-            <button
-              type="button"
-              onClick={() => setHelpOpen(true)}
-              aria-label={ar ? 'الاختصارات والمساعدة' : 'Help & keys'}
-              title={ar ? 'الاختصارات والمساعدة' : 'Help & keys'}
-              className="grid h-10 w-10 place-items-center rounded-full text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setDesktopSidebarHidden(false)}
-              aria-label={ar ? 'توسيع القائمة الجانبية' : 'Expand sidebar'}
-              title={ar ? 'توسيع القائمة الجانبية' : 'Expand sidebar'}
-              className="grid h-10 w-10 place-items-center rounded-full text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
-            >
-              <ArrowRight className={`h-4 w-4 ${ar ? 'rotate-180' : ''}`} />
-            </button>
-          </div>
-        </aside>
-      )}
 
       {mobileOpen && <button data-testid="mobile-sidebar-backdrop" type="button" className="fixed inset-0 z-40 bg-ui-text/20 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} aria-label={ar ? 'إغلاق' : 'Close'} />}
 
@@ -777,11 +654,34 @@ function AccountLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         )}
-        <main data-testid="app-main" className="min-h-[calc(100vh-78px)] bg-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5 lg:px-6">
+        <main data-testid="app-main" className="min-h-[calc(100vh-78px)] bg-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:px-5">
           <div
             data-testid="design-content-surface"
-            className={`min-h-[calc(100vh-78px)] w-full min-w-0 space-y-5 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
+            className={`w-full min-w-0 space-y-3 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
           >
+            <div className="premier-page-tools" data-testid="page-top-controls" role="group" aria-label={ar ? 'أدوات الصفحة' : 'Page tools'}>
+              <div ref={setPrimaryActionTarget} data-testid="workspace-primary-target" className="shrink-0 empty:hidden" />
+              {sectionLinks.length > 1 && workspace && (
+                <WorkspaceDisclosure className="header-disclosure" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
+                  label={<><Layers size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'القسم' : 'Section'}</span></>}>
+                  <nav data-testid="workspace-section-navigation" className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
+                    {sectionLinks.map(link => (
+                      <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
+                        onFocus={() => prefetchAppRoute(link.route)}
+                        onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}
+                        className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ui-text hover:bg-ui-page-alt aria-[current=page]:bg-ui-primary-soft aria-[current=page]:font-semibold">
+                        {link.label[ar ? 0 : 1]}
+                      </Link>
+                    ))}
+                  </nav>
+                </WorkspaceDisclosure>
+              )}
+              <div ref={setToolbarTarget} data-testid="workspace-actions" className="workspace-inline-actions empty:hidden" />
+              <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" align="start" closeKey={location.key}
+                label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
+                <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
+              </WorkspaceDisclosure>
+            </div>
             <WorkspaceToolbarTarget.Provider value={toolbarTarget}>
               <WorkspaceFilterTarget.Provider value={filterTarget}>
                 <WorkspaceTitleTarget.Provider value={titleTarget}>

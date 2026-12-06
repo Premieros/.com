@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReportsShowcase } from '@/features/reporting/components/ReportsShowcase';
 import { DashboardDataPage } from '@/features/dashboard/pages/DashboardDataPage';
 
-const { loadSnapshot } = vi.hoisted(() => ({
+const { loadSnapshot, selectedBranches, branchCurrency } = vi.hoisted(() => ({
+  selectedBranches: ['branch-1'],
+  branchCurrency: new Map([['branch-1', 'EGP'], ['branch-2', 'USD']]),
   loadSnapshot: vi.fn(async () => ({
     current: { orders: 3, sales: 250, payments: 190, returns: 0, discounts: 0 },
     previous: { orders: 2, sales: 180, payments: 150, returns: 0, discounts: 0 },
@@ -22,14 +24,14 @@ const { loadSnapshot } = vi.hoisted(() => ({
 vi.mock('@/api', () => ({ supabase: {}, reporting: {} }));
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en' }) }));
 vi.mock('@/context/SettingsContext', () => ({
-  useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }),
+  useSettings: () => ({ effectiveSettings: (id?: string) => ({ currency: branchCurrency.get(id ?? 'branch-1') }) }),
 }));
 vi.mock('@/lib/permissions', () => ({
   useCan: () => (permission: string) => ['sales.view', 'reports.view', 'history.unlimited'].includes(permission),
 }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => 'branch-1' }));
 vi.mock('@/lib/branchScope', () => {
-  const scopedBranches = { selectedBranchIds: ['branch-1'], organizationBranches: [], scopeKey: 'branch-1' };
+  const scopedBranches = { selectedBranchIds: selectedBranches, organizationBranches: [], scopeKey: 'branch-1' };
   return { useBranchScope: () => scopedBranches };
 });
 vi.mock('@/hooks/useBranches', () => {
@@ -85,6 +87,8 @@ describe('dashboard workspace controls', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(expand).toHaveFocus();
 
+    expect(screen.getByTestId('kpi-net-payments')).toHaveTextContent('Net collected');
+    expect(screen.getByTestId('kpi-net-payments')).toHaveTextContent('190');
     fireEvent.click(screen.getByTestId('kpi-net-payments'));
     expect(screen.getByRole('heading', { name: 'Net payments by method' })).toBeVisible();
     expect(screen.getByText('Cash')).toBeVisible();
@@ -93,6 +97,47 @@ describe('dashboard workspace controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Month$/ }));
     await waitFor(() => expect(loadSnapshot).toHaveBeenCalledTimes(2));
   });
+
+  it('shows a verified empty period as zero for amounts and order count', async () => {
+    const empty = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
+    loadSnapshot.mockResolvedValueOnce({
+      current: empty, previous: empty, orderTypes: [], branches: [], recentSales: [], topProducts: [],
+      currentSeries: [], previousSeries: [], paymentMethods: [], previousPaymentMethods: [],
+    });
+    render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('0.00'));
+    expect(screen.getByTestId('kpi-net-payments')).toHaveTextContent('0.00');
+    expect(screen.getByTestId('kpi-orders')).toHaveTextContent('0');
+    expect(screen.getByTestId('kpi-orders')).not.toHaveTextContent('Unavailable');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not display sales figures when the authoritative snapshot is unavailable', async () => {
+    loadSnapshot.mockRejectedValueOnce(new Error('missing branch'));
+    render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('completeness could not be confirmed');
+    expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('Unavailable');
+    expect(screen.getByTestId('dashboard-operational-overview')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open report' })).toBeVisible();
+    expect(screen.queryByTestId('sales-chart')).not.toBeInTheDocument();
+  });
+
+  it('does not show summed money as a single currency when branches differ, but keeps counts and detail links', async () => {
+    selectedBranches.push('branch-2');
+    try {
+      render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+      expect((await screen.findAllByText('Amounts cannot be combined across missing or different currencies.')).length).toBeGreaterThan(0);
+      await waitFor(() => expect(screen.getByTestId('kpi-orders')).toHaveTextContent('3'));
+      expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('Unavailable');
+      expect(screen.getByTestId('kpi-net-payments')).toHaveTextContent('Unavailable');
+      expect(screen.getByTestId('kpi-orders')).toHaveTextContent('3');
+      expect(screen.getByRole('link', { name: 'Open report' })).toBeVisible();
+      expect(screen.queryByTestId('sales-chart')).not.toBeInTheDocument();
+    } finally {
+      selectedBranches.pop();
+    }
+  });
+
 });
 
 describe('reports overview interactions', () => {
@@ -104,12 +149,16 @@ describe('reports overview interactions', () => {
     expect(await screen.findByText('Cash')).toBeVisible();
     expect(screen.getByText('Takeaway')).toBeVisible();
 
-    fireEvent.click(screen.getByTestId('overview-kpi-orders'));
-    expect(screen.getByTestId('overview-kpi-orders')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('overview-kpi-orders')).toHaveAttribute('href', '/reports/view?type=detailed_invoices&from=2026-11-19&to=2026-11-25');
+    expect(screen.getByTestId('report-detail-shortcut-payment')).toHaveAttribute('href', '/reports/view?type=sales_by_payment&from=2026-11-19&to=2026-11-25');
+    expect(screen.getByTestId('overview-kpi-net').tagName).toBe('DIV');
+    fireEvent.click(screen.getByRole('button', { name: 'Focus chart: Orders by type' }));
+    expect(screen.getByRole('button', { name: 'Focus chart: Orders by type' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Takeaway')).toBeVisible();
     expect(screen.queryByText('Cash')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Net payments by method' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All analyses' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Focus chart: Net payments by method' }));
     expect(screen.getByText('Cash')).toBeVisible();
     expect(screen.queryByText('Takeaway')).toBeNull();
     expect(loadSnapshot).toHaveBeenCalledTimes(1);

@@ -1,5 +1,4 @@
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, Eye, Send, X, BadgeCheck, Scale, Check } from 'lucide-react';
 import { supabase } from '@/api';
@@ -253,13 +252,13 @@ export function RfqsPage() {
 
   return (
     <DesignSurface testId="rfqs-page">
-      <DesignPageHeader title={t('rfqs')} actions={
+      <DesignPageHeader title={t('rfqs')} primaryAction={
         can('purchases.manage') && <Button size="sm" onClick={openAdd}><Plus className="w-4 h-4" /> {t('createRfq')}</Button>
       } />
-      <WorkspaceControls><div data-testid="rfqs-search-panel">
-        <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="rfqs-search" />
-      </div></WorkspaceControls>
       <DesignPanel testId="rfqs-table-panel">
+        <div data-testid="rfqs-search-panel" className="mb-3">
+          <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="rfqs-search" />
+        </div>
         <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
       </DesignPanel>
 

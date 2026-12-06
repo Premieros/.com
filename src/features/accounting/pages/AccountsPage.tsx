@@ -1,4 +1,3 @@
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { APP_ROUTES } from '@/core/navigation/routes';
@@ -184,13 +183,12 @@ export function AccountsPage() {
         </section>
       )}
 
-      <WorkspaceControls><div data-testid="accounts-search-panel">
-        <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-          <DesignSearch value={search} onChange={setSearch} className="flex-1 w-full" label={t('search')} placeholder={t('search')} testId="accounts-search" />
-        </div>
-      </div></WorkspaceControls>
-
       <DesignPanel testId="accounts-table-panel">
+        <div data-testid="accounts-search-panel" className="mb-3">
+          <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
+            <DesignSearch value={search} onChange={setSearch} className="flex-1 w-full" label={t('search')} placeholder={t('search')} testId="accounts-search" />
+          </div>
+        </div>
         <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>

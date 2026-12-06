@@ -307,19 +307,19 @@ export function TreasuryPage() {
       <DesignPageHeader
         title={t('treasury')}
         subtitle={t('treasuryTransactions')}
-        actions={(can('accounts.manage') || can('accounting.treasury.transfer')) && (
+        primaryAction={can('accounts.manage') ? (
+          <Button size="sm" onClick={() => openModal('deposit')}><PiggyBank className="w-4 h-4" /> {t('deposit')}</Button>
+        ) : undefined}
+        actions={(can('accounts.manage') || can('accounting.treasury.transfer')) ? (
           <div className="flex flex-wrap gap-2">
             {can('accounts.manage') && (
-              <>
-                <Button size="sm" onClick={() => openModal('deposit')}><PiggyBank className="w-4 h-4" /> {t('deposit')}</Button>
-                <Button size="sm" variant="warning" onClick={() => openModal('withdrawal')}><HandCoins className="w-4 h-4" /> {t('withdrawal')}</Button>
-              </>
+              <Button size="sm" variant="warning" onClick={() => openModal('withdrawal')}><HandCoins className="w-4 h-4" /> {t('withdrawal')}</Button>
             )}
             {can('accounting.treasury.transfer') && (
               <Button size="sm" variant="outline" onClick={() => openModal('transfer')}><ArrowLeftRight className="w-4 h-4" /> {t('transfer')}</Button>
             )}
           </div>
-        )}
+        ) : undefined}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">

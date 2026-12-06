@@ -39,6 +39,7 @@ import type { BranchSettings } from '@/lib/types';
 import { useCan } from '@/lib/permissions';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { APP_ROUTES } from '@/core/navigation/routes';
+import { PrinterSettingsLauncher } from '@/features/pos/components/settings/PrinterSettingsLauncher';
 
 type SettingsTab = 'website_social' | 'customer_orders' | 'branch_profile' | 'tax' | 'business_day' | 'inventory' | 'payments' | 'branch_staff' | 'appearance' | 'language';
 
@@ -248,6 +249,7 @@ export function SettingsControlCenterPage() {
       <PageHeader
         title={t('settings')}
         subtitle={isAr ? 'إدارة وتخصيص إعدادات الفرع، الإيصالات، والمظهر' : 'Manage branch configurations, receipts, and appearance'}
+        primaryAction={<PrinterSettingsLauncher inline />}
         actions={branches.length > 1 ? (
           <div className="w-52 shrink-0">
             <Select

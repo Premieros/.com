@@ -76,20 +76,28 @@ export function ReportFullPage() {
 
   return (
     <section className="min-w-0 space-y-3" dir={isAr ? 'rtl' : 'ltr'} data-testid="report-full-page">
-      <PageHeader title={selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')} actions={<>
-        <button type="button" onClick={() => navigate('/reports')}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
-          <ArrowRight className={`h-4 w-4 ${isAr ? '' : 'rotate-180'}`} aria-hidden="true" />{isAr ? 'التقارير' : 'Reports'}
-        </button>
-        {isFinancial && <span dir="ltr" className="text-xs text-ui-muted">{from} — {to}</span>}
-        {validDates && (allowedReport || financialAllowed) && (
-          <button type="button" aria-haspopup="dialog" aria-expanded={compareOpen} data-testid="report-period-comparison"
-            onClick={() => setCompareOpen(true)}
-            className="inline-flex min-h-10 items-center rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
-            {isAr ? 'مقارنة الفترة' : 'Compare period'}
+      <PageHeader
+        title={selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')}
+        primaryAction={
+          <button type="button" onClick={() => navigate('/reports')}
+            data-testid="report-back-to-center"
+            aria-label={isAr ? 'العودة إلى التقارير' : 'Back to reports'}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-page-alt px-2.5 text-xs font-bold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-surface sm:h-10 sm:px-3.5">
+            <ArrowRight className={`h-3.5 w-3.5 ${isAr ? '' : 'rotate-180'}`} aria-hidden="true" />
+            <span className="hidden min-[460px]:inline">{isAr ? 'التقارير' : 'Reports'}</span>
           </button>
-        )}
-      </>} />
+        }
+        actions={<>
+          {isFinancial && <span dir="ltr" className="text-xs text-ui-muted">{from} — {to}</span>}
+          {validDates && (allowedReport || financialAllowed) && (
+            <button type="button" aria-haspopup="dialog" aria-expanded={compareOpen} data-testid="report-period-comparison"
+              onClick={() => setCompareOpen(true)}
+              className="inline-flex min-h-10 items-center rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
+              {isAr ? 'مقارنة الفترة' : 'Compare period'}
+            </button>
+          )}
+        </>}
+      />
       <Modal open={compareOpen} onClose={() => setCompareOpen(false)} title={isAr ? 'مقارنة الفترة' : 'Compare period'} manageFocus>
         <div className="grid gap-1" dir={isAr ? 'rtl' : 'ltr'}>
           {comparisonOptions.map(({ mode, period, allowed }) => (

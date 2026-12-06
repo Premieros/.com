@@ -52,10 +52,10 @@ export function WorkspaceDisclosure({ label, children, testId, closeKey, classNa
   }, [closeKey]);
 
   return <details ref={details} data-testid={testId} className={`relative shrink-0 ${className}`}>
-    <summary ref={trigger} className="workspace-disclosure-trigger flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring [&::-webkit-details-marker]:hidden">
+    <summary ref={trigger} className="workspace-disclosure-trigger flex min-h-9 sm:min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-2.5 sm:px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring [&::-webkit-details-marker]:hidden">
       {label}<ChevronDown size={14} aria-hidden="true" />
     </summary>
-    <div className={`absolute top-full z-[45] mt-1 max-h-[min(60dvh,28rem)] w-[min(25rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-xl border border-ui-border bg-ui-surface p-3 shadow-ui-xl ${align === 'start' ? 'start-0' : 'end-0'}`}>
+    <div className={`fixed inset-x-3 top-[74px] z-[75] max-h-[min(68dvh,30rem)] overflow-y-auto overscroll-contain rounded-[20px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-xl sm:absolute sm:inset-x-auto sm:top-full sm:mt-1.5 sm:w-[min(25rem,calc(100vw-2rem))] ${align === 'start' ? 'sm:start-0' : 'sm:end-0'}`}>
       {children}
     </div>
   </details>;

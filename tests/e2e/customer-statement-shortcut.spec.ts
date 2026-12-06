@@ -56,6 +56,8 @@ async function login(page: Page, financial = true, restaurant = false) {
   await page.locator('#login-pin').fill('1234');
   await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
   await expect(page).toHaveURL(/#\/dashboard$/);
+  await page.getByTestId('app-header').waitFor({ state: 'visible' });
+  await page.getByTestId('page-progress-loader').waitFor({ state: 'hidden' }).catch(() => {});
   return { calls, scopedReads };
 }
 
@@ -83,6 +85,7 @@ test('opening a registered customer statement uses one validated branch-scoped p
 test('an unavailable customer preset does not fall back to a broad financial query', async ({ page }) => {
   const { calls, scopedReads } = await login(page);
   await page.goto(`/#/reports/view?section=financial&view=party_statement&customer=${otherBranchCustomer}&from=2026-11-27&to=2026-12-03`);
+  await page.getByTestId('financial-reports-page').waitFor({ state: 'visible' });
   await expect(page.getByTestId('customer-statement-preset')).toContainText('Customer unavailable in the selected branch.');
   expect(scopedReads).toHaveLength(1);
   expect(scopedReads[0].searchParams.get('branch_id')).toBe(`eq.${branch}`);
@@ -137,17 +140,17 @@ test('financial filters open without pushing report data down on mobile', async 
   await expect(filters.locator('summary')).toBeFocused();
 });
 
-test('catalog exposes search, add, filters and import from a single header', async ({ page }) => {
+test('catalog places search, add, filters and import at the top of the page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 740 });
   await login(page);
   await page.goto('/#/products');
   await expect(page.getByTestId('products-table-panel')).toBeVisible();
-  const header = page.getByTestId('app-header');
-  const actions = header.getByTestId('workspace-actions');
-  await actions.locator('summary').click();
+  const pageTools = page.getByTestId('page-top-controls');
+  const actions = pageTools.getByTestId('workspace-actions');
+  await expect(actions.locator('summary')).toHaveCount(0);
   await expect(actions.getByTestId('products-search')).toBeVisible();
   await expect(actions.getByTestId('products-add')).toBeVisible();
-  const filters = header.getByTestId('workspace-filters');
+  const filters = pageTools.getByTestId('workspace-filters');
   const sort = filters.getByRole('combobox', { name: 'Sort products' });
   await expect(sort).toBeHidden();
   await filters.locator('summary').click();
@@ -155,7 +158,6 @@ test('catalog exposes search, add, filters and import from a single header', asy
   await expect(filters.locator('[data-filter-active]')).toHaveCount(1);
   await sort.press('Escape');
   await expect(sort).toBeHidden();
-  await actions.locator('summary').click();
   await actions.getByTestId('products-tools').click();
   await expect(page.getByRole('dialog', { name: 'Catalog tools' }).getByTestId('products-import-button')).toBeVisible();
 });

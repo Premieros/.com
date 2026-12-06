@@ -70,28 +70,27 @@ for (const lang of ['ar', 'en'] as const) {
     await page.goto('/#/reports');
     const header = page.getByTestId('app-header');
     const main = page.getByTestId('app-main');
-    const actions = header.getByTestId('workspace-actions');
+    const pageTools = main.getByTestId('page-top-controls');
+    const actions = pageTools.getByTestId('workspace-actions');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'التقارير' : 'Reports');
-    await expect(main.getByTestId('reports-header-actions')).toHaveCount(0);
-    await expect(header.getByTestId('workspace-mobile-pages').locator('summary')).toBeVisible();
-    await actions.locator('summary').click();
-    const filters = header.getByTestId('toggle-reports-filters');
+    await expect(header.getByTestId('reports-header-actions')).toHaveCount(0);
+    await expect(pageTools.getByTestId('workspace-mobile-pages').locator('summary')).toBeVisible();
+    await expect(actions.locator('summary')).toHaveCount(0);
+    const filters = pageTools.getByTestId('toggle-reports-filters');
     await filters.click();
     const filterDialog = page.getByRole('dialog', { name: lang === 'ar' ? 'الفترة والفرع' : 'Dates and branch' });
     await expect(filterDialog).toBeVisible();
     await expect(filterDialog.getByTestId('apply-summary-filters')).toBeVisible();
     await filterDialog.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
-    await expect(actions).toHaveAttribute('open', '');
+    await expect(filters).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(filterDialog).toHaveCount(0);
     await expect(filters).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(actions.locator('summary')).toBeFocused();
 
     await page.goto('/#/kitchen-display');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'شاشة المطبخ' : 'Kitchen Display');
-    await header.getByRole('button', { name: lang === 'ar' ? 'ملء الشاشة' : 'Full screen', exact: true }).click();
+    await pageTools.getByRole('button', { name: lang === 'ar' ? 'ملء الشاشة' : 'Full screen', exact: true }).click();
     await expect(header).toBeHidden();
     await expect(page.getByTestId('kitchen-display')).toHaveClass(/kds-expanded/);
     await expect(page.getByTestId('app-content-shell')).toHaveCSS('padding-top', '0px');

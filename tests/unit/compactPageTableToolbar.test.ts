@@ -12,7 +12,7 @@ describe('compact above-table page controls', () => {
   it('preserves Premier global app header dimensions and actions', () => {
     expect(layout).toContain('h-[68px]');
     expect(layout).toContain('pt-[78px]');
-    expect(layout).toContain('data-testid="header-pos-shortcut"');
+    expect(layout).not.toContain('data-testid="header-pos-shortcut"');
   });
 
   it('compacts the shared title, buttons and whitespace without clipping actions', () => {
@@ -22,7 +22,11 @@ describe('compact above-table page controls', () => {
     expect(surface).toContain("'min-w-0 space-y-2'");
     const appHeader = layout.slice(layout.indexOf('<header'), layout.indexOf('</header>'));
     expect(appHeader).toContain('data-testid="contextual-header-controls"');
-    expect(appHeader).toContain('testId="workspace-filters"');
+    expect(appHeader).not.toContain('testId="workspace-filters"');
+    const pageControls = layout.slice(layout.indexOf('data-testid="page-top-controls"'), layout.indexOf('<WorkspaceToolbarTarget.Provider'));
+    expect(pageControls).toContain('testId="workspace-filters"');
+    expect(pageControls).toContain('data-testid="workspace-actions" className="workspace-inline-actions');
+    expect(pageControls).not.toContain('testId="workspace-actions"');
     expect(layout).not.toContain('data-testid="app-bottom-footer"');
     expect(header).toContain('className="sr-only"');
   });

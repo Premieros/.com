@@ -997,16 +997,6 @@
 .premier-motion-stagger > :nth-child(5) { animation-delay: calc(var(--premier-motion-stagger) * 4); }
 .premier-motion-stagger > :nth-child(6) { animation-delay: calc(var(--premier-motion-stagger) * 5); }
 
-/* Representative page: content-only entrance; existing dashboard cards stay unchanged. */
-.premier-motion-dashboard {
-  animation: premier-content-enter var(--premier-motion-content) var(--premier-motion-easing) both;
-}
-.premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > * {
-  animation: premier-content-enter var(--premier-motion-content) var(--premier-motion-easing) both;
-}
-.premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > :nth-child(2) { animation-delay: var(--premier-motion-stagger); }
-.premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > :nth-child(3) { animation-delay: calc(var(--premier-motion-stagger) * 2); }
-.premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > :nth-child(4) { animation-delay: calc(var(--premier-motion-stagger) * 3); }
 @keyframes premier-content-enter {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
@@ -1019,8 +1009,6 @@
     transform: none !important;
   }
   .premier-motion-navigation [data-testid^="nav-item-"][aria-current="page"],
-  .premier-motion-dashboard,
-  .premier-motion-dashboard [data-testid="dashboard-permission-kpis"] > *,
   .premier-motion-fade-up,
   .premier-motion-scale-up,
   .premier-motion-slide-in,
@@ -1034,13 +1022,12 @@
 .header-disclosure { position: static; }
 .header-disclosure > div { max-width: 100%; }
 .header-disclosure > summary { min-width: 36px; justify-content: center; }
-.header-actions-disclosure:not(:has([data-testid='page-actions'])),
 .workspace-filter-disclosure:not(:has([data-testid='page-filters'])) { display: none; }
 .workspace-filter-disclosure:has([data-filter-active]) > .workspace-disclosure-trigger {
   @apply border-ui-primary bg-ui-primary-soft text-ui-primary;
 }
-.header-disclosure :is([data-testid='page-actions'], [data-testid='page-filters']) :where(.flex, .grid) { min-width: 0; flex-wrap: wrap; }
-.header-disclosure :is([data-testid='page-actions'], [data-testid='page-filters']) :where(input, select) { max-width: 100%; }
+.header-disclosure [data-testid='page-filters'] :where(.flex, .grid) { min-width: 0; flex-wrap: wrap; }
+.header-disclosure [data-testid='page-filters'] :where(input, select) { max-width: 100%; }
 .workspace-kitchen-cards [class~='w-max'] { align-items: stretch; }
 .workspace-kitchen-cards [class~='w-max'] > * { width: clamp(240px, 30vw, 340px); flex-shrink: 0; }
 

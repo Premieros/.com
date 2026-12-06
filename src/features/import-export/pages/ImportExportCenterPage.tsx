@@ -1423,7 +1423,7 @@ export function ImportExportCenterPage() {
                   disabled={isExporting}
                   className="w-full justify-center gap-2 mt-4"
                 >
-                  <Download className={`w-4 h-4 ${isExporting ? 'animate-bounce' : ''}`} />
+                  <Download className={`w-4 h-4 ${isExporting ? 'animate-pulse' : ''}`} />
                   <span>{isExporting ? (isAr ? 'جاري التصدير...' : 'Exporting...') : isAr ? 'بدء التصدير وتحميل الملف' : 'Export & Download'}</span>
                 </Button>
               </DesignPanel>

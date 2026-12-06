@@ -19,6 +19,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { businessMetricLabel } from '@/lib/businessMetrics';
 import { requireFinancialReport } from '@/features/reporting/services/requireFinancialReport';
+import { requireAgingSummaryAmounts, requireIncomeStatementAmounts } from '@/features/reporting/services/requireCompleteReportPayload';
 import type {
   TrialBalanceRow, GeneralLedgerRow, TrialBalanceSummary,
   IncomeStatementResult, BalanceSheetResult, ArAgingRow, ApAgingRow,
@@ -334,7 +335,10 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         const results = await Promise.all(summaryBranchIds.map((branchId) =>
           api.reporting.getIncomeStatement({ p_branch_id: branchId, p_from_date: safeFrom, p_to_date: safeTo })
         ));
-        const rows = results.map((result, index) => requireFinancialReport(result, 'income', summaryBranchIds[index]));
+        const rows = results.map((result, index) => {
+          const branchId = summaryBranchIds[index];
+          return requireIncomeStatementAmounts(requireFinancialReport(result, 'income', branchId), branchId);
+        });
         setIncome(rows.reduce<IncomeStatementResult>((acc, row) => ({
           revenue: acc.revenue + Number(row.revenue || 0),
           discount: acc.discount + Number(row.discount || 0),
@@ -374,7 +378,11 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         const results = await Promise.all(summaryBranchIds.map((branchId) =>
           api.reporting.getAgingSummary({ p_branch_id: branchId, p_as_of: safeTo })
         ));
-        const rows = results.map((result, index) => requireFinancialReport(result, 'aging_summary', summaryBranchIds[index]));
+        const rows = results.map((result, index) => {
+          const report = 'aging_summary';
+          const branchId = summaryBranchIds[index];
+          return requireAgingSummaryAmounts(requireFinancialReport(result, report, branchId), branchId);
+        });
         setAgingSummary(rows.reduce<AgingSummaryResult>((acc, row) => ({
           as_of: safeTo,
           ar_open: acc.ar_open + Number(row.ar_open || 0),
@@ -643,8 +651,16 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
 
   return (
     <DesignSurface testId="financial-reports-page">
-      {hideViewPicker && compactFilters ? <WorkspaceControls>{exportAction}</WorkspaceControls> :
-        <DesignPageHeader title={t('financialReports')} actions={exportAction} />}
+      {hideViewPicker && compactFilters ? (
+        <WorkspaceControls>
+          <span dir="ltr" className="whitespace-nowrap text-xs text-ui-muted">
+            {(view === 'ledger' || view === 'treasury_statement' || view === 'inventory_movement' || view === 'income' || view === 'cash_flow' || view === 'party_statement') ? `${from} — ${to}` : to}
+          </span>
+          {exportAction}
+        </WorkspaceControls>
+      ) : (
+        <DesignPageHeader title={t('financialReports')} actions={exportAction} />
+      )}
 
       {!history.unlimited && (
         <div className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-4 py-3 text-sm text-ui-warning">

@@ -1,4 +1,3 @@
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { Eye, Scale, Plus, Trash2, RotateCcw, Maximize2, Minimize2 } from 'lucide-react';
 import { supabase } from '@/api';
@@ -340,20 +339,20 @@ export function JournalPage() {
             <StatCard title={t('totalCredit')} value={formatCurrency(items.reduce((sum, entry) => sum + Number(entry.credit_total), 0), currency, lang)} icon={<Scale className="w-5 h-5" />} color="amber" />
             <StatCard title={t('balance')} value={formatCurrency(items.reduce((sum, entry) => sum + Number(entry.debit_total) - Number(entry.credit_total), 0), currency, lang)} icon={<Scale className="w-5 h-5" />} color="green" />
           </div>
-          <WorkspaceControls><div data-testid="journal-search-panel">
-            <div className="flex flex-col flex-wrap items-end justify-between gap-4 sm:flex-row">
-              <DesignSearch value={search} onChange={setSearch} className="w-full flex-1" label={t('search')} placeholder={t('search')} testId="journal-search" />
-              <div className="flex flex-wrap items-end gap-3">
-                <Select label={t('referenceType')} value={refType} onChange={(e) => setRefType(e.target.value)}>
-                  <option value="">{t('allTypes')}</option>
-                  {Object.entries(REF_TYPE_KEYS).map(([value, key]) => <option key={value} value={value}>{t(key as never)}</option>)}
-                </Select>
-                <Input label={t('from')} type="date" value={from} min={history.minDate} onChange={(e) => setFrom(history.clampRange(e.target.value, to).from)} />
-                <Input label={t('to')} type="date" value={to} onChange={(e) => { const allowed = history.clampRange(from, e.target.value); setFrom(allowed.from); setTo(allowed.to); }} />
+          <DesignPanel testId="journal-table-panel">
+            <div data-testid="journal-search-panel" className="mb-4">
+              <div className="flex flex-col flex-wrap items-end justify-between gap-3 sm:flex-row">
+                <DesignSearch value={search} onChange={setSearch} className="w-full flex-1" label={t('search')} placeholder={t('search')} testId="journal-search" />
+                <div className="flex flex-wrap items-end gap-3">
+                  <Select label={t('referenceType')} value={refType} onChange={(e) => setRefType(e.target.value)}>
+                    <option value="">{t('allTypes')}</option>
+                    {Object.entries(REF_TYPE_KEYS).map(([value, key]) => <option key={value} value={value}>{t(key as never)}</option>)}
+                  </Select>
+                  <Input label={t('from')} type="date" value={from} min={history.minDate} onChange={(e) => setFrom(history.clampRange(e.target.value, to).from)} />
+                  <Input label={t('to')} type="date" value={to} onChange={(e) => { const allowed = history.clampRange(from, e.target.value); setFrom(allowed.from); setTo(allowed.to); }} />
+                </div>
               </div>
             </div>
-          </div></WorkspaceControls>
-          <DesignPanel testId="journal-table-panel">
             <DataTable columns={columns} data={items} loading={loading} emptyMessage={t('noData')} />
           </DesignPanel>
         </>

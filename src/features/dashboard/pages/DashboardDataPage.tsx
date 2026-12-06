@@ -3,8 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, BarChart3, CreditCard,
   RefreshCw, Wallet, ReceiptText,
-  Calculator, ShoppingCart, ChefHat,
-  Settings, History as HistoryIcon, Landmark,
+  Calculator, ShoppingCart, TrendingUp, Package, Layers3,
 } from 'lucide-react';
 import { reporting, supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -15,49 +14,34 @@ import { useBranches } from '@/hooks/useBranches';
 import { useCan, type Permission } from '@/lib/permissions';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { formatFinancialCurrency, formatNumber, formatPercent } from '@/lib/format';
-import {
-  netSaleAmount,
-  netSaleItemQuantity,
-  type PaymentMethodAggregate,
-} from '@/features/reporting/numericIntegrity';
-import { loadDashboardPaymentAggregates } from '../services/dashboardPayments';
-import { loadDashboardSalesSnapshot, type DashboardSalesSnapshot } from '../services/dashboardSnapshot';
+import { netSaleAmount } from '@/features/reporting/numericIntegrity';
+import { loadDashboardSalesSnapshot, type DashboardSalesSnapshot, type RecordedDashboardBranch, type DashboardRecentSale } from '../services/dashboardSnapshot';
+import { loadOutstandingBalances, loadPriorityIndicator, type PriorityIndicator, type PriorityScope } from '../services/priorityIndicators';
+import { sharedReportCurrency } from '@/features/reporting/reportCurrency';
+import { completeDashboardRows, dashboardNumber, sumDashboardRows } from '../services/dashboardCompleteness';
+import { assessIncomeReadiness } from '@/features/reporting/incomeReadiness';
 import { DashboardStandbyBar } from '../components/DashboardStandbyBar';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { DashboardBreakdown } from '../components/DashboardBreakdown';
 import { Modal } from '@/components/Modal';
+import { WorkspaceKpiGrid, WorkspaceKpiNumber } from '@/components/design/WorkspaceKpiMotion';
 import { WorkspaceMeter, WorkspaceSparkline } from '@/components/design/WorkspaceIndicators';
-import { businessDateISO } from '@/lib/businessTime';
+import { addIsoDays, businessDateISO, reportDateRangeUtc } from '@/lib/businessTime';
 import { REPORT_REGISTRY } from '@/features/reporting/reportRegistry';
 import type { ReportType } from '@/features/reporting/reportFilters';
-import { businessReportAllowed } from '@/core/organizations/businessRuntime';
+import { businessFinancialViewAllowed, businessReportAllowed } from '@/core/organizations/businessRuntime';
 import { APP_ROUTES } from '@/core/navigation/routes';
+import { PageHeader } from '@/components/PageHeader';
 
 type Range = 'today' | 'week' | 'month' | 'year';
 type AnalysisMetric = 'sales' | 'orders' | 'payments';
-type RelatedName = { name?: string | null; name_en?: string | null; low_stock_threshold?: number | null };
-type Sale = {
-  id: string;
-  invoice_number: string | null;
-  total: number | null;
-  paid_amount: number | null;
-  payment_method: string | null;
-  status: string | null;
-  branch_id: string | null;
-  created_at: string;
-  order_type: string | null;
-  refunded_amount: number | null;
-  discount_amount: number | null;
-  branch?: RelatedName | RelatedName[] | null;
-};
 type StockAlert = { key: string; itemId: string; name: string; quantity: number; threshold: number };
 type RawStockMaster = { id: string; branch_id: string | null; name: string; min_stock: number | null; is_active: boolean | null };
 type RawStockBalance = { raw_material_id: string; branch_id: string | null; quantity: number | null };
 type UnitStockMaster = { id: string; branch_id: string | null; name: string; min_stock: number | null; low_stock_threshold: number | null; is_active: boolean | null };
 type UnitStockBatch = { unit_id: string; branch_id: string | null; quantity: number | null };
-type SaleItem = { quantity: number | null; refunded_quantity: number | null; product?: RelatedName | RelatedName[] | null };
 type Point = { label: string; sales: number; previous: number };
-type QuickStats = { expenses: number | null; profit: number | null; lowStockCount: number | null };
+type PeriodFinance = { expenses: number | null; profit: number | null };
 type ActiveOrderRow = {
   id: string;
   status: string | null;
@@ -68,11 +52,12 @@ type ActiveOrderRow = {
   order_items?: Array<{ quantity: number | null }> | null;
 };
 type DashboardOps = {
-  openOrderValue: number;
-  purchases: number;
-  expenses: number;
-  businessRecords: number;
+  purchases: number | null;
+  expenses: number | null;
+  businessRecords: number | null;
 };
+const UNAVAILABLE_OPS: DashboardOps = { purchases: null, expenses: null, businessRecords: null };
+const UNAVAILABLE_FINANCE: PeriodFinance = { expenses: null, profit: null };
 
 const rangeLabels: Record<Range, [string, string]> = {
   today: ['اليوم', 'Today'],
@@ -83,6 +68,7 @@ const rangeLabels: Record<Range, [string, string]> = {
 const orderLabels: Record<string, [string, string]> = {
   dine_in: ['الصالة', 'Dine-in'], takeaway: ['تيك أواي', 'Takeaway'], delivery: ['دليفري', 'Delivery'],
   car: ['سيارة', 'Car'], quick: ['سريع', 'Quick'], other: ['أخرى', 'Other'],
+  unlisted: ['أنواع أخرى غير مفصّلة', 'Other order types (not itemized)'],
 };
 const paymentLabels: Record<string, [string, string]> = {
   cash: ['نقدي', 'Cash'], card: ['بطاقة', 'Card'], visa: ['فيزا / ماستركارد', 'Visa / Mastercard'],
@@ -96,9 +82,7 @@ const DashboardSalesChart = lazy(() =>
   })),
 );
 
-function relation<T extends RelatedName>(value: T | T[] | null | undefined): T | undefined {
-  return Array.isArray(value) ? value[0] : value || undefined;
-}
+
 
 function buildStockAlerts(
   rawMasters: RawStockMaster[],
@@ -150,74 +134,75 @@ function buildStockAlerts(
     .sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name));
 }
 
-function periodWindow(range: Range) {
-  const now = new Date();
-  const end = new Date(now);
-  let start: Date;
-  let previousStart: Date;
-  let previousEnd: Date;
-
-  if (range === 'today') {
-    start = new Date(now); start.setHours(0, 0, 0, 0);
-    previousStart = new Date(start); previousStart.setDate(previousStart.getDate() - 1);
-    previousEnd = new Date(end); previousEnd.setDate(previousEnd.getDate() - 1);
-  } else if (range === 'week') {
-    start = new Date(now); start.setDate(start.getDate() - 6); start.setHours(0, 0, 0, 0);
-    previousEnd = new Date(start); previousEnd.setMilliseconds(-1);
-    previousStart = new Date(start); previousStart.setDate(previousStart.getDate() - 7);
-  } else if (range === 'month') {
-    start = new Date(now.getFullYear(), now.getMonth(), 1);
-    previousStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const prevLastDay = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
-    previousEnd = new Date(now.getFullYear(), now.getMonth() - 1, Math.min(now.getDate(), prevLastDay), now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds());
-  } else {
-    start = new Date(now.getFullYear(), 0, 1);
-    previousStart = new Date(now.getFullYear() - 1, 0, 1);
-    previousEnd = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds());
-  }
-  return { start, end, previousStart, previousEnd };
+function periodWindow(range: Range, now = new Date()) {
+  const today = businessDateISO(now);
+  const [year, month, day] = today.split('-').map(Number);
+  const dayKey = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d, 12)).toISOString().slice(0, 10);
+  const start = range === 'today' ? today : range === 'week' ? addIsoDays(today, -6)
+    : dayKey(year, range === 'month' ? month : 1, 1);
+  const previousStart = range === 'today' ? addIsoDays(today, -1) : range === 'week' ? addIsoDays(start, -7)
+    : range === 'month' ? dayKey(year, month - 1, 1) : dayKey(year - 1, 1, 1);
+  const previousDay = range === 'today' || range === 'week' ? addIsoDays(start, -1)
+    : range === 'month' ? dayKey(year, month - 1, Math.min(day, new Date(Date.UTC(year, month - 1, 0)).getUTCDate()))
+    : dayKey(year - 1, month, Math.min(day, new Date(Date.UTC(year - 1, month, 0)).getUTCDate()));
+  const previousRange = reportDateRangeUtc(previousStart, previousDay);
+  const elapsedToday = now.getTime() - Date.parse(reportDateRangeUtc(today, today).startIso);
+  const endOfPrevious = Date.parse(previousRange.endExclusiveIso) - 1;
+  const previousDayStart = Date.parse(reportDateRangeUtc(previousDay, previousDay).startIso);
+  return {
+    start, today, now, previousStart, previousFrom: previousRange.startIso,
+    previousTo: new Date(range === 'week' ? endOfPrevious : Math.min(endOfPrevious, previousDayStart + elapsedToday)).toISOString(),
+  };
 }
 
+const formatOrderCount = (value: number) => value === 0 ? '0' : formatNumber(value, 0);
+
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-[22px] border border-ui-border bg-ui-surface p-5 shadow-ui ${className}`}>{children}</section>;
+  return <section className={`rounded-[22px] border border-ui-border bg-ui-surface p-3 sm:p-4 shadow-ui ${className}`}>{children}</section>;
 }
 
 function Empty({ ar }: { ar: boolean }) {
-  return <div className="flex min-h-[120px] items-center justify-center text-sm text-ui-subtle">{ar ? 'لا توجد بيانات فعلية للفترة المحددة' : 'No actual data for the selected period'}</div>;
+  return <div className="py-3 text-sm text-ui-subtle">{ar ? 'لا توجد بيانات فعلية للفترة المحددة' : 'No actual data for the selected period'}</div>;
 }
 
-function Metric({ testId, icon: Icon, title, value, display, previous, href, ar, detail, selected, onSelect, sparkValues }: {
-  testId: string; icon: typeof Wallet; title: string; value: number; display: string; previous: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
+function DataPending({ ar, loading }: { ar: boolean; loading?: boolean }) {
+  return <p className="py-2 text-sm text-ui-subtle">{loading
+    ? (ar ? 'جاري تحميل البيانات…' : 'Loading data…')
+    : (ar ? 'البيانات غير مكتملة' : 'Data incomplete')}</p>;
+}
+
+function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, detail, selected, onSelect, sparkValues }: {
+  testId: string; icon: typeof Wallet; title: string; value: number | null; format: (value: number) => string; previous?: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
 }) {
-  const change = previous > 0 ? ((value - previous) / previous) * 100 : null;
+  const change = value !== null && previous !== undefined && previous > 0 ? ((value - previous) / previous) * 100 : null;
   const positive = (change ?? 0) >= 0;
   const content = <>
     <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ui-primary-soft text-ui-primary">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ui-primary-soft text-ui-primary">
           <Icon className="h-4 w-4" />
         </div>
-        <p className="truncate text-[13px] font-semibold text-ui-muted">{title}</p>
+        <p className="min-w-0 break-words text-[13px] font-semibold text-ui-muted">{title}</p>
       </div>
       {href && <ArrowUpRight className="h-4 w-4 shrink-0 text-ui-subtle transition group-hover:text-ui-primary" />}
     </div>
-    <div className="mt-4 flex flex-wrap items-end justify-between gap-2">
-      <p className="min-w-0 truncate text-[26px] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums">{display}</p>
+    <div className="mt-2.5 flex flex-wrap items-end justify-between gap-2">
+      <p className="min-w-0 break-words text-[clamp(1rem,2.1vw,1.45rem)] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums">{value === null ? (ar ? 'غير متاح' : 'Unavailable') : <WorkspaceKpiNumber value={value} format={format} />}</p>
       {sparkValues && sparkValues.some((v) => v > 0) && (
         <WorkspaceSparkline values={sparkValues.slice(-12)} tone={positive ? 'primary' : 'danger'} width={68} height={22} />
       )}
     </div>
     {detail && <div className="mt-2 text-xs font-semibold text-ui-muted">{detail}</div>}
-    <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 text-xs">
+    {value !== null && previous !== undefined && <div className="mt-auto flex flex-wrap items-center gap-2 pt-2 text-xs">
       {change === null ? <span className="text-ui-subtle">—</span> : (
         <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold ${positive ? 'bg-ui-success-soft text-ui-success' : 'bg-ui-danger-soft text-ui-danger'}`}>
           {positive ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}{formatPercent(Math.abs(change), 1)}
         </span>
       )}
       <span className="text-ui-subtle">{ar ? 'مقارنة بالفترة السابقة' : 'vs previous period'}</span>
-    </div>
+    </div>}
   </>;
-  const className = `flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] border border-ui-border bg-ui-surface p-5 shadow-ui transition-all ${href ? 'group hover:-translate-y-0.5 hover:shadow-ui-lg' : ''}`;
+  const className = `flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] border border-ui-border bg-ui-surface p-3 sm:p-4 shadow-ui transition-all ${href ? 'group hover:-translate-y-0.5 hover:shadow-ui-lg' : ''}`;
   if (onSelect) return (
     <button type="button" data-testid={testId} aria-pressed={selected} onClick={onSelect}
       className={`${className} text-start transition-colors hover:border-ui-primary/50 focus-visible:outline-2 focus-visible:outline-ui-ring ${selected ? 'border-ui-primary ring-2 ring-ui-primary/25' : ''}`}>
@@ -226,6 +211,18 @@ function Metric({ testId, icon: Icon, title, value, display, previous, href, ar,
   );
   if (!href) return <div data-testid={testId} className={className}>{content}</div>;
   return <Link data-testid={testId} to={href} className={className}>{content}</Link>;
+}
+
+function usePriorityValue(kind: PriorityScope, enabled: boolean, branchIds: string[], currency: string | null, from: string, to: string, refresh: number) {
+  const key = JSON.stringify([enabled, branchIds, currency, from, to, refresh]);
+  const [result, setResult] = useState<{ key: string; data: PriorityIndicator }>();
+  useEffect(() => {
+    if (!enabled || !currency || !branchIds.length) return;
+    let active = true;
+    void loadPriorityIndicator(kind, branchIds, from, to).then(data => { if (active) setResult({ key, data }); });
+    return () => { active = false; };
+  }, [kind, key, enabled, currency, branchIds, from, to]);
+  return result?.key === key ? result.data : { value: null, incomplete: false };
 }
 
 export function DashboardDataPage() {
@@ -256,9 +253,6 @@ export function DashboardDataPage() {
   const canViewKds = can('pos.kds_view') && canAccessPath(APP_ROUTES.kitchenDisplay);
   const canViewFinancial = can('reports.financial') && canAccessModule('accounting') && dashboardSections.has('finance');
   const canViewBusinessRecords = can('customers.view') && dashboardSections.has('business_records') && runtime.recordTypes.length > 0;
-  const canViewAudit = can('audit.view') && canAccessModule('audit_logs') && canAccessPath(APP_ROUTES.auditLog);
-  const canViewSettings = can('settings.manage') && canAccessPath(APP_ROUTES.settings);
-  const canViewTreasury = can('accounts.view') && canAccessModule('accounting') && canAccessPath(APP_ROUTES.treasury);
   const quickActionPermitted = (route: string): boolean => {
     if (route === APP_ROUTES.pos) return can('pos.view');
     if (route === APP_ROUTES.floorPlan) return canViewFloorPlan;
@@ -275,9 +269,9 @@ export function DashboardDataPage() {
     (!action.module || canAccessModule(action.module))
     && (!action.capability || runtime.capabilities.has(action.capability))
     && canAccessPath(action.route)
-    && quickActionPermitted(action.route),
+    && quickActionPermitted(action.route)
+    && !(canCreateSale && action.route === APP_ROUTES.pos),
   );
-  const quickRoutes = new Set(visibleQuickActions.map((action) => action.route));
   const { state: navigationState } = useLocation();
   const [hideFirstBranchSetup, setHideFirstBranchSetup] = useState(false);
   const setupLinks = [
@@ -296,7 +290,6 @@ export function DashboardDataPage() {
   const groupByWeek = range === 'month' && params.get('group') === 'week';
   const [expanded, setExpanded] = useState(false);
   const requestId = useRef(0);
-  const lastSalesScope = useRef<string>();
   const updateView = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -306,137 +299,102 @@ export function DashboardDataPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<DashboardSalesSnapshot | null>(null);
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [previousSales, setPreviousSales] = useState<Sale[]>([]);
-  const [paymentAggregates, setPaymentAggregates] = useState<PaymentMethodAggregate[]>([]);
-  const [previousPaymentAggregates, setPreviousPaymentAggregates] = useState<PaymentMethodAggregate[]>([]);
-  const [stockAlerts, setStockAlerts] = useState<StockAlert[]>([]);
-  const [items, setItems] = useState<SaleItem[]>([]);
-  const [quickStats, setQuickStats] = useState<QuickStats>({ expenses: null, profit: null, lowStockCount: null });
-  const [ops, setOps] = useState<DashboardOps>({
-    openOrderValue: 0,
-    purchases: 0,
-    expenses: 0,
-    businessRecords: 0,
-  });
+  const [loadedSnapshot, setLoadedSnapshot] = useState<{ scope: string; value: DashboardSalesSnapshot } | null>(null);
+  const [recordedBranches, setRecordedBranches] = useState<{ scope: string; values: RecordedDashboardBranch[] }>();
+  const [recordedSales, setRecordedSales] = useState<{ scope: string; values: DashboardRecentSale[] }>();
+  const salesScope = JSON.stringify([branchScope.scopeKey, range, readBranchIds]);
+  const snapshot = canViewSales && loadedSnapshot?.scope === salesScope ? loadedSnapshot.value : null;
+  const salesAvailable = snapshot !== null;
+  const period = periodWindow(range);
+  const dates = history.clampRange(period.start, period.today);
+  const { from: financialFrom, to: financialTo } = dates;
+  const currencyScope = JSON.stringify(readBranchIds.map(id => [id, effectiveSettings(id)?.currency ?? null]));
+  const [priorityRefresh, setPriorityRefresh] = useState(0);
+  const inventoryScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewInventory, priorityRefresh]);
+  const [stockAlertsResult, setStockAlertsResult] = useState<{ scope: string; count: number | null; alerts: StockAlert[] }>();
+  const scopedStockAlerts = stockAlertsResult?.scope === inventoryScope ? stockAlertsResult : null;
+  const financeScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewFinancial, financialFrom, financialTo, currencyScope, priorityRefresh]);
+  const [financeResult, setFinanceResult] = useState<{ scope: string; values: PeriodFinance }>();
+  const finance = financeResult?.scope === financeScope ? financeResult.values : UNAVAILABLE_FINANCE;
+  const [opsResult, setOpsResult] = useState<{ scope: string; values: DashboardOps }>();
+  const opsScope = JSON.stringify([salesScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, priorityRefresh]);
+  const ops = opsResult?.scope === opsScope ? opsResult.values : UNAVAILABLE_OPS;
+  const openOrderScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewPos, priorityRefresh]);
+  const [openOrderResult, setOpenOrderResult] = useState<{ scope: string; value: number | null }>();
+  const openOrderValue = openOrderResult?.scope === openOrderScope ? openOrderResult.value : null;
+  const supportsConsumption = canViewReports && can('reports.costing')
+    && businessReportAllowed(runtime, 'raw_material_consumption', 'inventory');
+  const supportsStock = canViewInventory && can('reports.costing') && canAccessPath(APP_ROUTES.stockBalances);
+  const supportsCredit = canViewFinancial && businessFinancialViewAllowed(runtime, 'ar_aging');
+  const supportsPayables = canViewFinancial && businessFinancialViewAllowed(runtime, 'ap_aging');
+  const priorityCurrency = sharedReportCurrency((JSON.parse(currencyScope) as [string, string | null][]).map(([, currency]) => currency));
+  const asOf = businessDateISO(new Date());
+  const consumption = usePriorityValue('consumption', supportsConsumption, readBranchIds, priorityCurrency, financialFrom, financialTo, priorityRefresh);
+  const stockValue = usePriorityValue('stock', supportsStock, readBranchIds, priorityCurrency, asOf, asOf, priorityRefresh);
+  const balanceScope = JSON.stringify([supportsCredit, supportsPayables, readBranchIds, priorityCurrency, asOf, priorityRefresh]);
+  const [balanceResult, setBalanceResult] = useState<{ scope: string; data: Awaited<ReturnType<typeof loadOutstandingBalances>> }>();
+  useEffect(() => {
+    if ((!supportsCredit && !supportsPayables) || !priorityCurrency || !readBranchIds.length) return;
+    let active = true;
+    void loadOutstandingBalances(readBranchIds, asOf).then(data => { if (active) setBalanceResult({ scope: balanceScope, data }); });
+    return () => { active = false; };
+  }, [balanceScope, supportsCredit, supportsPayables, priorityCurrency, readBranchIds, asOf]);
+  const balance = balanceResult?.scope === balanceScope ? balanceResult.data : null;
+  const credit = balance?.credit ?? { value: null, incomplete: false };
+  const payables = balance?.payables ?? { value: null, incomplete: false };
+
   const settings = effectiveSettings(branchFilter);
-  const money = useCallback((value: number) => formatFinancialCurrency(value, settings?.currency || 'EGP', lang), [settings?.currency, lang]);
+  const money = useCallback((value: number) => formatFinancialCurrency(value, priorityCurrency || 'EGP', lang), [priorityCurrency, lang]);
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
-    const scope = `${branchScope.scopeKey}:${range}`;
-    if (!canViewSales || lastSalesScope.current !== scope) {
-      setSnapshot(null);
-      setSales([]);
-      setPreviousSales([]);
-      setPaymentAggregates([]);
-      setPreviousPaymentAggregates([]);
-      setItems([]);
+    setError(null);
+    setRecordedBranches(undefined);
+    setRecordedSales(undefined);
+    if (!canViewSales) {
+      setLoadedSnapshot(null);
+      setLoading(false);
+      setRefreshing(false);
+      return;
     }
     setRefreshing(true);
-    setError(null);
-    if (!canViewSales) {
-      lastSalesScope.current = undefined;
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
-    const effectiveRange: Range = range;
-    const window = periodWindow(effectiveRange);
-    let boundedSnapshot: DashboardSalesSnapshot | null;
+    const window = periodWindow(range);
     try {
-      boundedSnapshot = await loadDashboardSalesSnapshot({
+      const { startIso, endExclusiveIso } = reportDateRangeUtc(financialFrom, financialTo);
+      if (!readBranchIds.length) throw new Error('DASHBOARD_BRANCH_SCOPE_MISSING');
+      const boundedSnapshot = await loadDashboardSalesSnapshot({
         branchId: branchFilter || null,
         branchIds: readBranchIds,
-        currentFrom: window.start.toISOString(),
-        currentTo: window.end.toISOString(),
-        previousFrom: window.previousStart.toISOString(),
-        previousTo: window.previousEnd.toISOString(),
-        granularity: effectiveRange === 'today' ? 'hour' : effectiveRange === 'year' ? 'month' : 'day',
+        currentFrom: startIso,
+        currentTo: new Date(Math.min(window.now.getTime(), Date.parse(endExclusiveIso) - 1)).toISOString(),
+        previousFrom: window.previousFrom,
+        previousTo: window.previousTo,
+        granularity: range === 'today' ? 'hour' : range === 'year' ? 'month' : 'day',
         timezone: 'Africa/Cairo',
+        onRecordedSales: values => {
+          if (requestId.current === id) setRecordedSales(previous => {
+            const merged = new Map((previous?.scope === salesScope ? previous.values : []).map(sale => [sale.id, sale]));
+            values.forEach(sale => merged.set(sale.id, sale));
+            return { scope: salesScope, values: [...merged.values()] };
+          });
+        },
+        onRecordedBranches: values => {
+          if (requestId.current === id) setRecordedBranches({ scope: salesScope, values });
+        },
       });
+      if (!boundedSnapshot) throw new Error('DASHBOARD_SNAPSHOT_UNAVAILABLE');
+      if (requestId.current === id) setLoadedSnapshot({ scope: salesScope, value: boundedSnapshot });
     } catch {
       if (requestId.current !== id) return;
-      // Keep the last successful dashboard instead of turning a slow/failed
-      // snapshot into a burst of raw sales, sale-items and payment queries.
-      setError(ar ? 'تعذر تحديث ملخص المبيعات. أعد المحاولة.' : 'Sales summary could not refresh. Please retry.');
-      setLoading(false);
-      setRefreshing(false);
-      return;
+      setLoadedSnapshot(null);
+      setError(ar ? 'لم تكتمل بيانات المبيعات لكل الفروع والفترة المحددة. الأرقام المتاحة لا تشمل البيانات الناقصة.' : 'Sales completeness could not be confirmed for the selected branches and period. Available figures exclude missing data.');
+    } finally {
+      if (requestId.current === id) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-
-    if (requestId.current !== id) return;
-    if (boundedSnapshot) {
-      lastSalesScope.current = scope;
-      setSnapshot(boundedSnapshot);
-      setSales([]);
-      setPreviousSales([]);
-      setItems([]);
-      setPaymentAggregates(boundedSnapshot.paymentMethods);
-      setPreviousPaymentAggregates(boundedSnapshot.previousPaymentMethods);
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
-
-    setSnapshot(null);
-    const fields = 'id,invoice_number,total,paid_amount,payment_method,status,branch_id,created_at,order_type,refunded_amount,discount_amount,branch:branches(name,name_en)';
-    const previousFields = 'id,total,paid_amount,payment_method,branch_id,created_at,refunded_amount,discount_amount';
-    let currentQuery = supabase.from('sales').select(fields).gte('created_at', window.start.toISOString()).lte('created_at', window.end.toISOString()).order('created_at', { ascending: false }).limit(5000);
-    let previousQuery = supabase.from('sales').select(previousFields).gte('created_at', window.previousStart.toISOString()).lte('created_at', window.previousEnd.toISOString()).order('created_at', { ascending: false }).limit(5000);
-    if (readBranchIds.length) {
-      currentQuery = currentQuery.in('branch_id', readBranchIds);
-      previousQuery = previousQuery.in('branch_id', readBranchIds);
-    }
-
-    const [currentResult, previousResult] = await Promise.all([currentQuery, previousQuery]);
-    if (requestId.current !== id) return;
-    const currentRows = currentResult.error ? [] : ((currentResult.data || []) as unknown as Sale[]);
-    const previousRows = previousResult.error ? [] : ((previousResult.data || []) as unknown as Sale[]);
-    setSales(currentRows);
-    setPreviousSales(previousRows);
-    if (currentResult.error) setError(ar ? 'تعذر تحميل بيانات المبيعات. أعد المحاولة.' : 'Sales data could not be loaded. Please retry.');
-
-    const paymentPromise = Promise.allSettled([
-      loadDashboardPaymentAggregates({
-        sales: currentRows,
-        from: window.start.toISOString(),
-        to: window.end.toISOString(),
-      }),
-      loadDashboardPaymentAggregates({
-        sales: previousRows,
-        from: window.previousStart.toISOString(),
-        to: window.previousEnd.toISOString(),
-      }),
-    ]);
-    let itemPromise: PromiseLike<{ data: unknown[] | null; error: { message?: string } | null }> = Promise.resolve({ data: [], error: null });
-    if (currentRows.length) {
-      let itemQuery = supabase
-        .from('sale_items')
-        .select('quantity,refunded_quantity,product:products(name),sale:sales!inner(created_at,branch_id)')
-        .gte('sale.created_at', window.start.toISOString())
-        .lte('sale.created_at', window.end.toISOString())
-        .limit(5000);
-      if (readBranchIds.length) itemQuery = itemQuery.in('sale.branch_id', readBranchIds);
-      itemPromise = itemQuery;
-    }
-
-    const [paymentResults, itemResult] = await Promise.all([paymentPromise, itemPromise]);
-    if (requestId.current !== id) return;
-    const currentPaymentResult = paymentResults[0];
-    const previousPaymentResult = paymentResults[1];
-    setPaymentAggregates(currentPaymentResult.status === 'fulfilled' ? currentPaymentResult.value : []);
-    setPreviousPaymentAggregates(previousPaymentResult.status === 'fulfilled' ? previousPaymentResult.value : []);
-    if (paymentResults.some((result) => result.status === 'rejected')) {
-      setError(ar ? 'تعذر تحميل تفاصيل طرق الدفع. أعد المحاولة.' : 'Payment-method details could not be loaded. Please retry.');
-    }
-    setItems(itemResult.error ? [] : ((itemResult.data || []) as unknown as SaleItem[]));
-    if (!currentResult.error) lastSalesScope.current = scope;
-
-    setLoading(false);
-    setRefreshing(false);
-  }, [ar, branchFilter, branchScope.scopeKey, range, canViewSales, readBranchIds]);
+  }, [ar, branchFilter, range, canViewSales, readBranchIds, salesScope, financialFrom, financialTo]);
 
   useEffect(() => {
     setLoading(true);
@@ -447,73 +405,68 @@ export function DashboardDataPage() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const now = new Date();
-      let rawMasterQuery = canViewInventory ? supabase.from('raw_materials').select('id,branch_id,name,min_stock,is_active').eq('is_active', true) : null;
-      let rawBalanceQuery = canViewInventory ? supabase.from('raw_material_inventory').select('raw_material_id,branch_id,quantity') : null;
-      let unitMasterQuery = canViewInventory ? supabase.from('inventory_units').select('id,branch_id,name,min_stock,low_stock_threshold,is_active').eq('is_active', true) : null;
-      let unitBatchQuery = canViewInventory ? supabase.from('inventory_unit_batches').select('unit_id,branch_id,quantity') : null;
-      if (readBranchIds.length) {
-        if (rawMasterQuery) rawMasterQuery = rawMasterQuery.in('branch_id', readBranchIds);
-        if (rawBalanceQuery) rawBalanceQuery = rawBalanceQuery.in('branch_id', readBranchIds);
-        if (unitMasterQuery) unitMasterQuery = unitMasterQuery.in('branch_id', readBranchIds);
-        if (unitBatchQuery) unitBatchQuery = unitBatchQuery.in('branch_id', readBranchIds);
-      }
-      const [rawMastersResult, rawBalancesResult, unitMastersResult, unitBatchesResult] = await Promise.all([
-        rawMasterQuery ?? Promise.resolve({ data: [], error: null }),
-        rawBalanceQuery ?? Promise.resolve({ data: [], error: null }),
-        unitMasterQuery ?? Promise.resolve({ data: [], error: null }),
-        unitBatchQuery ?? Promise.resolve({ data: [], error: null }),
+      if (!canViewInventory || !readBranchIds.length) return;
+      const results = await Promise.all([
+        supabase.from('raw_materials').select('id,branch_id,name,min_stock,is_active', { count: 'exact' }).eq('is_active', true).in('branch_id', readBranchIds),
+        supabase.from('raw_material_inventory').select('raw_material_id,branch_id,quantity', { count: 'exact' }).in('branch_id', readBranchIds),
+        supabase.from('inventory_units').select('id,branch_id,name,min_stock,low_stock_threshold,is_active', { count: 'exact' }).eq('is_active', true).in('branch_id', readBranchIds),
+        supabase.from('inventory_unit_batches').select('unit_id,branch_id,quantity', { count: 'exact' }).in('branch_id', readBranchIds),
       ]);
       if (cancelled) return;
-      const stockQueryFailed = !canViewInventory || Boolean(rawMastersResult.error || rawBalancesResult.error || unitMastersResult.error || unitBatchesResult.error);
-      const alerts = stockQueryFailed ? [] : buildStockAlerts(
-        (rawMastersResult.data || []) as RawStockMaster[],
-        (rawBalancesResult.data || []) as RawStockBalance[],
-        (unitMastersResult.data || []) as UnitStockMaster[],
-        (unitBatchesResult.data || []) as UnitStockBatch[],
+      const [rawMasters, rawBalances, unitMasters, unitBatches] = results.map(result =>
+        completeDashboardRows(result as { count?: number | null; data: unknown[] | null; error?: unknown }));
+      const stockComplete = rawMasters && unitMasters && rawBalances && unitBatches
+        && (rawBalances as RawStockBalance[]).every(row => dashboardNumber(row.quantity) !== null)
+        && (unitBatches as UnitStockBatch[]).every(row => dashboardNumber(row.quantity) !== null);
+      const alerts = stockComplete ? buildStockAlerts(
+        rawMasters as RawStockMaster[], rawBalances as RawStockBalance[],
+        unitMasters as UnitStockMaster[], unitBatches as UnitStockBatch[],
         Number(settings?.low_stock_threshold ?? 5),
-      );
-      setStockAlerts(alerts);
-      const lowStockCount = stockQueryFailed ? null : alerts.length;
-      const from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-      const to = now.toISOString().slice(0, 10);
-      const selectedBranchSet = new Set(readBranchIds);
-      const targetBranches = branches.filter((branch) => selectedBranchSet.has(branch.id));
-      const statements = canViewFinancial
-        ? await Promise.all(targetBranches.map((branch) => reporting.getIncomeStatement({ p_branch_id: branch.id, p_from_date: from, p_to_date: to })))
-        : [];
-      if (cancelled) return;
-      const validStatements = statements.filter((result) => !result.error && result.data);
-      const expenses = canViewFinancial && targetBranches.length && validStatements.length === targetBranches.length ? validStatements.reduce((sum, result) => sum + Number(result.data?.expenses || 0), 0) : null;
-      const profit = canViewFinancial && targetBranches.length && validStatements.length === targetBranches.length ? validStatements.reduce((sum, result) => sum + Number(result.data?.net_income || 0), 0) : null;
-      setQuickStats({ expenses, profit, lowStockCount });
-    })();
+      ) : [];
+      setStockAlertsResult({ scope: inventoryScope, count: stockComplete ? alerts.length : null, alerts });
+    })().catch(() => {
+      if (!cancelled) setStockAlertsResult({ scope: inventoryScope, count: null, alerts: [] });
+    });
     return () => { cancelled = true; };
-  }, [readBranchIds, branches, settings?.low_stock_threshold, canViewInventory, canViewFinancial]);
+  }, [readBranchIds, settings?.low_stock_threshold, canViewInventory, inventoryScope]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const effectiveRange: Range = range;
-      const window = periodWindow(effectiveRange);
-      const fromIso = window.start.toISOString();
-      const fromDate = fromIso.slice(0, 10);
+      if (!canViewFinancial || !readBranchIds.length) return;
+      const currencies = new Map<string, string | null>(JSON.parse(currencyScope));
+      const selectedBranchSet = new Set(readBranchIds);
+      const targetBranches = branches.filter((branch) => selectedBranchSet.has(branch.id));
+      const statements = canViewFinancial
+        ? await Promise.allSettled(targetBranches.map((branch) => reporting.getIncomeStatement({ p_branch_id: branch.id, p_from_date: financialFrom, p_to_date: financialTo })))
+        : [];
+      if (cancelled) return;
+      const readiness = canViewFinancial && targetBranches.length === selectedBranchSet.size
+        ? assessIncomeReadiness(targetBranches.map((branch, index) => {
+            const response = statements[index];
+            const result = response?.status === 'fulfilled' ? response.value : null;
+            return {
+              branchId: branch.id, branchName: branch.name, currency: currencies.get(branch.id) ?? null,
+              report: result?.data, fetchFailed: !result || Boolean(result.error) || (result.data as { success?: boolean } | null)?.success === false,
+            };
+          }))
+        : null;
+      setFinanceResult({ scope: financeScope, values: { expenses: readiness?.total?.expenses ?? null, profit: readiness?.total?.net_income ?? null } });
+    })().catch(() => {
+      if (!cancelled) setFinanceResult({ scope: financeScope, values: UNAVAILABLE_FINANCE });
+    });
+    return () => { cancelled = true; };
+  }, [readBranchIds, branches, canViewFinancial, financeScope, currencyScope, financialFrom, financialTo]);
 
-      const orderPromise = canViewPos
-        ? (() => {
-            let q = supabase
-              .from('orders')
-              .select('id,status,order_type,table_id,branch_id,total,order_items(quantity)')
-              .in('status', ['open', 'held'])
-              .limit(5000);
-            if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
-            return q;
-          })()
-        : Promise.resolve({ data: [], error: null });
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (!readBranchIds.length) return;
+      const { startIso: fromIso, endExclusiveIso: toIso } = reportDateRangeUtc(financialFrom, financialTo);
 
       const purchasePromise = canViewPurchases
         ? (() => {
-            let q = supabase.from('purchases').select('total,returned_amount,branch_id,created_at').gte('created_at', fromIso);
+            let q = supabase.from('purchases').select('total,returned_amount,branch_id,created_at', { count: 'exact' }).gte('created_at', fromIso).lt('created_at', toIso);
             if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
             return q;
           })()
@@ -521,7 +474,7 @@ export function DashboardDataPage() {
 
       const expensePromise = canViewExpenses
         ? (() => {
-            let q = supabase.from('expenses').select('amount,branch_id,expense_date,status').gte('expense_date', fromDate).neq('status', 'voided');
+            let q = supabase.from('expenses').select('amount,branch_id,expense_date,status', { count: 'exact' }).gte('expense_date', financialFrom).lte('expense_date', financialTo).neq('status', 'voided');
             if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
             return q;
           })()
@@ -533,126 +486,117 @@ export function DashboardDataPage() {
               .from('business_records')
               .select('id', { count: 'exact', head: true })
               .eq('organization_id', organizationId)
+              .gte('created_at', fromIso).lt('created_at', toIso)
               .neq('status', 'cancelled');
             if (readBranchIds.length) q = q.in('branch_id', readBranchIds);
             return q;
           })()
         : Promise.resolve({ count: 0, data: [], error: null });
 
-      const [ordersRes, purchasesRes, expensesRes, businessRecordsRes] = await Promise.all([
-        orderPromise, purchasePromise, expensePromise, businessRecordsPromise,
+      const [purchasesRes, expensesRes, businessRecordsRes] = await Promise.all([
+        purchasePromise, expensePromise, businessRecordsPromise,
       ]);
       if (cancelled) return;
 
-      const activeOrders = ((ordersRes.data || []) as unknown as ActiveOrderRow[]).filter((order) =>
-        (order.order_items || []).some((item) => Number(item.quantity || 0) > 0),
-      );
-      setOps({
-        openOrderValue: activeOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
-        purchases: (purchasesRes.data || []).reduce((sum: number, row: Record<string, unknown>) => sum + Math.max(0, Number(row.total || 0) - Number(row.returned_amount || 0)), 0),
-        expenses: (expensesRes.data || []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount || 0), 0),
-        businessRecords: Number(businessRecordsRes.count || 0),
-      });
-    })();
+      const purchases = completeDashboardRows(purchasesRes);
+      const expenses = completeDashboardRows(expensesRes);
+      setOpsResult({ scope: opsScope, values: {
+        purchases: sumDashboardRows(purchases, row => {
+          const total = dashboardNumber(row.total);
+          const returned = row.returned_amount === null ? 0 : dashboardNumber(row.returned_amount);
+          return total === null || returned === null ? null : Math.max(0, total - returned);
+        }),
+        expenses: sumDashboardRows(expenses, row => dashboardNumber(row.amount)),
+        businessRecords: !organizationId || businessRecordsRes.error ? null : dashboardNumber(businessRecordsRes.count),
+      } });
+    })().catch(() => {
+      if (!cancelled) setOpsResult({ scope: opsScope, values: UNAVAILABLE_OPS });
+    });
 
     return () => { cancelled = true; };
-  }, [
-    branchFilter, branchScope.scopeKey, range,
-    canViewPos, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds,
-  ]);
+  }, [opsScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds]);
 
-  const current = useMemo(() => {
-    if (snapshot) return snapshot.current;
-    const methods = paymentAggregates;
-    return {
-      orders: sales.length,
-      sales: sales.reduce((sum, sale) => sum + netSaleAmount(sale), 0),
-      payments: methods.reduce((sum, row) => sum + row.total, 0),
-      returns: sales.reduce((sum, sale) => sum + Number(sale.refunded_amount || 0), 0),
-      discounts: sales.reduce((sum, sale) => sum + Number(sale.discount_amount || 0), 0),
-    };
-  }, [sales, paymentAggregates, snapshot]);
-  const previous = useMemo(() => {
-    if (snapshot) return snapshot.previous;
-    const methods = previousPaymentAggregates;
-    return {
-      orders: previousSales.length,
-      sales: previousSales.reduce((sum, sale) => sum + netSaleAmount(sale), 0),
-      payments: methods.reduce((sum, row) => sum + row.total, 0),
-      returns: previousSales.reduce((sum, sale) => sum + Number(sale.refunded_amount || 0), 0),
-      discounts: previousSales.reduce((sum, sale) => sum + Number(sale.discount_amount || 0), 0),
-    };
-  }, [previousSales, previousPaymentAggregates, snapshot]);
+  useEffect(() => {
+    if (!canViewPos || !readBranchIds.length) return;
+    let cancelled = false;
+    void (async () => {
+      const result = await supabase.from('orders')
+        .select('id,status,order_type,table_id,branch_id,total,order_items(quantity)', { count: 'exact' })
+        .in('status', ['open', 'held']).in('branch_id', readBranchIds);
+      const activeOrders = completeDashboardRows(result) as ActiveOrderRow[] | null;
+      const value = sumDashboardRows(activeOrders, order => {
+        if (!Array.isArray(order.order_items) || order.order_items.some(item => dashboardNumber(item.quantity) === null)) return null;
+        if (!order.order_items.some(item => (dashboardNumber(item.quantity) ?? 0) > 0)) return 0;
+        const total = dashboardNumber(order.total);
+        return total === null ? null : Math.max(0, total);
+      });
+      if (!cancelled) setOpenOrderResult({ scope: openOrderScope, value });
+    })().catch(() => {
+      if (!cancelled) setOpenOrderResult({ scope: openOrderScope, value: null });
+    });
+    return () => { cancelled = true; };
+  }, [openOrderScope, canViewPos, readBranchIds]);
+
+  // Internal arithmetic defaults never replace an unverified displayed value.
+  const emptySummary = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
+  const current = snapshot?.current ?? emptySummary;
+  const previous = snapshot?.previous ?? emptySummary;
   const paymentRows = useMemo(() => {
     const totals = new Map<string, number>();
-    for (const { method, total } of paymentAggregates) {
+    for (const { method, total } of snapshot?.paymentMethods ?? []) {
       totals.set(method, (totals.get(method) ?? 0) + total);
     }
     return [...totals].sort((a, b) => b[1] - a[1]);
-  }, [paymentAggregates]);
-  const orderRows = useMemo(() => {
-    if (snapshot) return snapshot.orderTypes.map((row) => [row.key, row.count] as [string, number]);
-    const map = new Map<string, number>();
-    sales.forEach((sale) => map.set(sale.order_type || 'other', (map.get(sale.order_type || 'other') || 0) + 1));
-    return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  }, [sales, snapshot]);
-  const productRows = useMemo(() => {
-    if (snapshot) return snapshot.topProducts.map((row) => [row.name, row.quantity] as [string, number]);
-    const map = new Map<string, number>();
-    items.forEach((item) => {
-      const product = relation(item.product);
-      const name = product?.name || (ar ? 'غير محدد' : 'Unknown');
-      map.set(name, (map.get(name) || 0) + netSaleItemQuantity(item));
-    });
-    return [...map.entries()].filter(([, qty]) => qty > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  }, [ar, items, snapshot]);
-  const branchRows = useMemo(() => {
-    if (snapshot) {
-      return snapshot.branches.map((row) => {
-        const branch = branches.find((item) => item.id === row.branchId);
-        const name = ar ? branch?.name || 'غير محدد' : branch?.name_en || branch?.name || 'Unknown';
-        return [name, { orders: row.orders, sales: row.sales }] as [string, { orders: number; sales: number }];
-      });
-    }
-    const map = new Map<string, { orders: number; sales: number }>();
-    sales.forEach((sale) => {
-      const branch = relation(sale.branch);
-      const name = ar ? branch?.name || 'غير محدد' : branch?.name_en || branch?.name || 'Unknown';
-      const row = map.get(name) || { orders: 0, sales: 0 };
-      row.orders += 1; row.sales += netSaleAmount(sale); map.set(name, row);
-    });
-    return [...map.entries()].sort((a, b) => b[1].sales - a[1].sales).slice(0, 5);
-  }, [ar, branches, sales, snapshot]);
-  const lowStock = useMemo(() => stockAlerts.slice(0, 5), [stockAlerts]);
+  }, [snapshot]);
+  const orderRows = (snapshot?.orderTypes ?? []).map((row) => [row.key, row.count] as const);
+  const partial = canViewSales && !salesAvailable && recordedBranches?.scope === salesScope ? recordedBranches.values : [];
+  // Currency is checked against the selected scope, not just the branches that replied.
+  const metricValue = (key: keyof typeof current, monetary = true) => {
+    if (monetary && !priorityCurrency) return null;
+    return snapshot?.current[key] ?? (partial.length > 0
+      ? partial.reduce((sum, branch) => sum + branch.snapshot.current[key], 0) : null);
+  };
+  const subtotalNotice = !salesAvailable && partial.length > 0
+    ? (ar ? `إجمالي المتاح: ${partial.length} من ${readBranchIds.length} فروع`
+      : `Available subtotal: ${partial.length} of ${readBranchIds.length} branches`)
+    : undefined;
+  const byBranchProducts = snapshot?.topProductsByBranch ?? partial.map(({ branchId, snapshot }) => ({ branchId, products: snapshot.topProducts }));
+  const branchName = (id: string) => {
+    const branch = branches.find(item => item.id === id);
+    return (ar ? branch?.name : branch?.name_en || branch?.name) || (ar ? 'فرع غير مسمّى' : 'Unnamed branch');
+  };
+  const productRows = (snapshot?.topProducts ?? []).map((row) => [row.name, row.quantity] as const);
+  const branchAmount = (amount: number, id: string | null) => {
+    const currency = id ? effectiveSettings(id)?.currency : null;
+    return currency ? formatFinancialCurrency(amount, currency, lang)
+      : `${formatNumber(amount, 2)} (${ar ? 'العملة غير محددة' : 'currency unknown'})`;
+  };
+  const branchRows = (snapshot?.branches ?? partial.map(({ branchId, snapshot }) => ({ branchId, ...snapshot.current })))
+    .map(row => [row.branchId, { orders: row.orders, sales: row.sales }] as const);
+  const lowStock = scopedStockAlerts?.alerts.slice(0, 5) ?? [];
 
   const chart = useMemo<Point[]>(() => {
     const effectiveRange: Range = range;
     const window = periodWindow(effectiveRange);
     const currentMap = new Map<string, number>();
     const previousMap = new Map<string, number>();
-    const key = (date: Date) => effectiveRange === 'today' ? String(date.getHours()) : effectiveRange === 'year' ? String(date.getMonth()) : date.toISOString().slice(0, 10);
-    if (snapshot) {
-      const snapshotKey = (bucket: string) => effectiveRange === 'today'
-        ? String(Number(bucket.slice(11, 13)))
-        : effectiveRange === 'year'
+    const snapshotKey = (bucket: string) => effectiveRange === 'today'
+      ? String(Number(bucket.slice(11, 13)))
+      : effectiveRange === 'year'
         ? String(Math.max(0, Number(bucket.slice(5, 7)) - 1))
         : bucket.slice(0, 10);
-      snapshot.currentSeries.forEach((row) => currentMap.set(snapshotKey(row.bucket), row.sales));
-      snapshot.previousSeries.forEach((row) => previousMap.set(snapshotKey(row.bucket), row.sales));
-    } else {
-      sales.forEach((sale) => currentMap.set(key(new Date(sale.created_at)), (currentMap.get(key(new Date(sale.created_at))) || 0) + netSaleAmount(sale)));
-      previousSales.forEach((sale) => previousMap.set(key(new Date(sale.created_at)), (previousMap.get(key(new Date(sale.created_at))) || 0) + netSaleAmount(sale)));
-    }
+    snapshot?.currentSeries.forEach((row) => currentMap.set(snapshotKey(row.bucket), row.sales));
+    snapshot?.previousSeries.forEach((row) => previousMap.set(snapshotKey(row.bucket), row.sales));
     if (effectiveRange === 'today') return Array.from({ length: 24 }, (_, hour) => ({ label: `${String(hour).padStart(2, '0')}:00`, sales: currentMap.get(String(hour)) || 0, previous: previousMap.get(String(hour)) || 0 }));
-    if (effectiveRange === 'year') return Array.from({ length: 12 }, (_, month) => ({ label: new Date(window.start.getFullYear(), month, 1).toLocaleDateString(ar ? 'ar-EG' : 'en-US', { month: 'short' }), sales: currentMap.get(String(month)) || 0, previous: previousMap.get(String(month)) || 0 }));
-    const dayCount = effectiveRange === 'month' ? new Date(window.start.getFullYear(), window.start.getMonth() + 1, 0).getDate() : 7;
+    if (effectiveRange === 'year') return Array.from({ length: 12 }, (_, month) => ({ label: new Date(Date.UTC(Number(window.start.slice(0,4)), month, 1, 12)).toLocaleDateString(ar ? 'ar-EG' : 'en-US', { month: 'short', timeZone: 'Africa/Cairo' }), sales: currentMap.get(String(month)) || 0, previous: previousMap.get(String(month)) || 0 }));
+    const dayCount = Math.max(0, Math.floor((Date.parse(financialTo) - Date.parse(financialFrom)) / 86_400_000) + 1);
+    const previousOffset = Math.max(0, Math.round((Date.parse(financialFrom) - Date.parse(window.start)) / 86_400_000));
     return Array.from({ length: dayCount }, (_, index) => {
-      const date = new Date(window.start); date.setDate(date.getDate() + index);
-      const dateKey = date.toISOString().slice(0, 10);
-      const prevDate = new Date(window.previousStart); prevDate.setDate(prevDate.getDate() + index);
-      return { label: date.toLocaleDateString(ar ? 'ar-EG' : 'en-US', { day: 'numeric', month: 'short' }), sales: currentMap.get(dateKey) || 0, previous: previousMap.get(prevDate.toISOString().slice(0, 10)) || 0 };
+      const dateKey = addIsoDays(financialFrom, index);
+      const previousDate = addIsoDays(window.previousStart, index + previousOffset);
+      return { label: new Date(`${dateKey}T12:00:00Z`).toLocaleDateString(ar ? 'ar-EG' : 'en-US', { day: 'numeric', month: 'short', timeZone: 'Africa/Cairo' }), sales: currentMap.get(dateKey) || 0, previous: previousMap.get(previousDate) || 0 };
     });
-  }, [ar, previousSales, range, sales, snapshot]);
+  }, [ar, range, snapshot, financialFrom, financialTo]);
 
   const displayedChart = useMemo(() => {
     if (!groupByWeek) return chart;
@@ -668,11 +612,9 @@ export function DashboardDataPage() {
     return points;
   }, [chart, groupByWeek]);
 
-  const quick = (value: number | null, formatter: (value: number) => string) => value === null ? '—' : formatter(value);
-  const recent = snapshot ? snapshot.recentSales : sales.slice(0, 5);
+  const recent = snapshot?.recentSales ?? (canViewSales && recordedSales?.scope === salesScope ? [...recordedSales.values] : [])
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 10);
 
-  const period = periodWindow(range);
-  const dates = history.clampRange(businessDateISO(period.start), businessDateISO(period.end));
   const canCompare = history.unlimited;
   const reportLink = (type: ReportType, orderType?: string) => {
     const report = REPORT_REGISTRY.find((entry) => entry.key === type);
@@ -681,6 +623,24 @@ export function DashboardDataPage() {
       || !businessReportAllowed(runtime, type, report.category)) return undefined;
     return `${APP_ROUTES.reportView}?${new URLSearchParams({ type, from: dates.from, to: dates.to, ...(orderType ? { order_type: orderType } : {}) }).toString()}`;
   };
+  const incomeDetail = canViewFinancial && canAccessPath(APP_ROUTES.reportView) && businessFinancialViewAllowed(runtime, 'income')
+    ? `${APP_ROUTES.reportView}?${new URLSearchParams({ section: 'financial', view: 'income', from: financialFrom, to: financialTo })}`
+    : undefined;
+  const priorityMoney = (value: number) => formatFinancialCurrency(value, priorityCurrency || 'EGP', lang);
+  const priorityDetail = (state: PriorityIndicator, label: string) => !priorityCurrency
+    ? (ar ? 'عملة واحدة مطلوبة لعرض الإجمالي' : 'One known currency required')
+    : state.incomplete
+      ? (state.value === null ? (ar ? 'تعذّر التحقق من المصدر' : 'Source could not be verified')
+        : (ar ? 'إجمالي البيانات المتاحة فقط' : 'Available data subtotal only'))
+      : label;
+  const consumptionDetail = canAccessPath(APP_ROUTES.consumptionReport)
+    ? `${APP_ROUTES.consumptionReport}?${new URLSearchParams({ type: 'recorded_raw_consumption', from: financialFrom, to: financialTo, autorun: '1' })}` : undefined;
+  const creditReport = canAccessPath(APP_ROUTES.reportView)
+    ? `${APP_ROUTES.reportView}?${new URLSearchParams({ section: 'financial', view: 'aging_summary', from: asOf, to: asOf })}` : undefined;
+  const payablesDetail = canAccessPath(APP_ROUTES.reportView)
+    ? `${APP_ROUTES.reportView}?${new URLSearchParams({ section: 'financial', view: 'ap_aging', from: asOf, to: asOf })}` : undefined;
+  const stockDetail = canAccessPath(APP_ROUTES.lowStockAlerts) ? APP_ROUTES.lowStockAlerts
+    : canAccessPath(APP_ROUTES.inventory) ? APP_ROUTES.inventory : undefined;
   const analysis = {
     sales: { title: ar ? 'حركة صافي المبيعات' : 'Net sales performance', href: reportLink('sales') },
     orders: { title: ar ? 'الطلبات حسب النوع' : 'Orders by type', href: reportLink('detailed_invoices') },
@@ -688,20 +648,27 @@ export function DashboardDataPage() {
   }[metric];
   const orderBreakdown = orderRows.map(([key, value]) => ({
     key, label: orderLabels[key]?.[ar ? 0 : 1] || key, value,
-    href: key === 'other' ? undefined : reportLink('detailed_invoices', key),
+    href: key === 'other' || key === 'unlisted' ? undefined : reportLink('detailed_invoices', key),
   }));
   const paymentBreakdown = paymentRows.map(([key, value]) => ({ key, label: paymentLabels[key]?.[ar ? 0 : 1] || key, value }));
-  const renderAnalysis = (large: boolean) => metric === 'sales' ? (
-    <div className={`min-w-0 text-ui-primary ${large ? 'h-[min(55vh,24rem)]' : 'h-72'}`} dir="ltr">
-      {current.orders > 0 || (compare && canCompare && previous.orders > 0) ? (
+  const hasChart = Boolean(priorityCurrency) && (current.orders > 0 || (compare && canCompare && previous.orders > 0));
+  const collectionRatio = current.sales > 0 ? Math.min(100, Math.max(0, (current.payments / current.sales) * 100)) : 0;
+  const showBranchHighlights = can('branches.manage') && branchRows.length > 0;
+  const maxBranchSales = showBranchHighlights ? Math.max(1, ...branchRows.map(([, row]) => row.sales)) : 1;
+  const currencyNotice = ar ? 'لا يمكن جمع مبالغ فروع بعملات مختلفة أو غير محددة.' : 'Amounts cannot be combined across missing or different currencies.';
+  const renderAnalysis = (large: boolean) => metric !== 'orders' && !priorityCurrency
+    ? <p className="py-2 text-sm text-ui-subtle">{currencyNotice}</p>
+    : !salesAvailable ? <DataPending ar={ar} loading={loading || refreshing} /> : metric === 'sales' ? (
+    hasChart ? (
+      <div className={`min-w-0 text-ui-primary ${large ? 'h-[min(55vh,24rem)]' : 'h-[clamp(11.5rem,25vh,16rem)]'}`} dir="ltr">
         <Suspense fallback={<div className="flex h-full items-center justify-center"><RefreshCw className="h-5 w-5 animate-spin" /></div>}>
           <DashboardSalesChart data={displayedChart} formatValue={money} compare={compare && canCompare}
             labels={{ current: ar ? 'الفترة الحالية' : 'Current period', previous: ar ? 'الفترة السابقة' : 'Previous period' }} />
         </Suspense>
-      ) : <Empty ar={ar} />}
-    </div>
+      </div>
+    ) : <Empty ar={ar} />
   ) : (
-    <div className="mt-4">
+    <div className="mt-2">
       {(metric === 'orders' ? orderBreakdown.length : paymentBreakdown.length) ? (
         <DashboardBreakdown rows={metric === 'orders' ? orderBreakdown : paymentBreakdown}
           formatValue={metric === 'orders' ? (value) => formatNumber(value, 0) : money} />
@@ -709,10 +676,10 @@ export function DashboardDataPage() {
     </div>
   );
 
-  return <div dir={ar ? 'rtl' : 'ltr'} className="min-h-[calc(100vh-64px)] w-full min-w-0 bg-transparent py-2 sm:py-3" data-testid="dashboard-surface"><div className="w-full min-w-0 space-y-5">
+  return <div dir={ar ? 'rtl' : 'ltr'} className="w-full min-w-0 bg-transparent" data-testid="dashboard-surface"><div className="w-full min-w-0 space-y-3">
     {navigationState?.showFirstBranchSetup && !hideFirstBranchSetup && setupLinks.length > 0 && (
       <section aria-labelledby="first-branch-setup-title" className="rounded-2xl border border-ui-border bg-ui-surface p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 id="first-branch-setup-title" className="font-semibold text-ui-text">{ar ? 'تجهيز أول فرع' : 'Set up your first branch'}</h2>
           <button type="button" onClick={() => setHideFirstBranchSetup(true)}
             className="min-h-10 rounded-lg px-2 text-sm font-medium text-ui-muted hover:bg-ui-page-alt">
@@ -725,94 +692,74 @@ export function DashboardDataPage() {
         </ol>
       </section>
     )}
-    <DashboardStandbyBar canCreateSale={canCreateSale && !quickRoutes.has(APP_ROUTES.pos)} />
-
-    <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      <div>
-        <h1 className="sr-only">
-          {ar ? `لوحة ${runtime.title.ar}` : `${runtime.title.en} Dashboard`}
-        </h1>
-        {(runtime.description.ar || runtime.description.en) && (
-          <p className="sr-only">{ar ? runtime.description.ar : runtime.description.en}</p>
-        )}
-        {can('sales.view') && canAccessPath(APP_ROUTES.sales) && !quickRoutes.has(APP_ROUTES.sales) && (
-          <div className="flex flex-wrap items-center gap-2">
-              <Link
-                to={APP_ROUTES.sales}
-                className="inline-flex items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-4 py-2 text-xs font-semibold text-ui-text shadow-ui-sm transition hover:border-ui-border-strong hover:bg-ui-page-alt"
-              >
-                <ReceiptText className="h-3.5 w-3.5 text-ui-primary" />
-                <span>{ar ? 'سجل الفواتير' : 'View invoices'}</span>
-              </Link>
-          </div>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-ui-border bg-ui-surface p-1 shadow-ui-sm">
-          {(Object.keys(rangeLabels) as Range[]).map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={range === item}
-              onClick={() => updateView('range', item)}
-              className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${range === item ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
-            >
-              {rangeLabels[item][ar ? 0 : 1]}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-ui-border bg-ui-surface text-ui-muted shadow-ui-sm transition hover:border-ui-border-strong hover:text-ui-text"
-          aria-label={ar ? 'تحديث' : 'Refresh'}
+    <PageHeader
+      title={ar ? `لوحة ${runtime.title.ar}` : `${runtime.title.en} Dashboard`}
+      subtitle={runtime.description[ar ? 'ar' : 'en'] || undefined}
+      primaryAction={canCreateSale ? (
+        <Link
+          to={APP_ROUTES.pos}
+          aria-label={ar ? 'نقطة البيع' : 'Open POS'}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ui-primary px-3 text-xs font-bold text-ui-primary-fg shadow-ui-sm transition hover:opacity-95 sm:h-10 sm:px-4 sm:text-sm"
         >
-          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-        </button>
-      </div>
-    </section>
+          <ShoppingCart className="h-4 w-4" />
+          <span className="hidden min-[440px]:inline">{ar ? 'نقطة البيع' : 'Open POS'}</span>
+        </Link>
+      ) : undefined}
+      actions={(
+        <div className="flex flex-wrap items-center gap-1 sm:gap-2" data-testid="dashboard-period-tools">
+          <div role="group" aria-label={ar ? 'فترة لوحة التحكم' : 'Dashboard period'} className="inline-flex flex-wrap items-center gap-1 rounded-full border border-ui-border bg-ui-surface p-1 shadow-ui-sm">
+            {(Object.keys(rangeLabels) as Range[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={range === item}
+                onClick={() => updateView('range', item)}
+                className={`rounded-full px-2 py-1.5 text-xs font-semibold transition-all sm:px-3.5 sm:text-[13px] ${range === item ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
+              >
+                {rangeLabels[item][ar ? 0 : 1]}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => { void load(); setPriorityRefresh(value => value + 1); }}
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-ui-border bg-ui-surface text-ui-muted shadow-ui-sm transition hover:border-ui-border-strong hover:text-ui-text"
+              aria-label={ar ? 'تحديث' : 'Refresh'}
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+            {!canViewSales && can('sales.view') && canAccessPath(APP_ROUTES.sales) && (
+              <Link to={APP_ROUTES.sales} className="text-xs font-semibold text-ui-primary underline-offset-4 hover:underline">
+                {ar ? 'عرض الفواتير' : 'View invoices'}
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+    />
 
-    {visibleQuickActions.length > 0 && (
-      <section data-testid="business-runtime-quick-actions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {visibleQuickActions.map((action) => (
-          <Link
-            key={action.id}
-            to={action.route}
-            className="flex items-center justify-between gap-2 rounded-[18px] border border-ui-border bg-ui-surface px-4 py-3.5 text-sm font-semibold text-ui-text shadow-ui-sm transition hover:-translate-y-0.5 hover:border-ui-primary/40 hover:shadow-ui"
-          >
-            <span>{ar ? action.ar : action.en}</span>
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-ui-primary-soft text-xs font-bold text-ui-primary">→</span>
-          </Link>
-        ))}
-      </section>
-    )}
+    <DashboardStandbyBar />
 
-    {error && <div className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
+    {!priorityCurrency && !loading && readBranchIds.length > 0 && (canViewSales || canViewPurchases || canViewExpenses) &&
+      <p role="status" className="rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-3 py-2 text-sm text-ui-warning">{currencyNotice}</p>}
+    {error && <div role="alert"  className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
 
-    {(canViewFinancial || canViewInventory) && <Card><div className="mb-4"><h2 className="text-lg font-bold text-ui-text">{ar ? `ملخص ${rangeLabels[range][0]}` : `${rangeLabels[range][1]} summary`}</h2><p className="text-xs text-ui-subtle">{ar ? 'المبيعات صافية بعد المرتجعات، والربح من قائمة الدخل المحاسبية' : 'Sales are net of refunds; profit comes from the accounting income statement'}</p></div><div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {canViewFinancial && <div className="min-w-0 rounded-[18px] border border-ui-border bg-ui-page-alt p-4"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'المصروفات المحاسبية' : 'Accounting expenses'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.expenses, money)}</p></div>}
-      {canViewFinancial && <div className="min-w-0 rounded-[18px] border border-ui-border bg-ui-page-alt p-4"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.profit, money)}</p></div>}
-      {canViewInventory && <div className="min-w-0 rounded-[18px] border border-ui-border bg-ui-page-alt p-4"><p className="truncate text-xs font-medium text-ui-muted">{ar ? 'تنبيهات المخزون' : 'Low stock alerts'}</p><p className="mt-2 truncate text-xl font-bold text-ui-text tabular-nums">{quick(quickStats.lowStockCount, (value) => formatNumber(value, 0))}</p></div>}
-    </div></Card>}
-
-    {loading ? <div className="flex h-64 items-center justify-center rounded-3xl border border-ui-border bg-ui-surface"><RefreshCw className="h-7 w-7 animate-spin text-ui-primary" /></div> : <>
-      <section data-testid="dashboard-permission-kpis" className="premier-refresh-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={ops.openOrderValue} display={money(ops.openOrderValue)} previous={0} href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={current.sales} display={money(current.sales)} previous={canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={chart.map((p) => p.sales)} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={current.orders} display={formatNumber(current.orders, 0)} previous={canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={current.orders ? current.sales / current.orders : 0} display={money(current.orders ? current.sales / current.orders : 0)} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المدفوعات' : 'Net payments'} value={current.payments} display={money(current.payments)} previous={canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={current.discounts} display={money(current.discounts)} previous={canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
-        {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={current.returns} display={money(current.returns)} previous={canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
-        {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={ops.purchases} display={money(ops.purchases)} previous={0} href="/purchases" ar={ar} />}
-        {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={ops.expenses} display={money(ops.expenses)} previous={0} href="/expenses" ar={ar} />}
-        {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} display={formatNumber(ops.businessRecords, 0)} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
-      </section>
+    {loading ? <div role="status" className="flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm text-ui-muted"><RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin text-ui-primary" />{ar ? 'جاري تحميل المؤشرات…' : 'Loading indicators…'}</div> : null}
+    <>
+      {(canViewSales || canViewPos) && (
+        <WorkspaceKpiGrid as="section" key={`${branchScope.scopeKey}:${range}:${settings?.currency || 'EGP'}`} data-testid="dashboard-permission-kpis" aria-label={ar ? 'المؤشرات الرئيسية' : 'Key indicators'} className="grid gap-2.5 dashboard-fill-grid dashboard-key-grid">
+          {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={metricValue('sales')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={salesAvailable && priorityCurrency ? chart.map((p) => p.sales) : undefined} ar={ar} />}
+          {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={metricValue('orders', false)} detail={subtotalNotice} format={formatOrderCount} previous={salesAvailable && canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
+          {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المبلغ المحصّل' : 'Net collected'} value={metricValue('payments')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
+          {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={priorityCurrency ? openOrderValue : null} format={money} previous={0} href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
+        </WorkspaceKpiGrid>
+      )}
 
       {canViewSales && (
-        <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
-          <Card>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div data-testid="dashboard-operational-overview" className={`grid gap-3 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] ${hasChart && metric === 'sales' ? 'items-stretch' : 'items-start'}`}>
+          <Card className="min-w-0">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 aria-live="polite" className="text-lg font-bold text-ui-text">{analysis.title}</h2>
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
                 {metric === 'sales' && range === 'month' && (
@@ -845,95 +792,142 @@ export function DashboardDataPage() {
             </Modal>
           </Card>
 
-          <Card className="flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-ui-text">{ar ? 'نظرة التحصيل والمبيعات' : 'Sales & collection'}</h2>
-              <span className="rounded-full bg-ui-page-alt px-2.5 py-1 text-[11px] font-semibold text-ui-muted">
-                {rangeLabels[range][ar ? 0 : 1]}
-              </span>
+          <Card className="flex min-w-0 flex-col">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-ui-text">{ar ? 'أحدث الطلبات' : 'Recent orders'}</h2>
+              {canAccessPath(APP_ROUTES.sales) && (
+                <Link to={APP_ROUTES.sales} className="text-xs font-semibold text-ui-primary underline-offset-4 hover:underline">
+                  {ar ? 'عرض الفواتير' : 'View invoices'}
+                </Link>
+              )}
             </div>
-            {(() => {
-              const ratio = current.sales > 0 ? Math.min(100, Math.max(0, (current.payments / current.sales) * 100)) : 0;
-              const ticks = 36;
-              const filled = Math.round((ratio / 100) * ticks);
-              return (
-                <div className="my-4 flex flex-col items-center">
-                  <svg viewBox="0 0 220 124" className="w-full max-w-[240px]" aria-label={formatPercent(ratio, 1)}>
-                    {Array.from({ length: ticks }).map((_, idx) => {
-                      const angle = Math.PI - (idx / (ticks - 1)) * Math.PI;
-                      const r1 = 78;
-                      const r2 = 96;
-                      const x1 = 110 + Math.cos(angle) * r1;
-                      const y1 = 110 - Math.sin(angle) * r1;
-                      const x2 = 110 + Math.cos(angle) * r2;
-                      const y2 = 110 - Math.sin(angle) * r2;
-                      return (
-                        <line
-                          key={idx}
-                          x1={x1}
-                          y1={y1}
-                          x2={x2}
-                          y2={y2}
-                          stroke={idx < filled ? 'rgb(var(--ui-primary))' : 'rgb(var(--ui-border-strong))'}
-                          strokeWidth="3"
-                          strokeLinecap="round"
-                          opacity={idx < filled ? 1 : 0.45}
-                        />
-                      );
-                    })}
-                    <text
-                      x="110"
-                      y="102"
-                      textAnchor="middle"
-                      fill="rgb(var(--ui-text))"
-                      style={{ fontSize: '26px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      {formatPercent(ratio, 1)}
-                    </text>
-                  </svg>
-                  <p className="mt-1 text-center text-xs font-medium text-ui-muted">{ar ? 'نسبة المحصل من صافي المبيعات' : 'Collected of net sales'}</p>
-                </div>
-              );
-            })()}
-            <div className="grid grid-cols-2 gap-3 border-t border-ui-border pt-4">
-              <div>
-                <p className="text-xs text-ui-muted">{ar ? 'عدد الطلبات' : 'Orders'}</p>
-                <p className="mt-1 text-lg font-bold text-ui-text tabular-nums">{formatNumber(current.orders, 0)}</p>
+            {!salesAvailable && recent.length > 0 && <p className="mb-1 text-xs text-ui-muted">{ar ? 'الطلبات المتاحة من الفروع التي تم تحميلها' : 'Recorded orders from available branches'}</p>}
+            {recent.length ? (
+              <ul className="flex flex-1 flex-col justify-evenly divide-y divide-ui-border">
+                {recent.map((sale) => (
+                  <li key={sale.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-sm">
+                    <span className="min-w-0 break-all font-semibold text-ui-text">{sale.invoice_number || '—'}</span>
+                    <span className="text-ui-muted tabular-nums">{branchAmount(netSaleAmount(sale), sale.branch_id)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : salesAvailable ? <Empty ar={ar} /> : <DataPending ar={ar} loading={loading || refreshing} />}
+            <div className="mt-2 border-t border-ui-border pt-2" data-testid="dashboard-collection-meter">
+              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-ui-muted">{ar ? 'نسبة التحصيل من صافي المبيعات' : 'Collected of net sales'}</span>
+                <span className="font-bold tabular-nums text-ui-text">{salesAvailable && priorityCurrency ? formatPercent(collectionRatio, 1) : (ar ? 'غير متاح' : 'Unavailable')}</span>
               </div>
-              <div>
-                <p className="text-xs text-ui-muted">{ar ? 'صافي المبيعات' : 'Net sales'}</p>
-                <p className="mt-1 text-lg font-bold text-ui-text tabular-nums">{money(current.sales)}</p>
-              </div>
+              {salesAvailable && priorityCurrency && <WorkspaceMeter value={collectionRatio} height="xs" />}
             </div>
           </Card>
         </div>
       )}
 
-      {canViewSales && <section className="grid gap-5 xl:grid-cols-3">{can('branches.manage') && <Card><h2 className="mb-3 font-bold text-ui-text">{ar ? 'الفروع حسب صافي المبيعات' : 'Branches by net sales'}</h2>{branchRows.length ? (() => {
-        const maxSales = Math.max(1, ...branchRows.map(([, r]) => r.sales));
-        return branchRows.map(([name, row]) => (
-          <div key={name} className="mb-3 last:mb-0">
-            <div className="mb-1 flex justify-between gap-3 text-sm">
-              <span className="font-semibold text-ui-text">{name}</span>
-              <span className="text-ui-muted tabular-nums">{formatNumber(row.orders, 0)} · {money(row.sales)}</span>
-            </div>
-            <WorkspaceMeter value={row.sales} max={maxSales} tone="primary" height="sm" />
-          </div>
-        ));
-      })() : <Empty ar={ar} />}</Card>}
-      <Card><h2 className="mb-3 font-black text-ui-text">{ar ? 'أكثر الأصناف مبيعًا' : 'Top selling items'}</h2>{productRows.length ? productRows.map(([name, qty]) => <div key={name} className="mb-3 flex justify-between gap-3 text-sm"><span className="font-semibold text-ui-text">{name}</span><span className="text-ui-muted">{formatNumber(qty, 2)}</span></div>) : <Empty ar={ar} />}</Card>
-      <Card><h2 className="mb-3 font-black text-ui-text">{ar ? 'أحدث الطلبات' : 'Recent orders'}</h2>{recent.length ? recent.map((sale) => <div key={sale.id} className="mb-3 flex justify-between gap-3 text-sm"><span className="font-semibold text-ui-text">{sale.invoice_number || '—'}</span><span className="text-ui-muted">{money(netSaleAmount(sale))}</span></div>) : <Empty ar={ar} />}</Card></section>}
+      {canViewSales && (!salesAvailable || showBranchHighlights || productRows.length > 0 || byBranchProducts.some(group => group.products.length)) && (
+        <section className="grid gap-3 dashboard-fill-grid" data-testid="dashboard-sales-highlights">
+          {can('branches.manage') && (showBranchHighlights || !salesAvailable) && (
+            <Card className="min-w-0">
+              <h2 className="mb-2 font-bold text-ui-text">{ar ? 'الفروع حسب صافي المبيعات' : 'Branches by net sales'}</h2>
+              {!salesAvailable && <DataPending ar={ar} loading={loading || refreshing} />}
+              {branchRows.map(([id, row]) => (
+                <div key={id} className="mb-2 last:mb-0">
+                  <div className="mb-1 flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm">
+                    <span className="font-semibold text-ui-text">{branchName(id)}</span>
+                    <span className="text-ui-muted tabular-nums">{formatNumber(row.orders, 0)} · {branchAmount(row.sales, id)}</span>
+                  </div>
+                  {priorityCurrency && <WorkspaceMeter value={row.sales} max={maxBranchSales} tone="primary" height="xs" />}
+                </div>
+              ))}
+            </Card>
+          )}
+          {(!salesAvailable || productRows.length > 0 || byBranchProducts.some(group => group.products.length)) && (
+            <Card className="min-w-0">
+              <h2 className="mb-2 font-bold text-ui-text">{ar ? 'أكثر الأصناف مبيعًا' : 'Top selling items'}</h2>
+              {!salesAvailable && <DataPending ar={ar} loading={loading || refreshing} />}
+              {byBranchProducts.filter(group => group.products.length > 0).map(({ branchId, products }) => (
+                <details key={branchId} className="py-1.5">
+                  <summary className="cursor-pointer text-sm font-semibold">{branchName(branchId)}</summary>
+                  <ul className="divide-y divide-ui-border">{products.map(row => (
+                    <li key={row.name} className="flex justify-between gap-2 py-1 text-sm">
+                      <span>{row.name}</span><span>{formatNumber(row.quantity, 2)}</span>
+                    </li>
+                  ))}</ul>
+                </details>
+              ))}
+              <ul className="divide-y divide-ui-border">
+                {productRows.map(([name, qty]) => (
+                  <li key={name} className="flex justify-between gap-2 py-1.5 text-sm">
+                    <span className="break-words font-semibold text-ui-text">{name}</span>
+                    <span className="shrink-0 text-ui-muted">{formatNumber(qty, 2)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </section>
+      )}
 
-      {((canViewKds && !quickRoutes.has(APP_ROUTES.kitchenDisplay)) || (canViewTreasury && !quickRoutes.has(APP_ROUTES.treasury)) || (canViewAudit && !quickRoutes.has(APP_ROUTES.auditLog)) || (canViewSettings && !quickRoutes.has(APP_ROUTES.settings))) && (
-        <section data-testid="dashboard-permission-shortcuts" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {canViewKds && !quickRoutes.has(APP_ROUTES.kitchenDisplay) && <Link to={APP_ROUTES.kitchenDisplay} className="ui-accent-card ui-accent-system rounded-2xl border border-ui-border bg-ui-surface p-4 font-extrabold text-ui-text shadow-ui-sm"><ChefHat className="mb-2 h-5 w-5 text-ui-primary" />{ar ? 'شاشة المطبخ' : 'Kitchen display'}</Link>}
-          {canViewTreasury && !quickRoutes.has(APP_ROUTES.treasury) && <Link to={APP_ROUTES.treasury} className="ui-accent-card ui-accent-finance rounded-2xl border border-ui-border bg-ui-surface p-4 font-extrabold text-ui-text shadow-ui-sm"><Landmark className="mb-2 h-5 w-5 text-ui-primary" />{ar ? 'الخزينة' : 'Treasury'}</Link>}
-          {canViewAudit && !quickRoutes.has(APP_ROUTES.auditLog) && <Link to={APP_ROUTES.auditLog} className="ui-accent-card ui-accent-neutral rounded-2xl border border-ui-border bg-ui-surface p-4 font-extrabold text-ui-text shadow-ui-sm"><HistoryIcon className="mb-2 h-5 w-5 text-ui-primary" />{ar ? 'سجل العمليات' : 'Audit log'}</Link>}
-          {canViewSettings && !quickRoutes.has(APP_ROUTES.settings) && <Link to={APP_ROUTES.settings} className="ui-accent-card ui-accent-system rounded-2xl border border-ui-border bg-ui-surface p-4 font-extrabold text-ui-text shadow-ui-sm"><Settings className="mb-2 h-5 w-5 text-ui-primary" />{ar ? 'الإعدادات' : 'Settings'}</Link>}
+      {(supportsConsumption || supportsStock || supportsCredit || supportsPayables) && (
+        <section aria-labelledby="dashboard-priority-title" data-testid="dashboard-priority-indicators">
+          <h2 id="dashboard-priority-title" className="mb-2 text-base font-bold text-ui-text">{ar ? 'المخزون والآجل' : 'Stock and outstanding balances'}</h2>
+          <div className="dashboard-balanced-metrics">
+            {supportsConsumption && <Metric testId="kpi-consumption-value" icon={Layers3}
+              title={ar ? 'صافي قيمة الاستهلاك' : 'Net consumption value'} value={consumption.value} format={priorityMoney}
+              detail={priorityDetail(consumption, ar ? 'استهلاك الخامات المسجّل خلال الفترة' : 'Recorded raw consumption in the period')}
+              href={readBranchIds.length === 1 ? consumptionDetail : undefined} ar={ar} />}
+            {supportsStock && <Metric testId="kpi-current-stock-value" icon={Package}
+              title={ar ? 'قيمة المخزون الحالية' : 'Current stock value'} value={stockValue.value} format={priorityMoney}
+              detail={priorityDetail(stockValue, ar ? 'بالأسعار المعتمدة حاليًا' : 'At current authoritative cost')} href={`${APP_ROUTES.stockBalances}?scope=selected`} ar={ar} />}
+            {supportsCredit && <Metric testId="kpi-customer-credit" icon={CreditCard}
+              title={ar ? 'الآجل المستحق لنا' : 'Outstanding receivables'} value={credit.value} format={priorityMoney}
+              detail={priorityDetail(credit, ar ? 'رصيد الذمم المدينة حتى اليوم' : 'Receivable balance as of today')}
+              href={creditReport} ar={ar} />}
+            {supportsPayables && <Metric testId="kpi-supplier-outstanding" icon={ReceiptText}
+              title={ar ? 'المستحق للموردين' : 'Due to suppliers'} value={payables.value} format={priorityMoney}
+              detail={priorityDetail(payables, ar ? 'رصيد غير مسدّد حتى اليوم' : 'Unpaid balance as of today')} href={payablesDetail} ar={ar} />}
+          </div>
+        </section>
+      )}
+
+      {(canViewSales || canViewPurchases || canViewExpenses || canViewBusinessRecords || canViewFinancial || canViewInventory) && (
+        <section aria-labelledby="dashboard-detail-metrics-heading" data-testid="dashboard-detail-metrics">
+          <h2 id="dashboard-detail-metrics-heading" className="mb-2 text-base font-bold text-ui-text">{ar ? 'مؤشرات إضافية' : 'More indicators'}</h2>
+          <div className="dashboard-balanced-metrics" data-testid="dashboard-balanced-metrics">
+            {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={salesAvailable && priorityCurrency ? (current.orders ? current.sales / current.orders : 0) : null} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
+            {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={metricValue('discounts')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
+            {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={metricValue('returns')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
+            {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={priorityCurrency ? ops.purchases : null} format={money} previous={0} href="/purchases" ar={ar} />}
+            {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={priorityCurrency ? ops.expenses : null} format={money} previous={0} href="/expenses" ar={ar} />}
+            {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} format={formatOrderCount} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
+            {canViewFinancial && <Metric testId="kpi-accounting-expenses" icon={Wallet}
+              title={ar ? 'المصروفات المحاسبية' : 'Accounting expenses'} value={finance.expenses} format={money}
+              detail={ar ? 'من قائمة الدخل' : 'From the income statement'} href={incomeDetail} ar={ar} />}
+            {canViewFinancial && <Metric testId="kpi-accounting-net-profit" icon={TrendingUp}
+              title={ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'} value={finance.profit} format={money}
+              detail={ar ? 'من قائمة الدخل' : 'From the income statement'} href={incomeDetail} ar={ar} />}
+            {canViewInventory && <Metric testId="kpi-low-stock-count" icon={AlertTriangle}
+              title={ar ? 'أصناف بمخزون منخفض' : 'Low-stock items'} value={scopedStockAlerts?.count ?? null} format={formatOrderCount}
+              detail={ar ? 'حسب الرصيد الحالي' : 'Based on current stock'} href={stockDetail} ar={ar} />}
+          </div>
         </section>
       )}
 
       {canViewInventory && lowStock.length > 0 && <Card className="ui-accent-alert border-ui-warning/30"><div className="mb-3 flex items-center gap-2 font-black text-ui-warning"><AlertTriangle className="h-5 w-5" />{ar ? 'تنبيه المخزون المنخفض' : 'Low stock alert'}</div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{lowStock.map((row) => <Link key={row.key} to={canAccessPath(APP_ROUTES.stockBalances) ? `${APP_ROUTES.stockBalances}?record=${row.itemId}` : APP_ROUTES.inventory} className="rounded-xl bg-ui-page-alt p-3"><p className="truncate text-sm font-bold text-ui-text">{row.name || '—'}</p><p className="mt-1 text-xs text-ui-warning">{formatNumber(row.quantity, 3)} / {formatNumber(row.threshold, 3)}</p></Link>)}</div></Card>}
-    </>}
+    </>
+    {visibleQuickActions.length > 0 && (
+      <section data-testid="business-runtime-quick-actions" className="grid gap-2.5 dashboard-fill-grid">
+        {visibleQuickActions.map((action) => (
+          <Link
+            key={action.id}
+            to={action.route}
+            className="flex items-center justify-between gap-2 rounded-[18px] border border-ui-border bg-ui-surface px-3 py-2.5 text-sm font-semibold text-ui-text shadow-ui-sm transition hover:-translate-y-0.5 hover:border-ui-primary/40 hover:shadow-ui"
+          >
+            <span>{ar ? action.ar : action.en}</span>
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-ui-primary-soft text-xs font-bold text-ui-primary">→</span>
+          </Link>
+        ))}
+      </section>
+    )}
+
   </div></div>;
 }

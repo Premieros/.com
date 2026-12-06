@@ -1,5 +1,5 @@
 import { type ChangeEvent, type ReactNode, isValidElement, useMemo, useRef, useState } from 'react';
-import { LayoutGrid, Rows3, Table2 } from 'lucide-react';
+import { LayoutGrid, Rows3, Table2, X } from 'lucide-react';
 import { downloadTemplate, exportToExcel } from '@/lib/excel';
 import { useTableViewport } from './useTableViewport';
 import { BranchBadge } from './BranchBadge';
@@ -656,16 +656,40 @@ export function DataTable<T extends { id?: string }>({
             </button>
           )}
           {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={() => {
-                setFilters({});
-                setFilterSearches({});
-              }}
-              className="ui-toolbar-action"
-            >
-              {labels.clear}
-            </button>
+            <div className="flex flex-nowrap items-center gap-1.5 sm:flex-wrap" data-testid="data-table-active-filters">
+              {Object.entries(filters)
+                .filter(([, state]) => state.query.trim() || state.selectedValues !== null)
+                .map(([key, state]) => {
+                  const col = columns.find((item) => item.key === key);
+                  const detail = state.query.trim()
+                    ? state.query.trim()
+                    : state.selectedValues !== null
+                      ? `${state.selectedValues.length}`
+                      : '';
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => clearColumnFilter(key)}
+                      title={labels.clearColumn}
+                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-ui-primary/30 bg-ui-primary-soft px-2.5 text-[11px] font-bold text-ui-primary transition hover:opacity-85"
+                    >
+                      <span>{col?.header ?? key}{detail ? `: ${detail}` : ''}</span>
+                      <X className="h-3 w-3" />
+                    </button>
+                  );
+                })}
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters({});
+                  setFilterSearches({});
+                }}
+                className="ui-toolbar-action"
+              >
+                {labels.clear}
+              </button>
+            </div>
           )}
           {enableColumnVisibility && (
             <details className="relative">
