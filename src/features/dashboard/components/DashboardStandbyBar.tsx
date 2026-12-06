@@ -394,27 +394,27 @@ export function DashboardStandbyBar({ canCreateSale }: { canCreateSale: boolean 
       dir={ar ? 'rtl' : 'ltr'}
       className="relative rounded-[24px] border border-ui-border/80 bg-[#0d1717] text-white shadow-[0_12px_30px_rgba(13,23,23,0.22)]"
     >
-      <div className="dashboard-standby-viewport relative min-h-[212px] overflow-hidden rounded-[23px] bg-gradient-to-br from-[#0f1d1d] via-[#132626] to-[#0c1616] sm:min-h-[196px] md:min-h-[164px]">
+      <div className="dashboard-standby-viewport relative min-h-[212px] overflow-hidden rounded-[23px] bg-gradient-to-br from-[#0f1d1d] via-[#132626] to-[#0c1616] sm:min-h-[196px] xl:min-h-[164px]">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_end,rgba(198,125,74,0.16),transparent_52%)]" />
         <div className="pointer-events-none absolute -bottom-16 -start-10 h-40 w-40 rounded-full bg-[#0b758b]/18 blur-3xl" />
 
         <div
           aria-hidden={showEvent}
-          className={`dashboard-standby-slide-layer absolute inset-0 grid h-full grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] grid-rows-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-4 transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-6 md:grid-cols-[minmax(220px,0.92fr)_minmax(300px,1.08fr)_minmax(235px,0.9fr)] md:grid-rows-1 md:gap-x-5 md:px-7 md:py-5 ${idleTransform} ${showEvent ? 'pointer-events-none' : ''}`}
+          className={`dashboard-standby-slide-layer relative grid min-h-[212px] grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] grid-rows-[auto_auto] items-center gap-x-3 gap-y-3 px-4 py-4 transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:min-h-[196px] sm:px-6 xl:min-h-[164px] xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)_minmax(0,0.9fr)] xl:grid-rows-1 xl:gap-x-5 xl:gap-y-0 xl:px-7 xl:py-5 ${idleTransform} ${showEvent ? 'pointer-events-none' : ''}`}
         >
-          <div className="flex min-w-0 items-center justify-center gap-3 border-white/15 md:h-full md:justify-start md:border-e md:pe-6">
+          <div className="flex min-w-0 items-center justify-center gap-3 border-white/15 xl:h-full xl:justify-start xl:border-e xl:pe-6">
             <div className="min-w-0 shrink">
-              <p className="text-base font-black leading-tight text-[#ff6b8a] sm:text-lg md:text-xl">{weekday}</p>
+              <p className="text-base font-black leading-tight text-[#ff6b8a] sm:text-lg xl:text-xl">{weekday}</p>
               <p className="mt-1 text-xs font-black text-[#ff9bb0] sm:text-sm">{monthName}</p>
             </div>
-            <div className="shrink-0 text-[56px] font-black leading-[0.85] tracking-[-0.055em] text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.12)] sm:text-[64px] md:text-[68px]">{dayNumber}</div>
+            <div className="shrink-0 text-[52px] font-black leading-[0.85] tracking-[-0.055em] text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.12)] sm:text-[62px] xl:text-[68px]">{dayNumber}</div>
           </div>
 
-          <div className="min-w-0 md:px-2">
+          <div className="min-w-0 xl:px-2">
             <MiniCalendar now={now} ar={ar} />
           </div>
 
-          <div className="col-span-2 flex min-w-0 items-center justify-between gap-3 border-t border-white/15 pt-3 md:col-span-1 md:h-full md:border-s md:border-t-0 md:ps-6 md:pt-0">
+          <div className="col-span-2 flex min-w-0 items-center justify-between gap-3 border-t border-white/15 pt-3 xl:col-span-1 xl:h-full xl:border-s xl:border-t-0 xl:ps-6 xl:pt-0">
             <div className="min-w-0 flex-1">
               <p className="max-w-full break-words text-[clamp(1.05rem,2vw,1.45rem)] font-black leading-[1.25] text-white">
                 {ar ? `مرحباً، ${user?.full_name || 'مدير النظام'}` : `Welcome, ${user?.full_name || 'Admin'}`}
