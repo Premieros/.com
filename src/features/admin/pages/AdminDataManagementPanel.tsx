@@ -48,6 +48,12 @@ export function AdminDataManagementPanel() {
     setBusy(null);
     setConfirm(null);
     if (error || !data?.success) {
+      if (data?.detail === 'SALE_HAS_POSTED_JOURNAL') {
+        show(ar
+          ? 'تعذّر الحذف لأن إحدى الفواتير مرتبطة بقيد محاسبي. راجع الفاتورة في شاشة المبيعات وصحّحها بالإلغاء أو المرتجع حسب حالتها.'
+          : 'A sale has a posted journal entry. Review the invoice in Sales and use a void or refund as appropriate.', 'error');
+        return;
+      }
       show(error?.message || (data as RpcErrorData | null)?.error || (ar ? 'فشل حذف البيانات' : 'Delete failed'), 'error');
       return;
     }
