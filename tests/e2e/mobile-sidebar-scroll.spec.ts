@@ -302,7 +302,7 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(ordersDrawer.getByText('QUICK-43', { exact: true })).toBeVisible();
     await expect(ordersDrawer.getByText('DINE-42', { exact: true })).toHaveCount(0);
     await expect(page.getByTestId('pos-mobile-order-sheet')).toHaveCount(0);
-    await ordersDrawer.getByRole('button', { name: lang === 'ar' ? 'إغلاق الطلبات النشطة' : 'Close active orders' }).click();
+    await ordersDialog.getByRole('button', { name: lang === 'ar' ? 'إغلاق الطلبات النشطة' : 'Close active orders' }).click();
     await posTables.getByTestId(`dining-map-table-${tableId}`).click();
     await expect(posTables).toHaveCount(0);
     await expect(page.getByTestId('pos-mobile-order-sheet')).toBeVisible();
