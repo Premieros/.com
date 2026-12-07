@@ -11,26 +11,25 @@ interface Toast {
 }
 
 interface ToastContextValue {
-  show: (message: string, type?: ToastType) => void;
+  show: (message: unknown, type?: ToastType) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | undefined>(undefined);
 
-function normalizeToastMessage(message: string, type: ToastType): string {
-  const text = String(message || '').trim();
-  return type === 'error' ? userFacingErrorMessage(text) : text;
+function normalizeToastMessage(message: unknown, type: ToastType): string {
+  return type === 'error' ? userFacingErrorMessage(message) : String(message ?? '').trim();
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const show = useCallback((message: string, type: ToastType = 'success') => {
+  const show = useCallback((message: unknown, type: ToastType = 'success') => {
     const id = Date.now() + Math.random();
     const normalizedMessage = normalizeToastMessage(message, type);
     setToasts((prev) => [...prev, { id, message: normalizedMessage, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3500);
+    }, type === 'error' ? 9000 : 3500);
   }, []);
 
   const remove = (id: number) => setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -52,7 +51,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             className="pointer-events-auto flex min-w-0 items-start gap-2.5 rounded-xl bg-ui-surface px-3 py-2.5 shadow-ui-lg ring-1 ring-ui-border sm:items-center sm:gap-3 sm:px-4 sm:py-3 animate-slide-down"
           >
             {icons[toast.type]}
-            <span className="min-w-0 flex-1 break-words text-xs leading-5 text-ui-text sm:text-sm">{toast.message}</span>
+            <span role={toast.type === 'error' ? 'alert' : undefined} className="min-w-0 flex-1 break-words text-xs leading-5 text-ui-text sm:text-sm">{toast.message}</span>
             <button onClick={() => remove(toast.id)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ui-subtle transition-colors hover:bg-ui-page-alt hover:text-ui-text" aria-label="Dismiss">
               <X className="h-4 w-4" />
             </button>

@@ -208,7 +208,7 @@ export function PurchasesPage() {
       .select('product_id,raw_material_id,unit_name,quantity,unit_cost')
       .eq('purchase_id', purchase.id)
       .order('created_at');
-    if (itemsError) { show(itemsError.message, 'error'); return; }
+    if (itemsError) { show(itemsError, 'error'); return; }
 
     const editableLines = ((data || []) as Array<Record<string, unknown>>).map((row) => ({
       line_type: row.raw_material_id ? 'raw' as const : 'product' as const,
@@ -383,7 +383,7 @@ export function PurchasesPage() {
       is_active: true,
     };
     const { data, error: rawError } = await supabase.from('raw_materials').insert(payload).select('*').single();
-    if (rawError) { show(rawError.message, 'error'); return; }
+    if (rawError) { show(rawError, 'error'); return; }
 
     const created = data as RawMaterial;
     const selectedUnit = rawUnits.find((unit) => unit.id === rawForm.unit_id);
@@ -454,12 +454,12 @@ export function PurchasesPage() {
         );
         if (fifoMessage) { show(fifoMessage, 'error'); return; }
         const handled = interceptDbError(updateError, 'purchase_create', 'تعديل فاتورة مشتريات', 'Edit Purchase Invoice', { purchaseId: editingPurchase.id, form, lineItems });
-        if (!handled) show(updateError.message, 'error');
+        if (!handled) show(updateError, 'error');
         return;
       }
       const result = data as RpcResult | null;
       if (!result?.success) {
-        show(purchaseReturnFailureMessage(result, lang === 'ar' ? 'ar' : 'en') || result?.detail || result?.error || t('error'), 'error');
+        show(purchaseReturnFailureMessage(result, lang === 'ar' ? 'ar' : 'en') || result || t('error'), 'error');
         return;
       }
       await logAudit('update', 'purchases', result.purchase_id || editingPurchase.id, { previous_purchase_id: editingPurchase.id, total: totalValue });
@@ -474,7 +474,7 @@ export function PurchasesPage() {
     if (serialError || !serialRes?.success) {
       const handled = interceptDbError(serialError, 'purchase_create', 'تسجيل مشتريات', 'Create Purchase Invoice', { form, lineItems });
       if (!handled) {
-        show(serialError?.message || (serialRes as { detail?: string } | null)?.detail || t('error'), 'error');
+        show(serialError ?? serialRes ?? t('error'), 'error');
       }
       return;
     }
@@ -498,7 +498,7 @@ export function PurchasesPage() {
     if (error) {
       const handled = interceptDbError(error, 'purchase_create', 'تسجيل مشتريات', 'Create Purchase Invoice', { form, lineItems });
       if (!handled) {
-        show(error.message, 'error');
+        show(error, 'error');
       }
       return;
     }
@@ -506,7 +506,7 @@ export function PurchasesPage() {
     if (!result?.success) {
       const handled = interceptDbError(result?.detail || result?.error, 'purchase_create', 'تسجيل مشتريات', 'Create Purchase Invoice', { form, lineItems });
       if (!handled) {
-        show(result?.detail || result?.error || t('error'), 'error');
+        show(result ?? t('error'), 'error');
       }
       return;
     }
@@ -546,9 +546,9 @@ export function PurchasesPage() {
 
   const changeOrderStatus = async (p: Purchase, status: string) => {
     const { data, error: err } = await api.procurement.updatePurchaseOrderStatus({ p_purchase_id: p.id, p_status: status });
-    if (err) { show(err.message, 'error'); return; }
+    if (err) { show(err, 'error'); return; }
     const result = data as RpcResult | null;
-    if (!result?.success) { show(result?.detail || result?.error || t('error'), 'error'); return; }
+    if (!result?.success) { show(result ?? t('error'), 'error'); return; }
     show(t('saveSuccess'), 'success');
     reloadPurchases();
   };
@@ -563,14 +563,14 @@ export function PurchasesPage() {
 
     if (p.status === 'submitted') {
       const { data, error: err } = await api.procurement.updatePurchaseOrderStatus({ p_purchase_id: p.id, p_status: 'cancelled' });
-      if (err) { show(err.message, 'error'); return; }
+      if (err) { show(err, 'error'); return; }
       const result = data as RpcResult | null;
-      if (!result?.success) { show(result?.detail || result?.error || t('error'), 'error'); return; }
+      if (!result?.success) { show(result ?? t('error'), 'error'); return; }
     } else {
       const { data, error: err } = await api.trade.deletePurchase({ p_purchase_id: p.id });
-      if (err) { show(err.message, 'error'); return; }
+      if (err) { show(err, 'error'); return; }
       const result = data as RpcResult | null;
-      if (!result?.success) { show(result?.detail || result?.error || t('error'), 'error'); return; }
+      if (!result?.success) { show(result ?? t('error'), 'error'); return; }
     }
 
     show(lang === 'ar' ? 'تم حذف فاتورة الشراء' : 'Purchase invoice deleted', 'success');
@@ -606,7 +606,7 @@ export function PurchasesPage() {
     }
     const result = data as RpcResult | null;
     if (!result?.success) {
-      show(purchaseReturnFailureMessage(result, lang === 'ar' ? 'ar' : 'en') || result?.detail || result?.error || t('error'), 'error');
+      show(purchaseReturnFailureMessage(result, lang === 'ar' ? 'ar' : 'en') || result || t('error'), 'error');
       return;
     }
 
