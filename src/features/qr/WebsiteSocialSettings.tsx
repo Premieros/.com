@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/api';
+import { PREMIER_PUBLIC_ORIGIN } from '@/lib/publicOrigins';
 import { Facebook, Instagram, Globe, MessageCircle, Music2, Save, Loader2 } from 'lucide-react';
 
 type Links = { facebook:string; instagram:string; tiktok:string; whatsapp:string; website:string };
@@ -60,8 +61,8 @@ export function WebsiteSocialSettings({branchId}: {branchId:string}) {
         <textarea readOnly rows={4} dir="ltr" aria-label="كود ربط موقع الفرع"
           className="mt-2 w-full rounded-lg border border-ui-border bg-ui-page p-2 font-mono text-xs"
           value={`<div data-premier-social-links></div>
-<script defer src="https://premieros-sage.vercel.app/branch-contact.js" data-branch="${branchId}"></script>
-<a href="https://premieros-sage.vercel.app/#/website-contact/${branchId}">تعديل روابط التواصل</a>`} />
+<script defer src="${PREMIER_PUBLIC_ORIGIN}/branch-contact.js" data-branch="${branchId}"></script>
+<a href="${PREMIER_PUBLIC_ORIGIN}/#/website-contact/${branchId}">تعديل روابط التواصل</a>`} />
       </details>
       {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
       {status&&<p role="status" className="text-sm text-green-600">{status}</p>}

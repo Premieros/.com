@@ -9,6 +9,7 @@ const post = { method: 'POST' };
 
 it('routes the two photo writes through Premier in production', () => {
   expect(websitePhotoRequestUrl(project + save, post, premier)).toBe('/_website-photo/save');
+  expect(websitePhotoRequestUrl(project + save, post, 'https://com.sayedalaa82285.workers.dev')).toBe('/_website-photo/save');
   expect(websitePhotoRequestUrl(project + '/storage/v1/object/branch-website-photos/' + image, post, premier))
     .toBe('/_website-photo/upload/' + image);
 });
