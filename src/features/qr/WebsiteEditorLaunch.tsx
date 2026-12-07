@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useAuth} from '@/context/AuthContext';
 import {EDITOR_CHANNEL,executeWebsiteEdit,isWebsiteEditorMessage} from './websiteInlineEditor';
 
-import { BUNKER_PUBLIC_ORIGIN as siteOrigin } from '@/lib/publicOrigins';
+import { BUNKER_PUBLIC_ORIGIN as siteOrigin, PREMIER_CLOUDFLARE_ORIGINS } from '@/lib/publicOrigins';
 
 export function WebsiteEditorLaunch() {
  const {user}=useAuth();
@@ -36,7 +36,14 @@ export function WebsiteEditorLaunch() {
  },[userId]);
  return <><button type="button" className="rounded-xl bg-ui-primary px-4 py-2 text-white" onClick={()=>{
   const nonce=crypto.randomUUID().replace(/-/g,'');
-  const popup=window.open(`${siteOrigin}/?editor=${nonce}`,'_blank');
+  const editorOrigin=window.location.origin;
+  if(!PREMIER_CLOUDFLARE_ORIGINS.includes(editorOrigin)){
+   setError('افتح Premier من رابطه الرسمي على Cloudflare ثم أعد المحاولة.');
+   return;
+  }
+  const editorUrl=new URL(siteOrigin);
+  editorUrl.search=new URLSearchParams({editor:nonce,editorOrigin}).toString();
+  const popup=window.open(editorUrl.href,'_blank');
   if(popup){session.current={popup,nonce};setError('');}
   else setError('اسمح بفتح نافذة الموقع ثم أعد المحاولة.');
  }}>فتح الموقع للتعديل المباشر</button>{error&&<p role="alert">{error}</p>}</>;

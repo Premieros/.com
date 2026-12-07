@@ -1,10 +1,10 @@
 import { optimizePhoto } from '@/lib/optimizePhoto';
 import {supabase} from '@/api';
-import { BUNKER_PUBLIC_ORIGIN, PREMIER_PUBLIC_ORIGIN } from '@/lib/publicOrigins';
+import { BUNKER_PUBLIC_ORIGIN, PREMIER_CLOUDFLARE_ORIGINS } from '@/lib/publicOrigins';
 
 export const BUNKER_BRANCH = 'd56aae83-f1b3-4153-9224-87594500368d';
 export const EDITOR_CHANNEL = 'bunker-editor-v1';
-export const WEBSITE_ORIGINS = [BUNKER_PUBLIC_ORIGIN, PREMIER_PUBLIC_ORIGIN, 'https://www.bunker-egy.app','https://bunker-egy.app','https://premieros-sage.vercel.app'];
+export const WEBSITE_ORIGINS = [BUNKER_PUBLIC_ORIGIN, ...PREMIER_CLOUDFLARE_ORIGINS, 'https://www.bunker-egy.app','https://bunker-egy.app','https://premieros-sage.vercel.app'];
 export const TEXT_KEYS = ['eyebrow','heroSub','heroCopy','heroPanel','experienceEyebrow','experienceTitle','experienceCopy',
  'featureBadge','featureTitle','featureCopy','burgerTitle','burgerCopy','coffeeTitle','coffeeCopy','interiorTitle','interiorCopy',
  'dessertTitle','dessertCopy','galleryTitle','ctaTitle','ctaCopy','brand','navExperience','navGallery','navOrder','orderButton',
