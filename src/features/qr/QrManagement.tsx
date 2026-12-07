@@ -3,6 +3,7 @@ import { supabase } from '@/api';
 import { qr } from '@/api/domains/qr';
 import { qrError } from './service';
 import { printCustomerOrderQr } from './printCustomerOrderQr';
+import { customerOrderQrUrl } from './customerOrderQrUrl';
 
 interface MenuChoice { id: string; name: string; sale_price: number; is_demo?: boolean }
 export function QrManagement({ branchId, brandName, onMenuUpdated }: { branchId: string; brandName?: string; onMenuUpdated?: () => void }) {
@@ -43,12 +44,10 @@ export function QrManagement({ branchId, brandName, onMenuUpdated }: { branchId:
       const { data, error } = await qr.branchCode({ p_branch: branchId });
       if (error) throw error;
       if (!data) throw new Error('QR_LINK_INVALID');
-      const url = new URL(window.location.href);
-      url.hash = `/qr/${data}`;
-      url.search = '';
+      const url = customerOrderQrUrl(branchId, data);
       const qrCode = await import('qrcode');
-      setImage(await qrCode.toDataURL(url.href, { width: 400, margin: 3 }));
-      setLink(url.href);
+      setImage(await qrCode.toDataURL(url, { width: 400, margin: 3 }));
+      setLink(url);
       setMessage('هذا رمز الفرع الثابت. لن يتغير عند إعادة عرضه أو طباعته. يختار العميل الطاولة من هاتفه.');
     } catch (failure) { setMessage(qrError(failure)); } finally { setBusy(false); }
   }

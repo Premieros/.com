@@ -14,13 +14,13 @@ it('enables double-click editing and per-image controls only after an authentica
  run();
  expect(toggle).not.toHaveClass('show');
  expect(popup.postMessage).not.toHaveBeenCalled();
- window.history.replaceState(null,'','/?editor='+nonce);
+ window.history.replaceState(null,'','/?editor='+nonce+'&editorOrigin='+encodeURIComponent('https://premieros.pages.dev'));
  run();
  expect(toggle).not.toHaveClass('show');
  const text=document.querySelector<HTMLElement>('[data-editable-text]')!;
  fireEvent.doubleClick(text);
  expect(text.hasAttribute('contenteditable')).toBe(false);
- const send=(payload:object,origin='https://com.sayedalaa82285.workers.dev')=>window.dispatchEvent(new MessageEvent('message',{
+ const send=(payload:object,origin='https://premieros.pages.dev')=>window.dispatchEvent(new MessageEvent('message',{
   origin,source:popup,data:{channel:'bunker-editor-v1',nonce,...payload},
  }));
  const load=(popup.postMessage as ReturnType<typeof vi.fn>).mock.calls[0][0];

@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GuestEntryGate } from './features/qr/GuestEntryGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { BUNKER_PUBLIC_ORIGIN } from './lib/publicOrigins';
 import './index.css';
 import './mobile-layer-fix.css';
 
@@ -20,7 +21,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
 const isBunkerQr = window.location.hash.slice(5) === '3236a6be44494d89ba2b2a4e7c55fb140564f5a6ae5f4db7bcd7ace6eadeaf62' && window.location.hash.startsWith('#/qr/');
 const redirectToBunker = isBunkerQr && new URLSearchParams(window.location.search).get('bunker_order') !== '1';
 if (redirectToBunker) {
-  window.location.replace(new URL('bunker/', new URL(import.meta.env.BASE_URL, document.baseURI)).href);
+  window.location.replace(BUNKER_PUBLIC_ORIGIN);
 } else {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
