@@ -334,7 +334,7 @@ for (const lang of ['ar', 'en'] as const) {
     await ordersDrawer.getByTestId(`pos-open-order-${quickOrderId}`).press('Enter');
     await expect(page).toHaveURL(new RegExp(`/pos/${quickOrderId}$`));
     await expect(ordersDialog).toHaveCount(0);
-    await expect(page.getByText('#QUICK-43', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('pos-top-action-bar').getByText('#QUICK-43', { exact: true })).toBeVisible();
     await page.goto('/#/pos');
     await posTables.getByTestId(`dining-map-table-${tableId}`).click();
     await expect(posTables).toHaveCount(0);
