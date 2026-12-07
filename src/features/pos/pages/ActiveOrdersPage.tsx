@@ -23,6 +23,8 @@ import type { DiningArea, DiningTable, Order, OrderType, RpcResult } from '@/lib
 import { useActiveOrders } from '../hooks/useActiveOrders';
 import { QrManagement } from '@/features/qr/QrManagement';
 import { TableFloorPlan } from '../components/floor/TableFloorPlan';
+import { DiningMap } from '../components/floor/DiningMap';
+import { diningMapPositions, normalizeTableLayout } from '../utils/diningMapLayout';
 import { STATUS_STYLES } from '../utils/orderTypes';
 import { orderTypeLabel } from '../utils/format';
 import { filterOrdersByType, filterOrdersByStatus } from '../utils/orderFilters';
@@ -62,6 +64,8 @@ export function ActiveOrdersPage() {
   const [areaSaving, setAreaSaving] = useState(false);
   const [areaTarget, setAreaTarget] = useState<DiningArea | null>(null);
   const [tableModal, setTableModal] = useState(false);
+  const [tableModalBranch, setTableModalBranch] = useState('');
+  const [tableSaving, setTableSaving] = useState(false);
   const [mainAreaCountModal, setMainAreaCountModal] = useState(false);
   const [mainAreaCount, setMainAreaCount] = useState(50);
   const [mainAreaCountSaving, setMainAreaCountSaving] = useState(false);
@@ -69,7 +73,7 @@ export function ActiveOrdersPage() {
   const [areaName, setAreaName] = useState('');
   const [newAreaTableCount, setNewAreaTableCount] = useState('0');
   const [tableForm, setTableForm] = useState({
-    name: '', capacity: 4, area_id: '', x: 0, y: 0, w: 120, h: 80,
+    name: '', capacity: 4, area_id: '', shape: 'rect', x: 0, y: 0, w: 120, h: 80,
   });
 
   const effectiveBranch = branchFilter || user?.branch_id || '';
@@ -82,7 +86,7 @@ export function ActiveOrdersPage() {
   const canReassignCashier = can('pos.order.transfer');
   const editTargetIsDefault = !!editTarget && areas.some((area) => area.id === editTarget.area_id && area.is_default);
 
-  const { orders, tables, counts, ordersByTable, itemsByOrder, loading, error } = useActiveOrders(effectiveBranch);
+  const { orders, tables, counts, ordersByTable, itemsByOrder, loading, error, refresh } = useActiveOrders(effectiveBranch);
 
   const loadAreas = async () => {
     const branchId = effectiveBranch;
@@ -282,51 +286,81 @@ export function ActiveOrdersPage() {
     }
   };
 
+  const currentAreaTables = (areaId: string) => tables.filter((table) =>
+    table.branch_id === effectiveBranch && (table.area_id ?? '') === areaId,
+  );
+
   const openAddTable = (areaId = '') => {
-    setTableForm({ name: '', capacity: 4, area_id: areaId, x: 0, y: 0, w: 120, h: 80 });
+    if (!canManage || !effectiveBranch) return;
+    const bottom = Math.max(-24, ...diningMapPositions(currentAreaTables(areaId)).map(({ layout }) => layout.y + layout.h));
+    setTableForm({ name: '', capacity: 4, area_id: areaId, shape: 'rect', x: 0, y: Math.min(5000, bottom + 24), w: 120, h: 80 });
+    setEditTarget(null);
+    setTableModalBranch(effectiveBranch);
     setTableModal(true);
   };
 
+  const openEditTable = (table: DiningTable) => {
+    if (!canManage || table.branch_id !== effectiveBranch) return;
+    const displayed = diningMapPositions(currentAreaTables(table.area_id ?? '')).find(item => item.table.id === table.id);
+    setTableForm({
+      name: table.name, capacity: table.capacity, area_id: table.area_id ?? '', shape: table.shape || 'rect',
+      ...normalizeTableLayout(displayed?.layout ?? table.layout),
+    });
+    setEditTarget(table);
+    setTableModalBranch(effectiveBranch);
+    setTableModal(true);
+    setTableTarget(null);
+  };
+
   const saveTable = async () => {
+    if (!canManage || !effectiveBranch || tableModalBranch !== effectiveBranch || tableSaving) return;
     if (!tableForm.name.trim()) { show(t('required'), 'error'); return; }
-    const layout = {
-      x: Number(tableForm.x) || 0,
-      y: Number(tableForm.y) || 0,
-      w: Math.max(70, Number(tableForm.w) || 120),
-      h: Math.max(46, Number(tableForm.h) || 80),
-    };
-    const { data, error } = editTarget
-      ? await api.floorPlan.updateTable({
-          p_table_id: editTarget.id,
-          p_name: tableForm.name.trim(),
-          p_capacity: Number(tableForm.capacity) || 4,
-          p_area_id: tableForm.area_id || null,
-          p_shape: editTarget.shape || 'rect',
-          p_layout: layout,
-        })
-      : await api.floorPlan.addTable({
-          p_branch_id: effectiveBranch,
-          p_name: tableForm.name.trim(),
-          p_capacity: Number(tableForm.capacity) || 4,
-          p_area_id: tableForm.area_id || null,
-          p_shape: 'rect',
-          p_layout: layout,
-        });
-    if (error) { show(userFacingErrorMessage(error, isAr ? 'ar' : 'en'), 'error'); return; }
-    const result = data as RpcResult | null;
-    if (!result?.success) {
-      const code = result?.error || t('error');
-      const message = code === 'DEFAULT_AREA_FIXED_50'
-        ? (isAr ? 'لا يمكن إضافة طاولة مخصصة داخل المنطقة الأساسية. استخدم زر تعديل العدد لتغيير عدد طاولاتها.' : 'Custom tables cannot be added to Main Area. Use Edit count to change its table count.')
-        : code === 'DEFAULT_TABLE_IDENTITY_FIXED'
-          ? (isAr ? 'اسم ومكان الطاولة الأساسية ثابتان.' : 'The default table name and area are fixed.')
-          : userFacingErrorMessage(result ?? code, isAr ? 'ar' : 'en');
-      show(message, 'error');
+    const layout = normalizeTableLayout(tableForm);
+    const overlapsOrigin = diningMapPositions(currentAreaTables(tableForm.area_id).filter(table => table.id !== editTarget?.id))
+      .some(item => item.layout.x === layout.x && item.layout.y === layout.y);
+    if (overlapsOrigin) {
+      show(isAr ? 'هذا الموقع مستخدم لطاولة أخرى. حرّك الطاولة قليلاً ثم احفظ.' : 'Another table uses this position. Move the table before saving.', 'error');
       return;
     }
-    show(t('saveSuccess'), 'success');
-    setTableModal(false);
-    setEditTarget(null);
+    setTableSaving(true);
+    try {
+      const { data, error } = editTarget
+        ? await api.floorPlan.updateTable({
+            p_table_id: editTarget.id,
+            p_name: tableForm.name.trim(),
+            p_capacity: Number(tableForm.capacity) || 4,
+            p_area_id: tableForm.area_id || null,
+            p_shape: tableForm.shape,
+            p_layout: { ...layout },
+          })
+        : await api.floorPlan.addTable({
+            p_branch_id: effectiveBranch,
+            p_name: tableForm.name.trim(),
+            p_capacity: Number(tableForm.capacity) || 4,
+            p_area_id: tableForm.area_id || null,
+            p_shape: tableForm.shape,
+            p_layout: { ...layout },
+          });
+      if (activeAreaBranchRef.current !== effectiveBranch) return;
+      if (error) { show(userFacingErrorMessage(error, isAr ? 'ar' : 'en'), 'error'); return; }
+      const result = data as RpcResult | null;
+      if (!result?.success) {
+        const code = result?.error || t('error');
+        const message = code === 'DEFAULT_AREA_FIXED_50'
+          ? (isAr ? 'لا يمكن إضافة طاولة مخصصة داخل المنطقة الأساسية. استخدم زر تعديل العدد لتغيير عدد طاولاتها.' : 'Custom tables cannot be added to Main Area. Use Edit count to change its table count.')
+          : code === 'DEFAULT_TABLE_IDENTITY_FIXED'
+            ? (isAr ? 'اسم ومكان الطاولة الأساسية ثابتان.' : 'The default table name and area are fixed.')
+            : userFacingErrorMessage(result ?? code, isAr ? 'ar' : 'en');
+        show(message, 'error');
+        return;
+      }
+      show(t('saveSuccess'), 'success');
+      setTableModal(false);
+      setEditTarget(null);
+      void refresh();
+    } finally {
+      setTableSaving(false);
+    }
   };
 
   const deleteTable = async (table: DiningTable) => {
@@ -423,7 +457,6 @@ export function ActiveOrdersPage() {
       tables={tables}
       ordersByTable={ordersByTable}
       canManage={canManage && !tableStatePending}
-      currency="EGP"
       onSelectTable={table => { if (!tableStatePending) setTableTarget(table); }}
       onAddArea={openCreateArea}
       onAddTable={openAddTable}
@@ -646,7 +679,7 @@ export function ActiveOrdersPage() {
                     </div>
                   </div>
                   <div className="flex gap-2">
-                    <Button variant="outline" className="flex-1" onClick={() => { setEditTarget(tableTarget); setTableModal(true); setTableTarget(null); }}><Pencil className="w-4 h-4" /> {isAr ? 'تعديل' : 'Edit'}</Button>
+                    <Button variant="outline" className="flex-1" onClick={() => openEditTable(tableTarget)}><Pencil className="w-4 h-4" /> {isAr ? 'تعديل' : 'Edit'}</Button>
                     {!isDefaultTable && (
                       <Button variant="danger" className="flex-1" onClick={() => { deleteTable(tableTarget); setTableTarget(null); }}><Trash2 className="w-4 h-4" /> {isAr ? 'حذف' : 'Delete'}</Button>
                     )}
@@ -724,35 +757,82 @@ export function ActiveOrdersPage() {
         </form>
       </Modal>
 
-      <Modal open={tableModal} onClose={() => { setTableModal(false); setEditTarget(null); }} title={editTarget ? `${isAr ? 'تعديل' : 'Edit'} ${editTarget.name}` : t('addTable')} size="md">
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-ui-muted mb-1.5">{t('tableName')}</label>
-              <input value={tableForm.name} disabled={editTargetIsDefault} onChange={(e) => setTableForm({ ...tableForm, name: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-ui-border bg-ui-surface-raised text-sm text-ui-text focus:ring-2 focus:ring-ui-ring disabled:cursor-not-allowed disabled:opacity-60" />
+      <Modal open={tableModal && canManage && tableModalBranch === effectiveBranch} onClose={() => {
+        if (!tableSaving) { setTableModal(false); setEditTarget(null); }
+      }} title={editTarget ? `${isAr ? 'تعديل طاولة' : 'Edit table'} · ${editTarget.name}` : t('addTable')} size="2xl">
+        <form className="space-y-4" onSubmit={event => { event.preventDefault(); void saveTable(); }}>
+          <fieldset disabled={tableSaving} className="min-w-0 space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <label className="grid gap-1 text-sm font-semibold text-ui-muted">
+                {t('tableName')}
+                <input data-testid="floor-table-name" value={tableForm.name} disabled={editTargetIsDefault} maxLength={100} required
+                  onChange={event => setTableForm(previous => ({ ...previous, name: event.target.value }))}
+                  className="min-w-0 rounded-lg border border-ui-border bg-ui-surface-raised px-2 py-2 text-ui-text" />
+              </label>
+              <label className="grid gap-1 text-sm font-semibold text-ui-muted">
+                {isAr ? 'سعة الضيوف' : 'Guest capacity'}
+                <input data-testid="floor-table-capacity" type="number" min={1} max={100} required value={tableForm.capacity}
+                  onChange={event => setTableForm(previous => ({ ...previous, capacity: Number(event.target.value) }))}
+                  className="min-w-0 rounded-lg border border-ui-border bg-ui-surface-raised px-2 py-2 text-ui-text" />
+              </label>
+              <label className="grid gap-1 text-sm font-semibold text-ui-muted">
+                {isAr ? 'الصالة' : 'Dining area'}
+                <select value={tableForm.area_id} disabled={editTargetIsDefault}
+                  onChange={event => setTableForm(previous => ({ ...previous, area_id: event.target.value }))}
+                  className="min-w-0 rounded-lg border border-ui-border bg-ui-surface-raised px-2 py-2 text-ui-text">
+                  {(!editTarget?.area_id || !tableForm.area_id) && <option value="">{isAr ? 'بلا صالة' : 'Unassigned'}</option>}
+                  {areas.filter(area => area.branch_id === effectiveBranch).map(area => (
+                    <option key={area.id} value={area.id} disabled={!editTargetIsDefault && Boolean(area.is_default)}>{area.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm font-semibold text-ui-muted">
+                {isAr ? 'الشكل' : 'Shape'}
+                <select data-testid="floor-table-shape" value={tableForm.shape === 'circle' ? 'round' : tableForm.shape}
+                  onChange={event => setTableForm(previous => ({ ...previous, shape: event.target.value }))}
+                  className="min-w-0 rounded-lg border border-ui-border bg-ui-surface-raised px-2 py-2 text-ui-text">
+                  <option value="rect">{isAr ? 'مستطيلة' : 'Rectangle'}</option>
+                  <option value="round">{isAr ? 'دائرية' : 'Round'}</option>
+                  <option value="square">{isAr ? 'مربعة' : 'Square'}</option>
+                </select>
+              </label>
             </div>
-            <div>
-              <label className="block text-sm font-medium text-ui-muted mb-1.5">{t('capacity')}</label>
-              <input type="number" value={tableForm.capacity} min={1} onChange={(e) => setTableForm({ ...tableForm, capacity: parseInt(e.target.value) || 1 })} className="w-full px-3 py-2.5 rounded-xl border border-ui-border bg-ui-surface-raised text-sm text-ui-text focus:ring-2 focus:ring-ui-ring" />
+            <div className="space-y-2">
+              <p className="text-sm text-ui-muted">{isAr ? 'اسحب الطاولة على خريطة الصالة أو حرّكها بالأسهم.' : 'Drag the table on the map or move it with the arrow keys.'}</p>
+              <DiningMap key={tableForm.area_id} tables={currentAreaTables(tableForm.area_id).filter(table => table.id !== editTarget?.id)}
+                draft={{
+                  table: {
+                    id: editTarget?.id ?? 'pending-table', branch_id: effectiveBranch, area_id: tableForm.area_id || null,
+                    name: tableForm.name.trim() || (isAr ? 'طاولة جديدة' : 'New table'), capacity: tableForm.capacity,
+                    shape: tableForm.shape, layout: normalizeTableLayout(tableForm), status: editTarget?.status ?? 'vacant',
+                    created_at: editTarget?.created_at ?? '', updated_at: editTarget?.updated_at ?? '', is_active: true,
+                  },
+                  onMove: layout => setTableForm(previous => ({ ...previous, ...layout })),
+                }} />
             </div>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-ui-muted mb-1.5">{isAr ? 'المنطقة' : 'Area'}</label>
-            <select value={tableForm.area_id} disabled={editTargetIsDefault} onChange={(e) => setTableForm({ ...tableForm, area_id: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-ui-border bg-ui-surface-raised text-sm text-ui-text focus:ring-2 focus:ring-ui-ring disabled:cursor-not-allowed disabled:opacity-60">
-              <option value="">{isAr ? 'بدون منطقة' : 'No area'}</option>
-              {areas.map((a) => <option key={a.id} value={a.id} disabled={!editTargetIsDefault && Boolean(a.is_default)}>{a.name}{a.is_default ? (isAr ? ' (ثابتة)' : ' (Fixed)') : ''}</option>)}
-            </select>
-          </div>
-          <div className="grid grid-cols-4 gap-3">
-            {(['x', 'y', 'w', 'h'] as const).map((k) => (
-              <div key={k}>
-                <label className="block text-sm font-medium text-ui-muted mb-1.5 uppercase">{k}</label>
-                <input type="number" value={tableForm[k]} onChange={(e) => setTableForm({ ...tableForm, [k]: parseInt(e.target.value) || 0 })} className="w-full px-3 py-2.5 rounded-xl border border-ui-border bg-ui-surface-raised text-sm text-ui-text focus:ring-2 focus:ring-ui-ring" />
+            <details className="rounded-lg border border-ui-border p-2">
+              <summary className="cursor-pointer text-sm font-semibold">{isAr ? 'ضبط الموقع والأبعاد' : 'Position and dimensions'}</summary>
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {([
+                  ['x', 'يمينًا من الحافة اليسرى', 'From left', 0, 5000],
+                  ['y', 'من أعلى', 'From top', 0, 5000],
+                  ['w', 'العرض', 'Width', 70, 800],
+                  ['h', 'الارتفاع', 'Height', 46, 800],
+                ] as const).map(([key, ar, en, min, max]) => (
+                  <label key={key} className="grid min-w-0 gap-1 text-xs font-semibold text-ui-muted">
+                    {isAr ? ar : en}
+                    <input type="number" min={min} max={max} value={tableForm[key]}
+                      onChange={event => setTableForm(previous => ({ ...previous, [key]: Number(event.target.value) }))}
+                      className="min-w-0 rounded-lg border border-ui-border bg-ui-surface-raised px-2 py-2 text-ui-text" />
+                  </label>
+                ))}
               </div>
-            ))}
-          </div>
-          <Button className="w-full" onClick={saveTable}>{t('saveSuccess')}</Button>
-        </div>
+            </details>
+            <Button type="submit" className="w-full" data-testid="floor-table-save">
+              {tableSaving ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ الطاولة' : 'Save table')}
+            </Button>
+          </fieldset>
+        </form>
       </Modal>
     </DesignSurface>
   );

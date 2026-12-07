@@ -11,6 +11,7 @@ export interface UsePosRealtimeResult {
   loading: boolean;
   error: string;
   applyTransferSnapshot: (snapshot: PosItemTransferSnapshot) => void;
+  refresh: () => Promise<void>;
 }
 
 export function usePosRealtime(branchId: string): UsePosRealtimeResult {
@@ -148,5 +149,7 @@ export function usePosRealtime(branchId: string): UsePosRealtimeResult {
     });
   }, []);
 
-  return { data, loading, error, applyTransferSnapshot };
+  const refresh = useCallback(() => load(activeBranchRef.current), [load]);
+
+  return { data, loading, error, applyTransferSnapshot, refresh };
 }

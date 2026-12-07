@@ -7,6 +7,11 @@ const branch = '00000000-0000-0000-0000-000000000042';
 for (const lang of ['ar', 'en'] as const) {
   test(`Premier mobile drawer owns scrolling in ${lang}`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 460 });
+    const areaId = '00000000-0000-0000-0000-000000000043';
+    const tableId = '00000000-0000-0000-0000-000000000044';
+    const table = { id: tableId, name: 'Terrace 2', branch_id: branch, area_id: areaId, capacity: 6,
+      status: 'vacant', shape: 'round', layout: { x: 30, y: 50, w: 120, h: 80 }, is_active: true };
+    let savedLayout: { x: number; y: number; w: number; h: number } | undefined;
     const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
     const email = 'drawer-fixture@example.test';
     const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
@@ -34,6 +39,17 @@ for (const lang of ['ar', 'en'] as const) {
       if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Drawer Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'drawer-fixture' }]);
       if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Drawer Test Branch', is_active: true, organization_id: branch }]);
       if (url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
+      if (url.pathname.endsWith('/dining_areas')) return json([{ id: areaId, branch_id: branch, name: 'Terrace', sort_order: 1 }]);
+      if (url.pathname.endsWith('/dining_tables')) return json([table]);
+      if (url.pathname.endsWith('/floor_plan_update_table')) {
+        const body = route.request().postDataJSON();
+        expect(body.p_table_id).toBe(tableId);
+        savedLayout = body.p_layout;
+        table.capacity = body.p_capacity;
+        table.shape = body.p_shape;
+        table.layout = body.p_layout;
+        return json({ success: true, table_id: tableId });
+      }
       return json([]);
     });
     await page.goto('/#/login');
@@ -115,6 +131,33 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'المبيعات حسب طريقة الدفع' : 'Sales by Payment');
     await pageTools.getByTestId('report-back-to-center').click();
     await expect(page).toHaveURL(overviewUrl);
+
+    await page.goto('/#/floor-plan');
+    const mapTable = page.getByTestId(`dining-map-table-${tableId}`);
+    await expect(mapTable).toBeVisible();
+    await expect(mapTable).toHaveCSS('left', '40px');
+    await expect(mapTable).toHaveClass(/dining-map-round/);
+    await mapTable.click();
+    await page.getByRole('dialog').getByRole('button', { name: lang === 'ar' ? 'تعديل' : 'Edit', exact: true }).click();
+    await expect(page.getByTestId('floor-table-name')).toHaveValue('Terrace 2');
+    await expect(page.getByTestId('floor-table-capacity')).toHaveValue('6');
+    await page.getByTestId('floor-table-capacity').fill('8');
+    await page.getByTestId('floor-table-shape').selectOption('square');
+    const draftTable = page.getByTestId('dining-map-draft');
+    await draftTable.press('ArrowRight');
+    await expect(draftTable).toHaveCSS('left', '50px');
+    const draftBox = (await draftTable.boundingBox())!;
+    await page.mouse.move(draftBox.x + draftBox.width / 2, draftBox.y + draftBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(draftBox.x + draftBox.width / 2 + 20, draftBox.y + draftBox.height / 2 + 10);
+    await page.mouse.up();
+    await expect(draftTable).toHaveCSS('left', '70px');
+    await page.getByTestId('floor-table-save').click();
+    await expect.poll(() => savedLayout).toEqual({ x: 60, y: 60, w: 120, h: 80 });
+    await expect(mapTable).toHaveCSS('left', '70px');
+    await expect(mapTable).toHaveClass(/dining-map-square/);
+    await expect(mapTable).toContainText('8');
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 
     await page.goto('/#/kitchen-display');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'شاشة المطبخ' : 'Kitchen Display');
