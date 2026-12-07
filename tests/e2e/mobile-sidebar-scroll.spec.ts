@@ -74,6 +74,16 @@ for (const lang of ['ar', 'en'] as const) {
         areaRemoved = true;
         return json({ success: true, tables: 1 });
       }
+      if (url.pathname.endsWith('/authorize_pos_order_access')) {
+        expect(route.request().postDataJSON()).toEqual({ p_order_id: quickOrderId });
+        return json({ success: true, branch_id: branch });
+      }
+      if (url.pathname.endsWith('/orders') && url.searchParams.get('id') === `eq.${quickOrderId}`) {
+        return json([{
+          ...orderFixture, id: quickOrderId, table_id: null, order_type: 'takeaway',
+          order_number: 'QUICK-43', items: [], table: null,
+        }]);
+      }
       if (url.pathname.endsWith('/orders')) return json([
         { ...orderFixture, id: dineOrderId, table_id: occupiedId, order_type: 'dine_in', order_number: 'DINE-42' },
         { ...orderFixture, id: quickOrderId, table_id: null, order_type: 'takeaway', order_number: 'QUICK-43' },
@@ -297,12 +307,35 @@ for (const lang of ['ar', 'en'] as const) {
         return Math.abs(first.getBoundingClientRect().y - next.getBoundingClientRect().y);
       });
       expect(filterOffset).toBeLessThan(2);
+      await ordersDrawer.getByTestId('pos-order-category-all').click();
+      const dineCard = ordersDrawer.getByTestId(`pos-open-order-${dineOrderId}`);
+      const quickCard = ordersDrawer.getByTestId(`pos-open-order-${quickOrderId}`);
+      await expect(dineCard).toContainText('125.00');
+      await expect(dineCard).toContainText('Terrace 3');
+      await expect(dineCard).toContainText('Test Operator');
+      await expect(quickCard).toContainText('QUICK-43');
+      const [dineBox, quickBox] = await Promise.all([dineCard.boundingBox(), quickCard.boundingBox()]);
+      expect(dineBox!.y).toBe(quickBox!.y);
+      expect(dineBox!.x).not.toBe(quickBox!.x);
+      const results = ordersDrawer.getByTestId('pos-active-orders-results');
+      expect(await results.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await ordersDrawer.getByTestId('pos-order-category-quick').click();
     }
     await expect(ordersDrawer.getByTestId('pos-order-category-quick')).toHaveAttribute('aria-pressed', 'true');
     await expect(ordersDrawer.getByText('QUICK-43', { exact: true })).toBeVisible();
-    await expect(ordersDrawer.getByText('DINE-42', { exact: true })).toHaveCount(0);
+    await expect(ordersDrawer.getByTestId(`pos-open-order-${dineOrderId}`)).toHaveCount(0);
+    const search = ordersDrawer.getByRole('textbox');
+    await search.fill('not-an-order');
+    await expect(ordersDrawer.getByTestId(`pos-open-order-${quickOrderId}`)).toHaveCount(0);
+    await search.fill('QUICK-43');
     await expect(page.getByTestId('pos-mobile-order-sheet')).toHaveCount(0);
     await ordersDialog.getByRole('button', { name: lang === 'ar' ? 'إغلاق الطلبات النشطة' : 'Close active orders' }).click();
+    await posTables.getByTestId('pos-browse-takeaway').click();
+    await ordersDrawer.getByTestId(`pos-open-order-${quickOrderId}`).press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/pos/${quickOrderId}$`));
+    await expect(ordersDialog).toHaveCount(0);
+    await expect(page.getByText('#QUICK-43', { exact: true })).toBeVisible();
+    await page.goto('/#/pos');
     await posTables.getByTestId(`dining-map-table-${tableId}`).click();
     await expect(posTables).toHaveCount(0);
     await expect(page.getByTestId('pos-mobile-order-sheet')).toBeVisible();
