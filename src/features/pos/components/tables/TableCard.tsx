@@ -56,6 +56,7 @@ export function TableCard({ table, orders, itemsByOrder, kitchenSendsByOrder, cu
       <button type="button" aria-label={label} title={label} aria-pressed={isSelected} onClick={() => onSelect(table)}
         className={`flex aspect-square w-full flex-col items-start justify-between gap-0.5 overflow-hidden rounded-xl border p-1.5 text-start transition-colors hover:border-ui-primary focus-visible:ring-2 focus-visible:ring-ui-primary ${tone} ${isSelected ? 'ring-2 ring-ui-primary' : ''}`}>
         <span className="w-full truncate text-xs font-bold tabular-nums">{table.name}</span>
+        {activeOrder && <span className="w-full truncate text-[10px] font-bold tabular-nums">{formatCurrency(total, currency, lang)}</span>}
         {operator && <span data-testid={`pos-table-operator-${table.id}`} className="w-full truncate text-[9px]">{operator}</span>}
         {orders.length > 1 && <span className="text-[9px] font-bold tabular-nums">{orders.length} {ar ? 'حسابات' : 'bills'}</span>}
       </button>

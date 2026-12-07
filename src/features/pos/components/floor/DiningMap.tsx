@@ -2,7 +2,9 @@ import { useRef, type PointerEvent, type ReactNode } from 'react';
 import { Users } from 'lucide-react';
 import type { DiningTable, DiningTableLayout, FloorDrawingElement, Order } from '@/lib/types';
 import { useLanguage } from '@/context/LanguageContext';
+import { formatFinancialCurrency } from '@/lib/format';
 import { STATUS_STYLES } from '../../utils/orderTypes';
+import { orderOperatorName } from '../../utils/operatorName';
 import { diningMapPositions, normalizeTableLayout } from '../../utils/diningMapLayout';
 import { FloorDrawingLayer } from './FloorDrawingLayer';
 import './diningMap.css';
@@ -12,13 +14,14 @@ type DiningMapProps = {
   drawing?: FloorDrawingElement[];
   drawingControl?: ReactNode;
   ordersByTable?: Record<string, Order[]>;
+  currency?: string;
   visibleIds?: ReadonlySet<string>;
   selectedId?: string | null;
   onSelect?: (table: DiningTable) => void;
   draft?: { table: DiningTable; onMove: (layout: DiningTableLayout) => void };
 };
 
-export function DiningMap({ tables, ordersByTable, visibleIds, selectedId, onSelect, draft, drawing = [], drawingControl }: DiningMapProps) {
+export function DiningMap({ tables, ordersByTable, currency, visibleIds, selectedId, onSelect, draft, drawing = [], drawingControl }: DiningMapProps) {
   const { lang, t } = useLanguage();
   const ar = lang === 'ar';
   const surface = useRef<HTMLDivElement>(null);
@@ -61,18 +64,32 @@ export function DiningMap({ tables, ordersByTable, visibleIds, selectedId, onSel
           const orders = ordersByTable?.[table.id] ?? [];
           const guests = orders.reduce((sum, order) => sum + (order.guest_count ?? 0), 0);
           const status = orders.length ? 'occupied' : (STATUS_STYLES[table.status] ? table.status : 'vacant');
-          const label = ar
-            ? `${table.name}، ${t(status)}، السعة ${table.capacity}${guests ? `، ${guests} ضيوف الآن` : ''}`
-            : `${table.name}, ${t(status)}, seats ${table.capacity}${guests ? `, ${guests} guests now` : ''}`;
+          const total = orders.length
+            ? formatFinancialCurrency(orders.reduce((sum, order) => sum + (Number(order.total) || 0), 0), currency, lang)
+            : '';
+          const operators = [...new Set(orders.map(orderOperatorName).filter(Boolean))].join(ar ? '، ' : ', ');
+          const orderRef = orders.length > 1 ? (ar ? `${orders.length} حسابات` : `${orders.length} bills`)
+            : orders[0] ? `#${orders[0].order_number}` : '';
+          const seats = guests ? `${guests}/${table.capacity}` : table.capacity;
+          const label = [table.name, t(status), ar ? `المقاعد ${seats}` : `Seats ${seats}`, orderRef, total, operators]
+            .filter(Boolean).join(' · ');
           const shape = ['round', 'circle'].includes(table.shape) ? 'dining-map-round' : table.shape === 'square' ? 'dining-map-square' : '';
           const style = { left: layout.x + 10, top: layout.y + 10, width: layout.w, height: layout.h };
           const className = `dining-map-table ${shape} ${STATUS_STYLES[status].card} ${editing || selectedId === table.id ? 'dining-map-selected' : ''}`;
           const content = <>
-            <span className="block max-w-full truncate px-1 text-xs font-bold">{table.name}</span>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums">
-              <Users size={12} aria-hidden="true" />{guests ? `${guests}/${table.capacity}` : table.capacity}
+            <span className="flex max-w-full items-baseline gap-1 px-1 leading-none">
+              <span className="truncate text-xs font-bold">{table.name}</span>
+              <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold tabular-nums">
+                <Users size={10} aria-hidden="true" />{seats}
+              </span>
             </span>
-            {layout.h >= 65 && <span className="block text-[10px] leading-none">{t(status)}</span>}
+            {orders.length ? (
+              <>
+                <span data-testid={`dining-map-total-${table.id}`} className="max-w-full truncate px-1 text-[11px] font-bold leading-none tabular-nums">{total}</span>
+                {operators && <span data-testid={`dining-map-operator-${table.id}`} className="max-w-full truncate px-1 text-[10px] leading-none">{operators}</span>}
+                {layout.h >= 65 && <span className="max-w-full truncate px-1 text-[10px] leading-none">{orderRef} · {t(status)}</span>}
+              </>
+            ) : <span className="max-w-full truncate px-1 text-[10px] leading-none">{t(status)}</span>}
           </>;
           return editing || onSelect ? (
             <button key={table.id} type="button" dir={ar ? 'rtl' : 'ltr'} aria-label={label} title={label}

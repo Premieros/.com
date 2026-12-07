@@ -10,6 +10,7 @@ import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { useAuth } from '@/context/AuthContext';
+import { useSettings } from '@/context/SettingsContext';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
 import { userFacingErrorMessage } from '@/lib/userFacingError';
@@ -44,6 +45,7 @@ export function ActiveOrdersPage() {
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
   const { user } = useAuth();
+  const { effectiveSettings } = useSettings();
   const branchFilter = useBranchFilter();
   const can = useCan();
   const { show } = useToast();
@@ -80,6 +82,7 @@ export function ActiveOrdersPage() {
   });
 
   const effectiveBranch = branchFilter || user?.branch_id || '';
+  const currency = effectiveSettings(effectiveBranch)?.currency || 'EGP';
   const activeAreaBranchRef = useRef(effectiveBranch);
   activeAreaBranchRef.current = effectiveBranch;
   const canManage = can('floor_plan.manage');
@@ -489,6 +492,7 @@ export function ActiveOrdersPage() {
     <TableFloorPlan
       areas={areas}
       tables={tables}
+      currency={currency}
       ordersByTable={ordersByTable}
       canManage={canManage && !tableStatePending}
       onSelectTable={table => { if (!tableStatePending) setTableTarget(table); }}
@@ -597,7 +601,7 @@ export function ActiveOrdersPage() {
                           <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-ui-page-alt text-ui-muted">{orderTypeLabel(t, order.order_type)}</span>
                           <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-ui-warning/15 text-ui-warning">{t(order.status === 'held' ? 'holdOrder' : 'open')}</span>
                         </div>
-                        <span className="text-sm font-bold text-ui-accent shrink-0">{formatCurrency(order.total, 'EGP', lang)}</span>
+                        <span className="text-sm font-bold text-ui-accent shrink-0">{formatCurrency(order.total, currency, lang)}</span>
                       </div>
                       <div className="text-[11px] text-ui-subtle">
                         {order.table ? `${order.table.name} · ` : ''}{formatDateTime(order.created_at, lang)}
@@ -668,7 +672,7 @@ export function ActiveOrdersPage() {
                     <div key={order.id} className="rounded-xl border border-ui-border bg-ui-page-alt p-3 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-bold text-ui-text">{order.order_number}</span>
-                        <span className="text-sm font-bold text-ui-accent">{formatCurrency(order.total, 'EGP', lang)}</span>
+                        <span className="text-sm font-bold text-ui-accent">{formatCurrency(order.total, currency, lang)}</span>
                       </div>
                       <div className="text-[11px] text-ui-subtle flex items-center gap-2">
                         <span className="px-1.5 py-0.5 rounded-full bg-ui-page-alt text-ui-muted font-bold">{orderTypeLabel(t, order.order_type)}</span>
@@ -685,7 +689,7 @@ export function ActiveOrdersPage() {
                         {orderItemsOf(order).map((item) => (
                           <div key={item.id} className="flex justify-between text-sm text-ui-muted">
                             <span className="truncate">{productName[item.product_id || ''] || '—'} × {Number(item.quantity)}</span>
-                            <span className="shrink-0 font-medium">{formatCurrency(item.total, 'EGP', lang)}</span>
+                            <span className="shrink-0 font-medium">{formatCurrency(item.total, currency, lang)}</span>
                           </div>
                         ))}
                       </div>
