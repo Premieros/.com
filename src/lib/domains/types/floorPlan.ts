@@ -31,6 +31,8 @@ export interface FloorDrawingElement {
   text?: string;
 }
 
+export type FloorBackground = { revision: string; width: number; height: number };
+
 export interface DiningArea {
   id: string;
   branch_id: string;
@@ -39,6 +41,7 @@ export interface DiningArea {
   is_default?: boolean;
   floor_drawing?: FloorDrawingElement[];
   floor_drawing_revision?: number;
+  floor_background?: FloorBackground | null;
   created_at: string;
   updated_at: string;
 }

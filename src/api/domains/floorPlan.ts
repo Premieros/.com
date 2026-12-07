@@ -1,5 +1,5 @@
 import type { ApiResult } from '../types';
-import type { RpcResult, OrderType, OrderServiceDetails, FloorDrawingElement } from '@/lib/types';
+import type { RpcResult, OrderType, OrderServiceDetails, FloorDrawingElement, FloorBackground } from '@/lib/types';
 import { clearPendingServiceDetails, getPendingServiceDetails } from '@/lib/posServiceDetails';
 import { rpc } from '../rpc';
 import { qr } from './qr';
@@ -20,6 +20,15 @@ export const floorPlan = {
   },
   saveDrawing(p: { p_area_id: string; p_revision: number; p_elements: FloorDrawingElement[] }): ApiResult<RpcResult & { revision?: number }> {
     return rpc('floor_plan_save_drawing', p);
+  },
+  setBackground(p: { p_area_id: string; p_expected_revision: string | null; p_image: string | null; p_width: number | null; p_height: number | null }): ApiResult<RpcResult & { background?: FloorBackground | null }> {
+    return rpc('floor_plan_set_background', p);
+  },
+  archiveTable(p: { p_table_id: string }): ApiResult<RpcResult> {
+    return rpc('floor_plan_archive_table', p);
+  },
+  removeCustomArea(p: { p_area_id: string; p_keep_tables: boolean }): ApiResult<RpcResult & { tables?: number }> {
+    return rpc('floor_plan_remove_custom_area', p);
   },
   deleteArea(p: { p_area_id: string }): ApiResult<RpcResult & { deleted?: boolean; tables?: number }> {
     return rpc('floor_plan_delete_area', p);

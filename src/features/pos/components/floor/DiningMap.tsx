@@ -1,17 +1,19 @@
-import { useRef, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { Users } from 'lucide-react';
-import type { DiningTable, DiningTableLayout, FloorDrawingElement, Order } from '@/lib/types';
+import type { DiningTable, DiningTableLayout, FloorBackground, FloorDrawingElement, Order } from '@/lib/types';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatFinancialCurrency } from '@/lib/format';
 import { STATUS_STYLES } from '../../utils/orderTypes';
 import { orderOperatorName } from '../../utils/operatorName';
 import { diningMapPositions, normalizeTableLayout } from '../../utils/diningMapLayout';
 import { FloorDrawingLayer } from './FloorDrawingLayer';
+import { supabase } from '@/api';
 import './diningMap.css';
 
 type DiningMapProps = {
   tables: DiningTable[];
   drawing?: FloorDrawingElement[];
+  background?: { areaId: string; photo: FloorBackground } | null;
   drawingControl?: ReactNode;
   ordersByTable?: Record<string, Order[]>;
   currency?: string;
@@ -21,18 +23,37 @@ type DiningMapProps = {
   draft?: { table: DiningTable; onMove: (layout: DiningTableLayout) => void };
 };
 
-export function DiningMap({ tables, ordersByTable, currency, visibleIds, selectedId, onSelect, draft, drawing = [], drawingControl }: DiningMapProps) {
+export function DiningMap({ tables, ordersByTable, currency, visibleIds, selectedId, onSelect, draft, drawing = [], drawingControl, background }: DiningMapProps) {
   const { lang, t } = useLanguage();
   const ar = lang === 'ar';
   const surface = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
+  const [loadedBackground, setLoadedBackground] = useState<{ revision: string; src: string } | null>(null);
+  const photo = background?.photo;
+  const revision = photo?.revision;
+  const areaId = background?.areaId;
+
+  useEffect(() => {
+    if (!areaId || !revision) return;
+    let cancelled = false;
+    void supabase.from('dining_area_backgrounds').select('image_data')
+      .eq('area_id', areaId).eq('revision', revision).maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled && typeof data?.image_data === 'string' && data.image_data.startsWith('data:image/jpeg;base64,/9j/')) {
+          setLoadedBackground({ revision, src: data.image_data });
+        }
+      });
+    return () => { cancelled = true; };
+  }, [areaId, revision]);
+
+  const backdrop = loadedBackground?.revision === revision ? loadedBackground : null;
   const positions = diningMapPositions(tables);
   const draftLayout = draft ? normalizeTableLayout(draft.table.layout) : null;
   if (draft && draftLayout) positions.push({ table: draft.table, layout: draftLayout });
-  const width = Math.max(drawingControl ? 900 : 520,
+  const width = Math.max(drawingControl ? 900 : 520, photo?.width ?? 0,
     ...positions.map(({ layout }) => layout.x + layout.w + 32),
     ...drawing.map(({ x1, x2 }) => Math.max(x1, x2) + 32));
-  const height = Math.max(drawingControl ? 560 : 240,
+  const height = Math.max(drawingControl ? 560 : 240, photo?.height ?? 0,
     ...positions.map(({ layout }) => layout.y + layout.h + 32),
     ...drawing.map(({ y1, y2 }) => Math.max(y1, y2) + 32));
 
@@ -55,7 +76,9 @@ export function DiningMap({ tables, ordersByTable, currency, visibleIds, selecte
 
   return (
     <div dir="ltr" data-testid="dining-map-scroll" className="dining-map-scroll">
-      <div ref={surface} data-testid="dining-map-canvas" className="dining-map-canvas" style={{ width, height }}>
+      <div ref={surface} data-testid="dining-map-canvas" className="dining-map-canvas" data-photo={Boolean(backdrop) || undefined} style={{ width, height }}>
+        {backdrop && photo && <img src={backdrop.src} alt="" data-testid="dining-map-background"
+          className="dining-map-background" width={photo.width} height={photo.height} draggable={false} />}
         {!!drawing.length && <FloorDrawingLayer elements={drawing} />}
         {drawingControl}
         {positions.map(({ table, layout }) => {

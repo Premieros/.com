@@ -100,18 +100,18 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   };
 
   const groups = orderedAreas.map((area) => ({
-    id: area.id, name: area.name, drawing: area.floor_drawing, tables: tables.filter((table) => table.area_id === area.id),
+    id: area.id, name: area.name, drawing: area.floor_drawing, background: area.floor_background ? { areaId: area.id, photo: area.floor_background } : null, tables: tables.filter((table) => table.area_id === area.id),
   }));
   const knownAreas = new Set(orderedAreas.map((area) => area.id));
   const unassigned = tables.filter((table) => !table.area_id || !knownAreas.has(table.area_id));
   if (unassigned.length) groups.push({
     id: '', name: orderedAreas.length ? (isAr ? 'طاولات بلا منطقة' : 'Unassigned tables') : (isAr ? 'الطاولات' : 'Tables'),
-    tables: unassigned, drawing: undefined,
+    tables: unassigned, drawing: undefined, background: null,
   });
   const visibleGroups = groups.filter((group) => !selectedAreaId || group.id === selectedAreaId)
     .map((group) => ({ ...group, visible: group.tables.filter(matchesFilters)
       .sort((a, b) => a.name.localeCompare(b.name, lang, { numeric: true })) }))
-    .filter((group) => group.visible.length || (showMap && !query && filter === 'all' && Boolean(group.drawing?.length)));
+    .filter((group) => group.visible.length || (showMap && !query && filter === 'all' && Boolean(group.drawing?.length || group.background)));
 
   const defaultArea = useMemo(() => orderedAreas.find((area) => area.is_default) || null, [orderedAreas]);
   const defaultAreaCount = useMemo(
@@ -315,7 +315,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                   </span>
                 </div>
                 {showMap ? (
-                  <DiningMap tables={group.tables} drawing={group.drawing} visibleIds={new Set(group.visible.map(table => table.id))}
+                  <DiningMap tables={group.tables} background={group.background} drawing={group.drawing} visibleIds={new Set(group.visible.map(table => table.id))}
                     ordersByTable={ordersByTable} currency={currency} onSelect={selectTable} />
                 ) : <div className="grid grid-cols-[repeat(auto-fill,minmax(5.25rem,1fr))] gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))]">
                   {group.visible.map((table) => (
