@@ -1,0 +1,79 @@
+.dining-map-scroll {
+  max-height: min(62vh, 35rem);
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 1rem;
+  background: rgb(var(--ui-page-alt));
+}
+
+.dining-map-canvas {
+  position: relative;
+  min-width: 100%;
+  background-image: radial-gradient(circle at 1px 1px, rgb(var(--ui-muted) / .25) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+
+.dining-map-table {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  border-width: 2px;
+  border-radius: .75rem;
+  color: rgb(var(--ui-text));
+  box-shadow: 0 2px 4px rgb(0 0 0 / .08);
+}
+
+.dining-map-table:focus-visible,
+.dining-map-selected {
+  z-index: 1;
+  outline: 2px solid rgb(var(--ui-primary));
+  outline-offset: 3px;
+}
+
+.dining-map-round { border-radius: 50%; }
+.dining-map-square { border-radius: .35rem; }
+.dining-map-table[data-drag] { cursor: grab; touch-action: none; }
+.dining-map-table[data-drag]:active { cursor: grabbing; }
+
+.floor-drawing-layer,
+.floor-drawing-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.floor-drawing-layer { pointer-events: none; }
+.floor-drawing-input {
+  z-index: 2;
+  cursor: crosshair;
+}
+.floor-drawing-input:focus-visible { outline: 2px solid rgb(var(--ui-primary)); outline-offset: -3px; }
+.floor-drawing-wall,
+.floor-drawing-room { stroke: rgb(var(--ui-muted)); stroke-width: 4; stroke-linecap: round; }
+.floor-drawing-room { fill: rgb(var(--ui-surface) / .45); }
+.floor-drawing-door { stroke: rgb(var(--ui-primary)); stroke-width: 4; stroke-dasharray: 7 4; stroke-linecap: round; }
+.floor-drawing-aisle { fill: rgb(var(--ui-primary) / .09); stroke: rgb(var(--ui-primary) / .7); stroke-dasharray: 6 4; }
+.floor-drawing-label {
+  fill: rgb(var(--ui-text));
+  stroke: rgb(var(--ui-page-alt));
+  stroke-width: 4;
+  paint-order: stroke;
+  font-size: 14px;
+  font-weight: 700;
+}
+.floor-drawing-cursor {
+  position: absolute;
+  pointer-events: none;
+  width: .625rem;
+  height: .625rem;
+  transform: translate(-50%, -50%);
+  border: 2px solid rgb(var(--ui-primary));
+  border-radius: 50%;
+  background: rgb(var(--ui-surface));
+}

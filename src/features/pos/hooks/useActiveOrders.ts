@@ -17,10 +17,11 @@ export interface UseActiveOrdersResult {
   loading: boolean;
   error: string;
   applyTransferSnapshot: (snapshot: PosItemTransferSnapshot) => void;
+  refresh: () => Promise<void>;
 }
 
 export function useActiveOrders(branchId: string): UseActiveOrdersResult {
-  const { data, loading, error, applyTransferSnapshot } = usePosRealtime(branchId);
+  const { data, loading, error, applyTransferSnapshot, refresh } = usePosRealtime(branchId);
 
   const itemsByOrder = useMemo(() => {
     const map: Record<string, OrderItem[]> = {};
@@ -58,5 +59,5 @@ export function useActiveOrders(branchId: string): UseActiveOrdersResult {
   }, [data.kitchenSends]);
   const sentOrderItemIds = useMemo(() => new Set(data.kitchenSends.map((k) => k.order_item_id)), [data.kitchenSends]);
 
-  return { data, orders, tables: data.tables, counts, ordersByTable, tableById, itemsByOrder, kitchenSendsByOrder, sentOrderItemIds, loading, error, applyTransferSnapshot };
+  return { data, orders, tables: data.tables, counts, ordersByTable, tableById, itemsByOrder, kitchenSendsByOrder, sentOrderItemIds, loading, error, applyTransferSnapshot, refresh };
 }

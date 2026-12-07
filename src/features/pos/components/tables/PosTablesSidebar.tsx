@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bike, Car, ListOrdered, Pencil, Search, ShoppingBag, Utensils } from 'lucide-react';
+import { Bike, Car, LayoutGrid, ListOrdered, Map, Pencil, Search, ShoppingBag, Utensils } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { Modal } from '@/components/Modal';
@@ -9,6 +9,7 @@ import * as api from '@/api';
 import type { DiningArea, DiningTable, Order, OrderItem, RpcResult } from '@/lib/types';
 import type { OrderKitchenSend } from '../../types';
 import { TableCard, TABLE_TILE_STATES } from './TableCard';
+import { DiningMap } from '../floor/DiningMap';
 
 type TableFilter = 'all' | 'available' | 'occupied';
 
@@ -64,6 +65,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   const can = useCan();
   const isAr = lang === 'ar';
   const canManageFloorPlan = can('floor_plan.manage');
+  const [showMap, setShowMap] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<TableFilter>('all');
   const [flowStarted, setFlowStarted] = useState(false);
@@ -113,18 +115,18 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   };
 
   const groups = orderedAreas.map((area) => ({
-    id: area.id, name: area.name, tables: tables.filter((table) => table.area_id === area.id),
+    id: area.id, name: area.name, drawing: area.floor_drawing, tables: tables.filter((table) => table.area_id === area.id),
   }));
   const knownAreas = new Set(orderedAreas.map((area) => area.id));
   const unassigned = tables.filter((table) => !table.area_id || !knownAreas.has(table.area_id));
   if (unassigned.length) groups.push({
     id: '', name: orderedAreas.length ? (isAr ? 'طاولات بلا منطقة' : 'Unassigned tables') : (isAr ? 'الطاولات' : 'Tables'),
-    tables: unassigned,
+    tables: unassigned, drawing: undefined,
   });
   const visibleGroups = groups.filter((group) => !selectedAreaId || group.id === selectedAreaId)
     .map((group) => ({ ...group, visible: group.tables.filter(matchesFilters)
       .sort((a, b) => a.name.localeCompare(b.name, lang, { numeric: true })) }))
-    .filter((group) => group.visible.length);
+    .filter((group) => group.visible.length || (showMap && !query && filter === 'all' && Boolean(group.drawing?.length)));
 
   const defaultArea = useMemo(() => orderedAreas.find((area) => area.is_default) || null, [orderedAreas]);
   const defaultAreaCount = useMemo(
@@ -213,6 +215,11 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
     if (!onSelectDelivery) return;
     onSelectDelivery();
     setFlowStarted(true);
+  };
+
+  const selectTable = (table: DiningTable) => {
+    if (onSelectOrder && (ordersByTable[table.id] ?? []).length > 1) setBillSelectionTable(table);
+    else onSelectTable(table);
   };
 
   return (
@@ -317,6 +324,12 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
             <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={isAr ? 'ابحث برقم الطاولة أو الطلب...' : 'Search table or order...'} className="h-9 w-full rounded-xl border border-ui-border bg-ui-page ps-9 pe-3 text-xs font-bold text-ui-text outline-none focus:border-ui-primary sm:h-10 sm:text-sm" />
           </div>
 
+          <button type="button" aria-pressed={showMap} aria-label={isAr ? 'خريطة الصالات' : 'Dining map'} data-testid="pos-dining-map-toggle"
+            onClick={() => setShowMap(value => !value)}
+            className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-ui-border px-2.5 text-xs font-bold text-ui-text aria-pressed:bg-ui-primary-soft aria-pressed:text-ui-primary">
+            {showMap ? <LayoutGrid className="h-4 w-4" aria-hidden="true" /> : <Map className="h-4 w-4" aria-hidden="true" />}
+            {showMap ? (isAr ? 'عرض البطاقات' : 'Show cards') : (isAr ? 'عرض الخريطة' : 'Show map')}
+          </button>
           <div className="grid min-w-0 grid-cols-3 gap-1.5" data-testid="pos-table-filters">
             {filters.map((item) => (
               <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black transition sm:py-2 ${filter === item.id ? 'border-ui-primary bg-ui-primary text-ui-primary-fg' : 'border-ui-border bg-ui-page text-ui-muted hover:border-ui-primary'}`}>
@@ -345,19 +358,18 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                     {group.tables.filter(isOccupied).length}/{group.tables.length} {isAr ? 'مشغولة' : 'occupied'}
                   </span>
                 </div>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))]">
+                {showMap ? (
+                  <DiningMap tables={group.tables} drawing={group.drawing} visibleIds={new Set(group.visible.map(table => table.id))}
+                    ordersByTable={ordersByTable} selectedId={activeTableId} onSelect={selectTable} />
+                ) : <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))]">
                   {group.visible.map((table) => (
                     <TableCard key={table.id} table={table} orders={ordersByTable[table.id] || []}
                       itemsByOrder={itemsByOrder} kitchenSendsByOrder={kitchenSendsByOrder}
                       currency={currency} isSelected={activeTableId === table.id}
-                      onSelect={(selectedTable) => {
-                        if (onSelectOrder && (ordersByTable[selectedTable.id] || []).length > 1) {
-                          setBillSelectionTable(selectedTable);
-                        } else onSelectTable(selectedTable);
-                      }}
+                      onSelect={selectTable}
                       onTransfer={onTransferOrder} />
                   ))}
-                </div>
+                </div>}
               </section>
             ))}
           </div>

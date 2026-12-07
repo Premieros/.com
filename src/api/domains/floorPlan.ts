@@ -1,5 +1,5 @@
 import type { ApiResult } from '../types';
-import type { RpcResult, OrderType, OrderServiceDetails } from '@/lib/types';
+import type { RpcResult, OrderType, OrderServiceDetails, FloorDrawingElement } from '@/lib/types';
 import { clearPendingServiceDetails, getPendingServiceDetails } from '@/lib/posServiceDetails';
 import { rpc } from '../rpc';
 import { qr } from './qr';
@@ -17,6 +17,9 @@ export const floorPlan = {
   },
   renameArea(p: { p_area_id: string; p_name: string }): ApiResult<RpcResult & { area_id?: string }> {
     return rpc('floor_plan_rename_area', p);
+  },
+  saveDrawing(p: { p_area_id: string; p_revision: number; p_elements: FloorDrawingElement[] }): ApiResult<RpcResult & { revision?: number }> {
+    return rpc('floor_plan_save_drawing', p);
   },
   deleteArea(p: { p_area_id: string }): ApiResult<RpcResult & { deleted?: boolean; tables?: number }> {
     return rpc('floor_plan_delete_area', p);

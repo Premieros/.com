@@ -1,0 +1,99 @@
+import { useRef, type PointerEvent, type ReactNode } from 'react';
+import { Users } from 'lucide-react';
+import type { DiningTable, DiningTableLayout, FloorDrawingElement, Order } from '@/lib/types';
+import { useLanguage } from '@/context/LanguageContext';
+import { STATUS_STYLES } from '../../utils/orderTypes';
+import { diningMapPositions, normalizeTableLayout } from '../../utils/diningMapLayout';
+import { FloorDrawingLayer } from './FloorDrawingLayer';
+import './diningMap.css';
+
+type DiningMapProps = {
+  tables: DiningTable[];
+  drawing?: FloorDrawingElement[];
+  drawingControl?: ReactNode;
+  ordersByTable?: Record<string, Order[]>;
+  visibleIds?: ReadonlySet<string>;
+  selectedId?: string | null;
+  onSelect?: (table: DiningTable) => void;
+  draft?: { table: DiningTable; onMove: (layout: DiningTableLayout) => void };
+};
+
+export function DiningMap({ tables, ordersByTable, visibleIds, selectedId, onSelect, draft, drawing = [], drawingControl }: DiningMapProps) {
+  const { lang, t } = useLanguage();
+  const ar = lang === 'ar';
+  const surface = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
+  const positions = diningMapPositions(tables);
+  const draftLayout = draft ? normalizeTableLayout(draft.table.layout) : null;
+  if (draft && draftLayout) positions.push({ table: draft.table, layout: draftLayout });
+  const width = Math.max(drawingControl ? 900 : 520,
+    ...positions.map(({ layout }) => layout.x + layout.w + 32),
+    ...drawing.map(({ x1, x2 }) => Math.max(x1, x2) + 32));
+  const height = Math.max(drawingControl ? 560 : 240,
+    ...positions.map(({ layout }) => layout.y + layout.h + 32),
+    ...drawing.map(({ y1, y2 }) => Math.max(y1, y2) + 32));
+
+  const startDrag = (event: PointerEvent<HTMLButtonElement>, layout: DiningTableLayout) => {
+    if (event.button !== 0 || drag.current || !surface.current) return;
+    const origin = surface.current.getBoundingClientRect();
+    drag.current = { id: event.pointerId, dx: event.clientX - origin.left - layout.x, dy: event.clientY - origin.top - layout.y };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const moveDrag = (event: PointerEvent<HTMLButtonElement>, layout: DiningTableLayout) => {
+    if (!surface.current || !draft || drag.current?.id !== event.pointerId) return;
+    const origin = surface.current.getBoundingClientRect();
+    draft.onMove(normalizeTableLayout({
+      ...layout,
+      x: Math.min(width - layout.w - 16, event.clientX - origin.left - drag.current.dx),
+      y: Math.min(height - layout.h - 16, event.clientY - origin.top - drag.current.dy),
+    }));
+  };
+
+  return (
+    <div dir="ltr" data-testid="dining-map-scroll" className="dining-map-scroll">
+      <div ref={surface} data-testid="dining-map-canvas" className="dining-map-canvas" style={{ width, height }}>
+        {!!drawing.length && <FloorDrawingLayer elements={drawing} />}
+        {drawingControl}
+        {positions.map(({ table, layout }) => {
+          const editing = draft?.table.id === table.id;
+          if (visibleIds && !visibleIds.has(table.id)) return null;
+          const orders = ordersByTable?.[table.id] ?? [];
+          const guests = orders.reduce((sum, order) => sum + (order.guest_count ?? 0), 0);
+          const status = orders.length ? 'occupied' : (STATUS_STYLES[table.status] ? table.status : 'vacant');
+          const label = ar
+            ? `${table.name}، ${t(status)}، السعة ${table.capacity}${guests ? `، ${guests} ضيوف الآن` : ''}`
+            : `${table.name}, ${t(status)}, seats ${table.capacity}${guests ? `, ${guests} guests now` : ''}`;
+          const shape = ['round', 'circle'].includes(table.shape) ? 'dining-map-round' : table.shape === 'square' ? 'dining-map-square' : '';
+          const style = { left: layout.x + 10, top: layout.y + 10, width: layout.w, height: layout.h };
+          const className = `dining-map-table ${shape} ${STATUS_STYLES[status].card} ${editing || selectedId === table.id ? 'dining-map-selected' : ''}`;
+          const content = <>
+            <span className="block max-w-full truncate px-1 text-xs font-bold">{table.name}</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums">
+              <Users size={12} aria-hidden="true" />{guests ? `${guests}/${table.capacity}` : table.capacity}
+            </span>
+            {layout.h >= 65 && <span className="block text-[10px] leading-none">{t(status)}</span>}
+          </>;
+          return editing || onSelect ? (
+            <button key={table.id} type="button" dir={ar ? 'rtl' : 'ltr'} aria-label={label} title={label}
+              data-testid={editing ? 'dining-map-draft' : `dining-map-table-${table.id}`}
+              className={className} style={style} data-drag={editing || undefined}
+              onClick={editing ? undefined : () => onSelect?.(table)}
+              onPointerDown={editing ? event => startDrag(event, layout) : undefined}
+              onPointerMove={editing ? event => moveDrag(event, layout) : undefined}
+              onLostPointerCapture={editing ? () => { drag.current = null; } : undefined}
+              onKeyDown={editing ? event => {
+                const step = event.shiftKey ? 1 : 10;
+                const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+                if (!move) return;
+                event.preventDefault();
+                draft.onMove(normalizeTableLayout({ ...layout, x: layout.x + move[0], y: layout.y + move[1] }));
+              } : undefined}>
+              {content}
+            </button>
+          ) : <div key={table.id} aria-label={label} dir={ar ? 'rtl' : 'ltr'} className={className} style={style}>{content}</div>;
+        })}
+      </div>
+    </div>
+  );
+}

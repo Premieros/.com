@@ -1,43 +1,19 @@
-import { useMemo } from 'react';
-import { Grid3x3, MapPin, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { Grid3x3, MapPin, Pencil, PencilRuler, Plus, Trash2 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { Card } from '@/components/PageHeader';
 import { Button } from '@/components/Button';
-import { formatCurrency } from '@/lib/format';
-import type { DiningArea, DiningTable, Order } from '@/lib/types';
-import { STATUS_STYLES } from '../../utils/orderTypes';
-import { orderOperatorName } from '../../utils/operatorName';
-
-interface TablePos { table: DiningTable; left: number; top: number; width: number; height: number; }
-
-function resolvePositions(tablesInArea: DiningTable[]): TablePos[] {
-  const used = new Set<string>();
-  return tablesInArea.map((tb) => {
-    const l = tb.layout || { x: 0, y: 0, w: 120, h: 80 };
-    let left = l.x || 0;
-    const top = l.y || 0;
-    let guard = 0;
-    while (used.has(`${left},${top}`) && guard < 200) { left += 160; guard += 1; }
-    used.add(`${left},${top}`);
-    return {
-      table: tb,
-      left,
-      top,
-      width: Math.max(70, l.w || 120),
-      height: Math.max(46, l.h || 80),
-    };
-  });
-}
+import type { DiningArea, DiningTable, FloorDrawingElement, Order } from '@/lib/types';
+import { DiningMap } from './DiningMap';
 
 interface TableFloorPlanProps {
   areas: DiningArea[];
   tables: DiningTable[];
   ordersByTable: Record<string, Order[]>;
   canManage: boolean;
-  currency: string;
   onSelectTable: (table: DiningTable) => void;
   onAddArea: () => void;
   onAddTable: (areaId?: string) => void;
+  onDesignArea: (area: DiningArea) => void;
   onRenameArea: (area: DiningArea) => void;
   onDeleteArea: (area: DiningArea) => void;
   onEditDefaultAreaCount: (area: DiningArea, currentCount: number) => void;
@@ -48,10 +24,10 @@ export function TableFloorPlan({
   tables,
   ordersByTable,
   canManage,
-  currency,
   onSelectTable,
   onAddArea,
   onAddTable,
+  onDesignArea,
   onRenameArea,
   onDeleteArea,
   onEditDefaultAreaCount,
@@ -59,44 +35,8 @@ export function TableFloorPlan({
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
 
-  const renderCanvas = useMemo(() => (tablesInArea: DiningTable[]) => {
-    const positions = resolvePositions(tablesInArea);
-    const maxW = positions.reduce((m, p) => Math.max(m, p.left + p.width), 0) + 20;
-    const maxH = positions.reduce((m, p) => Math.max(m, p.top + p.height), 0) + 20;
-    return (
-      <div className="overflow-auto rounded-xl border border-ui-border-strong bg-ui-page-alt">
-        <div className="relative" style={{ width: Math.max(maxW, 900), height: Math.max(maxH, 380) }}>
-          {positions.map(({ table, left, top, width, height }) => {
-            const st = STATUS_STYLES[table.status] || STATUS_STYLES.vacant;
-            const tableOrders = ordersByTable[table.id] || [];
-            const order = tableOrders[0];
-            const operatorName = order ? orderOperatorName(order) : null;
-            return (
-              <button
-                key={table.id}
-                onClick={() => onSelectTable(table)}
-                className={`absolute rounded-xl border-2 p-2.5 flex flex-col items-center justify-center shadow-ui-sm transition-all hover:-translate-y-0.5 hover:shadow-ui-md active:scale-[0.98] ${st.card}`}
-                style={{ left, top, width, height }}
-              >
-                <span className="max-w-full truncate text-[15px] font-black text-ui-text">{table.name}</span>
-                <span className="flex items-center gap-1 text-[11px] font-bold text-ui-muted">
-                  <Users className="w-3 h-3" /> {table.capacity}
-                </span>
-                {order && (
-                  <>
-                    <span className={`mt-1 max-w-full truncate rounded-full px-2 py-1 text-[10px] font-black ${st.badge}`}>
-                      {order.order_number} · {formatCurrency(order.total, currency, lang)}{tableOrders.length > 1 ? ` +${tableOrders.length - 1}` : ''}
-                    </span>
-                    {operatorName && <span className="mt-1 flex max-w-full items-center gap-1 truncate rounded-md bg-ui-surface/70 px-1.5 py-0.5 text-[10px] font-black text-ui-text"><Users className="h-3 w-3 shrink-0" /><span className="truncate">{operatorName}</span></span>}
-                  </>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }, [ordersByTable, onSelectTable, currency, lang]);
+  const renderCanvas = (tablesInArea: DiningTable[], drawing?: FloorDrawingElement[]) =>
+    <DiningMap tables={tablesInArea} drawing={drawing} ordersByTable={ordersByTable} onSelect={onSelectTable} />;
 
   if (areas.length === 0 && tables.length === 0) {
     return (
@@ -122,10 +62,16 @@ export function TableFloorPlan({
               <h3 className="text-sm font-bold text-ui-text flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-ui-accent" />
                 {area.name}
-                <span className="text-xs font-normal text-ui-subtle">({areaTables.length})</span>
+                <span className="text-xs font-normal text-ui-subtle">{areaTables.length} {isAr ? 'طاولة' : 'tables'} · {areaTables.reduce((sum, table) => sum + table.capacity, 0)} {isAr ? 'مقعد' : 'seats'}</span>
               </h3>
               {canManage && (
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
+                  <button type="button" data-testid={`design-dining-area-${area.id}`} onClick={() => onDesignArea(area)}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-ui-border px-2 text-xs font-semibold text-ui-text hover:bg-ui-page-alt"
+                    aria-label={isAr ? `رسم الصالة ${area.name}` : `Draw dining area ${area.name}`}>
+                    <PencilRuler className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">{isAr ? 'رسم الصالة' : 'Draw area'}</span>
+                  </button>
                   {!area.is_default && (
                     <>
                       <button onClick={() => onAddTable(area.id)} className="p-1.5 rounded-lg text-ui-subtle hover:text-ui-accent hover:bg-ui-page-alt" title={t('addTable')}>
@@ -159,7 +105,7 @@ export function TableFloorPlan({
                 </div>
               )}
             </div>
-            {areaTables.length ? renderCanvas(areaTables) : (
+            {areaTables.length || area.floor_drawing?.length ? renderCanvas(areaTables, area.floor_drawing) : (
               <div className="rounded-xl border border-dashed border-ui-border bg-ui-page-alt p-6 text-center" data-testid="dining-area-empty">
                 <p className="mb-3 text-xs font-bold text-ui-muted">{isAr ? 'المنطقة أنشئت بنجاح، لكن لا توجد طاولات فيها بعد.' : 'Area created. No tables have been added yet.'}</p>
                 {canManage && !area.is_default && (
