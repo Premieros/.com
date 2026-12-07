@@ -16,8 +16,8 @@ describe('POS hardening: permission-first sent actions', () => {
 
   it('hides active-order Pay and Cancel actions without their permissions', () => {
     expect(orders).toContain('const perms = usePosPermissions();');
-    expect(orders).toContain('const hasKitchenSend = (kitchenSendsByOrder[order.id]?.length || 0) > 0;');
-    expect(orders).toContain('!ready && perms.canPay && hasKitchenSend');
+    expect(orders).toContain('const canPayOrder = perms.canPay && Boolean(kitchenSendsByOrder[order.id]?.length);');
+    expect(orders).toMatch(/\{canPayOrder && \(\s*<button[\s\S]*?onClick=\{\(\) => onPay\(order\)\}/);
     expect(orders).toContain('{perms.canCancelOrder && (');
     expect(orders).not.toContain("order.status === 'held' && perms.canCancelOrder");
   });
