@@ -141,6 +141,28 @@ describe('dashboard workspace controls', () => {
 });
 
 describe('reports overview interactions', () => {
+  it('explains nonzero accounting revenue when the sales register has no visible invoices', async () => {
+    const empty = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
+    loadSnapshot.mockResolvedValueOnce({
+      current: empty, previous: empty, orderTypes: [], branches: [], recentSales: [],
+      topProducts: [], currentSeries: [], previousSeries: [], paymentMethods: [], previousPaymentMethods: [],
+    });
+    render(<MemoryRouter><ReportsShowcase isAr={false} allowedReportTypes={new Set(['sales', 'sales_by_payment'])}
+      from="2026-11-08" to="2026-12-07" hasAuthorizedBranches canViewIncome verifiedIncome={{
+        scopeKey: 'branch-1', from: '2026-11-08', to: '2026-12-07', currency: 'EGP',
+        values: { revenue: 38, discount: 0, net_revenue: 38, cogs: 4, gross_profit: 34, expenses: 0, net_income: 34 },
+      }} /></MemoryRouter>);
+
+    const notice = await screen.findByTestId('reports-revenue-without-invoices');
+    expect(notice).toHaveTextContent(/38.*returned no invoices/);
+    expect(screen.getByTestId('overview-kpi-sales')).toHaveTextContent('0.00');
+    expect(screen.getByTestId('overview-kpi-net')).toHaveTextContent('34.00');
+    expect(screen.queryByTestId('report-shortcut-payment')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Income statement' })).toHaveAttribute(
+      'href', '/reports/view?section=financial&view=income&from=2026-11-08&to=2026-12-07',
+    );
+  });
+
   it('keeps invoice counts and payment amounts distinct while switching analyses locally', async () => {
     loadSnapshot.mockClear();
     render(<MemoryRouter><ReportsShowcase isAr={false} allowedReportTypes={new Set(['sales', 'sales_by_payment', 'detailed_invoices'])}

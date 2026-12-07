@@ -26,7 +26,7 @@ describe('reports currency and detail selection', () => {
     expect(detail).toContain('financialNames[financialView]');
     expect(detail).toContain('controlledReportType={allowedReport.key as ReportType}');
     expect(report).toContain('reportTypes.filter((item) => item.key === reportType)');
-    expect(hub).toContain('navigate(`/reports/view?type=${target}&from=${draftFrom}&to=${draftTo}`)');
-    expect(hub).toContain('onClick={() => selectOperational(report.key)}');
+    expect(hub).toContain('navigate(`/reports/view?${new URLSearchParams({ ...report, from: dateRange.from, to: dateRange.to })}`)');
+    expect(hub).toContain('onClick={() => openReport({ type: report.key })}');
   });
 });

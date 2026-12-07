@@ -1608,7 +1608,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       className="inline-flex min-h-9 items-center rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
       {lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'}
     </button>
-    {can('reports.export') && (
+    {!standalone && can('reports.export') && (
       <button type="button" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}
         data-testid="report-quick-export-excel"
         title={t('exportExcel')}
@@ -1617,7 +1617,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         <span>{lang === 'ar' ? 'تصدير سريع' : 'Excel export'}</span>
       </button>
     )}
-    {can('reports.print') && (
+    {!standalone && can('reports.print') && (
       <button type="button" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}
         data-testid="report-quick-print"
         title={t('print')}
@@ -1627,7 +1627,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       </button>
     )}
     {showDate && (
-      <span dir="ltr" data-testid="report-active-period" className="whitespace-nowrap text-xs text-ui-muted">
+      <span dir="ltr" data-testid="report-active-period" className="hidden whitespace-nowrap text-xs text-ui-muted md:inline">
         {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
       </span>
     )}

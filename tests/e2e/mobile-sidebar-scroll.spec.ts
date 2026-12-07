@@ -88,6 +88,34 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(filterDialog).toHaveCount(0);
     await expect(filters).toBeFocused();
 
+    const directory = pageTools.getByTestId('toggle-reports-directory');
+    for (const width of [360, 768, 1280]) {
+      await page.setViewportSize({ width, height: 720 });
+      const [directoryBox, filtersBox, contentBox] = await Promise.all([
+        directory.boundingBox(), filters.boundingBox(), main.getByTestId('premier-reports-content').boundingBox(),
+      ]);
+      expect(directoryBox).not.toBeNull();
+      expect(filtersBox).not.toBeNull();
+      expect(contentBox).not.toBeNull();
+      expect(Math.abs(directoryBox!.y - filtersBox!.y)).toBeLessThan(2);
+      expect(contentBox!.y).toBeGreaterThanOrEqual(filtersBox!.y + filtersBox!.height);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await page.setViewportSize({ width: 360, height: 460 });
+
+    await filters.click();
+    await filterDialog.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
+    await filterDialog.getByTestId('apply-summary-filters').click();
+    await expect(page).toHaveURL(/#\/reports\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
+    const overviewUrl = page.url();
+    await directory.click();
+    const reportList = page.getByTestId('premier-reports-directory');
+    await reportList.getByRole('button', { name: lang === 'ar' ? /^المبيعات حسب طريقة الدفع/ : /^Sales by Payment/ }).click();
+    await expect(page).toHaveURL(/#\/reports\/view\?type=sales_by_payment&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
+    await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'المبيعات حسب طريقة الدفع' : 'Sales by Payment');
+    await pageTools.getByTestId('report-back-to-center').click();
+    await expect(page).toHaveURL(overviewUrl);
+
     await page.goto('/#/kitchen-display');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'شاشة المطبخ' : 'Kitchen Display');
     await pageTools.getByRole('button', { name: lang === 'ar' ? 'ملء الشاشة' : 'Full screen', exact: true }).click();

@@ -60,7 +60,7 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(showcase).toContain("granularity: 'day'");
     expect(showcase).toContain('hasAuthorizedBranches');
     expect(showcase).toContain('data-testid="load-overview-charts"');
-    expect(center).toContain('data-testid="apply-overview-dates"');
+    expect(center).toContain('data-testid="apply-summary-filters"');
     expect(center).toContain('controlledFrom={dateRange.from}');
     expect(center).toContain('data-testid="reports-filters-popup"');
     expect(center).not.toContain('data-testid="reports-single-type-select"');
@@ -74,7 +74,7 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(showcase).toContain('void load();');
     expect(showcase).toContain('current?.orderTypes');
     expect(showcase).toContain('reports-top-products-data');
-    expect(showcase).toContain('if (error) return');
+    expect(showcase).toContain('{error && <p role="alert"');
     expect(center).not.toContain('LEGACY_HIDDEN_REPORTS');
     expect(kpis).toContain('void run();');
   });

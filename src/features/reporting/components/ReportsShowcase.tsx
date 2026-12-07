@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, BarChart3, CalendarDays, Layers3, RefreshCw, Store, Trophy, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, BarChart3, Layers3, RefreshCw, Store, Trophy, TrendingUp } from 'lucide-react';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Legend,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -54,8 +54,8 @@ export function ReportsShowcase({
   const [focusedPanel, setFocusedPanel] = useState<Panel['id'] | null>(null);
   const [compare, setCompare] = useState(false);
   const generation = useRef(0);
-  // Report readers may see report aggregates; the invoker-security RPC still enforces table RLS.
-  const canReadSnapshot = can('dashboard.view') || can('reports.view');
+  // The invoker-security snapshot reads sales under the same permission as invoices.
+  const canReadSnapshot = can('sales.view') && (can('dashboard.view') || can('reports.view'));
   const panels = PANELS.filter((panel) => allowedReportTypes.has(panel.report));
   const activePanel = panels.find((panel) => panel.id === focusedPanel);
   const displayedPanels = activePanel ? [activePanel] : panels;
@@ -64,7 +64,7 @@ export function ReportsShowcase({
   const currencyCodes = branchIds.map((id) => effectiveSettings(id)?.currency);
   const commonCurrency = sharedReportCurrency(currencyCodes);
   const current = loaded?.scopeKey === branchScope.scopeKey && loaded.from === from && loaded.to === to
-    ? loaded.snapshot : null;
+    && canReadSnapshot ? loaded.snapshot : null;
   const money = (value: number) => commonCurrency
     ? formatFinancialCurrency(value, commonCurrency, isAr ? 'ar' : 'en')
     : value.toLocaleString(isAr ? 'ar-EG' : 'en-US');
@@ -181,13 +181,6 @@ export function ReportsShowcase({
   const topProducts = current?.topProducts || [];
 
   const chart = (id: Panel['id']) => {
-    if (error) return <p role="alert" className="flex min-h-44 items-center justify-center px-4 text-center text-xs text-ui-danger">{error}</p>;
-    if (!current) return (
-      <p className="flex min-h-44 items-center justify-center px-4 text-center text-xs text-ui-muted">
-        {loading ? (isAr ? 'جارٍ تحميل البيانات الحقيقية...' : 'Loading source data...')
-          : (!hasAuthorizedBranches ? (isAr ? 'اختر فرعًا من الفلاتر لعرض بياناته.' : 'Choose a branch in Filters to display its data.') : (isAr ? 'اضغط «تحديث الرسوم» لإعادة عرض البيانات.' : 'Select Refresh charts to load the data.'))}
-      </p>
-    );
     if (id === 'products') {
       return topProducts.length ? (
         <div className="space-y-2 p-2" data-testid="reports-top-products-data">
@@ -252,10 +245,11 @@ export function ReportsShowcase({
   const accountingNotice = isAr
     ? 'لم يكتمل حساب بعض مؤشرات الربح والتكلفة. راجع قائمة «مؤشرات قائمة الدخل» أدناه لمعرفة الفرع أو البيان الناقص المطلوب استكماله.'
     : 'Some profit and cost figures are not complete. Check Income statement KPIs below to see the affected branch and missing information.';
+  const hasUnmatchedRevenue = !!current && current.current.orders === 0 && !!comparableIncome && comparableIncome.net_revenue !== 0;
   const summaryCards = [
     { id: 'average', ar: 'متوسط قيمة الطلب', en: 'Average order', value: current && commonCurrency ? money(current.current.orders > 0 ? current.current.sales / current.current.orders : 0) : null, tone: 'from-rose-50 to-pink-100/60 dark:from-rose-950/30 dark:to-ui-surface' },
     { id: 'orders', ar: 'عدد الطلبات', en: 'Orders', value: current ? current.current.orders.toLocaleString(isAr ? 'ar-EG' : 'en-US') : null, tone: 'from-blue-50 to-blue-100/70 dark:from-blue-950/30 dark:to-ui-surface' },
-    { id: 'sales', ar: 'صافي المبيعات', en: 'Net sales', value: current && commonCurrency ? money(current.current.sales) : null, tone: 'from-emerald-50 to-green-100/70 dark:from-emerald-950/30 dark:to-ui-surface' },
+    { id: 'sales', ar: 'صافي مبيعات الفواتير', en: 'Net invoiced sales', value: current && commonCurrency ? money(current.current.sales) : null, tone: 'from-emerald-50 to-green-100/70 dark:from-emerald-950/30 dark:to-ui-surface' },
     { id: 'cogs', ar: 'تكلفة المواد (COGS)', en: 'Cost of goods sold', value: comparableIncome ? money(comparableIncome.cogs) : null, tone: 'from-sky-50 to-blue-100/60 dark:from-sky-950/30 dark:to-ui-surface' },
     { id: 'margin', ar: 'معدل الربح الصافي', en: 'Net profit margin', value: margin === null ? null : `${margin.toFixed(1)}%`, tone: 'from-amber-50 to-orange-100/70 dark:from-amber-950/30 dark:to-ui-surface' },
     { id: 'net', ar: 'الربح الصافي', en: 'Net profit', value: comparableIncome ? money(comparableIncome.net_income) : null, tone: 'from-teal-50 to-emerald-100/70 dark:from-teal-950/30 dark:to-ui-surface' },
@@ -285,41 +279,49 @@ export function ReportsShowcase({
             ) : <div key={card.id} className={classes} data-testid={`overview-kpi-${card.id}`}>{content}</div>;
           })}
         </div>
-        {!comparableIncome && <p className="mt-2.5 text-xs text-ui-muted">{accountingNotice}</p>}
+        {hasUnmatchedRevenue && comparableIncome && (
+          <p role="status" data-testid="reports-revenue-without-invoices"
+            className="mt-3 rounded-lg border border-ui-warning/30 bg-ui-warning-soft px-3 py-2 text-sm text-ui-text">
+            {isAr
+              ? `قائمة الدخل تعرض صافي إيرادات ${money(comparableIncome.net_revenue)}، بينما لم تظهر فواتير في سجل البيع للفروع والفترة المحددة. افتح قائمة الدخل لمراجعة القيود أو تحقّق من الفرع والفترة.`
+              : `The income statement shows net revenue of ${money(comparableIncome.net_revenue)}, while the sales register returned no invoices for these branches and dates. Open the income statement to review the entries or check the branch and dates.`}
+            {incomeDetail && <Link to={incomeDetail} className="ms-2 font-bold text-ui-primary underline">{isAr ? 'قائمة الدخل' : 'Income statement'}</Link>}
+          </p>
+        )}
+        {!comparableIncome && canViewIncome && <p className="mt-2.5 text-xs text-ui-muted">{accountingNotice}</p>}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="inline-flex items-center gap-2 text-base font-bold text-ui-text sm:text-lg">
           <BarChart3 className="h-5 w-5 text-ui-primary" />
-          {isAr ? 'التحليلات والتقارير' : 'Analytics and reports'}
+          {isAr ? 'التحليلات' : 'Analytics'}
         </h2>
-        <button type="button" data-testid="load-overview-charts" onClick={() => void load()}
-          disabled={!canReadSnapshot || !hasAuthorizedBranches || loading}
-          className="inline-flex items-center gap-2 rounded-full bg-ui-primary px-4 py-2 text-xs font-semibold text-ui-primary-fg shadow-ui-sm transition hover:bg-ui-primary-hover disabled:opacity-50">
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          {loading ? (isAr ? 'جارٍ التحميل...' : 'Loading...') : (isAr ? 'عرض / تحديث الرسوم' : 'Load / refresh charts')}
-        </button>
+        {error && <button type="button" data-testid="load-overview-charts" onClick={() => void load()}
+          className="inline-flex items-center gap-2 rounded-full border border-ui-border bg-ui-surface px-3 py-2 text-xs font-semibold text-ui-text">
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          {isAr ? 'تحديث الرسوم' : 'Refresh charts'}
+        </button>}
+        {activePanel && <button type="button" onClick={() => setFocusedPanel(null)}
+          className="rounded-full border border-ui-border bg-ui-surface px-3 py-2 text-xs font-semibold text-ui-text">
+          {isAr ? 'كل التحليلات' : 'All analyses'}
+        </button>}
       </div>
       {current && !commonCurrency && <p role="status" className="rounded-[18px] border border-ui-warning/30 bg-ui-warning-soft px-4 py-2.5 text-xs text-ui-warning">
         {isAr ? 'تعذّر جمع المبالغ: بعض الفروع المختارة لا تستخدم العملة نفسها أو لم تُحدّد عملتها. اختر فرعًا واحدًا أو صحّح عملات الفروع في الإعدادات؛ أعداد الطلبات والكميات متاحة.' : 'Amounts cannot be combined: selected branches use different or missing currencies. Select one branch or correct branch currency settings; counts and quantities remain available.'}
       </p>}
       {!canReadSnapshot && <p className="text-xs text-ui-muted">
-        {isAr ? 'لا تملك صلاحية عرض ملخص المبيعات. اطلب من مدير النظام منحك صلاحية التقارير أو لوحة المبيعات للفروع المطلوبة.' : 'You do not have permission to view the sales overview. Ask your administrator for reporting or sales dashboard access to the needed branches.'}
+        {isAr ? 'لا تملك صلاحية عرض ملخص المبيعات. اطلب من مدير النظام منحك صلاحية عرض المبيعات للفروع المطلوبة.' : 'You do not have permission to view the sales overview. Ask your administrator for sales viewing access for the needed branches.'}
       </p>}
       {error && <p role="alert" className="rounded-[18px] border border-ui-danger/30 bg-ui-danger-soft p-3 text-xs text-ui-danger">{error}</p>}
-      <div role="group" aria-label={isAr ? 'اختيار التحليل' : 'Choose analysis'} className="flex flex-wrap gap-2">
-        <button type="button" aria-pressed={!activePanel} onClick={() => setFocusedPanel(null)}
-          className="rounded-full border border-ui-border bg-ui-surface px-3.5 py-1.5 text-xs font-semibold text-ui-muted transition aria-pressed:border-ui-text aria-pressed:bg-ui-text aria-pressed:text-ui-surface">
-          {isAr ? 'كل التحليلات' : 'All analyses'}
-        </button>
-        {panels.map((panel) => (
-          <Link key={panel.id} to={detailRoute(panel.report)} data-testid={`report-detail-shortcut-${panel.id}`}
-            className="inline-flex items-center gap-1 rounded-full border border-ui-border bg-ui-surface px-3.5 py-1.5 text-xs font-semibold text-ui-muted transition hover:border-ui-primary/50 focus-visible:ring-2 focus-visible:ring-ui-ring">
-            {isAr ? panel.ar : panel.en}
-            <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          </Link>
-        ))}
-      </div>
-      <div className={`premier-refresh-stagger grid gap-4 ${activePanel ? '' : 'md:grid-cols-2'}`}>
+      {canReadSnapshot && !hasAuthorizedBranches && <p className="text-sm text-ui-muted">
+        {isAr ? 'اختر فرعًا من «الفترة والفرع» لعرض بياناته.' : 'Select a branch in Dates and branch to see its data.'}
+      </p>}
+      {canReadSnapshot && loading && <p role="status" className="text-sm text-ui-muted">
+        {isAr ? 'جارٍ تحميل التحليلات…' : 'Loading analytics…'}
+      </p>}
+      {current && current.current.orders === 0 && <p className="rounded-lg border border-ui-border bg-ui-surface px-4 py-3 text-sm text-ui-muted">
+        {isAr ? 'لا توجد فواتير ظاهرة في سجل البيع ضمن هذا النطاق.' : 'No invoices are visible in the sales register for this scope.'}
+      </p>}
+      {current && current.current.orders > 0 && <div className={`premier-refresh-stagger grid gap-4 ${activePanel ? '' : 'md:grid-cols-2'}`}>
         {displayedPanels.map((panel) => {
           const Icon = panel.icon;
           return (
@@ -328,7 +330,11 @@ export function ReportsShowcase({
               <div className="flex items-center justify-between gap-2">
                 <h3 className="inline-flex min-w-0 items-center gap-2 text-sm font-bold text-ui-text">
                   <Icon className="h-5 w-5 shrink-0 text-ui-primary" />
-                  {isAr ? panel.ar : panel.en}
+                  <Link to={detailRoute(panel.report)} data-testid={`report-detail-shortcut-${panel.id}`}
+                    className="inline-flex items-center gap-1.5 hover:underline">
+                    {isAr ? panel.ar : panel.en}
+                    <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ui-primary" />
+                  </Link>
                 </h3>
                 <div className="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                 {panel.id === 'time' && can('history.unlimited') && (
@@ -349,17 +355,10 @@ export function ReportsShowcase({
               <div className="mt-4 min-h-44 rounded-[16px] bg-ui-page-alt/60 py-2">
                 {chart(panel.id)}
               </div>
-              {current && <p className="mt-2 inline-flex items-center gap-1 text-[11px] text-ui-muted">
-                <CalendarDays className="h-3.5 w-3.5" />{from} – {to}
-              </p>}
             </div>
           );
         })}
-      </div>
-      <p className="text-xs text-ui-muted">
-        {isAr ? 'المخططات من نفس خدمة لقطة المبيعات المعتمدة في لوحة Premier. أنواع الطلبات تعرض العدد، وطرق الدفع تعرض صافي المبالغ، وأفضل الأصناف تعرض الكميات؛ ولا تُعرض إجماليات مجمعة لعملات مختلفة.'
-          : 'Charts reuse the Premier dashboard sales snapshot. Order types reflect counts, payments show net amounts, and top products reflect units; different currencies are never combined.'}
-      </p>
+      </div>}
     </section>
   );
 }

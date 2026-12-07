@@ -653,7 +653,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     <DesignSurface testId="financial-reports-page">
       {hideViewPicker && compactFilters ? (
         <WorkspaceControls>
-          <span dir="ltr" className="whitespace-nowrap text-xs text-ui-muted">
+          <span dir="ltr" className="hidden whitespace-nowrap text-xs text-ui-muted md:inline">
             {(view === 'ledger' || view === 'treasury_statement' || view === 'inventory_movement' || view === 'income' || view === 'cash_flow' || view === 'party_statement') ? `${from} — ${to}` : to}
           </span>
           {exportAction}
