@@ -1,13 +1,16 @@
-import { useRef, type PointerEvent } from 'react';
+import { useRef, type PointerEvent, type ReactNode } from 'react';
 import { Users } from 'lucide-react';
-import type { DiningTable, DiningTableLayout, Order } from '@/lib/types';
+import type { DiningTable, DiningTableLayout, FloorDrawingElement, Order } from '@/lib/types';
 import { useLanguage } from '@/context/LanguageContext';
 import { STATUS_STYLES } from '../../utils/orderTypes';
 import { diningMapPositions, normalizeTableLayout } from '../../utils/diningMapLayout';
+import { FloorDrawingLayer } from './FloorDrawingLayer';
 import './diningMap.css';
 
 type DiningMapProps = {
   tables: DiningTable[];
+  drawing?: FloorDrawingElement[];
+  drawingControl?: ReactNode;
   ordersByTable?: Record<string, Order[]>;
   visibleIds?: ReadonlySet<string>;
   selectedId?: string | null;
@@ -15,7 +18,7 @@ type DiningMapProps = {
   draft?: { table: DiningTable; onMove: (layout: DiningTableLayout) => void };
 };
 
-export function DiningMap({ tables, ordersByTable, visibleIds, selectedId, onSelect, draft }: DiningMapProps) {
+export function DiningMap({ tables, ordersByTable, visibleIds, selectedId, onSelect, draft, drawing = [], drawingControl }: DiningMapProps) {
   const { lang, t } = useLanguage();
   const ar = lang === 'ar';
   const surface = useRef<HTMLDivElement>(null);
@@ -23,8 +26,12 @@ export function DiningMap({ tables, ordersByTable, visibleIds, selectedId, onSel
   const positions = diningMapPositions(tables);
   const draftLayout = draft ? normalizeTableLayout(draft.table.layout) : null;
   if (draft && draftLayout) positions.push({ table: draft.table, layout: draftLayout });
-  const width = Math.max(520, ...positions.map(({ layout }) => layout.x + layout.w + 32));
-  const height = Math.max(240, ...positions.map(({ layout }) => layout.y + layout.h + 32));
+  const width = Math.max(drawingControl ? 900 : 520,
+    ...positions.map(({ layout }) => layout.x + layout.w + 32),
+    ...drawing.map(({ x1, x2 }) => Math.max(x1, x2) + 32));
+  const height = Math.max(drawingControl ? 560 : 240,
+    ...positions.map(({ layout }) => layout.y + layout.h + 32),
+    ...drawing.map(({ y1, y2 }) => Math.max(y1, y2) + 32));
 
   const startDrag = (event: PointerEvent<HTMLButtonElement>, layout: DiningTableLayout) => {
     if (event.button !== 0 || drag.current || !surface.current) return;
@@ -46,6 +53,8 @@ export function DiningMap({ tables, ordersByTable, visibleIds, selectedId, onSel
   return (
     <div dir="ltr" data-testid="dining-map-scroll" className="dining-map-scroll">
       <div ref={surface} data-testid="dining-map-canvas" className="dining-map-canvas" style={{ width, height }}>
+        {!!drawing.length && <FloorDrawingLayer elements={drawing} />}
+        {drawingControl}
         {positions.map(({ table, layout }) => {
           const editing = draft?.table.id === table.id;
           if (visibleIds && !visibleIds.has(table.id)) return null;

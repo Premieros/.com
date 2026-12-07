@@ -1,8 +1,8 @@
-import { Grid3x3, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Grid3x3, MapPin, Pencil, PencilRuler, Plus, Trash2 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { Card } from '@/components/PageHeader';
 import { Button } from '@/components/Button';
-import type { DiningArea, DiningTable, Order } from '@/lib/types';
+import type { DiningArea, DiningTable, FloorDrawingElement, Order } from '@/lib/types';
 import { DiningMap } from './DiningMap';
 
 interface TableFloorPlanProps {
@@ -13,6 +13,7 @@ interface TableFloorPlanProps {
   onSelectTable: (table: DiningTable) => void;
   onAddArea: () => void;
   onAddTable: (areaId?: string) => void;
+  onDesignArea: (area: DiningArea) => void;
   onRenameArea: (area: DiningArea) => void;
   onDeleteArea: (area: DiningArea) => void;
   onEditDefaultAreaCount: (area: DiningArea, currentCount: number) => void;
@@ -26,6 +27,7 @@ export function TableFloorPlan({
   onSelectTable,
   onAddArea,
   onAddTable,
+  onDesignArea,
   onRenameArea,
   onDeleteArea,
   onEditDefaultAreaCount,
@@ -33,8 +35,8 @@ export function TableFloorPlan({
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
 
-  const renderCanvas = (tablesInArea: DiningTable[]) =>
-    <DiningMap tables={tablesInArea} ordersByTable={ordersByTable} onSelect={onSelectTable} />;
+  const renderCanvas = (tablesInArea: DiningTable[], drawing?: FloorDrawingElement[]) =>
+    <DiningMap tables={tablesInArea} drawing={drawing} ordersByTable={ordersByTable} onSelect={onSelectTable} />;
 
   if (areas.length === 0 && tables.length === 0) {
     return (
@@ -63,7 +65,13 @@ export function TableFloorPlan({
                 <span className="text-xs font-normal text-ui-subtle">{areaTables.length} {isAr ? 'طاولة' : 'tables'} · {areaTables.reduce((sum, table) => sum + table.capacity, 0)} {isAr ? 'مقعد' : 'seats'}</span>
               </h3>
               {canManage && (
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
+                  <button type="button" data-testid={`design-dining-area-${area.id}`} onClick={() => onDesignArea(area)}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-ui-border px-2 text-xs font-semibold text-ui-text hover:bg-ui-page-alt"
+                    aria-label={isAr ? `رسم الصالة ${area.name}` : `Draw dining area ${area.name}`}>
+                    <PencilRuler className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">{isAr ? 'رسم الصالة' : 'Draw area'}</span>
+                  </button>
                   {!area.is_default && (
                     <>
                       <button onClick={() => onAddTable(area.id)} className="p-1.5 rounded-lg text-ui-subtle hover:text-ui-accent hover:bg-ui-page-alt" title={t('addTable')}>
@@ -97,7 +105,7 @@ export function TableFloorPlan({
                 </div>
               )}
             </div>
-            {areaTables.length ? renderCanvas(areaTables) : (
+            {areaTables.length || area.floor_drawing?.length ? renderCanvas(areaTables, area.floor_drawing) : (
               <div className="rounded-xl border border-dashed border-ui-border bg-ui-page-alt p-6 text-center" data-testid="dining-area-empty">
                 <p className="mb-3 text-xs font-bold text-ui-muted">{isAr ? 'المنطقة أنشئت بنجاح، لكن لا توجد طاولات فيها بعد.' : 'Area created. No tables have been added yet.'}</p>
                 {canManage && !area.is_default && (

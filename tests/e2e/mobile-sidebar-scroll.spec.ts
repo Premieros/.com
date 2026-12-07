@@ -11,6 +11,8 @@ for (const lang of ['ar', 'en'] as const) {
     const tableId = '00000000-0000-0000-0000-000000000044';
     const table = { id: tableId, name: 'Terrace 2', branch_id: branch, area_id: areaId, capacity: 6,
       status: 'vacant', shape: 'round', layout: { x: 30, y: 50, w: 120, h: 80 }, is_active: true };
+    let drawing: Array<{ kind: string; x1: number; y1: number; x2: number; y2: number; text?: string }> = [];
+    let drawingRevision = 0;
     let savedLayout: { x: number; y: number; w: number; h: number } | undefined;
     const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
     const email = 'drawer-fixture@example.test';
@@ -39,8 +41,16 @@ for (const lang of ['ar', 'en'] as const) {
       if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Drawer Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'drawer-fixture' }]);
       if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Drawer Test Branch', is_active: true, organization_id: branch }]);
       if (url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
-      if (url.pathname.endsWith('/dining_areas')) return json([{ id: areaId, branch_id: branch, name: 'Terrace', sort_order: 1 }]);
+      if (url.pathname.endsWith('/dining_areas')) return json([{ id: areaId, branch_id: branch, name: 'Terrace', sort_order: 1, floor_drawing: drawing, floor_drawing_revision: drawingRevision }]);
       if (url.pathname.endsWith('/dining_tables')) return json([table]);
+      if (url.pathname.endsWith('/floor_plan_save_drawing')) {
+        const body = route.request().postDataJSON();
+        expect(body.p_area_id).toBe(areaId);
+        expect(body.p_revision).toBe(drawingRevision);
+        drawing = body.p_elements;
+        drawingRevision += 1;
+        return json({ success: true, revision: drawingRevision });
+      }
       if (url.pathname.endsWith('/floor_plan_update_table')) {
         const body = route.request().postDataJSON();
         expect(body.p_table_id).toBe(tableId);
@@ -158,6 +168,28 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(mapTable).toHaveClass(/dining-map-square/);
     await expect(mapTable).toContainText('8');
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+
+    await page.getByTestId(`design-dining-area-${areaId}`).click();
+    await page.getByTestId('drawing-tool-wall').click();
+    const drawingSurface = page.getByTestId('floor-drawing-surface');
+    await drawingSurface.click({ position: { x: 40, y: 30 } });
+    await drawingSurface.click({ position: { x: 190, y: 30 } });
+    await page.getByTestId('drawing-tool-label').click();
+    await page.getByRole('textbox', { name: lang === 'ar' ? 'النص على الخريطة' : 'Map label' }).fill('Entrance');
+    await drawingSurface.click({ position: { x: 110, y: 120 } });
+    await page.getByTestId('floor-drawing-save').click();
+    await expect.poll(() => drawing.map(element => element.kind)).toEqual(['wall', 'label']);
+    await expect(page.getByTestId('floor-drawing-layer')).toContainText('Entrance');
+
+    await page.goto('/#/pos');
+    const posTables = page.getByTestId('pos-tables-workspace');
+    const mapToggle = posTables.getByTestId('pos-dining-map-toggle');
+    await expect(mapToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(posTables.getByTestId('floor-drawing-layer')).toContainText('Entrance');
+    await mapToggle.click();
+    await expect(posTables.getByTestId('floor-drawing-layer')).toHaveCount(0);
+    await mapToggle.click();
+    await expect(posTables.getByTestId(`dining-map-table-${tableId}`)).toBeVisible();
 
     await page.goto('/#/kitchen-display');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'شاشة المطبخ' : 'Kitchen Display');

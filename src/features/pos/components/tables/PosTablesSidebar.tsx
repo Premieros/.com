@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bike, Car, ListOrdered, Map, Pencil, Search, ShoppingBag, Utensils } from 'lucide-react';
+import { Bike, Car, LayoutGrid, ListOrdered, Map, Pencil, Search, ShoppingBag, Utensils } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { Modal } from '@/components/Modal';
@@ -65,7 +65,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   const can = useCan();
   const isAr = lang === 'ar';
   const canManageFloorPlan = can('floor_plan.manage');
-  const [showMap, setShowMap] = useState(false);
+  const [showMap, setShowMap] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<TableFilter>('all');
   const [flowStarted, setFlowStarted] = useState(false);
@@ -115,18 +115,18 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   };
 
   const groups = orderedAreas.map((area) => ({
-    id: area.id, name: area.name, tables: tables.filter((table) => table.area_id === area.id),
+    id: area.id, name: area.name, drawing: area.floor_drawing, tables: tables.filter((table) => table.area_id === area.id),
   }));
   const knownAreas = new Set(orderedAreas.map((area) => area.id));
   const unassigned = tables.filter((table) => !table.area_id || !knownAreas.has(table.area_id));
   if (unassigned.length) groups.push({
     id: '', name: orderedAreas.length ? (isAr ? 'طاولات بلا منطقة' : 'Unassigned tables') : (isAr ? 'الطاولات' : 'Tables'),
-    tables: unassigned,
+    tables: unassigned, drawing: undefined,
   });
   const visibleGroups = groups.filter((group) => !selectedAreaId || group.id === selectedAreaId)
     .map((group) => ({ ...group, visible: group.tables.filter(matchesFilters)
       .sort((a, b) => a.name.localeCompare(b.name, lang, { numeric: true })) }))
-    .filter((group) => group.visible.length);
+    .filter((group) => group.visible.length || (showMap && !query && filter === 'all' && Boolean(group.drawing?.length)));
 
   const defaultArea = useMemo(() => orderedAreas.find((area) => area.is_default) || null, [orderedAreas]);
   const defaultAreaCount = useMemo(
@@ -324,11 +324,11 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
             <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={isAr ? 'ابحث برقم الطاولة أو الطلب...' : 'Search table or order...'} className="h-9 w-full rounded-xl border border-ui-border bg-ui-page ps-9 pe-3 text-xs font-bold text-ui-text outline-none focus:border-ui-primary sm:h-10 sm:text-sm" />
           </div>
 
-          <button type="button" aria-pressed={showMap} data-testid="pos-dining-map-toggle"
+          <button type="button" aria-pressed={showMap} aria-label={isAr ? 'خريطة الصالات' : 'Dining map'} data-testid="pos-dining-map-toggle"
             onClick={() => setShowMap(value => !value)}
             className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-ui-border px-2.5 text-xs font-bold text-ui-text aria-pressed:bg-ui-primary-soft aria-pressed:text-ui-primary">
-            <Map className="h-4 w-4" aria-hidden="true" />
-            {isAr ? 'خريطة الصالات' : 'Dining map'}
+            {showMap ? <LayoutGrid className="h-4 w-4" aria-hidden="true" /> : <Map className="h-4 w-4" aria-hidden="true" />}
+            {showMap ? (isAr ? 'عرض البطاقات' : 'Show cards') : (isAr ? 'عرض الخريطة' : 'Show map')}
           </button>
           <div className="grid min-w-0 grid-cols-3 gap-1.5" data-testid="pos-table-filters">
             {filters.map((item) => (
@@ -359,7 +359,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                   </span>
                 </div>
                 {showMap ? (
-                  <DiningMap tables={group.tables} visibleIds={new Set(group.visible.map(table => table.id))}
+                  <DiningMap tables={group.tables} drawing={group.drawing} visibleIds={new Set(group.visible.map(table => table.id))}
                     ordersByTable={ordersByTable} selectedId={activeTableId} onSelect={selectTable} />
                 ) : <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))]">
                   {group.visible.map((table) => (

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-04T18:19:18.727Z",
+  "generated_at": "2026-12-07T11:12:03.231Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -434,6 +434,14 @@
       "params": [
         "area_id",
         "name"
+      ]
+    },
+    {
+      "name": "floor_plan_save_drawing",
+      "params": [
+        "area_id",
+        "elements",
+        "revision"
       ]
     },
     {

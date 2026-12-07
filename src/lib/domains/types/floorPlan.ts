@@ -20,12 +20,25 @@ export interface PosSummary {
   activeOrders: number;
 }
 
+export type FloorDrawingKind = 'wall' | 'door' | 'room' | 'aisle' | 'label';
+
+export interface FloorDrawingElement {
+  kind: FloorDrawingKind;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  text?: string;
+}
+
 export interface DiningArea {
   id: string;
   branch_id: string;
   name: string;
   sort_order: number;
   is_default?: boolean;
+  floor_drawing?: FloorDrawingElement[];
+  floor_drawing_revision?: number;
   created_at: string;
   updated_at: string;
 }

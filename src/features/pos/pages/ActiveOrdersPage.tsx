@@ -19,11 +19,12 @@ import { StatCard } from '@/components/PageHeader';
 import { Button } from '@/components/Button';
 import { Modal } from '@/components/Modal';
 import { formatCurrency, formatDateTime } from '@/lib/format';
-import type { DiningArea, DiningTable, Order, OrderType, RpcResult } from '@/lib/types';
+import type { DiningArea, DiningTable, FloorDrawingElement, Order, OrderType, RpcResult } from '@/lib/types';
 import { useActiveOrders } from '../hooks/useActiveOrders';
 import { QrManagement } from '@/features/qr/QrManagement';
 import { TableFloorPlan } from '../components/floor/TableFloorPlan';
 import { DiningMap } from '../components/floor/DiningMap';
+import { DiningDrawingEditor } from '../components/floor/DiningDrawingEditor';
 import { diningMapPositions, normalizeTableLayout } from '../utils/diningMapLayout';
 import { STATUS_STYLES } from '../utils/orderTypes';
 import { orderTypeLabel } from '../utils/format';
@@ -61,6 +62,8 @@ export function ActiveOrdersPage() {
   const [tableTarget, setTableTarget] = useState<DiningTable | null>(null);
   const [editTarget, setEditTarget] = useState<DiningTable | null>(null);
   const [areaModal, setAreaModal] = useState(false);
+  const [drawingArea, setDrawingArea] = useState<DiningArea | null>(null);
+  const [drawingSaving, setDrawingSaving] = useState(false);
   const [areaSaving, setAreaSaving] = useState(false);
   const [areaTarget, setAreaTarget] = useState<DiningArea | null>(null);
   const [tableModal, setTableModal] = useState(false);
@@ -228,6 +231,37 @@ export function ActiveOrdersPage() {
     setAreaName('');
     setNewAreaTableCount('0');
     setAreaModal(true);
+  };
+
+  const saveDrawing = async (elements: FloorDrawingElement[]) => {
+    if (!drawingArea || drawingSaving || !canManage || drawingArea.branch_id !== effectiveBranch) return;
+    setDrawingSaving(true);
+    try {
+      const result = await api.floorPlan.saveDrawing({
+        p_area_id: drawingArea.id,
+        p_revision: drawingArea.floor_drawing_revision ?? 0,
+        p_elements: elements,
+      });
+      if (activeAreaBranchRef.current !== effectiveBranch) return;
+      if (result.error || !result.data?.success || typeof result.data.revision !== 'number') {
+        const message = result.data?.error === 'FLOOR_DRAWING_CHANGED'
+          ? (isAr ? 'الصالة اتعدّلت أثناء الرسم. افتح الرسم من جديد لمراجعة آخر نسخة.' : 'The drawing changed while you were editing. Reopen it to review the latest version.')
+          : result.data?.error === 'INVALID_FLOOR_DRAWING'
+            ? (isAr ? 'راجع حجم الرسم والتسميات ثم احفظ مرة أخرى.' : 'Check the drawing size and labels, then save again.')
+            : userFacingErrorMessage(result.error ?? result.data ?? t('error'), isAr ? 'ar' : 'en');
+        show(message, 'error');
+        if (result.data?.error === 'FLOOR_DRAWING_CHANGED') void loadAreas();
+        return;
+      }
+      const revision = result.data.revision;
+      setAreas(previous => previous.map(area =>
+        area.id === drawingArea.id ? { ...area, floor_drawing: elements, floor_drawing_revision: revision } : area,
+      ));
+      setDrawingArea(null);
+      show(isAr ? 'تم حفظ رسم الصالة.' : 'Dining area drawing saved.', 'success');
+    } finally {
+      setDrawingSaving(false);
+    }
   };
 
   const openRenameArea = (area: DiningArea) => {
@@ -460,6 +494,7 @@ export function ActiveOrdersPage() {
       onSelectTable={table => { if (!tableStatePending) setTableTarget(table); }}
       onAddArea={openCreateArea}
       onAddTable={openAddTable}
+      onDesignArea={setDrawingArea}
       onRenameArea={openRenameArea}
       onDeleteArea={deleteArea}
       onEditDefaultAreaCount={openMainAreaCountEditor}
@@ -757,6 +792,14 @@ export function ActiveOrdersPage() {
         </form>
       </Modal>
 
+      <Modal open={canManage && drawingArea?.branch_id === effectiveBranch}
+        onClose={() => { if (!drawingSaving) setDrawingArea(null); }}
+        title={`${isAr ? 'رسم الصالة' : 'Draw dining area'} · ${drawingArea?.name ?? ''}`} size="2xl" manageFocus>
+        {drawingArea && <DiningDrawingEditor key={drawingArea.id}
+          tables={tables.filter(table => table.area_id === drawingArea.id && table.branch_id === effectiveBranch)}
+          initial={drawingArea.floor_drawing ?? []} saving={drawingSaving} onSave={saveDrawing} />}
+      </Modal>
+
       <Modal open={tableModal && canManage && tableModalBranch === effectiveBranch} onClose={() => {
         if (!tableSaving) { setTableModal(false); setEditTarget(null); }
       }} title={editTarget ? `${isAr ? 'تعديل طاولة' : 'Edit table'} · ${editTarget.name}` : t('addTable')} size="2xl">
@@ -800,6 +843,7 @@ export function ActiveOrdersPage() {
             <div className="space-y-2">
               <p className="text-sm text-ui-muted">{isAr ? 'اسحب الطاولة على خريطة الصالة أو حرّكها بالأسهم.' : 'Drag the table on the map or move it with the arrow keys.'}</p>
               <DiningMap key={tableForm.area_id} tables={currentAreaTables(tableForm.area_id).filter(table => table.id !== editTarget?.id)}
+                drawing={areas.find(area => area.id === tableForm.area_id)?.floor_drawing}
                 draft={{
                   table: {
                     id: editTarget?.id ?? 'pending-table', branch_id: effectiveBranch, area_id: tableForm.area_id || null,
