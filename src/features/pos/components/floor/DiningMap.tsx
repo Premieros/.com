@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { Users } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { Maximize, Scan, Users } from 'lucide-react';
 import type { DiningTable, DiningTableLayout, FloorBackground, FloorDrawingElement, Order } from '@/lib/types';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatFinancialCurrency } from '@/lib/format';
@@ -27,6 +27,9 @@ export function DiningMap({ tables, ordersByTable, currency, visibleIds, selecte
   const { lang, t } = useLanguage();
   const ar = lang === 'ar';
   const surface = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [fitScale, setFitScale] = useState(1);
+  const [actualSize, setActualSize] = useState(false);
   const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
   const [loadedBackground, setLoadedBackground] = useState<{ revision: string; src: string } | null>(null);
   const photo = background?.photo;
@@ -57,6 +60,36 @@ export function DiningMap({ tables, ordersByTable, currency, visibleIds, selecte
     ...positions.map(({ layout }) => layout.y + layout.h + 32),
     ...drawing.map(({ y1, y2 }) => Math.max(y1, y2) + 32));
 
+  // Editors use original coordinates for dragging. Scale the entire plane
+  // together in the read-only map so table and photo positions stay aligned.
+  const fitEnabled = !draft && !drawingControl;
+  const scale = fitEnabled && !actualSize ? fitScale : 1;
+
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element || !fitEnabled) return;
+    const fitMap = () => {
+      if (!element.clientWidth) return;
+      const bounds = getComputedStyle(element);
+      const maxHeight = Number.parseFloat(bounds.maxHeight);
+      const verticalBorder = (Number.parseFloat(bounds.borderTopWidth) || 0) + (Number.parseFloat(bounds.borderBottomWidth) || 0);
+      const usableHeight = Number.isFinite(maxHeight) ? Math.max(1, maxHeight - verticalBorder) : height;
+      // Use the viewport's outer width so toggling scrollbars does not change
+      // the computed fit or create a resize loop.
+      const horizontalBorder = (Number.parseFloat(bounds.borderLeftWidth) || 0) + (Number.parseFloat(bounds.borderRightWidth) || 0);
+      const usableWidth = Math.max(1, element.getBoundingClientRect().width - horizontalBorder);
+      setFitScale(Math.min(1, usableWidth / width, usableHeight / height));
+    };
+    fitMap();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fitMap);
+    observer?.observe(element);
+    window.addEventListener('resize', fitMap);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', fitMap);
+    };
+  }, [fitEnabled, width, height]);
+
   const startDrag = (event: PointerEvent<HTMLButtonElement>, layout: DiningTableLayout) => {
     if (event.button !== 0 || drag.current || !surface.current) return;
     const origin = surface.current.getBoundingClientRect();
@@ -74,9 +107,10 @@ export function DiningMap({ tables, ordersByTable, currency, visibleIds, selecte
     }));
   };
 
-  return (
-    <div dir="ltr" data-testid="dining-map-scroll" className="dining-map-scroll">
-      <div ref={surface} data-testid="dining-map-canvas" className="dining-map-canvas" data-photo={Boolean(backdrop) || undefined} style={{ width, height }}>
+  const canvas = (
+      <div ref={surface} data-testid="dining-map-canvas" className="dining-map-canvas"
+        data-photo={Boolean(backdrop) || undefined}
+        style={{ width, height, transform: fitEnabled ? `scale(${scale})` : undefined }}>
         {backdrop && photo && <img src={backdrop.src} alt="" data-testid="dining-map-background"
           className="dining-map-background" width={photo.width} height={photo.height} draggable={false} />}
         {!!drawing.length && <FloorDrawingLayer elements={drawing} />}
@@ -133,6 +167,28 @@ export function DiningMap({ tables, ordersByTable, currency, visibleIds, selecte
             </button>
           ) : <div key={table.id} aria-label={label} dir={ar ? 'rtl' : 'ltr'} className={className} style={style}>{content}</div>;
         })}
+      </div>
+  );
+
+  return (
+    <div className="min-w-0">
+      {fitEnabled && fitScale < 1 && (
+        <div className="mb-1.5 flex justify-end">
+          <button type="button" data-testid="dining-map-size-toggle" aria-pressed={actualSize}
+            aria-label={ar ? 'الحجم الأصلي للخريطة' : 'Original map size'}
+            onClick={() => setActualSize(value => !value)}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-ui-border px-2 text-xs font-semibold text-ui-text hover:bg-ui-page-alt">
+            {actualSize ? <Scan size={15} aria-hidden="true" /> : <Maximize size={15} aria-hidden="true" />}
+            {actualSize ? (ar ? 'ملاءمة الشاشة' : 'Fit to screen') : (ar ? 'الحجم الأصلي' : 'Original size')}
+          </button>
+        </div>
+      )}
+      <div ref={viewport} dir="ltr" data-testid="dining-map-scroll" className="dining-map-scroll">
+        {fitEnabled ? (
+          <div className="dining-map-stage" style={{ width: width * scale, height: height * scale }}>
+            {canvas}
+          </div>
+        ) : canvas}
       </div>
     </div>
   );

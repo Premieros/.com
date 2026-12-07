@@ -214,7 +214,7 @@ for (const lang of ['ar', 'en'] as const) {
     await page.getByTestId(`design-dining-area-${areaId}`).click();
     const roomPhoto = await page.evaluate(() => {
       const canvas = document.createElement('canvas');
-      canvas.width = 320; canvas.height = 200;
+      canvas.width = 800; canvas.height = 1000;
       const context = canvas.getContext('2d')!;
       context.fillStyle = '#eadfcd';
       context.fillRect(0, 0, 320, 200);
@@ -223,7 +223,7 @@ for (const lang of ['ar', 'en'] as const) {
     await page.getByTestId('floor-photo-upload').setInputFiles({
       name: 'room.png', mimeType: 'image/png', buffer: Buffer.from(roomPhoto, 'base64'),
     });
-    await expect(page.getByRole('dialog').getByTestId('dining-map-background')).toHaveAttribute('width', '320');
+    await expect(page.getByRole('dialog').getByTestId('dining-map-background')).toHaveAttribute('width', '800');
     expect(imageData).toMatch(/^data:image\/jpeg;base64,\/9j\//);
     await page.getByTestId('drawing-tool-wall').click();
     const drawingSurface = page.getByTestId('floor-drawing-surface');
@@ -258,7 +258,26 @@ for (const lang of ['ar', 'en'] as const) {
       expect(workspaceBox).not.toBeNull();
       expect(mapBox).not.toBeNull();
       expect(mapBox!.width).toBe(workspaceBox!.width);
+      const viewport = posTables.getByTestId('dining-map-scroll');
+      await expect.poll(() => viewport.evaluate(node => ({
+        horizontal: node.scrollWidth - node.clientWidth,
+        vertical: node.scrollHeight - node.clientHeight,
+      }))).toEqual({ horizontal: 0, vertical: 0 });
+      const fitted = await posTables.getByTestId('dining-map-background').boundingBox();
+      const fittedTable = await posTables.getByTestId(`dining-map-table-${tableId}`).boundingBox();
+      expect(fitted).not.toBeNull();
+      expect(fittedTable).not.toBeNull();
+      expect(fitted!.height).toBeLessThan(1000);
+      expect((fittedTable!.x - fitted!.x) / (fitted!.width / 800)).toBeCloseTo(70, 1);
+
     }
+    const sizeToggle = posTables.getByTestId('dining-map-size-toggle');
+    await sizeToggle.click();
+    await expect(sizeToggle).toHaveAttribute('aria-pressed', 'true');
+    expect((await posTables.getByTestId('dining-map-background').boundingBox())!.height).toBe(1000);
+    await sizeToggle.click();
+    await expect(sizeToggle).toHaveAttribute('aria-pressed', 'false');
+
     await expect(posTables.getByTestId(`dining-map-total-${occupiedId}`)).toContainText('125.00');
     await expect(posTables.getByTestId(`dining-map-operator-${occupiedId}`)).toHaveText('Test Operator');
     await posTables.getByTestId('pos-browse-takeaway').click();

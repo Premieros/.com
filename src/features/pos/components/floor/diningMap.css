@@ -88,3 +88,16 @@
 .dining-map-canvas[data-photo] .dining-map-table {
   background-image: linear-gradient(rgb(var(--ui-surface) / .83), rgb(var(--ui-surface) / .83));
 }
+
+.dining-map-stage {
+  position: relative;
+  margin-inline: auto;
+  overflow: clip;
+}
+
+.dining-map-stage > .dining-map-canvas {
+  position: absolute;
+  inset: 0 auto auto 0;
+  min-width: 0;
+  transform-origin: top left;
+}
