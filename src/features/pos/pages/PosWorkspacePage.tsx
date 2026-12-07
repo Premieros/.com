@@ -113,7 +113,7 @@ export function PosWorkspacePage() {
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [shiftModalOpen, setShiftModalOpen] = useState(false);
-  const [tablesCollapsed, setTablesCollapsed] = useState(false);
+  const [saleStarted, setSaleStarted] = useState(false);
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferOrder, setTransferOrder] = useState<Order | null>(null);
   const [transferSourceTable, setTransferSourceTable] = useState<DiningTable | null>(null);
@@ -652,6 +652,7 @@ export function PosWorkspacePage() {
     if (pos.completing || pos.kitchenSending) return;
     if (!perms.canCreateOrder) return;
     pos.resetWorkspace();
+    setSaleStarted(true);
     pos.setOrderType(opts.orderType);
     if (opts.tableId) pos.setTableId(opts.tableId);
     pos.setGuestCount(opts.guestCount ?? null);
@@ -748,6 +749,8 @@ export function PosWorkspacePage() {
       if (!ok) return;
     }
     setActiveBranchId(v);
+    setSaleStarted(false);
+    setMobileOrderOpen(false);
     pos.resetWorkspace();
   };
 
@@ -789,6 +792,9 @@ export function PosWorkspacePage() {
   }
 
   const isCheckout = pos.checkoutOpen;
+  const activeTableId = pos.tableId || pos.activeTable?.id || null;
+  const showTablesLanding = posSurface.showTables && !saleStarted && !activeTableId
+    && !orderIdParam && !pos.activeOrderId && !pos.cart.length && !isCheckout;
 
   const handleSidebarSelectTable = (table: DiningTable) => {
     const tableOrders = ordersByTable[table.id] || [];
@@ -906,8 +912,6 @@ export function PosWorkspacePage() {
       onPrint={() => { if (!blockUnsentOpenOrder()) void pos.printReceipt(); }}
       onPay={handlePay}
       onAddItem={() => {
-        // Focusing a field behind the full-width tables landing does not open it.
-        window.dispatchEvent(new Event('pos:order-flow-started'));
         setPanel(null);
         setMobileOrderOpen(false);
         requestAnimationFrame(() => barcodeRef.current?.focus());
@@ -962,7 +966,7 @@ export function PosWorkspacePage() {
         onNewOrder={() => {
           pos.resetWorkspace();
           pos.setOrderType('takeaway');
-          if (posSurface.showTables) window.dispatchEvent(new Event('pos:show-tables-landing'));
+          setSaleStarted(false);
           setStartStep(null);
           setPreselectedTableId(null);
           setPanel(null);
@@ -987,7 +991,7 @@ export function PosWorkspacePage() {
         </div>
       )}
 
-      {products.length === 0 && !loading && (
+      {!showTablesLanding && products.length === 0 && !loading && (
         <div className="p-3 bg-ui-surface border-b border-ui-border">
           <PrerequisiteAlertBanner
             step={PREREQUISITE_STEPS.create_product}
@@ -1008,8 +1012,8 @@ export function PosWorkspacePage() {
       {/* Main Split-Screen Workspace */}
       <div data-testid="pos-main-workspace" className="flex min-h-0 flex-1 overflow-hidden">
         {/* Restaurant operations are only mounted for table-service businesses. */}
-        {posSurface.showTables && (
-        <div data-testid="pos-tables-landing-shell" className="flex h-full shrink-0">
+        {showTablesLanding ? (
+        <div data-testid="pos-tables-landing-shell" className="flex h-full min-w-0 flex-1">
           <PosTablesSidebar
             branchId={effectiveBranch}
             tables={tables}
@@ -1018,10 +1022,6 @@ export function PosWorkspacePage() {
             itemsByOrder={itemsByOrder}
             kitchenSendsByOrder={kitchenSendsByOrder}
             currency={pos.effCurrency}
-            activeTableId={pos.tableId || pos.activeTable?.id || null}
-            activeOrderId={pos.activeOrderId}
-            collapsed={tablesCollapsed}
-            onToggleCollapse={() => setTablesCollapsed((prev) => !prev)}
             onSelectTable={handleSidebarSelectTable}
             onSelectOrder={(selectedOrder) => openOrderWorkspace(selectedOrder.id)}
             onTransferOrder={(ord, tb) => {
@@ -1029,19 +1029,30 @@ export function PosWorkspacePage() {
               setTransferSourceTable(tb);
               setTransferModalOpen(true);
             }}
-            onStartQuick={() => handleStartOrder({ orderType: 'takeaway' })}
-            onStartDelivery={() => {
+            orderCounts={{
+              dine_in: counts.dineIn,
+              takeaway: counts.takeaway, delivery: counts.delivery,
+              drive_thru: counts.driveThru,
+            }}
+            onBrowseOrderType={type => {
+              const category = { dine_in: 'tables', takeaway: 'quick', delivery: 'delivery', drive_thru: 'cars' } as const;
+              setStartStep(null);
+              setOrdersCategory(category[type]);
+              setPanel('orders');
+            }}
+            onStartQuick={perms.canCreateOrder ? () => handleStartOrder({ orderType: 'takeaway' }) : undefined}
+            onStartDelivery={perms.canCreateOrder ? () => {
               setStartStep('delivery');
               setPreselectedTableId(null);
               setPanel(null);
               setMobileOrderOpen(false);
-            }}
-            onStartDriveThru={() => {
+            } : undefined}
+            onStartDriveThru={perms.canCreateOrder ? () => {
               setStartStep('car');
               setPreselectedTableId(null);
               setPanel(null);
               setMobileOrderOpen(false);
-            }}
+            } : undefined}
             onOpenActiveOrders={() => {
               setStartStep(null);
               setPreselectedTableId(null);
@@ -1049,10 +1060,9 @@ export function PosWorkspacePage() {
               setPanel('orders');
               setMobileOrderOpen(false);
             }}
-            activeOrderType={pos.orderType}
           />
         </div>
-        )}
+        ) : (<>
 
         {/* Center: business-specific catalog and sale workspace */}
         <div data-testid="pos-catalog-shell" className="flex min-h-0 min-w-0 flex-1 flex-col bg-ui-page">
@@ -1200,9 +1210,10 @@ export function PosWorkspacePage() {
             </div>
           </section>
         </div>
+        </>)}
       </div>
 
-      <nav
+      {!showTablesLanding && <nav
         data-testid="pos-mobile-command-dock"
         className={`fixed bottom-0 start-0 end-0 z-40 grid ${posSurface.showRestaurantOrderControls ? 'grid-cols-4' : 'grid-cols-2'} border-t border-ui-border bg-ui-surface/95 px-1 pt-1 shadow-[0_-10px_30px_rgba(0,0,0,0.10)] backdrop-blur-xl lg:hidden`}
         aria-label={isAr ? 'تحكم شاشة البيع' : 'POS mobile controls'}
@@ -1226,7 +1237,7 @@ export function PosWorkspacePage() {
           data-testid="pos-mobile-nav-order"
           type="button"
           onClick={() => setMobileOrderOpen(true)}
-          disabled={!pos.activeOrderId && pos.cart.length === 0}
+          disabled={!posSurface.showTables && !pos.activeOrderId && pos.cart.length === 0}
           className="relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-black text-ui-muted active:bg-ui-page-alt disabled:opacity-40"
         >
           <ShoppingCart className="h-5 w-5" />
@@ -1275,7 +1286,7 @@ export function PosWorkspacePage() {
           <span>{isAr ? 'الطاولات' : 'Tables'}</span>
         </button>
         )}
-      </nav>
+      </nav>}
 
       {posSurface.showActiveOrders && (
       <ActiveOrdersDrawer

@@ -53,7 +53,6 @@ export function OrderStartWizard({
   const isAr = lang === 'ar';
 
   const startOrder = (options: StartOrderOptions) => {
-    window.dispatchEvent(new Event('pos:order-flow-started'));
     onStart(options);
   };
 

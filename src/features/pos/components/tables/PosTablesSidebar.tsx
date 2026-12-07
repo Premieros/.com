@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bike, Car, LayoutGrid, ListOrdered, Map, Pencil, Search, ShoppingBag, Utensils } from 'lucide-react';
+import { Bike, Car, LayoutGrid, ListOrdered, Map, Pencil, Plus, Search, ShoppingBag, Utensils } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { Modal } from '@/components/Modal';
 import { Button } from '@/components/Button';
 import { useCan } from '@/lib/permissions';
 import * as api from '@/api';
-import type { DiningArea, DiningTable, Order, OrderItem, RpcResult } from '@/lib/types';
+import type { DiningArea, DiningTable, Order, OrderItem, OrderType, RpcResult } from '@/lib/types';
 import type { OrderKitchenSend } from '../../types';
 import { TableCard, TABLE_TILE_STATES } from './TableCard';
 import { DiningMap } from '../floor/DiningMap';
+import { orderOperatorName } from '../../utils/operatorName';
+import { formatFinancialCurrency } from '@/lib/format';
 
 type TableFilter = 'all' | 'available' | 'occupied';
 
@@ -21,10 +23,6 @@ interface PosTablesSidebarProps {
   itemsByOrder: Record<string, OrderItem[]>;
   kitchenSendsByOrder: Record<string, OrderKitchenSend[]>;
   currency: string;
-  activeTableId: string | null;
-  activeOrderId: string | null;
-  collapsed: boolean;
-  onToggleCollapse: () => void;
   onSelectTable: (table: DiningTable) => void;
   onSelectOrder?: (order: Order) => void;
   onTransferOrder?: (order: Order, table: DiningTable) => void;
@@ -32,9 +30,10 @@ interface PosTablesSidebarProps {
   onStartDelivery?: () => void;
   onStartDriveThru?: () => void;
   onOpenActiveOrders?: () => void;
+  onBrowseOrderType?: (type: OrderType) => void;
+  orderCounts: Record<OrderType, number>;
   onSelectTakeaway?: () => void;
   onSelectDelivery?: () => void;
-  activeOrderType?: string;
 }
 
 export function PosTablesSidebar(props: PosTablesSidebarProps) {
@@ -46,10 +45,6 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
     itemsByOrder,
     kitchenSendsByOrder,
     currency,
-    activeTableId,
-    activeOrderId,
-    collapsed,
-    onToggleCollapse,
     onSelectTable,
     onSelectOrder,
     onTransferOrder,
@@ -57,6 +52,8 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
     onStartDelivery,
     onStartDriveThru,
     onOpenActiveOrders,
+    onBrowseOrderType,
+    orderCounts,
     onSelectTakeaway,
     onSelectDelivery,
   } = props;
@@ -68,23 +65,11 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   const [showMap, setShowMap] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<TableFilter>('all');
-  const [flowStarted, setFlowStarted] = useState(false);
   const [selectedAreaId, setSelectedAreaId] = useState('');
   const [countModalOpen, setCountModalOpen] = useState(false);
   const [mainAreaCount, setMainAreaCount] = useState(50);
   const [savingCount, setSavingCount] = useState(false);
   const [billSelectionTable, setBillSelectionTable] = useState<DiningTable | null>(null);
-
-  useEffect(() => {
-    const handleExternalFlowStart = () => setFlowStarted(true);
-    const handleShowLanding = () => setFlowStarted(false);
-    window.addEventListener('pos:order-flow-started', handleExternalFlowStart);
-    window.addEventListener('pos:show-tables-landing', handleShowLanding);
-    return () => {
-      window.removeEventListener('pos:order-flow-started', handleExternalFlowStart);
-      window.removeEventListener('pos:show-tables-landing', handleShowLanding);
-    };
-  }, []);
 
   const orderedAreas = useMemo(
     () => [...areas].sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)) || a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
@@ -180,20 +165,6 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
     }
   };
 
-  // The POS is tables-first. Once a real table/order is selected, or the
-  // operator explicitly starts a quick non-table order, the landing disappears
-  // and gives the entire selling area back to products + cart.
-  if (activeTableId || activeOrderId || flowStarted) return null;
-
-  if (collapsed) {
-    return (
-      <aside className="flex h-full w-14 shrink-0 flex-col items-center border-e border-ui-border bg-ui-surface py-3">
-        <button type="button" onClick={onToggleCollapse} title={isAr ? 'إظهار الطاولات' : 'Show tables'} className="flex h-10 w-10 items-center justify-center rounded-xl border border-ui-border bg-ui-page text-ui-text"><Utensils className="h-5 w-5" /></button>
-        <span className="mt-2 rounded-full bg-ui-primary px-1.5 text-[10px] font-black text-ui-primary-fg">{occupiedCount}</span>
-      </aside>
-    );
-  }
-
   const filters: Array<{ id: TableFilter; ar: string; en: string; count: number }> = [
     { id: 'all', ar: 'الكل', en: 'All', count: areaTables.length },
     { id: 'available', ar: 'متاحة', en: 'Available', count: availableCount },
@@ -204,7 +175,6 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
     const action = onStartQuick || onSelectTakeaway;
     if (!action) return;
     action();
-    setFlowStarted(true);
   };
 
   const startDelivery = () => {
@@ -214,7 +184,6 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
     }
     if (!onSelectDelivery) return;
     onSelectDelivery();
-    setFlowStarted(true);
   };
 
   const selectTable = (table: DiningTable) => {
@@ -223,7 +192,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   };
 
   return (
-    <aside data-testid="pos-tables-workspace" className="flex h-full min-h-0 w-screen min-w-0 max-w-full shrink-0 flex-col border-e border-ui-border bg-ui-surface lg:w-[calc(100vw-380px)] xl:w-[calc(100vw-410px)] 2xl:w-[calc(100vw-440px)]">
+    <aside data-testid="pos-tables-workspace" className="flex h-full min-h-0 w-full min-w-0 flex-col bg-ui-surface">
       <div className="shrink-0 border-b border-ui-border px-3 py-2.5 sm:px-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
@@ -231,52 +200,39 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
             <p className="mt-0.5 hidden text-[11px] font-bold text-ui-subtle sm:block">{isAr ? 'اختر طاولة أو ابدأ نوع طلب من الاختصارات' : 'Choose a table or start an order from the shortcuts'}</p>
           </div>
 
-          <div data-testid="pos-tables-landing-actions" className="grid w-full grid-cols-2 gap-1.5 sm:w-auto sm:grid-cols-4 sm:gap-2">
-            {(onStartQuick || onSelectTakeaway) && (
-              <button
-                type="button"
-                data-testid="pos-start-quick-order"
-                onClick={startQuick}
-                className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-ui-primary px-2.5 text-xs font-black text-ui-primary-fg shadow-ui-sm transition hover:bg-ui-primary-hover active:scale-[0.98] sm:h-10 sm:px-3"
-              >
-                <ShoppingBag className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                {isAr ? 'طلب سريع' : 'Quick order'}
+          {onOpenActiveOrders && (
+            <button type="button" data-testid="pos-tables-active-orders" onClick={onOpenActiveOrders}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ui-border px-2.5 text-xs font-bold text-ui-text">
+              <ListOrdered className="h-4 w-4" aria-hidden="true" />
+              {isAr ? 'كل الطلبات النشطة' : 'All active orders'}
+            </button>
+          )}
+        </div>
+
+        <div data-testid="pos-tables-landing-actions" className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          {([
+            { type: 'dine_in', icon: Utensils, ar: 'الصالة', en: 'Dine in' },
+            { type: 'takeaway', icon: ShoppingBag, ar: 'تيك أواي', en: 'Takeaway', start: (onStartQuick || onSelectTakeaway) && startQuick, testId: 'pos-start-quick-order' },
+            { type: 'delivery', icon: Bike, ar: 'الدليفري', en: 'Delivery', start: (onStartDelivery || onSelectDelivery) && startDelivery, testId: 'pos-tables-start-delivery' },
+            { type: 'drive_thru', icon: Car, ar: 'الدرايف ثرو', en: 'Drive thru', start: onStartDriveThru, testId: 'pos-tables-start-drive-thru' },
+          ] as const).map(section => (
+            <div key={section.type} className="flex min-w-0 items-stretch rounded-lg border border-ui-border bg-ui-page">
+              <button type="button" data-testid={`pos-browse-${section.type}`} onClick={() => onBrowseOrderType?.(section.type)}
+                className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-2 pe-1 text-start text-xs font-bold hover:bg-ui-page-alt">
+                <section.icon className="h-4 w-4 shrink-0 text-ui-primary" aria-hidden="true" />
+                <span className="min-w-0 truncate">{isAr ? section.ar : section.en}</span>
+                <span className="rounded bg-ui-surface px-1 text-[10px] tabular-nums text-ui-muted">{orderCounts[section.type]}</span>
               </button>
-            )}
-            {(onStartDelivery || onSelectDelivery) && (
-              <button
-                type="button"
-                data-testid="pos-tables-start-delivery"
-                onClick={startDelivery}
-                className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-page px-2.5 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary active:scale-[0.98] sm:h-10 sm:px-3"
-              >
-                <Bike className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                {isAr ? 'دليفري' : 'Delivery'}
-              </button>
-            )}
-            {onStartDriveThru && (
-              <button
-                type="button"
-                data-testid="pos-tables-start-drive-thru"
-                onClick={onStartDriveThru}
-                className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-page px-2.5 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary active:scale-[0.98] sm:h-10 sm:px-3"
-              >
-                <Car className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                {isAr ? 'درايف ثرو' : 'Drive thru'}
-              </button>
-            )}
-            {onOpenActiveOrders && (
-              <button
-                type="button"
-                data-testid="pos-tables-active-orders"
-                onClick={onOpenActiveOrders}
-                className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-page px-2.5 text-xs font-black text-ui-text transition hover:border-ui-primary hover:text-ui-primary active:scale-[0.98] sm:h-10 sm:px-3"
-              >
-                <ListOrdered className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                {isAr ? 'الطلبات النشطة' : 'Active orders'}
-              </button>
-            )}
-          </div>
+              {'start' in section && section.start && (
+                <button type="button" data-testid={section.testId} onClick={section.start}
+                  aria-label={isAr ? `طلب جديد: ${section.ar}` : `New order: ${section.en}`}
+                  title={isAr ? `طلب جديد: ${section.ar}` : `New order: ${section.en}`}
+                  className="grid min-w-10 shrink-0 place-items-center border-s border-ui-border text-ui-primary hover:bg-ui-primary-soft">
+                  <Plus size={17} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          ))}
         </div>
 
         {orderedAreas.length > 0 && (
@@ -360,12 +316,12 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
                 </div>
                 {showMap ? (
                   <DiningMap tables={group.tables} drawing={group.drawing} visibleIds={new Set(group.visible.map(table => table.id))}
-                    ordersByTable={ordersByTable} selectedId={activeTableId} onSelect={selectTable} />
-                ) : <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))]">
+                    ordersByTable={ordersByTable} currency={currency} onSelect={selectTable} />
+                ) : <div className="grid grid-cols-[repeat(auto-fill,minmax(5.25rem,1fr))] gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))]">
                   {group.visible.map((table) => (
                     <TableCard key={table.id} table={table} orders={ordersByTable[table.id] || []}
                       itemsByOrder={itemsByOrder} kitchenSendsByOrder={kitchenSendsByOrder}
-                      currency={currency} isSelected={activeTableId === table.id}
+                      currency={currency} isSelected={false}
                       onSelect={selectTable}
                       onTransfer={onTransferOrder} />
                   ))}
@@ -391,8 +347,8 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
           {(billSelectionTable ? ordersByTable[billSelectionTable.id] || [] : []).map((bill) => (
             <Button key={bill.id} variant="outline" className="w-full justify-between"
               onClick={() => { setBillSelectionTable(null); onSelectOrder?.(bill); }}>
-              <span>#{bill.order_number}</span>
-              <span>{Number(bill.total).toFixed(2)}</span>
+              <span className="min-w-0 truncate">#{bill.order_number} {orderOperatorName(bill)}</span>
+              <span className="shrink-0">{formatFinancialCurrency(bill.total, currency, lang)}</span>
             </Button>
           ))}
         </div>

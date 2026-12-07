@@ -8,6 +8,7 @@ import { DiningMap } from './DiningMap';
 interface TableFloorPlanProps {
   areas: DiningArea[];
   tables: DiningTable[];
+  currency?: string;
   ordersByTable: Record<string, Order[]>;
   canManage: boolean;
   onSelectTable: (table: DiningTable) => void;
@@ -22,6 +23,7 @@ interface TableFloorPlanProps {
 export function TableFloorPlan({
   areas,
   tables,
+  currency,
   ordersByTable,
   canManage,
   onSelectTable,
@@ -36,7 +38,7 @@ export function TableFloorPlan({
   const isAr = lang === 'ar';
 
   const renderCanvas = (tablesInArea: DiningTable[], drawing?: FloorDrawingElement[]) =>
-    <DiningMap tables={tablesInArea} drawing={drawing} ordersByTable={ordersByTable} onSelect={onSelectTable} />;
+    <DiningMap tables={tablesInArea} drawing={drawing} currency={currency} ordersByTable={ordersByTable} onSelect={onSelectTable} />;
 
   if (areas.length === 0 && tables.length === 0) {
     return (

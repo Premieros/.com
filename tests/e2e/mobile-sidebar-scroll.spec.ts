@@ -11,6 +11,10 @@ for (const lang of ['ar', 'en'] as const) {
     const tableId = '00000000-0000-0000-0000-000000000044';
     const table = { id: tableId, name: 'Terrace 2', branch_id: branch, area_id: areaId, capacity: 6,
       status: 'vacant', shape: 'round', layout: { x: 30, y: 50, w: 120, h: 80 }, is_active: true };
+    const occupiedId = '00000000-0000-0000-0000-000000000045';
+    const dineOrderId = '00000000-0000-0000-0000-000000000046';
+    const quickOrderId = '00000000-0000-0000-0000-000000000047';
+    const orderFixture = { branch_id: branch, status: 'open', created_at: '2026-12-07T10:00:00Z', total: 125, guest_count: 2 };
     let drawing: Array<{ kind: string; x1: number; y1: number; x2: number; y2: number; text?: string }> = [];
     let drawingRevision = 0;
     let savedLayout: { x: number; y: number; w: number; h: number } | undefined;
@@ -42,7 +46,20 @@ for (const lang of ['ar', 'en'] as const) {
       if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Drawer Test Branch', is_active: true, organization_id: branch }]);
       if (url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
       if (url.pathname.endsWith('/dining_areas')) return json([{ id: areaId, branch_id: branch, name: 'Terrace', sort_order: 1, floor_drawing: drawing, floor_drawing_revision: drawingRevision }]);
-      if (url.pathname.endsWith('/dining_tables')) return json([table]);
+      if (url.pathname.endsWith('/dining_tables')) return json([table, {
+        ...table, id: occupiedId, name: 'Terrace 3', status: 'occupied', layout: { x: 215, y: 30, w: 120, h: 80 },
+      }]);
+      if (url.pathname.endsWith('/orders')) return json([
+        { ...orderFixture, id: dineOrderId, table_id: occupiedId, order_type: 'dine_in', order_number: 'DINE-42' },
+        { ...orderFixture, id: quickOrderId, table_id: null, order_type: 'takeaway', order_number: 'QUICK-43' },
+      ]);
+      if (url.pathname.endsWith('/order_items')) return json([
+        { id: dineOrderId, order_id: dineOrderId, quantity: 1, unit_price: 125, total: 125 },
+        { id: quickOrderId, order_id: quickOrderId, quantity: 1, unit_price: 125, total: 125 },
+      ]);
+      if (url.pathname.endsWith('/get_pos_order_operator_labels')) {
+        return json([{ order_id: dineOrderId, cashier_id: uid, operator_name: 'Test Operator' }]);
+      }
       if (url.pathname.endsWith('/floor_plan_save_drawing')) {
         const body = route.request().postDataJSON();
         expect(body.p_area_id).toBe(areaId);
@@ -190,6 +207,34 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(posTables.getByTestId('floor-drawing-layer')).toHaveCount(0);
     await mapToggle.click();
     await expect(posTables.getByTestId(`dining-map-table-${tableId}`)).toBeVisible();
+
+    for (const width of [360, 1440]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(page.getByTestId('pos-mobile-order-sheet')).toHaveCount(0);
+      await expect(page.getByTestId('pos-catalog-shell')).toHaveCount(0);
+      await expect(page.getByTestId('pos-mobile-command-dock')).toHaveCount(0);
+      const [workspaceBox, mapBox] = await Promise.all([
+        page.getByTestId('pos-main-workspace').boundingBox(), posTables.boundingBox(),
+      ]);
+      expect(workspaceBox).not.toBeNull();
+      expect(mapBox).not.toBeNull();
+      expect(mapBox!.width).toBe(workspaceBox!.width);
+    }
+    await expect(posTables.getByTestId(`dining-map-total-${occupiedId}`)).toContainText('125.00');
+    await expect(posTables.getByTestId(`dining-map-operator-${occupiedId}`)).toHaveText('Test Operator');
+    await posTables.getByTestId('pos-browse-takeaway').click();
+    const ordersDrawer = page.getByTestId('pos-active-orders-drawer');
+    await expect(ordersDrawer.getByTestId('pos-order-category-quick')).toHaveAttribute('aria-pressed', 'true');
+    await expect(ordersDrawer.getByText('QUICK-43', { exact: true })).toBeVisible();
+    await expect(ordersDrawer.getByText('DINE-42', { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('pos-mobile-order-sheet')).toHaveCount(0);
+    await ordersDrawer.getByRole('button', { name: lang === 'ar' ? 'إغلاق الطلبات النشطة' : 'Close active orders' }).click();
+    await posTables.getByTestId(`dining-map-table-${tableId}`).click();
+    await expect(posTables).toHaveCount(0);
+    await expect(page.getByTestId('pos-mobile-order-sheet')).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 460 });
+    await page.getByTestId('pos-mobile-nav-order').click();
+    await expect(page.getByTestId('pos-mobile-order-sheet-panel')).toBeVisible();
 
     await page.goto('/#/kitchen-display');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'شاشة المطبخ' : 'Kitchen Display');

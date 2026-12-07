@@ -74,10 +74,10 @@ export function ActiveOrdersDrawer({
 
   const filterChips: Array<{ id: ActiveCategory; label: string; icon?: React.ReactNode }> = [
     { id: 'all', label: isAr ? 'الكل' : 'All' },
-    { id: 'tables', label: t('tables') },
+    { id: 'tables', label: isAr ? 'الصالة' : 'Dine in' },
     { id: 'cars', label: t('cars'), icon: <Car className="w-3 h-3" /> },
     { id: 'delivery', label: t('delivery'), icon: <Bike className="w-3 h-3" /> },
-    { id: 'quick', label: t('quick') },
+    { id: 'quick', label: isAr ? 'تيك أواي' : 'Takeaway' },
     { id: 'kitchen', label: t('kitchen') },
     { id: 'held', label: t('heldOrders') },
     { id: 'ready', label: t('ready') },
@@ -90,7 +90,7 @@ export function ActiveOrdersDrawer({
       if (o.order_type === 'dine_in') c.tables += 1;
       else if (o.order_type === 'drive_thru') c.cars += 1;
       else if (o.order_type === 'delivery') c.delivery += 1;
-      else c.quick += 1;
+      else if (o.order_type === 'takeaway') c.quick += 1;
       if (stage === 'kitchen') c.kitchen += 1;
       if (o.status === 'held') c.held += 1;
       if (stage === 'ready') c.ready += 1;
@@ -101,7 +101,7 @@ export function ActiveOrdersDrawer({
   return (
     <>
       {open && <div className="fixed inset-0 top-16 z-40 bg-ui-text/40 backdrop-blur-[1px]" onClick={onClose} />}
-      <aside
+      <aside data-testid="pos-active-orders-drawer" aria-hidden={!open} ref={node => { if (node) node.inert = !open; }}
         className={`fixed top-16 bottom-0 z-50 w-[380px] max-w-[92vw] bg-ui-surface border-s border-ui-border shadow-ui-xl transition-transform duration-300 flex flex-col end-0 ${
           open ? 'translate-x-0' : isAr ? '-translate-x-full' : 'translate-x-full'
         }`}
@@ -127,6 +127,7 @@ export function ActiveOrdersDrawer({
             {filterChips.map((c) => (
               <button
                 key={c.id}
+                data-testid={`pos-order-category-${c.id}`} aria-pressed={category === c.id}
                 onClick={() => setCategory(c.id)}
                 className={`whitespace-nowrap flex min-h-9 items-center gap-1 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
                   category === c.id
