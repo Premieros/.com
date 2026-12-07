@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07T11:51:06.953Z",
+  "generated_at": "2026-12-07T11:58:35.892Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -1999,6 +1999,7 @@
     "categories",
     "chart_of_accounts",
     "customers",
+    "dining_area_backgrounds",
     "dining_areas",
     "dining_tables",
     "expenses",
