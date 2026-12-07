@@ -64,8 +64,8 @@ const messages: Record<string, { ar: string; en: string }> = {
     en: 'Work authorization for this branch is not active. Wait for an authorized reviewer before continuing.',
   },
   PERMISSION_DENIED: {
-    ar: 'لا تملك الصلاحية المطلوبة لتنفيذ هذه العملية.',
-    en: 'You do not have the required permission for this action.',
+    ar: 'حسابك لا يملك إذن تنفيذ العملية. اطلب من مسؤول الفرع مراجعة صلاحياتك.',
+    en: 'Your account cannot perform this action. Ask your branch administrator to review your permissions.',
   },
   TARGET_OUT_OF_SCOPE: {
     ar: 'لا يمكنك إدارة هذا السجل لأنه يتبع فرعًا خارج الفروع المسموح لك بها.',
@@ -120,8 +120,64 @@ const messages: Record<string, { ar: string; en: string }> = {
     en: 'Select a branch before saving the purchase invoice.',
   },
   INSUFFICIENT_STOCK: {
-    ar: 'الكمية المطلوبة غير متاحة في المخزون الحالي.',
-    en: 'The requested quantity is not available in current stock.',
+    ar: 'الكمية المطلوبة أكبر من المتاح في المخزون. قلّل الكمية أو اطلب مراجعة الرصيد مع مسؤول المخزون.',
+    en: 'Stock is too low for this quantity. Reduce the quantity or ask the inventory manager to check the balance.',
+  },
+  WAREHOUSE_REQUIRED: {
+    ar: 'اختر مستودع العملية من الفرع الحالي. لو القائمة فارغة، اطلب من المسؤول إعداد مستودع للفرع.',
+    en: 'Select a warehouse in the current branch. If the list is empty, ask an administrator to set up a branch warehouse.',
+  },
+  SUPPLIER_REQUIRED: {
+    ar: 'اختر المورد قبل حفظ فاتورة المشتريات.',
+    en: 'Select the supplier before saving the purchase invoice.',
+  },
+  INSUFFICIENT_RAW_MATERIAL_STOCK: {
+    ar: 'رصيد إحدى الخامات لا يكفي للكمية المطلوبة. قلّل الكمية أو راجع توافر الخامات مع مسؤول المخزون.',
+    en: 'There are not enough raw materials for that quantity. Reduce the quantity or check availability with the inventory manager.',
+  },
+  INSUFFICIENT_UNIT_STOCK: {
+    ar: 'رصيد إحدى الوحدات المخزنية لا يكفي. قلّل الكمية أو راجع الرصيد مع مسؤول المخزون.',
+    en: 'An inventory unit has insufficient stock. Reduce the quantity or check its balance with the inventory manager.',
+  },
+  INSUFFICIENT_PRODUCT_STOCK: {
+    ar: 'رصيد المنتج لا يكفي. قلّل الكمية أو راجع الرصيد مع مسؤول المخزون.',
+    en: 'Product stock is too low. Reduce the quantity or check the balance with the inventory manager.',
+  },
+  PRODUCT_STOCK_CHANGED_DURING_SALE: {
+    ar: 'تغير رصيد المنتج أثناء البيع. حدّث الأصناف وراجع الكمية المتاحة قبل التأكيد.',
+    en: 'Product stock changed during the sale. Refresh the items and check the available quantity before confirming.',
+  },
+  RAW_STOCK_CHANGED_DURING_SALE: {
+    ar: 'تغير رصيد الخامات أثناء البيع. حدّث الطلب وراجع الكميات المتاحة قبل التأكيد.',
+    en: 'Raw material stock changed during the sale. Refresh the order and check available quantities before confirming.',
+  },
+  TRANSFER_STOCK_RACE: {
+    ar: 'تغير رصيد مستودع المصدر أثناء التحويل. اعرض الرصيد الحالي وراجع الكمية قبل إعادة الاعتماد.',
+    en: 'The source warehouse balance changed during the transfer. Check current stock and quantity before approving again.',
+  },
+  TARGET_TABLE_OCCUPIED: {
+    ar: 'الطاولة المختارة عليها طلب مفتوح. اختر طاولة فارغة، أو استخدم دمج الطلبات لو عندك الصلاحية.',
+    en: 'The selected table has an open order. Choose an empty table or use Merge Orders if permitted.',
+  },
+  SPLIT_PAYMENT_TOTAL_MISMATCH: {
+    ar: 'مجموع مبالغ الدفع المقسّم لا يساوي المبلغ المطلوب. راجع قيمة كل وسيلة دفع.',
+    en: 'The split amounts do not add up to the amount due. Check the amount for each payment method.',
+  },
+  PAYMENT_APPROVAL_REQUIRED: {
+    ar: 'وسيلة الدفع دي تحتاج موافقة. افتح قائمة الموافقات وانتظر اعتماد المبلغ قبل التحصيل.',
+    en: 'This payment method needs approval. Open the approval list and wait for the amount to be approved before collecting payment.',
+  },
+  PAYMENT_APPROVAL_SCOPE_MISMATCH: {
+    ar: 'الموافقة الحالية لا تطابق عملية الدفع. راجع الطلب والمبلغ واطلب موافقة لهذه العملية.',
+    en: 'The current approval does not match this payment. Check the order and amount and request approval for this payment.',
+  },
+  SPLIT_MANUAL_PAYMENT_UNSUPPORTED: {
+    ar: 'وسيلة الدفع التي تحتاج اعتمادًا لا يمكن جمعها مع وسائل أخرى. استخدمها منفردة أو اختر وسائل دفع مدعومة للتقسيم.',
+    en: 'A payment method that needs manual approval cannot be combined with others. Use it on its own or select supported split methods.',
+  },
+  INVALID_PAYMENT_METHOD: {
+    ar: 'وسيلة الدفع المختارة غير متاحة لهذه العملية. اختر وسيلة متاحة وراجع المبلغ قبل الحفظ.',
+    en: 'This payment method is unavailable for the action. Select an available method and check the amount before saving.',
   },
   MANAGER_APPROVAL_REQUIRED: {
     ar: 'هذه العملية تحتاج موافقة مدير. تم إيقاف التنفيذ حتى تتم الموافقة.',
@@ -134,6 +190,10 @@ const messages: Record<string, { ar: string; en: string }> = {
   SHIFT_NOT_OPEN: {
     ar: 'لا يوجد شفت مفتوح لهذا المستخدم أو المحطة. افتح الشفت أولًا.',
     en: 'There is no open shift for this user or station. Open a shift first.',
+  },
+  SHIFT_REQUIRED: {
+    ar: 'التحصيل يحتاج وردية مفتوحة في هذا الفرع. افتح وردية أو اطلب من المسؤول فتحها قبل التحصيل.',
+    en: 'Collecting payment requires an open shift in this branch. Open a shift or ask an administrator to open one.',
   },
   NO_OPEN_SHIFT: {
     ar: 'لا يوجد شفت مفتوح حاليًا.',
@@ -208,8 +268,8 @@ const messages: Record<string, { ar: string; en: string }> = {
     en: 'This action requires permission to manage other operators’ POS orders.',
   },
   TRANSACTION_FAILED: {
-    ar: 'تعذر إكمال العملية بالكامل، ولم يتم اعتماد تغيير جزئي. حدّث الطلب ثم حاول مرة أخرى.',
-    en: 'The transaction could not be completed and no partial change was committed. Refresh the order and retry.',
+    ar: 'تعذر تأكيد العملية. افتح السجل وتحقق من حالته قبل إعادة التنفيذ.',
+    en: 'The action could not be confirmed. Open the record and check its status before trying again.',
   },
   SAME_TABLE: {
     ar: 'لا يمكن النقل إلى نفس الطاولة الحالية.',
@@ -346,38 +406,36 @@ function currentLanguage(): ErrorLanguage {
   return 'ar';
 }
 
-function extractMessage(input: unknown): string {
-  if (input == null) return '';
-  if (typeof input === 'string') return input.trim();
-  if (input instanceof Error) return input.message.trim();
-  if (typeof input === 'object') {
-    const obj = input as Record<string, unknown>;
-    const permission = typeof obj.permission === 'string' ? obj.permission.trim() : '';
-    const error = typeof obj.error === 'string' ? obj.error.trim() : '';
-    const code = typeof obj.code === 'string' ? obj.code.trim() : '';
-    if (permission && /PERMISSION_DENIED/i.test(error || code)) {
-      return `PERMISSION_DENIED:${permission}`;
-    }
-    for (const key of ['detail', 'message', 'error', 'code']) {
-      if (typeof obj[key] === 'string' && obj[key]) return String(obj[key]).trim();
-    }
+function extractMessages(input: unknown): string[] {
+  if (typeof input === 'string') return [input.trim()].filter(Boolean);
+  if (!input || typeof input !== 'object') return [];
+
+  const obj = input as Record<string, unknown>;
+  const fields = ['error', 'code', 'message', 'detail', 'details'];
+  const values = fields.flatMap(key => {
+    const value = obj[key];
+    return typeof value === 'string' && value.trim() ? [value.trim()] : [];
+  });
+  if (typeof obj.permission === 'string' && values.includes('PERMISSION_DENIED')) {
+    values.unshift(`PERMISSION_DENIED:${obj.permission.trim()}`);
   }
-  return String(input).trim();
+  return values;
 }
+
+const unconfirmedMessage = {
+  ar: 'تعذر تأكيد حالة العملية. افتح السجل وتحقق من حالته قبل تكرارها. لو الحالة لسه غير واضحة، ابعت للدعم اسم الشاشة والعملية ووقت المحاولة.',
+  en: 'The action status could not be confirmed. Open the record and check its status before repeating it. If you are still unsure, send support the screen, action and time.',
+};
 
 function permissionLabel(code: string, lang: ErrorLanguage): string {
   return permissionLabels[code]?.[lang] || code;
 }
 
-function mappedCode(text: string): string | null {
-  const upper = text.toUpperCase();
-  // Match the most specific code first. This prevents APPROVAL_REQUIRED from
-  // swallowing SENT_ITEM_APPROVAL_REQUIRED / MANAGER_APPROVAL_REQUIRED.
-  const codes = Object.keys(messages).sort((a, b) => b.length - a.length);
-  for (const code of codes) {
-    if (upper.includes(code)) return code;
-  }
-  return null;
+function mappedCode(values: string[]): string | undefined {
+  const codes = values.flatMap(value => value.toUpperCase().match(/\b[A-Z][A-Z0-9_]{2,}\b/g) ?? []);
+  // An explicit cause takes precedence over a generic transaction wrapper.
+  return codes.find(code => code !== 'TRANSACTION_FAILED' && Object.prototype.hasOwnProperty.call(messages, code))
+    ?? codes.find(code => code === 'TRANSACTION_FAILED');
 }
 
 function looksTechnical(text: string): boolean {
@@ -385,16 +443,15 @@ function looksTechnical(text: string): boolean {
   return TECHNICAL_MARKERS.some((marker) => lower.includes(marker))
     || /\b(?:SQLSTATE|PGRST|PostgREST|PostgreSQL)\b/i.test(text)
     || /\b(?:23505|23503|23514|42501|42P01|42703)\b/i.test(text)
-    || /^[A-Z][A-Z0-9_]{2,}$/.test(text.trim());
+    || /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/.test(text)
+    || /\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b/i.test(text)
+    || /\b(?:SELECT|INSERT INTO|UPDATE|DELETE FROM)\b.*(?:\bFROM\b|\bSET\b|\bWHERE\b|\bVALUES\b)/.test(text);
 }
 
 export function userFacingErrorMessage(input: unknown, lang: ErrorLanguage = currentLanguage()): string {
-  const text = extractMessage(input);
-  if (!text) {
-    return lang === 'ar'
-      ? 'تعذر إكمال العملية. حاول مرة أخرى، وإذا استمرت المشكلة تواصل مع مسؤول النظام.'
-      : 'The action could not be completed. Retry, and contact the system administrator if the problem continues.';
-  }
+  const values = extractMessages(input);
+  if (values.length === 0) return unconfirmedMessage[lang];
+  const text = values.join('\n');
 
   const assignPermission = text.match(/cannot assign role containing permission\s+([a-z0-9_.-]+)/i);
   if (assignPermission) {
@@ -409,17 +466,17 @@ export function userFacingErrorMessage(input: unknown, lang: ErrorLanguage = cur
   if (requiredPermission && requiredPermission[1].includes('.')) {
     const permission = requiredPermission[1];
     return lang === 'ar'
-      ? `لا تملك الصلاحية المطلوبة لتنفيذ العملية: ${permissionLabel(permission, lang)} (${permission}).`
-      : `You do not have the required permission: ${permissionLabel(permission, lang)} (${permission}).`;
+      ? `تحتاج صلاحية «${permissionLabel(permission, lang)}». اطلب من مسؤول الفرع مراجعة صلاحيات حسابك.`
+      : `You need the “${permissionLabel(permission, lang)}” permission. Ask your branch administrator to review your account.`;
   }
 
-  const code = mappedCode(text);
-  if (code) return messages[code][lang];
+  const code = mappedCode(values);
+  if (code && code !== 'TRANSACTION_FAILED') return messages[code][lang];
 
   if (/row-level security|violates.*policy|42501/i.test(text)) {
     return lang === 'ar'
-      ? 'لا تملك صلاحية الوصول إلى هذه البيانات في الفرع الحالي.'
-      : 'You do not have permission to access this data in the current branch.';
+      ? 'حسابك لا يستطيع الوصول للبيانات دي. تأكد إنك في الفرع الصحيح أو اطلب من مسؤول الفرع مراجعة الصلاحيات.'
+      : 'Your account cannot access this data. Confirm the selected branch or ask your branch administrator to review access.';
   }
   if (/duplicate key|23505|already exists/i.test(text)) {
     return lang === 'ar'
@@ -438,8 +495,8 @@ export function userFacingErrorMessage(input: unknown, lang: ErrorLanguage = cur
   }
   if (/failed to fetch|fetch failed|networkerror|network request failed|connection/i.test(text)) {
     return lang === 'ar'
-      ? 'تعذر الاتصال بالخادم. تحقق من الإنترنت ثم حاول مرة أخرى.'
-      : 'Could not reach the server. Check your internet connection and retry.';
+      ? 'انقطع الاتصال أثناء العملية. تحقق من الإنترنت وافتح السجل لمعرفة حالته قبل التكرار.'
+      : 'The connection was interrupted. Check the connection and verify the record status before repeating the action.';
   }
   if (/jwt.*expired|token.*expired|session.*expired/i.test(text)) {
     return lang === 'ar'
@@ -448,24 +505,26 @@ export function userFacingErrorMessage(input: unknown, lang: ErrorLanguage = cur
   }
   if (/timeout|timed out/i.test(text)) {
     return lang === 'ar'
-      ? 'استغرقت العملية وقتًا أطول من المتوقع. حاول مرة أخرى.'
-      : 'The operation took longer than expected. Please retry.';
+      ? 'الخادم ما ردش في الوقت المتوقع. افتح السجل وتحقق من حالته قبل تكرار العملية.'
+      : 'The server did not respond in time. Check the record status before repeating the action.';
   }
   if (/invalid input syntax|invalid uuid|malformed/i.test(text)) {
     return lang === 'ar'
       ? 'إحدى القيم المدخلة غير صحيحة. راجع البيانات ثم حاول مرة أخرى.'
       : 'One of the entered values is invalid. Review the data and retry.';
   }
-  if (/relation .* does not exist|column .* does not exist|42p01|42703/i.test(text)) {
+  if (/relation .* does not exist|column .* does not exist|schema cache|42p01|42703|42883|PGRST20[0245]/i.test(text)) {
     return lang === 'ar'
-      ? 'يوجد عدم توافق في إعدادات النظام أو قاعدة البيانات. لم يتم تنفيذ العملية؛ تواصل مع مسؤول النظام.'
-      : 'There is a system/database configuration mismatch. The action was not completed; contact the system administrator.';
+      ? 'فيه عدم توافق بين الصفحة والخدمة. حدّث الصفحة، ولو الرسالة رجعت ابعت للدعم اسم الشاشة والعملية ووقت المحاولة.'
+      : 'This page and its service are out of sync. Reload the page. If this recurs, send support the screen, action and time.';
   }
 
-  if (ARABIC_RE.test(text) && !looksTechnical(text)) return text;
-  if (lang === 'en' && !looksTechnical(text) && text.length <= 220) return text;
+  if (code) return messages[code][lang];
 
-  return lang === 'ar'
-    ? 'تعذر إكمال العملية بسبب خطأ في النظام. لم يتم تنفيذ التغيير؛ حاول مرة أخرى وإذا استمرت المشكلة تواصل مع مسؤول النظام.'
-    : 'The action could not be completed because of a system error. No change was made; retry and contact the system administrator if it continues.';
+  // Keep messages already written for users. Never display unrecognized server details.
+  const plain = values.length === 1 && values[0] !== '[object Object]' ? values[0] : '';
+  if (!plain) return unconfirmedMessage[lang];
+  if (!looksTechnical(plain) &&
+      (ARABIC_RE.test(plain) || (plain.length <= 220 && lang === 'en' && typeof input === 'string'))) return plain;
+  return unconfirmedMessage[lang];
 }

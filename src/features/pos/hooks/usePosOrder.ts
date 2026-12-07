@@ -143,7 +143,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       .maybeSingle();
 
     if (currentOrderError) {
-      show(currentOrderError.message, 'error');
+      show(currentOrderError, 'error');
       return false;
     }
 
@@ -178,7 +178,7 @@ export function usePosOrder(input: UsePosOrderInput) {
 
     const result = data as { success?: boolean; error?: string; detail?: string } | null;
     if (error || !result?.success) {
-      show(error?.message || result?.detail || result?.error || (isAr ? 'تعذر حفظ الإضافات قبل التحصيل' : 'Could not save order additions before settlement'), 'error');
+      show(error ?? result ?? (isAr ? 'تعذر حفظ الإضافات قبل التحصيل' : 'Could not save order additions before settlement'), 'error');
       return false;
     }
 
@@ -212,7 +212,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       });
 
       if (error) {
-        show(error.message, 'error');
+        show(error, 'error');
         return false;
       }
 
@@ -220,7 +220,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       if (!result?.success) {
         const message = result?.error === 'TARGET_TABLE_OCCUPIED'
           ? (isAr ? 'الطاولة المستهدفة عليها طلب نشط بالفعل.' : 'The target table already has an active order.')
-          : result?.detail || result?.error || (isAr ? 'تعذر تحويل الطلب' : 'Order transfer failed');
+          : result ?? (isAr ? 'تعذر تحويل الطلب. راجع الطاولة ثم حاول.' : 'Check the target table and try transferring the order again.');
         show(message, 'error');
         return false;
       }
@@ -315,7 +315,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         });
 
         if (error || !result?.success || !result.offline || !result.pending_sync) {
-          show(error || result?.detail || result?.error || (isAr ? 'تعذر حفظ البيع دون اتصال بأمان' : 'Could not safely queue the offline sale'), 'error');
+          show((result?.error ? result : error) || result || (isAr ? 'تعذر حفظ البيع دون اتصال بأمان' : 'Could not safely queue the offline sale'), 'error');
           return false;
         }
 
@@ -382,7 +382,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       if (result && !result.success) pendingLinkedCheckoutRef.current = null;
 
       if (error || !result?.success) {
-        show(error || result?.detail || result?.error || (isAr ? 'تعذر تحصيل الأصناف المرسلة' : 'Could not settle sent items'), 'error');
+        show((result?.error ? result : error) || result || (isAr ? 'تعذر تحصيل الأصناف المرسلة' : 'Could not settle sent items'), 'error');
         return false;
       }
 
