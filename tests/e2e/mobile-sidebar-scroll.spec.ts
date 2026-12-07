@@ -282,6 +282,19 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(posTables.getByTestId(`dining-map-operator-${occupiedId}`)).toHaveText('Test Operator');
     await posTables.getByTestId('pos-browse-takeaway').click();
     const ordersDrawer = page.getByTestId('pos-active-orders-drawer');
+    const ordersDialog = page.getByRole('dialog');
+    for (const width of [360, 1440]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(ordersDialog).toBeVisible();
+      await expect.poll(async () => {
+        const box = await ordersDialog.boundingBox();
+        if (!box) return false;
+        return Math.abs(box.x + box.width / 2 - width / 2) < 2 && Math.abs(box.y + box.height / 2 - 360) < 2;
+      }).toBe(true);
+      const firstFilter = await ordersDrawer.getByTestId('pos-order-category-all').boundingBox();
+      const nextFilter = await ordersDrawer.getByTestId('pos-order-category-tables').boundingBox();
+      expect(firstFilter!.y).toBe(nextFilter!.y);
+    }
     await expect(ordersDrawer.getByTestId('pos-order-category-quick')).toHaveAttribute('aria-pressed', 'true');
     await expect(ordersDrawer.getByText('QUICK-43', { exact: true })).toBeVisible();
     await expect(ordersDrawer.getByText('DINE-42', { exact: true })).toHaveCount(0);

@@ -9,6 +9,9 @@ interface ModalProps {
   title: string;
   children: ReactNode;
   manageFocus?: boolean;
+  centered?: boolean;
+  scrollBody?: boolean;
+  closeLabel?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 }
 
@@ -20,7 +23,7 @@ const sizes = {
   '2xl': 'sm:max-w-6xl',
 };
 
-export function Modal({ open, isOpen, onClose, title, children, size = 'md', manageFocus = false }: ModalProps) {
+export function Modal({ open, isOpen, onClose, title, children, size = 'md', manageFocus = false, centered = false, scrollBody = true, closeLabel = 'Close' }: ModalProps) {
   const isModalOpen = open ?? isOpen ?? false;
   const modalRef = useRef<HTMLDivElement>(null);
 
@@ -71,12 +74,12 @@ export function Modal({ open, isOpen, onClose, title, children, size = 'md', man
   if (!isModalOpen) return null;
 
   return createPortal(
-    <div data-testid="modal-root" className="fixed inset-0 z-[70] flex items-end justify-center p-0 animate-fade-in sm:items-center sm:p-4">
+    <div data-testid="modal-root" className={`fixed inset-0 z-[70] flex justify-center animate-fade-in ${centered ? 'items-center p-3 sm:p-4' : 'items-end p-0 sm:items-center sm:p-4'}`}>
       <div data-testid="modal-backdrop" className="absolute inset-0 bg-ui-text/40 backdrop-blur-md" onClick={onClose} aria-hidden="true" />
       <div
         ref={modalRef}
         data-testid="modal-panel"
-        className={`relative flex h-[min(92dvh,760px)] max-h-[92dvh] w-full flex-col rounded-t-[26px] border border-ui-border bg-ui-surface shadow-ui-xl animate-scale-in sm:h-auto sm:max-h-[90dvh] sm:rounded-[26px] ${sizes[size]}`}
+        className={`relative flex w-full flex-col border border-ui-border bg-ui-surface shadow-ui-xl animate-scale-in ${centered ? 'max-h-[90dvh] rounded-2xl sm:rounded-[26px]' : 'h-[min(92dvh,760px)] max-h-[92dvh] rounded-t-[26px] sm:h-auto sm:max-h-[90dvh] sm:rounded-[26px]'} ${sizes[size]}`}
         tabIndex={manageFocus ? -1 : undefined}
         role="dialog"
         aria-modal="true"
@@ -87,12 +90,12 @@ export function Modal({ open, isOpen, onClose, title, children, size = 'md', man
           <button
             onClick={onClose}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-ui-subtle transition-all hover:bg-ui-page-alt hover:text-ui-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-ring sm:h-8 sm:w-8"
-            aria-label="Close"
+            aria-label={closeLabel}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div data-testid="modal-body" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
+        <div data-testid="modal-body" className={`min-h-0 flex-1 ${scrollBody ? 'overflow-y-auto overscroll-contain px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4' : 'flex flex-col overflow-hidden'}`}>
           {children}
         </div>
       </div>
