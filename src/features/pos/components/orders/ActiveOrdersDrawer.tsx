@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Search, UtensilsCrossed, Banknote, Play, Trash2, Car, Bike, User } from 'lucide-react';
+import { Search, UtensilsCrossed, Banknote, Trash2, Car, Bike, User } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
-import { formatCurrency } from '@/lib/format';
+import { formatFinancialCurrency } from '@/lib/format';
 import type { Customer, DiningTable, Order, OrderItem } from '@/lib/types';
 import type { OrderKitchenSend } from '../../types';
 import { stageOfOrder, type OrderStage } from '../../utils/orderStage';
 import { orderContextText } from '../../utils/orderLabels';
-import { timeAgo } from '../../utils/timeAgo';
 import { OrderTypePill } from '../order/OrderTypePill';
 import { OrderStageBadge } from '../order/OrderStageBadge';
 import { orderOperatorName } from '../../utils/operatorName';
@@ -148,70 +147,62 @@ export function ActiveOrdersDrawer({
               <p className="text-sm">{t('noOpenOrders')}</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {filtered.map((order) => {
                 const stage = stageMap[order.id] || 'open';
-                const itemCount = (itemsByOrder[order.id] || []).reduce((s, i) => s + Number(i.quantity), 0);
-                const ago = timeAgo(order.created_at);
                 const ctx = orderContextText(order, tableById, customerById);
-                const ready = stage === 'ready';
                 const operatorName = orderOperatorName(order);
-                const hasKitchenSend = (kitchenSendsByOrder[order.id]?.length || 0) > 0;
+                const canPayOrder = perms.canPay && Boolean(kitchenSendsByOrder[order.id]?.length);
                 return (
-                  <div key={order.id} className="p-3 rounded-xl border border-ui-border bg-ui-page-alt hover:border-ui-accent transition-colors">
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <span className="text-xs font-black text-ui-text shrink-0">{order.order_number}</span>
+                  <div key={order.id} className="flex min-w-0 flex-col rounded-xl border border-ui-border bg-ui-page-alt transition-colors hover:border-ui-accent">
+                    <button
+                      type="button"
+                      data-testid={`pos-open-order-${order.id}`}
+                      onClick={() => onResume(order)}
+                      className="flex w-full min-w-0 flex-1 flex-col items-start gap-1 rounded-xl p-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ui-ring"
+                    >
+                      <span className="max-w-full break-words text-sm font-bold text-ui-text">{order.order_number}</span>
+                      <span className="max-w-full break-words text-base font-bold tabular-nums text-ui-text">
+                        <bdi>{formatFinancialCurrency(order.total, currency, lang)}</bdi>
+                      </span>
+                      <span className="flex w-full flex-wrap items-center gap-1">
                         <OrderTypePill type={order.order_type} />
+                        <OrderStageBadge stage={stage} />
+                      </span>
+                      {ctx && <span className="w-full truncate text-xs font-semibold text-ui-muted" title={ctx}>{ctx}</span>}
+                      {operatorName && (
+                        <span className="flex w-full items-center gap-1.5 text-xs text-ui-muted" title={operatorName}>
+                          <User className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                          <span className="truncate">{operatorName}</span>
+                        </span>
+                      )}
+                    </button>
+                    {(canPayOrder || perms.canCancelOrder) && (
+                      <div className="flex items-center gap-1 border-t border-ui-border p-1.5">
+                        {canPayOrder && (
+                          <button
+                            type="button"
+                            onClick={() => onPay(order)}
+                            aria-label={`${t('payOrder')} ${order.order_number}`}
+                            className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-ui-success hover:bg-ui-success/10 focus-visible:ring-2 focus-visible:ring-ui-ring"
+                          >
+                            <Banknote className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                            {t('payOrder')}
+                          </button>
+                        )}
+                        {perms.canCancelOrder && (
+                          <button
+                            type="button"
+                            onClick={() => onCancel(order)}
+                            aria-label={`${t('cancelOrder')} ${order.order_number}`}
+                            title={t('cancelOrder')}
+                            className="ms-auto flex min-h-10 min-w-10 items-center justify-center rounded-lg text-ui-subtle transition-colors hover:bg-ui-danger/10 hover:text-ui-danger focus-visible:ring-2 focus-visible:ring-ui-ring"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden />
+                          </button>
+                        )}
                       </div>
-                      <span className="text-sm font-bold text-ui-accent shrink-0">
-                        {formatCurrency(order.total, currency, lang)}
-                      </span>
-                    </div>
-
-                    {ctx && <p className="mt-1 truncate text-xs font-semibold text-ui-muted" title={ctx}>{ctx}</p>}
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-ui-subtle">
-                      <OrderStageBadge stage={stage} />
-                      <span>
-                        {isAr
-                          ? `${itemCount} صنف · ${ago.n != null ? `${ago.n} ${t(ago.key)}` : t(ago.key)}`
-                          : `${itemCount} items · ${ago.n != null ? `${ago.n} ${t(ago.key)}` : t(ago.key)}`}
-                      </span>
-                    </div>
-
-                    {operatorName && <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-ui-muted"><User className="h-3.5 w-3.5" /><span>{isAr ? 'المستخدم:' : 'User:'} {operatorName}</span></div>}
-
-                    <div className="flex items-center gap-1.5 mt-2">
-                      <button
-                        onClick={() => (ready && perms.canPay && hasKitchenSend ? onPay(order) : onResume(order))}
-                        className={`flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
-                          ready && perms.canPay && hasKitchenSend
-                            ? 'bg-ui-success text-ui-success-fg'
-                            : 'bg-ui-primary text-ui-primary-fg'
-                        }`}
-                      >
-                        {ready && perms.canPay && hasKitchenSend ? <Banknote className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                        {ready && perms.canPay && hasKitchenSend ? t('payOrder') : t('resumeOrder')}
-                      </button>
-                      {!ready && perms.canPay && hasKitchenSend && (
-                        <button
-                          onClick={() => onPay(order)}
-                          className="flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg bg-ui-success text-ui-success-fg text-xs font-semibold transition-colors"
-                        >
-                          <Banknote className="w-3.5 h-3.5" />
-                          {t('payOrder')}
-                        </button>
-                      )}
-                      {perms.canCancelOrder && (
-                        <button
-                          onClick={() => onCancel(order)}
-                          className="ms-auto p-1.5 rounded-lg text-ui-subtle hover:text-ui-danger hover:bg-ui-danger/10 transition-colors"
-                          title={t('cancelOrder')}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
+                    )}
                   </div>
                 );
               })}

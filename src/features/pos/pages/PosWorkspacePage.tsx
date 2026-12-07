@@ -631,6 +631,7 @@ export function PosWorkspacePage() {
       );
       if (!ok) return;
     }
+    setPanel(null);
     navigate(`/pos/${orderId}`, { state: { branchId: effectiveBranch, ...(opts.pay ? { pay: 1 } : {}) } });
   };
 
