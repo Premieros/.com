@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Search, X, UtensilsCrossed, Banknote, Play, Trash2, ListOrdered, Car, Bike, User } from 'lucide-react';
+import { Search, UtensilsCrossed, Banknote, Play, Trash2, Car, Bike, User } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatCurrency } from '@/lib/format';
 import type { Customer, DiningTable, Order, OrderItem } from '@/lib/types';
@@ -11,7 +11,7 @@ import { OrderTypePill } from '../order/OrderTypePill';
 import { OrderStageBadge } from '../order/OrderStageBadge';
 import { orderOperatorName } from '../../utils/operatorName';
 import { usePosPermissions } from '../../hooks/usePosPermissions';
-import { ScrollableCardStrip } from '@/components/ScrollableCardStrip';
+import { Modal } from '@/components/Modal';
 
 interface ActiveOrdersDrawerProps {
   open: boolean;
@@ -99,31 +99,12 @@ export function ActiveOrdersDrawer({
   }, [orders, stageMap]);
 
   return (
-    <>
-      {open && <div className="fixed inset-0 top-16 z-40 bg-ui-text/40 backdrop-blur-[1px]" onClick={onClose} />}
-      <aside data-testid="pos-active-orders-drawer" aria-hidden={!open} ref={node => { if (node) node.inert = !open; }}
-        className={`fixed top-16 bottom-0 z-50 w-[380px] max-w-[92vw] bg-ui-surface border-s border-ui-border shadow-ui-xl transition-transform duration-300 flex flex-col end-0 ${
-          open ? 'translate-x-0' : isAr ? '-translate-x-full' : 'translate-x-full'
-        }`}
-      >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-ui-border flex-shrink-0">
-          <h2 className="text-sm font-bold text-ui-text flex items-center gap-2">
-            <ListOrdered className="w-4 h-4 text-ui-accent" />
-            {t('activeOrders')}
-            <span className="px-2 py-0.5 rounded-full bg-ui-primary-soft text-ui-accent text-[11px] font-bold">{orders.length}</span>
-          </h2>
-          <button
-            onClick={onClose}
-            aria-label={isAr ? 'إغلاق الطلبات النشطة' : 'Close active orders'}
-            title={isAr ? 'إغلاق الطلبات النشطة' : 'Close active orders'}
-            className="p-2 rounded-lg text-ui-muted hover:bg-ui-page-alt transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="px-3 py-2.5 space-y-2 border-b border-ui-border flex-shrink-0">
-          <ScrollableCardStrip className="pb-0.5">
+    <Modal open={open} onClose={onClose} title={t('activeOrders')} size="xl" centered scrollBody={false}
+      closeLabel={isAr ? 'إغلاق الطلبات النشطة' : 'Close active orders'} manageFocus>
+      <section data-testid="pos-active-orders-drawer" className="flex min-h-0 flex-1 flex-col" dir={isAr ? 'rtl' : 'ltr'}>
+        <div className="shrink-0 space-y-2 border-b border-ui-border px-3 py-3 sm:px-5">
+          <div role="group" aria-label={isAr ? 'أقسام الطلبات' : 'Order categories'}
+            className="flex flex-wrap gap-1.5">
             {filterChips.map((c) => (
               <button
                 key={c.id}
@@ -142,98 +123,102 @@ export function ActiveOrdersDrawer({
                 )}
               </button>
             ))}
-          </ScrollableCardStrip>
-          <div className="relative">
-            <Search className="absolute top-1/2 -translate-y-1/2 start-3 w-4 h-4 text-ui-subtle" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={isAr ? 'بحث برقم الطلب أو السياق...' : 'Search order # or context...'}
-              className="w-full ps-9 pe-3 py-2 rounded-xl border border-ui-border bg-ui-page-alt text-sm text-ui-text placeholder:text-ui-subtle focus:outline-none focus:ring-2 focus:ring-ui-ring"
-            />
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="absolute top-1/2 -translate-y-1/2 start-3 w-4 h-4 text-ui-subtle" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label={isAr ? 'ابحث برقم الطلب أو الطاولة أو المستخدم' : 'Search by order number, table or operator'}
+                placeholder={isAr ? 'رقم الطلب أو الطاولة أو المستخدم' : 'Order number, table or operator'}
+                className="w-full ps-9 pe-3 py-2 rounded-xl border border-ui-border bg-ui-page-alt text-sm text-ui-text placeholder:text-ui-subtle focus:outline-none focus:ring-2 focus:ring-ui-ring"
+              />
+            </div>
+            <span role="status" className="shrink-0 text-xs font-medium tabular-nums text-ui-muted">
+              {isAr ? `${filtered.length} من ${orders.length}` : `${filtered.length} of ${orders.length}`}
+            </span>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+        <div data-testid="pos-active-orders-results" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:px-5">
           {filtered.length === 0 ? (
             <div className="text-center py-14 text-ui-subtle">
               <UtensilsCrossed className="w-10 h-10 mx-auto mb-2 opacity-30" />
               <p className="text-sm">{t('noOpenOrders')}</p>
             </div>
           ) : (
-            filtered.map((order) => {
-              const stage = stageMap[order.id] || 'open';
-              const itemCount = (itemsByOrder[order.id] || []).reduce((s, i) => s + Number(i.quantity), 0);
-              const ago = timeAgo(order.created_at);
-              const ctx = orderContextText(order, tableById, customerById);
-              const ready = stage === 'ready';
-              const operatorName = orderOperatorName(order);
-              const hasKitchenSend = (kitchenSendsByOrder[order.id]?.length || 0) > 0;
-              return (
-                <div key={order.id} className="p-3 rounded-xl border border-ui-border bg-ui-page-alt hover:border-ui-accent transition-colors">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-black text-ui-text shrink-0">{order.order_number}</span>
-                      <OrderTypePill type={order.order_type} />
-                      {ctx && (
-                        <span className="shrink-0 text-[11px] font-semibold text-ui-muted truncate max-w-[110px]">
-                          {ctx}
-                        </span>
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              {filtered.map((order) => {
+                const stage = stageMap[order.id] || 'open';
+                const itemCount = (itemsByOrder[order.id] || []).reduce((s, i) => s + Number(i.quantity), 0);
+                const ago = timeAgo(order.created_at);
+                const ctx = orderContextText(order, tableById, customerById);
+                const ready = stage === 'ready';
+                const operatorName = orderOperatorName(order);
+                const hasKitchenSend = (kitchenSendsByOrder[order.id]?.length || 0) > 0;
+                return (
+                  <div key={order.id} className="p-3 rounded-xl border border-ui-border bg-ui-page-alt hover:border-ui-accent transition-colors">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="text-xs font-black text-ui-text shrink-0">{order.order_number}</span>
+                        <OrderTypePill type={order.order_type} />
+                      </div>
+                      <span className="text-sm font-bold text-ui-accent shrink-0">
+                        {formatCurrency(order.total, currency, lang)}
+                      </span>
+                    </div>
+
+                    {ctx && <p className="mt-1 truncate text-xs font-semibold text-ui-muted" title={ctx}>{ctx}</p>}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-ui-subtle">
+                      <OrderStageBadge stage={stage} />
+                      <span>
+                        {isAr
+                          ? `${itemCount} صنف · ${ago.n != null ? `${ago.n} ${t(ago.key)}` : t(ago.key)}`
+                          : `${itemCount} items · ${ago.n != null ? `${ago.n} ${t(ago.key)}` : t(ago.key)}`}
+                      </span>
+                    </div>
+
+                    {operatorName && <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-ui-muted"><User className="h-3.5 w-3.5" /><span>{isAr ? 'المستخدم:' : 'User:'} {operatorName}</span></div>}
+
+                    <div className="flex items-center gap-1.5 mt-2">
+                      <button
+                        onClick={() => (ready && perms.canPay && hasKitchenSend ? onPay(order) : onResume(order))}
+                        className={`flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
+                          ready && perms.canPay && hasKitchenSend
+                            ? 'bg-ui-success text-ui-success-fg'
+                            : 'bg-ui-primary text-ui-primary-fg'
+                        }`}
+                      >
+                        {ready && perms.canPay && hasKitchenSend ? <Banknote className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                        {ready && perms.canPay && hasKitchenSend ? t('payOrder') : t('resumeOrder')}
+                      </button>
+                      {!ready && perms.canPay && hasKitchenSend && (
+                        <button
+                          onClick={() => onPay(order)}
+                          className="flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg bg-ui-success text-ui-success-fg text-xs font-semibold transition-colors"
+                        >
+                          <Banknote className="w-3.5 h-3.5" />
+                          {t('payOrder')}
+                        </button>
+                      )}
+                      {perms.canCancelOrder && (
+                        <button
+                          onClick={() => onCancel(order)}
+                          className="ms-auto p-1.5 rounded-lg text-ui-subtle hover:text-ui-danger hover:bg-ui-danger/10 transition-colors"
+                          title={t('cancelOrder')}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       )}
                     </div>
-                    <span className="text-sm font-bold text-ui-accent shrink-0">
-                      {formatCurrency(order.total, currency, lang)}
-                    </span>
                   </div>
-
-                  <div className="flex items-center gap-2 mt-1.5 text-[11px] text-ui-subtle">
-                    <OrderStageBadge stage={stage} />
-                    <span>
-                      {isAr
-                        ? `${itemCount} صنف · ${ago.n != null ? `${ago.n} ${t(ago.key)}` : t(ago.key)}`
-                        : `${itemCount} items · ${ago.n != null ? `${ago.n} ${t(ago.key)}` : t(ago.key)}`}
-                    </span>
-                  </div>
-
-                  {operatorName && <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-ui-muted"><User className="h-3.5 w-3.5" /><span>{isAr ? 'المستخدم:' : 'User:'} {operatorName}</span></div>}
-
-                  <div className="flex items-center gap-1.5 mt-2">
-                    <button
-                      onClick={() => (ready && perms.canPay && hasKitchenSend ? onPay(order) : onResume(order))}
-                      className={`flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
-                        ready && perms.canPay && hasKitchenSend
-                          ? 'bg-ui-success text-ui-success-fg'
-                          : 'bg-ui-primary text-ui-primary-fg'
-                      }`}
-                    >
-                      {ready && perms.canPay && hasKitchenSend ? <Banknote className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      {ready && perms.canPay && hasKitchenSend ? t('payOrder') : t('resumeOrder')}
-                    </button>
-                    {!ready && perms.canPay && hasKitchenSend && (
-                      <button
-                        onClick={() => onPay(order)}
-                        className="flex min-h-10 items-center gap-1.5 px-2.5 rounded-lg bg-ui-success text-ui-success-fg text-xs font-semibold transition-colors"
-                      >
-                        <Banknote className="w-3.5 h-3.5" />
-                        {t('payOrder')}
-                      </button>
-                    )}
-                    {perms.canCancelOrder && (
-                      <button
-                        onClick={() => onCancel(order)}
-                        className="ms-auto p-1.5 rounded-lg text-ui-subtle hover:text-ui-danger hover:bg-ui-danger/10 transition-colors"
-                        title={t('cancelOrder')}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>
-      </aside>
-    </>
+      </section>
+    </Modal>
   );
 }

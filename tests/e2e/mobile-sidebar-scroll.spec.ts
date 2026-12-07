@@ -282,11 +282,27 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(posTables.getByTestId(`dining-map-operator-${occupiedId}`)).toHaveText('Test Operator');
     await posTables.getByTestId('pos-browse-takeaway').click();
     const ordersDrawer = page.getByTestId('pos-active-orders-drawer');
+    const ordersDialog = page.getByRole('dialog');
+    for (const width of [360, 1440]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(ordersDialog).toBeVisible();
+      await expect.poll(async () => {
+        const box = await ordersDialog.boundingBox();
+        if (!box) return false;
+        return Math.abs(box.x + box.width / 2 - width / 2) < 2 && Math.abs(box.y + box.height / 2 - 360) < 2;
+      }).toBe(true);
+      const filterOffset = await ordersDrawer.evaluate(node => {
+        const first = node.querySelector('[data-testid="pos-order-category-all"]')!;
+        const next = node.querySelector('[data-testid="pos-order-category-tables"]')!;
+        return Math.abs(first.getBoundingClientRect().y - next.getBoundingClientRect().y);
+      });
+      expect(filterOffset).toBeLessThan(2);
+    }
     await expect(ordersDrawer.getByTestId('pos-order-category-quick')).toHaveAttribute('aria-pressed', 'true');
     await expect(ordersDrawer.getByText('QUICK-43', { exact: true })).toBeVisible();
     await expect(ordersDrawer.getByText('DINE-42', { exact: true })).toHaveCount(0);
     await expect(page.getByTestId('pos-mobile-order-sheet')).toHaveCount(0);
-    await ordersDrawer.getByRole('button', { name: lang === 'ar' ? 'إغلاق الطلبات النشطة' : 'Close active orders' }).click();
+    await ordersDialog.getByRole('button', { name: lang === 'ar' ? 'إغلاق الطلبات النشطة' : 'Close active orders' }).click();
     await posTables.getByTestId(`dining-map-table-${tableId}`).click();
     await expect(posTables).toHaveCount(0);
     await expect(page.getByTestId('pos-mobile-order-sheet')).toBeVisible();
