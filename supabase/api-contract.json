@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07T11:12:03.231Z",
+  "generated_at": "2026-12-07T11:51:06.953Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -409,6 +409,12 @@
       ]
     },
     {
+      "name": "floor_plan_archive_table",
+      "params": [
+        "table_id"
+      ]
+    },
+    {
       "name": "floor_plan_create_area",
       "params": [
         "branch_id",
@@ -430,6 +436,13 @@
       ]
     },
     {
+      "name": "floor_plan_remove_custom_area",
+      "params": [
+        "area_id",
+        "keep_tables"
+      ]
+    },
+    {
       "name": "floor_plan_rename_area",
       "params": [
         "area_id",
@@ -442,6 +455,16 @@
         "area_id",
         "elements",
         "revision"
+      ]
+    },
+    {
+      "name": "floor_plan_set_background",
+      "params": [
+        "area_id",
+        "expected_revision",
+        "height",
+        "image",
+        "width"
       ]
     },
     {

@@ -17,6 +17,9 @@ for (const lang of ['ar', 'en'] as const) {
     const orderFixture = { branch_id: branch, status: 'open', created_at: '2026-12-07T10:00:00Z', total: 125, guest_count: 2 };
     let drawing: Array<{ kind: string; x1: number; y1: number; x2: number; y2: number; text?: string }> = [];
     let drawingRevision = 0;
+    let background: { revision: string; width: number; height: number } | null = null;
+    let imageData = '';
+    let areaRemoved = false;
     let savedLayout: { x: number; y: number; w: number; h: number } | undefined;
     const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
     const email = 'drawer-fixture@example.test';
@@ -45,10 +48,32 @@ for (const lang of ['ar', 'en'] as const) {
       if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Drawer Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'drawer-fixture' }]);
       if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Drawer Test Branch', is_active: true, organization_id: branch }]);
       if (url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
-      if (url.pathname.endsWith('/dining_areas')) return json([{ id: areaId, branch_id: branch, name: 'Terrace', sort_order: 1, floor_drawing: drawing, floor_drawing_revision: drawingRevision }]);
-      if (url.pathname.endsWith('/dining_tables')) return json([table, {
-        ...table, id: occupiedId, name: 'Terrace 3', status: 'occupied', layout: { x: 215, y: 30, w: 120, h: 80 },
+      if (url.pathname.endsWith('/dining_areas')) return json(areaRemoved ? [] : [{ id: areaId, branch_id: branch, name: 'Terrace', sort_order: 1, floor_drawing: drawing, floor_drawing_revision: drawingRevision, floor_background: background }]);
+      if (url.pathname.endsWith('/dining_tables')) return json([...(table.is_active ? [table] : []), {
+        ...table, id: occupiedId, name: 'Terrace 3', is_active: true, area_id: areaRemoved ? null : areaId,
+        status: 'occupied', layout: { x: 215, y: 30, w: 120, h: 80 },
       }]);
+      if (url.pathname.endsWith('/dining_area_backgrounds')) return json({ image_data: imageData });
+      if (url.pathname.endsWith('/floor_plan_set_background')) {
+        const body = route.request().postDataJSON();
+        expect(body.p_area_id).toBe(areaId);
+        expect(body.p_expected_revision).toBeNull();
+        imageData = body.p_image;
+        background = { revision: '00000000-0000-0000-0000-000000000048', width: body.p_width, height: body.p_height };
+        return json({ success: true, background });
+      }
+      if (url.pathname.endsWith('/floor_plan_archive_table')) {
+        const body = route.request().postDataJSON();
+        expect(body.p_table_id).toBe(tableId);
+        table.is_active = false;
+        return json({ success: true });
+      }
+      if (url.pathname.endsWith('/floor_plan_remove_custom_area')) {
+        const body = route.request().postDataJSON();
+        expect(body).toMatchObject({ p_area_id: areaId, p_keep_tables: true });
+        areaRemoved = true;
+        return json({ success: true, tables: 1 });
+      }
       if (url.pathname.endsWith('/orders')) return json([
         { ...orderFixture, id: dineOrderId, table_id: occupiedId, order_type: 'dine_in', order_number: 'DINE-42' },
         { ...orderFixture, id: quickOrderId, table_id: null, order_type: 'takeaway', order_number: 'QUICK-43' },
@@ -187,6 +212,19 @@ for (const lang of ['ar', 'en'] as const) {
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 
     await page.getByTestId(`design-dining-area-${areaId}`).click();
+    const roomPhoto = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320; canvas.height = 200;
+      const context = canvas.getContext('2d')!;
+      context.fillStyle = '#eadfcd';
+      context.fillRect(0, 0, 320, 200);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await page.getByTestId('floor-photo-upload').setInputFiles({
+      name: 'room.png', mimeType: 'image/png', buffer: Buffer.from(roomPhoto, 'base64'),
+    });
+    await expect(page.getByRole('dialog').getByTestId('dining-map-background')).toHaveAttribute('width', '320');
+    expect(imageData).toMatch(/^data:image\/jpeg;base64,\/9j\//);
     await page.getByTestId('drawing-tool-wall').click();
     const drawingSurface = page.getByTestId('floor-drawing-surface');
     await drawingSurface.click({ position: { x: 40, y: 30 } });
@@ -203,6 +241,7 @@ for (const lang of ['ar', 'en'] as const) {
     const mapToggle = posTables.getByTestId('pos-dining-map-toggle');
     await expect(mapToggle).toHaveAttribute('aria-pressed', 'true');
     await expect(posTables.getByTestId('floor-drawing-layer')).toContainText('Entrance');
+    await expect(posTables.getByTestId('dining-map-background')).toBeVisible();
     await mapToggle.click();
     await expect(posTables.getByTestId('floor-drawing-layer')).toHaveCount(0);
     await mapToggle.click();
@@ -235,6 +274,18 @@ for (const lang of ['ar', 'en'] as const) {
     await page.setViewportSize({ width: 360, height: 460 });
     await page.getByTestId('pos-mobile-nav-order').click();
     await expect(page.getByTestId('pos-mobile-order-sheet-panel')).toBeVisible();
+
+    await page.goto('/#/floor-plan');
+    await mapTable.click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByTestId('floor-archive-table').click();
+    await expect(mapTable).toHaveCount(0);
+    await expect(page.getByTestId(`dining-map-table-${occupiedId}`)).toBeVisible();
+
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: lang === 'ar' ? 'حذف منطقة Terrace' : 'Delete area Terrace' }).click();
+    await expect(page.getByTestId(`dining-area-${areaId}`)).toHaveCount(0);
+    await expect(page.getByTestId(`dining-map-table-${occupiedId}`)).toBeVisible();
 
     await page.goto('/#/kitchen-display');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'شاشة المطبخ' : 'Kitchen Display');

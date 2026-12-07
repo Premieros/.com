@@ -37,8 +37,8 @@ export function TableFloorPlan({
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
 
-  const renderCanvas = (tablesInArea: DiningTable[], drawing?: FloorDrawingElement[]) =>
-    <DiningMap tables={tablesInArea} drawing={drawing} currency={currency} ordersByTable={ordersByTable} onSelect={onSelectTable} />;
+  const renderCanvas = (tablesInArea: DiningTable[], drawing?: FloorDrawingElement[], area?: DiningArea) =>
+    <DiningMap tables={tablesInArea} background={area?.floor_background ? { areaId: area.id, photo: area.floor_background } : null} drawing={drawing} currency={currency} ordersByTable={ordersByTable} onSelect={onSelectTable} />;
 
   if (areas.length === 0 && tables.length === 0) {
     return (
@@ -107,7 +107,7 @@ export function TableFloorPlan({
                 </div>
               )}
             </div>
-            {areaTables.length || area.floor_drawing?.length ? renderCanvas(areaTables, area.floor_drawing) : (
+            {areaTables.length || area.floor_drawing?.length || area.floor_background ? renderCanvas(areaTables, area.floor_drawing, area) : (
               <div className="rounded-xl border border-dashed border-ui-border bg-ui-page-alt p-6 text-center" data-testid="dining-area-empty">
                 <p className="mb-3 text-xs font-bold text-ui-muted">{isAr ? 'المنطقة أنشئت بنجاح، لكن لا توجد طاولات فيها بعد.' : 'Area created. No tables have been added yet.'}</p>
                 {canManage && !area.is_default && (

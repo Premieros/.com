@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Plus, Pencil, Trash2, Users, UtensilsCrossed, Clock,
   XCircle, RefreshCw, Banknote, Activity, Pause,
-  Truck, ShoppingBag,
+  Truck, ShoppingBag, ImagePlus,
 } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -26,6 +26,7 @@ import { QrManagement } from '@/features/qr/QrManagement';
 import { TableFloorPlan } from '../components/floor/TableFloorPlan';
 import { DiningMap } from '../components/floor/DiningMap';
 import { DiningDrawingEditor } from '../components/floor/DiningDrawingEditor';
+import { prepareFloorPhoto } from '../utils/floorPhoto';
 import { diningMapPositions, normalizeTableLayout } from '../utils/diningMapLayout';
 import { STATUS_STYLES } from '../utils/orderTypes';
 import { orderTypeLabel } from '../utils/format';
@@ -66,6 +67,7 @@ export function ActiveOrdersPage() {
   const [areaModal, setAreaModal] = useState(false);
   const [drawingArea, setDrawingArea] = useState<DiningArea | null>(null);
   const [drawingSaving, setDrawingSaving] = useState(false);
+  const [photoSaving, setPhotoSaving] = useState(false);
   const [areaSaving, setAreaSaving] = useState(false);
   const [areaTarget, setAreaTarget] = useState<DiningArea | null>(null);
   const [tableModal, setTableModal] = useState(false);
@@ -90,6 +92,7 @@ export function ActiveOrdersPage() {
   const canPayOrder = can('pos.payment.take');
   const canCancelOrder = can('pos.cancel_order');
   const canReassignCashier = can('pos.order.transfer');
+  const editedArea = areas.find(area => area.id === tableForm.area_id);
   const editTargetIsDefault = !!editTarget && areas.some((area) => area.id === editTarget.area_id && area.is_default);
 
   const { orders, tables, counts, ordersByTable, itemsByOrder, loading, error, refresh } = useActiveOrders(effectiveBranch);
@@ -267,6 +270,38 @@ export function ActiveOrdersPage() {
     }
   };
 
+  const saveRoomPhoto = async (file: File | null) => {
+    if (!drawingArea || photoSaving || !canManage || drawingArea.branch_id !== effectiveBranch) return;
+    setPhotoSaving(true);
+    try {
+      const prepared = file ? await prepareFloorPhoto(file) : null;
+      if (activeAreaBranchRef.current !== effectiveBranch) return;
+      const { data, error } = await api.floorPlan.setBackground({
+        p_area_id: drawingArea.id,
+        p_expected_revision: drawingArea.floor_background?.revision ?? null,
+        p_image: prepared?.image ?? null,
+        p_width: prepared?.width ?? null,
+        p_height: prepared?.height ?? null,
+      });
+      if (activeAreaBranchRef.current !== effectiveBranch) return;
+      if (error || !data?.success) {
+        show(data?.error === 'FLOOR_BACKGROUND_CHANGED'
+          ? (isAr ? 'تغيّرت الخلفية. اقفل محرر الصالة وافتحه من جديد لتحديثها.' : 'The background changed. Reopen the editor to load its latest version.')
+          : userFacingErrorMessage(error ?? data ?? t('error'), isAr ? 'ar' : 'en'), 'error');
+        if (data?.error === 'FLOOR_BACKGROUND_CHANGED') void loadAreas();
+        return;
+      }
+      const background = data.background ?? null;
+      setAreas(previous => previous.map(area => area.id === drawingArea.id ? { ...area, floor_background: background } : area));
+      setDrawingArea(previous => previous?.id === drawingArea.id ? { ...previous, floor_background: background } : previous);
+      show(isAr ? (file ? 'تم حفظ خلفية الصالة.' : 'تمت إزالة الخلفية.') : (file ? 'Room background saved.' : 'Background removed.'), 'success');
+    } catch {
+      show(isAr ? 'اختر صورة JPG أو PNG أو WebP بحجم لا يتجاوز ١٢ ميجابايت.' : 'Choose a JPG, PNG or WebP image up to 12 MB.', 'error');
+    } finally {
+      setPhotoSaving(false);
+    }
+  };
+
   const openRenameArea = (area: DiningArea) => {
     if (!effectiveBranch || area.branch_id !== effectiveBranch || area.is_default) return;
     setAreaTarget(area);
@@ -401,35 +436,53 @@ export function ActiveOrdersPage() {
   };
 
   const deleteTable = async (table: DiningTable) => {
-    if (!window.confirm(isAr ? `حذف الطاولة "${table.name}"؟` : `Delete table "${table.name}"?`)) return;
-    const { error } = await supabase.from('dining_tables').delete().eq('id', table.id);
-    if (error) { show(userFacingErrorMessage(error, isAr ? 'ar' : 'en'), 'error'); return; }
-    show(isAr ? 'تم الحذف' : 'Deleted', 'success');
+    if (!canManage || busy || table.branch_id !== effectiveBranch) return;
+    if (!window.confirm(isAr ? `إزالة الطاولة "${table.name}" من خريطة الصالة مع حفظ سجلها؟` : `Remove "${table.name}" from the floor plan and keep its history?`)) return;
+    setBusy(true);
+    try {
+      const { data, error } = await api.floorPlan.archiveTable({ p_table_id: table.id });
+      if (activeAreaBranchRef.current !== effectiveBranch) return;
+      if (error || !data?.success) {
+        const language = isAr ? 'ar' : 'en';
+        const message = data?.error === 'FLOOR_TABLE_IN_USE'
+          ? (isAr ? 'الطاولة مشغولة أو محجوزة أو عليها طلب مفتوح أو طلب QR معلّق. أنهِ الطلب أو الحجز أولًا.' : 'The table is occupied, reserved, or has an open order or pending QR request. Resolve it first.')
+          : data?.error === 'DEFAULT_TABLE_COUNT_ONLY'
+            ? (isAr ? 'استخدم «تعديل عدد الطاولات» لتغيير طاولات الصالة الأساسية.' : 'Use Edit table count to change the Main Area tables.')
+            : userFacingErrorMessage(error ?? data ?? t('error'), language);
+        show(message, 'error');
+        return;
+      }
+      setTableTarget(null);
+      show(isAr ? 'تمت إزالة الطاولة من الخريطة.' : 'Table removed from the map.', 'success');
+      void refresh();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const deleteArea = async (area: DiningArea) => {
-    if (area.is_default) {
-      show(isAr ? 'المنطقة الأساسية ثابتة ولا يمكن حذفها.' : 'Main Area is fixed and cannot be deleted.', 'error');
-      return;
+    if (!canManage || busy || area.is_default || area.branch_id !== effectiveBranch) return;
+    const tableCount = tables.filter(table => table.area_id === area.id).length;
+    const prompt = tableCount
+      ? (isAr ? `حذف الصالة "${area.name}" ونقل ${tableCount} طاولة إلى «بلا صالة»؟ ستظل الطلبات وحسابات الطاولات كما هي.` : `Delete "${area.name}" and move its ${tableCount} tables to Unassigned? Their orders and bills will remain.`)
+      : (isAr ? `حذف الصالة الفارغة "${area.name}"؟` : `Delete empty area "${area.name}"?`);
+    if (!window.confirm(prompt)) return;
+
+    setBusy(true);
+    try {
+      const { data, error } = await api.floorPlan.removeCustomArea({ p_area_id: area.id, p_keep_tables: tableCount > 0 });
+      if (activeAreaBranchRef.current !== effectiveBranch) return;
+      if (error || !data?.success) {
+        show(data?.error === 'AREA_HAS_TABLES'
+          ? (isAr ? 'أُضيفت طاولات للصالة. حدّث الخريطة وراجع الحذف مرة أخرى.' : 'Tables were added to the area. Refresh the map and review the deletion again.')
+          : userFacingErrorMessage(error ?? data ?? t('error'), isAr ? 'ar' : 'en'), 'error');
+        return;
+      }
+      show(isAr ? 'تم حذف الصالة.' : 'Area deleted.', 'success');
+      await Promise.all([loadAreas(), refresh()]);
+    } finally {
+      setBusy(false);
     }
-    if (!effectiveBranch || area.branch_id !== effectiveBranch) return;
-    const tableCount = tables.filter((table) => table.area_id === area.id).length;
-    if (tableCount > 0) {
-      show(isAr ? `المنطقة تحتوي على ${tableCount} طاولة. انقل الطاولات أولًا قبل حذف المنطقة.` : `This area contains ${tableCount} table(s). Move them before deleting the area.`, 'error');
-      return;
-    }
-    if (!window.confirm(isAr ? `حذف المنطقة الفارغة "${area.name}"؟` : `Delete empty area "${area.name}"?`)) return;
-    const { data, error: deleteError } = await api.floorPlan.deleteArea({ p_area_id: area.id });
-    if (deleteError) { show(userFacingErrorMessage(deleteError, isAr ? 'ar' : 'en'), 'error'); return; }
-    const result = data as RpcResult | null;
-    if (!result?.success) {
-      show(result?.error === 'AREA_HAS_TABLES'
-        ? (isAr ? 'تعذر الحذف: المنطقة تحتوي على طاولات. انقلها أولًا.' : 'Cannot delete an area with tables. Move them first.')
-        : userFacingErrorMessage(result ?? t('error'), isAr ? 'ar' : 'en'), 'error');
-      return;
-    }
-    show(isAr ? 'تم حذف المنطقة الفارغة.' : 'Empty area deleted.', 'success');
-    await loadAreas();
   };
 
   const openMainAreaCountEditor = (_area: DiningArea, currentCount: number) => {
@@ -720,7 +773,7 @@ export function ActiveOrdersPage() {
                   <div className="flex gap-2">
                     <Button variant="outline" className="flex-1" onClick={() => openEditTable(tableTarget)}><Pencil className="w-4 h-4" /> {isAr ? 'تعديل' : 'Edit'}</Button>
                     {!isDefaultTable && (
-                      <Button variant="danger" className="flex-1" onClick={() => { deleteTable(tableTarget); setTableTarget(null); }}><Trash2 className="w-4 h-4" /> {isAr ? 'حذف' : 'Delete'}</Button>
+                      <Button variant="danger" className="flex-1" data-testid="floor-archive-table" disabled={busy} onClick={() => void deleteTable(tableTarget)}><Trash2 className="w-4 h-4" /> {isAr ? 'حذف' : 'Delete'}</Button>
                     )}
                   </div>
                 </>
@@ -797,11 +850,31 @@ export function ActiveOrdersPage() {
       </Modal>
 
       <Modal open={canManage && drawingArea?.branch_id === effectiveBranch}
-        onClose={() => { if (!drawingSaving) setDrawingArea(null); }}
+        onClose={() => { if (!drawingSaving && !photoSaving) setDrawingArea(null); }}
         title={`${isAr ? 'رسم الصالة' : 'Draw dining area'} · ${drawingArea?.name ?? ''}`} size="2xl" manageFocus>
-        {drawingArea && <DiningDrawingEditor key={drawingArea.id}
-          tables={tables.filter(table => table.area_id === drawingArea.id && table.branch_id === effectiveBranch)}
-          initial={drawingArea.floor_drawing ?? []} saving={drawingSaving} onSave={saveDrawing} />}
+        {drawingArea && <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2" aria-label={isAr ? 'خلفية الصالة' : 'Room background'}>
+            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-ui-border px-2.5 text-sm font-semibold focus-within:ring-2 focus-within:ring-ui-primary">
+              <ImagePlus size={16} aria-hidden="true" />
+              {photoSaving ? (isAr ? 'جارٍ حفظ الصورة…' : 'Saving photo…') : (isAr ? 'رفع صورة للصالة' : 'Upload room photo')}
+              <input className="sr-only" type="file" data-testid="floor-photo-upload" accept="image/jpeg,image/png,image/webp"
+                disabled={photoSaving || drawingSaving}
+                onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (file) void saveRoomPhoto(file);
+                }} />
+            </label>
+            {drawingArea.floor_background && <Button size="sm" variant="outline" disabled={photoSaving || drawingSaving} onClick={() => void saveRoomPhoto(null)}>
+              {isAr ? 'إزالة الخلفية' : 'Remove background'}
+            </Button>}
+          </div>
+          <DiningDrawingEditor key={drawingArea.id}
+            tables={tables.filter(table => table.area_id === drawingArea.id && table.branch_id === effectiveBranch)}
+            initial={drawingArea.floor_drawing ?? []} saving={drawingSaving || photoSaving}
+            background={drawingArea.floor_background ? { areaId: drawingArea.id, photo: drawingArea.floor_background } : null}
+            onSave={saveDrawing} />
+        </div>}
       </Modal>
 
       <Modal open={tableModal && canManage && tableModalBranch === effectiveBranch} onClose={() => {
@@ -847,7 +920,8 @@ export function ActiveOrdersPage() {
             <div className="space-y-2">
               <p className="text-sm text-ui-muted">{isAr ? 'اسحب الطاولة على خريطة الصالة أو حرّكها بالأسهم.' : 'Drag the table on the map or move it with the arrow keys.'}</p>
               <DiningMap key={tableForm.area_id} tables={currentAreaTables(tableForm.area_id).filter(table => table.id !== editTarget?.id)}
-                drawing={areas.find(area => area.id === tableForm.area_id)?.floor_drawing}
+                background={editedArea?.floor_background ? { areaId: editedArea.id, photo: editedArea.floor_background } : null}
+                drawing={editedArea?.floor_drawing}
                 draft={{
                   table: {
                     id: editTarget?.id ?? 'pending-table', branch_id: effectiveBranch, area_id: tableForm.area_id || null,

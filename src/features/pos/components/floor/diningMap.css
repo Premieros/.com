@@ -77,3 +77,14 @@
   border-radius: 50%;
   background: rgb(var(--ui-surface));
 }
+
+.dining-map-background {
+  position: absolute;
+  inset: 0 auto auto 0;
+  max-width: none;
+  pointer-events: none;
+}
+
+.dining-map-canvas[data-photo] .dining-map-table {
+  background-image: linear-gradient(rgb(var(--ui-surface) / .83), rgb(var(--ui-surface) / .83));
+}

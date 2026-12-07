@@ -24,8 +24,9 @@ const segment = (kind: FloorDrawingKind, start: Point, end: Point): FloorDrawing
   kind, x1: start.x, y1: start.y, x2: end.x, y2: end.y,
 });
 
-export function DiningDrawingEditor({ tables, initial, saving, onSave }: {
+export function DiningDrawingEditor({ tables, initial, saving, onSave, background }: {
   tables: DiningTable[];
+  background?: Parameters<typeof DiningMap>[0]['background'];
   initial: FloorDrawingElement[];
   saving: boolean;
   onSave: (elements: FloorDrawingElement[]) => void;
@@ -102,7 +103,7 @@ export function DiningDrawingEditor({ tables, initial, saving, onSave }: {
         {atLimit ? (ar ? 'وصلت إلى ١٥٠ عنصرًا. احذف عنصرًا لإضافة آخر.' : 'The map has 150 elements. Delete one before adding another.') : instructions}
       </p>
 
-      <DiningMap tables={tables} drawing={preview} drawingControl={
+      <DiningMap tables={tables} background={background} drawing={preview} drawingControl={
         <button className="floor-drawing-input" type="button" data-testid="floor-drawing-surface"
           aria-label={ar ? 'سطح الرسم. استخدم الأسهم للتحريك ومفتاح الإدخال للتثبيت.' : 'Drawing surface. Move with arrow keys and place with Enter.'}
           aria-describedby="floor-drawing-instructions"
