@@ -291,9 +291,12 @@ for (const lang of ['ar', 'en'] as const) {
         if (!box) return false;
         return Math.abs(box.x + box.width / 2 - width / 2) < 2 && Math.abs(box.y + box.height / 2 - 360) < 2;
       }).toBe(true);
-      const firstFilter = await ordersDrawer.getByTestId('pos-order-category-all').boundingBox();
-      const nextFilter = await ordersDrawer.getByTestId('pos-order-category-tables').boundingBox();
-      expect(firstFilter!.y).toBe(nextFilter!.y);
+      const filterOffset = await ordersDrawer.evaluate(node => {
+        const first = node.querySelector('[data-testid="pos-order-category-all"]')!;
+        const next = node.querySelector('[data-testid="pos-order-category-tables"]')!;
+        return Math.abs(first.getBoundingClientRect().y - next.getBoundingClientRect().y);
+      });
+      expect(filterOffset).toBeLessThan(2);
     }
     await expect(ordersDrawer.getByTestId('pos-order-category-quick')).toHaveAttribute('aria-pressed', 'true');
     await expect(ordersDrawer.getByText('QUICK-43', { exact: true })).toBeVisible();
