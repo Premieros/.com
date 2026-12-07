@@ -18,7 +18,7 @@ import { netSaleAmount } from '@/features/reporting/numericIntegrity';
 import { loadDashboardSalesSnapshot, type DashboardSalesSnapshot, type RecordedDashboardBranch, type DashboardRecentSale } from '../services/dashboardSnapshot';
 import { loadOutstandingBalances, loadPriorityIndicator, type PriorityIndicator, type PriorityScope } from '../services/priorityIndicators';
 import { sharedReportCurrency } from '@/features/reporting/reportCurrency';
-import { completeDashboardRows, dashboardNumber, sumDashboardRows } from '../services/dashboardCompleteness';
+import { completeDashboardRows, dashboardNumber, sumDashboardRows, summarizeDashboardOpenOrders, type DashboardOpenOrderSummary } from '../services/dashboardCompleteness';
 import { assessIncomeReadiness } from '@/features/reporting/incomeReadiness';
 import { DashboardStandbyBar } from '../components/DashboardStandbyBar';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
@@ -42,15 +42,54 @@ type UnitStockMaster = { id: string; branch_id: string | null; name: string; min
 type UnitStockBatch = { unit_id: string; branch_id: string | null; quantity: number | null };
 type Point = { label: string; sales: number; previous: number };
 type PeriodFinance = { expenses: number | null; profit: number | null };
-type ActiveOrderRow = {
-  id: string;
-  status: string | null;
-  order_type: string | null;
-  table_id: string | null;
-  branch_id: string | null;
-  total: number | null;
-  order_items?: Array<{ quantity: number | null }> | null;
-};
+type ActiveOrderRow = { id: string; total: number | null };
+type ActiveOrderItemRow = { id: string; order_id: string; quantity: number | null };
+
+// Use separate, counted reads instead of depending on an implicit PostgREST
+// relationship or silently accepting an embedded collection truncated by row limits.
+async function readOpenOrderPages<T extends { id: string }>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; count: number | null; error: unknown }>,
+): Promise<T[] | 'query' | 'incomplete'> {
+  const rows: T[] = [];
+  const ids = new Set<string>();
+  let expected: number | null = null;
+  const pageSize = 200;
+  for (;;) {
+    const result = await fetchPage(rows.length, rows.length + pageSize - 1);
+    if (result.error) return 'query';
+    if (!Array.isArray(result.data) || typeof result.count !== 'number'
+      || !Number.isSafeInteger(result.count) || result.count < 0
+      || (expected !== null && result.count !== expected)) return 'incomplete';
+    expected = result.count;
+    for (const row of result.data) {
+      if (!row.id || ids.has(row.id)) return 'incomplete';
+      ids.add(row.id);
+      rows.push(row);
+    }
+    if (rows.length === expected) return rows;
+    if (rows.length > expected || !result.data.length) return 'incomplete';
+  }
+}
+
+async function loadOpenOrderSummary(branchIds: string[]): Promise<DashboardOpenOrderSummary> {
+  const unavailable = (issue: 'query' | 'incomplete'): DashboardOpenOrderSummary =>
+    ({ value: null, count: null, issue });
+  const orders = await readOpenOrderPages<ActiveOrderRow>((from, to) => supabase.from('orders')
+    .select('id,total', { count: 'exact' }).in('status', ['open', 'held'])
+    .in('branch_id', branchIds).order('id').range(from, to));
+  if (typeof orders === 'string') return unavailable(orders);
+  const items: ActiveOrderItemRow[] = [];
+  // Keep each IN filter bounded even when multiple branches have many checks.
+  for (let start = 0; start < orders.length; start += 100) {
+    const ids = orders.slice(start, start + 100).map(order => order.id);
+    const chunk = await readOpenOrderPages<ActiveOrderItemRow>((from, to) => supabase.from('order_items')
+      .select('id,order_id,quantity', { count: 'exact' }).in('order_id', ids)
+      .order('id').range(from, to));
+    if (typeof chunk === 'string') return unavailable(chunk);
+    items.push(...chunk);
+  }
+  return summarizeDashboardOpenOrders(orders, items);
+}
 type DashboardOps = {
   purchases: number | null;
   expenses: number | null;
@@ -171,8 +210,8 @@ function DataPending({ ar, loading }: { ar: boolean; loading?: boolean }) {
     : (ar ? 'البيانات غير مكتملة' : 'Data incomplete')}</p>;
 }
 
-function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, detail, selected, onSelect, sparkValues }: {
-  testId: string; icon: typeof Wallet; title: string; value: number | null; format: (value: number) => string; previous?: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[];
+function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, detail, selected, onSelect, sparkValues, pending }: {
+  testId: string; icon: typeof Wallet; title: string; value: number | null; format: (value: number) => string; previous?: number; href?: string; ar: boolean; detail?: ReactNode; selected?: boolean; onSelect?: () => void; sparkValues?: number[]; pending?: boolean;
 }) {
   const change = value !== null && previous !== undefined && previous > 0 ? ((value - previous) / previous) * 100 : null;
   const positive = (change ?? 0) >= 0;
@@ -187,7 +226,7 @@ function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, 
       {href && <ArrowUpRight className="h-4 w-4 shrink-0 text-ui-subtle transition group-hover:text-ui-primary" />}
     </div>
     <div className="mt-2.5 flex flex-wrap items-end justify-between gap-2">
-      <p className="min-w-0 break-words text-[clamp(1rem,2.1vw,1.45rem)] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums">{value === null ? (ar ? 'غير متاح' : 'Unavailable') : <WorkspaceKpiNumber value={value} format={format} />}</p>
+      <p className="min-w-0 break-words text-[clamp(1rem,2.1vw,1.45rem)] font-bold leading-none tracking-[-0.025em] text-ui-text tabular-nums">{value === null ? (pending ? (ar ? 'جاري التحميل…' : 'Loading…') : (ar ? 'غير متاح' : 'Unavailable')) : <WorkspaceKpiNumber value={value} format={format} />}</p>
       {sparkValues && sparkValues.some((v) => v > 0) && (
         <WorkspaceSparkline values={sparkValues.slice(-12)} tone={positive ? 'primary' : 'danger'} width={68} height={22} />
       )}
@@ -319,9 +358,10 @@ export function DashboardDataPage() {
   const [opsResult, setOpsResult] = useState<{ scope: string; values: DashboardOps }>();
   const opsScope = JSON.stringify([salesScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, priorityRefresh]);
   const ops = opsResult?.scope === opsScope ? opsResult.values : UNAVAILABLE_OPS;
-  const openOrderScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewPos, priorityRefresh]);
-  const [openOrderResult, setOpenOrderResult] = useState<{ scope: string; value: number | null }>();
-  const openOrderValue = openOrderResult?.scope === openOrderScope ? openOrderResult.value : null;
+  const openOrderScope = JSON.stringify([organizationId, branchScope.scopeKey, readBranchIds, canViewPos, priorityRefresh]);
+  const [openOrderResult, setOpenOrderResult] = useState<{ scope: string; summary: DashboardOpenOrderSummary }>();
+  const openOrderSummary = openOrderResult?.scope === openOrderScope ? openOrderResult.summary : null;
+  const openOrderValue = openOrderSummary?.value ?? null;
   const supportsConsumption = canViewReports && can('reports.costing')
     && businessReportAllowed(runtime, 'raw_material_consumption', 'inventory');
   const supportsStock = canViewInventory && can('reports.costing') && canAccessPath(APP_ROUTES.stockBalances);
@@ -519,22 +559,29 @@ export function DashboardDataPage() {
   useEffect(() => {
     if (!canViewPos || !readBranchIds.length) return;
     let cancelled = false;
-    void (async () => {
-      const result = await supabase.from('orders')
-        .select('id,status,order_type,table_id,branch_id,total,order_items(quantity)', { count: 'exact' })
-        .in('status', ['open', 'held']).in('branch_id', readBranchIds);
-      const activeOrders = completeDashboardRows(result) as ActiveOrderRow[] | null;
-      const value = sumDashboardRows(activeOrders, order => {
-        if (!Array.isArray(order.order_items) || order.order_items.some(item => dashboardNumber(item.quantity) === null)) return null;
-        if (!order.order_items.some(item => (dashboardNumber(item.quantity) ?? 0) > 0)) return 0;
-        const total = dashboardNumber(order.total);
-        return total === null ? null : Math.max(0, total);
-      });
-      if (!cancelled) setOpenOrderResult({ scope: openOrderScope, value });
-    })().catch(() => {
-      if (!cancelled) setOpenOrderResult({ scope: openOrderScope, value: null });
-    });
-    return () => { cancelled = true; };
+    let busy = false;
+    const refreshOpenOrders = async () => {
+      if (cancelled || busy || document.hidden) return;
+      busy = true;
+      try {
+        const summary = await loadOpenOrderSummary(readBranchIds);
+        if (!cancelled) setOpenOrderResult({ scope: openOrderScope, summary });
+      } catch {
+        if (!cancelled) setOpenOrderResult({ scope: openOrderScope, summary: { value: null, count: null, issue: 'query' } });
+      } finally {
+        busy = false;
+      }
+    };
+    const refresh = () => { void refreshOpenOrders(); };
+    refresh();
+    // Only refresh this live KPI, not the full historical dashboard.
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [openOrderScope, canViewPos, readBranchIds]);
 
   // Internal arithmetic defaults never replace an unverified displayed value.
@@ -656,6 +703,13 @@ export function DashboardDataPage() {
   const showBranchHighlights = can('branches.manage') && branchRows.length > 0;
   const maxBranchSales = showBranchHighlights ? Math.max(1, ...branchRows.map(([, row]) => row.sales)) : 1;
   const currencyNotice = ar ? 'لا يمكن جمع مبالغ فروع بعملات مختلفة أو غير محددة.' : 'Amounts cannot be combined across missing or different currencies.';
+  const openOrderPending = readBranchIds.length > 0 && openOrderSummary === null;
+  const openOrderDetail = !readBranchIds.length ? (ar ? 'اختر فرعًا لعرض الطلبات' : 'Select a branch to view orders')
+    : openOrderPending ? (ar ? 'جاري جلب الطلبات المفتوحة…' : 'Fetching open orders…')
+    : openOrderSummary?.issue === 'query' ? (ar ? 'تعذر جلب الطلبات؛ تحقق من الاتصال والصلاحيات' : 'Unable to fetch orders; check connection and access')
+    : openOrderSummary?.issue === 'incomplete' ? (ar ? 'بيانات الطلبات غير مكتملة؛ أعد التحديث' : 'Order data incomplete; refresh')
+    : openOrderSummary?.issue === 'invalid' ? (ar ? 'توجد قيم طلبات أو كميات غير صالحة' : 'Some order totals or quantities are invalid')
+    : !priorityCurrency ? currencyNotice : undefined;
   const renderAnalysis = (large: boolean) => metric !== 'orders' && !priorityCurrency
     ? <p className="py-2 text-sm text-ui-subtle">{currencyNotice}</p>
     : !salesAvailable ? <DataPending ar={ar} loading={loading || refreshing} /> : metric === 'sales' ? (
@@ -752,7 +806,9 @@ export function DashboardDataPage() {
           {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={metricValue('sales')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={salesAvailable && priorityCurrency ? chart.map((p) => p.sales) : undefined} ar={ar} />}
           {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={metricValue('orders', false)} detail={subtotalNotice} format={formatOrderCount} previous={salesAvailable && canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
           {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المبلغ المحصّل' : 'Net collected'} value={metricValue('payments')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
-          {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={priorityCurrency ? openOrderValue : null} format={money} previous={0} href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
+          {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={priorityCurrency ? openOrderValue : null} format={money} pending={openOrderPending}
+             detail={<>{openOrderSummary?.count != null && <div>{ar ? 'عدد الطلبات المفتوحة' : 'Open orders'}: {formatOrderCount(openOrderSummary.count)}</div>}{openOrderDetail && <div role="status">{openOrderDetail}</div>}</>}
+             href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
         </WorkspaceKpiGrid>
       )}
 
