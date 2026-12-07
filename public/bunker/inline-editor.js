@@ -1,7 +1,7 @@
 /* The authenticated Premier window performs authorized writes without sharing tokens. */
 (() => {
  'use strict';
- const channel='bunker-editor-v1', origin='https://premieros-sage.vercel.app';
+ const channel='bunker-editor-v1', origin='https://com.sayedalaa82285.workers.dev';
  const nonce=new URLSearchParams(location.search).get('editor');
  const bridge=window.opener;
  if(!bridge||!/^[a-f0-9]{32}$/.test(nonce||''))return;

@@ -20,7 +20,7 @@ it('enables double-click editing and per-image controls only after an authentica
  const text=document.querySelector<HTMLElement>('[data-editable-text]')!;
  fireEvent.doubleClick(text);
  expect(text.hasAttribute('contenteditable')).toBe(false);
- const send=(payload:object,origin='https://premieros-sage.vercel.app')=>window.dispatchEvent(new MessageEvent('message',{
+ const send=(payload:object,origin='https://com.sayedalaa82285.workers.dev')=>window.dispatchEvent(new MessageEvent('message',{
   origin,source:popup,data:{channel:'bunker-editor-v1',nonce,...payload},
  }));
  const load=(popup.postMessage as ReturnType<typeof vi.fn>).mock.calls[0][0];
@@ -66,7 +66,7 @@ it('opens a social link dialog by double click, saves through the authenticated 
  fireEvent.doubleClick(icon);
  expect(dialog.open).toBe(false);
  const send=(payload:object)=>window.dispatchEvent(new MessageEvent('message',{
-  origin:'https://premieros-sage.vercel.app',source:popup,data:{channel:'bunker-editor-v1',nonce,...payload},
+  origin:'https://com.sayedalaa82285.workers.dev',source:popup,data:{channel:'bunker-editor-v1',nonce,...payload},
  }));
  const load=(popup.postMessage as ReturnType<typeof vi.fn>).mock.calls[0][0];
  send({id:load.id,ok:true,result:{content:{},photos:{},social:{},revision:3}});

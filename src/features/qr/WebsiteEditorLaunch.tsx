@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useAuth} from '@/context/AuthContext';
 import {EDITOR_CHANNEL,executeWebsiteEdit,isWebsiteEditorMessage} from './websiteInlineEditor';
 
-const siteOrigin='https://www.bunker-egy.app';
+import { BUNKER_PUBLIC_ORIGIN as siteOrigin } from '@/lib/publicOrigins';
 
 export function WebsiteEditorLaunch() {
  const {user}=useAuth();

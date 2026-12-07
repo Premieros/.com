@@ -15,7 +15,7 @@ afterEach(()=>{cleanup();mocks.execute.mockReset();mocks.auth.user={id:'manager'
 it('keeps in-flight editor reads alive through StrictMode and cached-to-fresh profile updates',async()=>{
  const opener={postMessage:vi.fn()} as unknown as Window;
  Object.defineProperty(window,'opener',{configurable:true,value:opener});
- const origin='https://www.bunker-egy.app',nonce='a'.repeat(32);
+ const origin='https://bunker-egy.com',nonce='a'.repeat(32);
  let finish!:(value:object)=>void;
  mocks.execute.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
  const app=()=> <StrictMode><MemoryRouter initialEntries={[`/website-editor?origin=${encodeURIComponent(origin)}&nonce=${nonce}`]}><WebsiteEditorBridgePage/></MemoryRouter></StrictMode>;
