@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, CalendarRange } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { Modal } from '@/components/Modal';
@@ -79,7 +79,7 @@ export function ReportFullPage() {
       <PageHeader
         title={selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')}
         primaryAction={
-          <button type="button" onClick={() => navigate('/reports')}
+          <button type="button" onClick={() => navigate(validDates ? `/reports?${new URLSearchParams({ from, to })}` : '/reports')}
             data-testid="report-back-to-center"
             aria-label={isAr ? 'العودة إلى التقارير' : 'Back to reports'}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-page-alt px-2.5 text-xs font-bold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-surface sm:h-10 sm:px-3.5">
@@ -88,12 +88,13 @@ export function ReportFullPage() {
           </button>
         }
         actions={<>
-          {isFinancial && <span dir="ltr" className="text-xs text-ui-muted">{from} — {to}</span>}
           {validDates && (allowedReport || financialAllowed) && (
             <button type="button" aria-haspopup="dialog" aria-expanded={compareOpen} data-testid="report-period-comparison"
+              aria-label={isAr ? 'مقارنة الفترة' : 'Compare period'}
               onClick={() => setCompareOpen(true)}
-              className="inline-flex min-h-10 items-center rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
-              {isAr ? 'مقارنة الفترة' : 'Compare period'}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-2.5 text-xs font-semibold text-ui-text">
+              <CalendarRange className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">{isAr ? 'مقارنة الفترة' : 'Compare period'}</span>
             </button>
           )}
         </>}

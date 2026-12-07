@@ -1,8 +1,8 @@
 import { PageHeader } from '@/components/PageHeader';
 import { Modal } from '@/components/Modal';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Search, Star, LayoutGrid, SlidersHorizontal, ChevronDown } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ReportsExecutiveKpis, type IncomeKpiVerified } from '../components/ReportsExecutiveKpis';
 import { ReportsShowcase } from '../components/ReportsShowcase';
 import { useCan, type Permission } from '@/lib/permissions';
@@ -53,13 +53,25 @@ const FINANCIAL_REPORTS: Array<{ key: FinancialView; ar: string; en: string }> =
   { key: 'party_statement', ar: 'كشف حساب عميل / مورد', en: 'Party Statement' },
 ];
 
+function validDate(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && !Number.isNaN(Date.parse(`${value}T12:00:00Z`))
+    && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
+}
+
 export function ReportsCenterPage() {
   const can = useCan();
   const branchScope = useBranchScope();
   const history = useHistoryAccess();
-  const [draftFrom, setDraftFrom] = useState(() => addIsoDays(businessDateISO(), -6));
-  const [draftTo, setDraftTo] = useState(() => businessDateISO());
-  const [dateRange, setDateRange] = useState(() => ({ from: addIsoDays(businessDateISO(), -6), to: businessDateISO() }));
+  const [params, setParams] = useSearchParams();
+  const today = businessDateISO();
+  const requestedFrom = params.get('from');
+  const requestedTo = params.get('to');
+  const dateRange = requestedFrom && requestedTo && validDate(requestedFrom) && validDate(requestedTo) && requestedFrom <= requestedTo
+    ? history.clampRange(requestedFrom, requestedTo)
+    : history.clampRange(addIsoDays(today, -6), today);
+  const [draftFrom, setDraftFrom] = useState(dateRange.from);
+  const [draftTo, setDraftTo] = useState(dateRange.to);
   const [periodError, setPeriodError] = useState(false);
   const [overviewRun, setOverviewRun] = useState(0);
   const [verifiedIncome, setVerifiedIncome] = useState<IncomeKpiVerified | null>(null);
@@ -72,7 +84,6 @@ export function ReportsCenterPage() {
   const [activeCategory, setActiveCategory] = useState<ReportCategory | 'all'>('all');
   const [favorites, setFavorites] = useState<string[]>(loadFavorites);
   const [showDirectory, setShowDirectory] = useState(false);
-  const [pendingReport, setPendingReport] = useState<string>('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const toggleFavorite = useCallback((key: string) => {
     setFavorites((previous) => {
@@ -91,12 +102,7 @@ export function ReportsCenterPage() {
     [can, runtime],
   );
 
-  const initialOperational = permittedOperational.find((report) => report.key === 'sales_by_payment')?.key || permittedOperational[0]?.key || '';
-
   const canFinancial = can('reports.financial');
-  const allowedFinancialViews = FINANCIAL_REPORTS.filter((report) => businessFinancialViewAllowed(runtime, report.key));
-  const defaultReport = initialOperational || (canFinancial && allowedFinancialViews.length > 0 ? `financial:${allowedFinancialViews[0].key}` : '');
-  useEffect(() => { if (!pendingReport && defaultReport) setPendingReport(defaultReport); }, [pendingReport, defaultReport]);
 
   const filteredOperational = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -134,10 +140,7 @@ export function ReportsCenterPage() {
   }, [permittedOperational, canFinancial, runtime]);
 
   const datesAreAllowed = () => {
-    const valid = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
-      && !Number.isNaN(Date.parse(`${value}T12:00:00Z`))
-      && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
-    if (!valid(draftFrom) || !valid(draftTo) || draftFrom > draftTo) {
+    if (!validDate(draftFrom) || !validDate(draftTo) || draftFrom > draftTo) {
       setPeriodError(true);
       return false;
     }
@@ -152,40 +155,20 @@ export function ReportsCenterPage() {
   const applyOverviewDates = () => {
     if (!datesAreAllowed()) return;
     setPeriodError(false);
-    setDateRange({ from: draftFrom, to: draftTo });
-    setOverviewRun((value) => value + 1);
-    const target = pendingReport || defaultReport;
-    if (target.startsWith('financial:')) {
-      const view = target.slice('financial:'.length);
-      if (canFinancial && allowedFinancialViews.some((entry) => entry.key === view)) {
-        navigate(`/reports/view?section=financial&view=${view}&from=${draftFrom}&to=${draftTo}`);
-      }
-    } else if (permittedOperational.some((entry) => entry.key === target)) {
-      navigate(`/reports/view?type=${target}&from=${draftFrom}&to=${draftTo}`);
-    }
-    setShowDirectory(false);
+    setParams({ from: draftFrom, to: draftTo }, { replace: true });
+    if (dateRange.from === draftFrom && dateRange.to === draftTo) setOverviewRun((value) => value + 1);
+    setFiltersOpen(false);
   };
 
-  // Choosing a type only changes the selection; the single View button opens details.
-  const selectOperational = useCallback((type: ReportType) => {
-    setPendingReport(type);
+  const openReport = (report: { type: ReportType } | { section: 'financial'; view: FinancialView }) => {
     setShowDirectory(false);
-  }, []);
-  const selectFinancial = useCallback((view: FinancialView) => {
-    setPendingReport(`financial:${view}`);
-    setShowDirectory(false);
-  }, []);
+    navigate(`/reports/view?${new URLSearchParams({ ...report, from: dateRange.from, to: dateRange.to })}`);
+  };
 
   const allowedReportTypes = useMemo(
     () => new Set(permittedOperational.map((report) => report.key)),
     [permittedOperational],
   );
-  const chosenName = pendingReport.startsWith('financial:')
-    ? allowedFinancialViews.find((item) => item.key === pendingReport.slice('financial:'.length))
-    : permittedOperational.find((item) => item.key === pendingReport);
-  const chosenLabel = chosenName
-    ? ('title' in chosenName ? (lang === 'ar' ? chosenName.title : chosenName.titleEn) : (lang === 'ar' ? chosenName.ar : chosenName.en))
-    : (lang === 'ar' ? 'اختر تقريرًا' : 'Choose a report');
   const isAr = lang === 'ar';
   const reportList = (
     <div className="overflow-hidden rounded-xl border border-ui-border bg-ui-surface shadow-ui-sm" data-testid="premier-reports-directory">
@@ -226,15 +209,12 @@ export function ReportsCenterPage() {
         </div>
       </div>
       <div className="max-h-[min(76vh,760px)] overflow-y-auto p-2">
-        {filteredOperational.map((report) => {
-          const selected = pendingReport === report.key;
-          return (
-            <div key={report.key} className={`group mb-1 flex items-center rounded-lg transition ${selected ? 'bg-ui-primary/10' : 'hover:bg-ui-page-alt'}`}>
+        {filteredOperational.map((report) => (
+            <div key={report.key} className="group mb-1 flex items-center rounded-lg transition hover:bg-ui-page-alt">
               <button
                 type="button"
-                aria-pressed={selected}
-                onClick={() => selectOperational(report.key)}
-                className={`min-w-0 flex-1 px-3 py-2.5 text-start ${selected ? 'text-ui-primary' : 'text-ui-text'}`}
+                onClick={() => openReport({ type: report.key })}
+                className="min-w-0 flex-1 px-3 py-2.5 text-start text-ui-text"
               >
                 <span className="block truncate text-xs font-bold">{isAr ? report.title : report.titleEn}</span>
                 <span className="mt-0.5 block truncate text-[11px] text-ui-muted">{isAr ? report.description : report.descriptionEn}</span>
@@ -248,22 +228,17 @@ export function ReportsCenterPage() {
                 <Star className={`h-4 w-4 ${favorites.includes(report.key) ? 'fill-current text-ui-primary' : ''}`} />
               </button>
             </div>
-          );
-        })}
-        {filteredFinancial.map((report) => {
-          const selected = pendingReport === `financial:${report.key}`;
-          return (
+        ))}
+        {filteredFinancial.map((report) => (
             <button
               key={report.key}
               type="button"
-              aria-current={selected ? 'page' : undefined}
-              onClick={() => selectFinancial(report.key)}
-              className={`mb-1 block w-full rounded-lg px-3 py-2.5 text-start text-xs font-bold transition ${selected ? 'bg-ui-primary/10 text-ui-primary' : 'text-ui-text hover:bg-ui-page-alt'}`}
+              onClick={() => openReport({ section: 'financial', view: report.key })}
+              className="mb-1 block w-full rounded-lg px-3 py-2.5 text-start text-xs font-bold text-ui-text transition hover:bg-ui-page-alt"
             >
               {isAr ? report.ar : report.en}
             </button>
-          );
-        })}
+        ))}
         {filteredOperational.length === 0 && filteredFinancial.length === 0 && (
           <p className="px-3 py-8 text-center text-sm text-ui-muted">{isAr ? 'لا توجد تقارير متاحة بهذه الصلاحيات أو الفلاتر' : 'No reports available for this search or permissions'}</p>
         )}
@@ -275,51 +250,14 @@ export function ReportsCenterPage() {
     <section className="space-y-5" dir={isAr ? 'rtl' : 'ltr'} data-testid="unified-reports-center">
       <PageHeader title={isAr ? 'التقارير' : 'Reports'}
         subtitle={isAr ? 'ملخص مجمع مباشر' : 'Live summary'}
-        primaryAction={
-          <button type="button" onClick={applyOverviewDates} disabled={!defaultReport} data-testid="apply-overview-dates"
-            aria-label={isAr ? 'عرض التقرير التفصيلي' : 'View detailed report'}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ui-primary px-3 text-xs font-bold text-ui-primary-fg shadow-ui-sm transition hover:opacity-95 disabled:opacity-50 sm:h-10 sm:px-4 sm:text-sm">
-            <span className="lg:hidden">{isAr ? 'التفصيلي' : 'Open'}</span>
-            <span className="hidden lg:inline">{isAr ? 'عرض التقرير التفصيلي' : 'View detailed report'}</span>
-          </button>
-        }
-        actions={<div className="grid gap-2" data-testid="reports-header-actions">
+        actions={<div className="flex min-w-0 items-center gap-1.5" data-testid="reports-header-actions">
           <button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory} aria-haspopup="dialog"
-            aria-controls="reports-type-directory" onClick={() => { setFiltersOpen(false); setShowDirectory((open) => !open); }}
-            className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-text">
+            aria-controls="reports-type-directory" onClick={() => setShowDirectory(true)}
+            className="inline-flex min-h-10 min-w-0 items-center gap-1.5 rounded-full bg-ui-primary px-2.5 text-xs font-bold text-ui-primary-fg sm:px-3">
             <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="sr-only">{isAr ? 'نوع التقرير' : 'Report type'}</span>
-            <span data-testid="reports-selected-type">{chosenLabel}</span>
-            <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{isAr ? 'اختر تقريرًا' : 'Choose a report'}</span>
+            <ChevronDown className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
           </button>
-          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={isAr ? 'فترات سريعة' : 'Quick periods'}>
-            {([1, 7, 30] as const).map((days) => {
-              const today = businessDateISO();
-              const start = addIsoDays(today, 1 - days);
-              const active = dateRange.from === start && dateRange.to === today;
-              const label = days === 1 ? (isAr ? 'اليوم' : 'Today') : (isAr ? `${days} أيام` : `${days}d`);
-              return (
-                <button
-                  key={days}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    setDraftFrom(start);
-                    setDraftTo(today);
-                    setDateRange({ from: start, to: today });
-                    setOverviewRun((v) => v + 1);
-                    setPeriodError(false);
-                  }}
-                  className={`min-h-8 rounded-md px-2.5 text-xs font-bold transition ${active ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-          <span className="max-w-56 truncate rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs text-ui-muted" data-testid="reports-applied-range" dir="ltr">
-            {dateRange.from} — {dateRange.to}
-          </span>
           {!hasReportWorkspaceTabs && permittedOperational.some(report => report.key === 'component_consumption' || report.key === 'raw_material_consumption' || report.key === 'top_consumed_components') && (
             <button type="button" data-testid="open-consumption-workspace"
               onClick={() => navigate('/reports/consumption')}
@@ -335,9 +273,18 @@ export function ReportsCenterPage() {
             </button>
           )}
           <button type="button" data-testid="toggle-reports-filters" aria-expanded={filtersOpen} aria-haspopup="dialog"
-            aria-controls="reports-filters-popup" onClick={() => { setShowDirectory(false); setFiltersOpen((open) => !open); }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
-            <SlidersHorizontal className="h-4 w-4" />{isAr ? 'الفلاتر' : 'Filters'}<ChevronDown className="h-3.5 w-3.5" />
+            aria-controls="reports-filters-popup" onClick={() => {
+              setDraftFrom(dateRange.from);
+              setDraftTo(dateRange.to);
+              setPeriodError(false);
+              setFiltersOpen(true);
+            }}
+            className="inline-flex min-h-10 min-w-0 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-2.5 text-xs font-bold text-ui-text sm:px-3">
+            <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{isAr ? 'الفترة والفرع' : 'Dates and branch'}</span>
+            <span className="hidden truncate font-medium text-ui-muted md:inline" data-testid="reports-applied-range" dir="ltr">
+              {dateRange.from} — {dateRange.to}
+            </span>
           </button>
         </div>}
       />
@@ -345,14 +292,13 @@ export function ReportsCenterPage() {
         <div id="reports-filters-popup" data-testid="reports-filters-popup" dir={isAr ? 'rtl' : 'ltr'}>
           <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label={isAr ? 'فترات سريعة' : 'Quick date ranges'}>
             {([1, 7, 30, 90] as const).map((days) => {
-              const today = businessDateISO();
-              const start = addIsoDays(today, 1 - days);
-              const selected = draftFrom === start && draftTo === today;
+              const { from: start, to: end } = history.clampRange(addIsoDays(today, 1 - days), today);
+              const selected = draftFrom === start && draftTo === end;
               const label = days === 1 ? (isAr ? 'اليوم' : 'Today') : (isAr ? `آخر ${days} يوم` : `Last ${days} days`);
               return (
                 <button type="button" key={days} aria-pressed={selected} onClick={() => {
                   setDraftFrom(start);
-                  setDraftTo(today);
+                  setDraftTo(end);
                   setPeriodError(false);
                 }} className="rounded-lg border border-ui-border px-3 py-2 text-xs font-bold aria-pressed:bg-ui-primary-soft">
                   {label}
@@ -385,21 +331,15 @@ export function ReportsCenterPage() {
               </select>
             </label>
           </div>
-          <button type="button" onClick={() => {
-            if (!datesAreAllowed()) return;
-            setDateRange({ from: draftFrom, to: draftTo }); setOverviewRun((v) => v + 1); setPeriodError(false); setFiltersOpen(false);
-          }} data-testid="apply-summary-filters"
+          <button type="button" onClick={applyOverviewDates} data-testid="apply-summary-filters"
             className="mt-3 w-full rounded-lg bg-ui-primary px-3 py-2.5 text-xs font-black text-ui-primary-fg">
-            {isAr ? 'تحديث الملخص المجمع' : 'Refresh summary'}
+            {isAr ? 'تطبيق الفترة' : 'Apply date range'}
           </button>
           {periodError && <p role="alert" className="mt-2 text-xs text-ui-danger">
             {isAr ? 'الفترة غير صالحة أو خارج حدود تاريخ التقارير المسموح.' : 'Invalid period or outside authorized history.'}
           </p>}
         </div>
       </Modal>
-      {periodError && !filtersOpen && <p role="alert" className="rounded-lg border border-ui-danger/30 bg-ui-danger-soft px-4 py-2 text-xs text-ui-danger">
-        {isAr ? 'الفترة غير صالحة أو خارج حدود تاريخ التقارير المسموح.' : 'Invalid period or outside authorized history.'}
-      </p>}
       <div className="relative min-w-0">
         <Modal open={showDirectory} onClose={() => setShowDirectory(false)} title={isAr ? 'نوع التقرير' : 'Report type'} manageFocus>
           <div id="reports-type-directory" dir={isAr ? 'rtl' : 'ltr'} data-testid="reports-collapsible-directory">

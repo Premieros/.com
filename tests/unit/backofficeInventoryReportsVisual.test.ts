@@ -30,6 +30,6 @@ describe('backoffice inventory and reporting presentation', () => {
     expect(reports).toContain('useBranchScope()');
     expect(reports).toContain('data-testid="reports-header-actions"');
     expect(reports).toContain('data-testid="premier-reports-directory"');
-    expect(reports).toContain('data-testid="apply-overview-dates"');
+    expect(reports).toContain('data-testid="apply-summary-filters"');
   });
 });
