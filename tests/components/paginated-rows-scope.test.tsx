@@ -8,7 +8,12 @@ vi.mock('@/api', () => ({
   supabase: {
     from: () => ({
       select: () => ({
-        eq: (_column: string, branch: string) => ({ range: (from: number) => read(branch, from) }),
+        eq: (_column: string, branch: string) => ({
+          range: (from: number) => read(branch, from),
+          or: (filter: string) => ({
+            range: (from: number) => ({ abortSignal: (signal: AbortSignal) => read(branch, from, filter, signal) }),
+          }),
+        }),
       }),
     }),
   },
@@ -25,6 +30,28 @@ describe('paginated table scope', () => {
     await act(() => result.current.refresh());
     expect(result.current.rows).toEqual([]);
     expect(result.current.error).toBeTruthy();
+  });
+
+  it('aborts superseded searches and never presents the cancelled result', async () => {
+    let oldSignal!: AbortSignal;
+    let finishOldSearch!: (value: { data: string[]; error: null }) => void;
+    read.mockImplementationOnce((_branch, _from, _filter, signal: AbortSignal) => {
+      oldSignal = signal;
+      return new Promise(resolve => { finishOldSearch = resolve; });
+    }).mockResolvedValueOnce({ data: ['latest match'], error: null });
+    const { result, rerender } = renderHook(
+      ({ term }) => usePaginatedRows<string>({
+        table: 'scope-proof', branch_id: 'first', search: { term, columns: ['name'] },
+      }),
+      { initialProps: { term: 'old' } },
+    );
+
+    rerender({ term: 'new' });
+    expect(oldSignal.aborted).toBe(true);
+    await waitFor(() => expect(result.current.rows).toEqual(['latest match']));
+    await act(async () => finishOldSearch({ data: ['old match'], error: null }));
+    expect(result.current.rows).toEqual(['latest match']);
+    expect(result.current.error).toBeNull();
   });
 
   it('ignores callbacks retained before switching branches and cancels an old export', async () => {

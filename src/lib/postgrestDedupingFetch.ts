@@ -10,28 +10,17 @@ function postgrestRequest(input: RequestInfo | URL, init?: RequestInit): Request
   }
 }
 
-function requestKey(request: Request): string | null {
-  if (request.method.toUpperCase() !== 'GET') return null;
-
-  return [
-    request.method.toUpperCase(),
-    request.url,
-    request.headers.get('authorization') || '',
-    request.headers.get('apikey') || '',
-    request.headers.get('accept') || '',
-    request.headers.get('accept-profile') || '',
-    request.headers.get('range') || '',
-    request.headers.get('range-unit') || '',
-    request.headers.get('prefer') || '',
-  ].join('\n');
+function requestKey(request: Request): string {
+  return JSON.stringify([request.method, request.url, Array.from(request.headers.entries())]);
 }
 
 /**
- * Coordinates only identical PostgREST GET requests that are concurrently
+ * Coordinates only identical PostgREST GET and HEAD requests that are concurrently
  * in flight. Completed responses are never cached or reused.
  *
  * A mutation/RPC advances the generation so a GET started after the write
  * cannot attach to an older pre-mutation read that is still in flight.
+ * Cancellable reads stay independent so aborting one consumer does not affect others.
  */
 export function createPostgrestDedupingFetch(baseFetch: FetchLike): FetchLike {
   const inFlight = new Map<string, Promise<Response>>();
@@ -42,15 +31,14 @@ export function createPostgrestDedupingFetch(baseFetch: FetchLike): FetchLike {
     if (!request) return baseFetch(input, init);
 
     const method = request.method.toUpperCase();
-    if (method !== 'GET') {
+    if (method !== 'GET' && method !== 'HEAD') {
       generation += 1;
       return baseFetch(input, init);
     }
 
-    const key = requestKey(request);
-    if (!key) return baseFetch(input, init);
+    if (init?.signal || input instanceof Request) return baseFetch(input, init);
 
-    const flightKey = `${generation}\n${key}`;
+    const flightKey = `${generation}\n${requestKey(request)}`;
     let pending = inFlight.get(flightKey);
     if (!pending) {
       pending = baseFetch(input, init).finally(() => {

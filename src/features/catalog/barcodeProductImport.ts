@@ -96,7 +96,7 @@ export async function readBarcodeProducts(file: File) {
   return { rows, issues };
 }
 
-export async function saveBarcodeProducts(
+async function saveBarcodeProductsLegacy(
   branchId: string,
   categoryId: string,
   rows: BarcodeImportRow[],
@@ -147,6 +147,41 @@ export async function saveBarcodeProducts(
       if (issue) issues.push(issue);
       else added++;
     }
+    onProgress(start + batch.length);
+  }
+  return { added, issues };
+}
+
+
+export async function saveBarcodeProducts(
+  branchId: string,
+  categoryId: string,
+  rows: BarcodeImportRow[],
+  onProgress: (processed: number) => void,
+) {
+  const batchSize = 200;
+  let added = 0;
+  const issues: BarcodeImportIssue[] = [];
+  for (let start = 0; start < rows.length; start += batchSize) {
+    const batch = rows.slice(start, start + batchSize);
+    const result = await catalog.createBarcodeProductBatch({
+      p_branch_id: branchId,
+      p_category_id: categoryId,
+      p_rows: batch.map(({ name, barcode, price, cost }) => ({ name, barcode, price, cost })),
+    }).catch(() => null);
+    if (start === 0 && result?.error?.code === 'PGRST202') {
+      return saveBarcodeProductsLegacy(branchId, categoryId, rows, onProgress);
+    }
+    const statuses = result?.data;
+    if (result?.error || !Array.isArray(statuses) || statuses.length !== batch.length
+      || statuses.some(status => status !== 'added' && status !== 'existing' && status !== 'save')) {
+      for (const item of rows.slice(start)) issues.push({ row: item.row, barcode: item.barcode, reason: 'save' });
+      break;
+    }
+    statuses.forEach((status, index) => {
+      if (status === 'added') added++;
+      else issues.push({ row: batch[index].row, barcode: batch[index].barcode, reason: status });
+    });
     onProgress(start + batch.length);
   }
   return { added, issues };

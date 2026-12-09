@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T09:31:26.359Z",
+  "generated_at": "2026-12-09T10:18:48.901Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -135,6 +135,14 @@
         "statement_balance",
         "statement_date",
         "treasury_account_id"
+      ]
+    },
+    {
+      "name": "create_barcode_product_batch",
+      "params": [
+        "branch_id",
+        "category_id",
+        "rows"
       ]
     },
     {
@@ -712,6 +720,13 @@
       ]
     },
     {
+      "name": "get_kitchen_display_queue",
+      "params": [
+        "branch_id",
+        "station"
+      ]
+    },
+    {
       "name": "get_kitchen_order_context",
       "params": [
         "branch_id",
@@ -775,6 +790,13 @@
         "branch_id",
         "from_date",
         "to_date"
+      ]
+    },
+    {
+      "name": "get_pos_catalog_changes",
+      "params": [
+        "after_revision",
+        "branch_id"
       ]
     },
     {

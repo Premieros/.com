@@ -1,3 +1,5 @@
+import type { KitchenQueueItem } from '@/lib/types';
+import type { PosCatalogChanges } from '@/features/pos/services/posCatalogChanges';
 import type { ApiResult } from '../types';
 import { rpc } from '../rpc';
 import { supabase } from '../client';
@@ -131,6 +133,8 @@ export type CanonicalItemReconciliationRow = {
   is_match: boolean;
 };
 export type KitchenOrderContextRow = { order_id: string; table_name: string | null; operator_name: string | null };
+export type KitchenCardContext = Omit<KitchenOrderContextRow, 'order_id'> & { order_type: string | null };
+export type KitchenDisplayQueueItem = KitchenQueueItem & { display_context: KitchenCardContext };
 export type KitchenCompletedHistoryRow = {
   order_id: string;
   order_number: string;
@@ -149,6 +153,10 @@ export const catalog = {
   editProductOperational(p: { p_product_id: string; p_branch_id: string; p_expected_version: number | null; p_expected_links: { unit_id: string; quantity: number }[]; p_product: object; p_units: unknown; p_items: DirectRawComponentInput[] | null; p_links: { unit_id: string; quantity: number }[] | null; p_expected_legacy: { component_product_id: string; quantity: number }[] | null; p_legacy: { component_product_id: string; quantity: number }[] | null }): ApiResult<{ success?: boolean; error?: string; detail?: string; product_id?: string }> { return rpc('edit_product_operational_composition', p); },
   replaceProductUnits(p: { p_product_id: string; p_units: unknown }): ApiResult<{ success?: boolean; error?: string; detail?: string }> { return rpc('replace_product_units', p); },
   createRawMaterial(p: CreateRawMaterialInput): ApiResult<CreateRawMaterialResult> { return rpc('create_raw_material', p); },
+  createBarcodeProductBatch(p: {
+    p_branch_id: string; p_category_id: string;
+    p_rows: { name: string; barcode: string; price: number; cost: number }[];
+  }): ApiResult<('added' | 'existing' | 'save')[]> { return rpc('create_barcode_product_batch', p); },
   createProduct(p: CreateProductInput): ApiResult<CreateProductResult> { return rpc('create_product', p); },
   createProductWithRawComponents(p: { p_product: CreateProductInput; p_items: DirectRawComponentInput[] }): ApiResult<CreateProductResult> {
     return rpc('create_product_with_raw_components', p);
@@ -158,6 +166,10 @@ export const catalog = {
   },
   getProductLiveCosts(p: { p_branch_id?: string | null }): ApiResult<ProductLiveCostRow[]> {
     return rpc<ProductLiveCostRow[]>('get_product_live_costs', p);
+  },
+  getKitchenDisplayQueue(p: { p_station: string | null; p_branch_id: string }): ApiResult<KitchenDisplayQueueItem[]> { return rpc('get_kitchen_display_queue', p); },
+  getPosCatalogChanges(p: { p_branch_id: string; p_after_revision: string | null }): ApiResult<PosCatalogChanges> {
+    return rpc('get_pos_catalog_changes', p);
   },
   getKitchenOrderContext(p: { p_order_ids: string[]; p_branch_id: string }): ApiResult<KitchenOrderContextRow[]> { return rpc('get_kitchen_order_context', p); },
   getKitchenCompletedHistory(p: {
