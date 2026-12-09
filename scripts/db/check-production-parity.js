@@ -67,17 +67,17 @@ export function assertApiConfig(env) {
 export async function inspectApi(contract, config, request = fetch) {
   const headers = {apikey:config.key, Accept:'application/openapi+json'};
   if (!config.key.startsWith('sb_publishable_')) headers.Authorization = 'Bearer ' + config.key;
-  async function getJson(path, requestHeaders) {
+  async function getJson(path, requestHeaders, stage) {
     const res = await request(BASE + path, {method:'GET',headers:requestHeaders,redirect:'error',signal:AbortSignal.timeout(15000)});
-    if (!res.ok) throw new Error('METADATA_HTTP_FAILURE');
+    if (!res.ok) throw new Error('METADATA_HTTP_FAILURE:' + stage + ':' + res.status);
     return res.json();
   }
-  const documents = [await getJson('/rest/v1/', headers)];
-  if (config.token) documents.push(await getJson('/rest/v1/', {...headers,Authorization:'Bearer ' + config.token}));
+  const documents = [await getJson('/rest/v1/', headers, 'ANON_OPENAPI')];
+  if (config.token) documents.push(await getJson('/rest/v1/', {...headers,Authorization:'Bearer ' + config.token}, 'AUTH_OPENAPI'));
   const result = assessOpenApi(contract, documents);
   // This existing STABLE sentinel was inspected in SQL; it checks only catalog metadata.
   // GET is read-only in PostgREST; never POST to the sentinel or business RPCs.
-  const sentinel = await getJson('/rest/v1/rpc/' + SENTINEL, {...headers,Accept:'application/json'});
+  const sentinel = await getJson('/rest/v1/rpc/' + SENTINEL, {...headers,Accept:'application/json'}, 'KITCHEN_SENTINEL');
   return {...result, kitchen_schema:sentinel === true, authenticated_metadata:!!config.token,
     decision:result.decision === 'METADATA_MATCH' && sentinel === true ? 'METADATA_MATCH' : 'REVIEW_REQUIRED',
     unverified:['per-user authorization and RLS','business RPC runtime behavior','complete frontend call extraction']};
@@ -93,7 +93,8 @@ async function main() {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main().catch(error => {
     const safe = new Set(['WRONG_PROJECT','PUBLISHABLE_KEY_REQUIRED','AUTHENTICATED_TOKEN_REQUIRED','INVALID_CONTRACT','INVALID_OPENAPI','METADATA_HTTP_FAILURE']);
-    console.error(safe.has(error.message) ? error.message : 'PRODUCTION_METADATA_CHECK_FAILED');
+    const diagnostic = /^METADATA_HTTP_FAILURE:(ANON_OPENAPI|AUTH_OPENAPI|KITCHEN_SENTINEL):[1-5][0-9]{2}$/.test(error.message);
+    console.error(safe.has(error.message) || diagnostic ? error.message : 'PRODUCTION_METADATA_CHECK_FAILED');
     process.exitCode = 1;
   });
 }

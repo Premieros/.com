@@ -33,7 +33,7 @@ test('only GET metadata and known sentinel; never business RPC',async()=>{
  assert.ok(seen.every(x=>x[1]==='GET'&&x[2]==='error'));
 });
 test('HTTP errors and false sentinel fail closed',async()=>{
- await assert.rejects(inspectApi(contract,assertApiConfig(env),async()=>({ok:false,status:500})),/METADATA_HTTP_FAILURE/);
+ await assert.rejects(inspectApi(contract,assertApiConfig(env),async()=>({ok:false,status:500})),/METADATA_HTTP_FAILURE:ANON_OPENAPI:500/);
  const result=await inspectApi(contract,assertApiConfig(env),async(url)=>({ok:true,json:async()=>url.endsWith('/rest/v1/')?good:false}));
  assert.equal(result.decision,'REVIEW_REQUIRED');
 });
