@@ -128,6 +128,11 @@ for (const lang of ['ar', 'en'] as const) {
     await page.getByTestId('sidebar-open').click();
     await expect(shell).toHaveAttribute('data-mobile-sidebar-open', 'true');
     await expect(html).toHaveCSS('overflow-y', 'hidden');
+    const mobileAccount = drawer.getByTestId('mobile-sidebar-controls');
+    await expect(mobileAccount.getByTestId('mobile-theme-toggle')).toBeHidden();
+    await mobileAccount.locator('summary').click();
+    await expect(mobileAccount.getByTestId('mobile-theme-toggle')).toBeVisible();
+    await mobileAccount.locator('summary').click();
     await expect(drawer).toHaveCSS('touch-action', 'pan-y');
     await expect(drawer).toHaveCSS('overscroll-behavior-y', 'contain');
     await expect(page.getByTestId('mobile-sidebar-backdrop')).toHaveCSS('touch-action', 'none');
@@ -183,7 +188,9 @@ for (const lang of ['ar', 'en'] as const) {
       expect(directoryBox).not.toBeNull();
       expect(filtersBox).not.toBeNull();
       expect(contentBox).not.toBeNull();
-      expect(Math.abs(directoryBox!.y - filtersBox!.y)).toBeLessThan(2);
+      const directoryMid = directoryBox!.y + directoryBox!.height / 2;
+      const filtersMid = filtersBox!.y + filtersBox!.height / 2;
+      expect(Math.abs(directoryMid - filtersMid)).toBeLessThan(2);
       expect(contentBox!.y).toBeGreaterThanOrEqual(filtersBox!.y + filtersBox!.height);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }

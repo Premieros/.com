@@ -357,65 +357,62 @@ function AccountLayout({ children }: { children: ReactNode }) {
         </div>
 
         <nav id="premier-sidebar-navigation" data-testid="app-navigation" aria-label={ar ? 'أقسام النظام' : 'Workspace sections'} className="premier-motion-navigation min-h-0 flex-1 overflow-y-auto rounded-[22px] border border-ui-border bg-ui-surface p-2.5 shadow-ui">
-          <section data-testid="mobile-sidebar-controls" className="mb-4 grid gap-3 rounded-[18px] border border-ui-border bg-ui-page-alt p-3 lg:hidden">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ui-primary-soft text-sm font-bold text-ui-primary">
+          <details data-testid="mobile-sidebar-controls" className="group mb-2 rounded-2xl border border-ui-border bg-ui-page-alt lg:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm font-semibold text-ui-text [&::-webkit-details-marker]:hidden">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ui-primary-soft text-xs text-ui-primary">
                 {(user?.full_name || user?.email || 'A').slice(0, 2).toUpperCase()}
+              </span>
+              <span className="flex-1">{ar ? 'الحساب والفروع' : 'Account & branches'}</span>
+              <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-ui-muted group-open:rotate-180" />
+            </summary>
+            <div className="grid gap-3 border-t border-ui-border p-3">
+              <BranchScopeSelector mobile />
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  data-testid="mobile-language-toggle"
+                  type="button"
+                  onClick={() => setLang(ar ? 'en' : 'ar')}
+                  className="flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-ui-border bg-ui-surface text-xs font-semibold text-ui-muted"
+                >
+                  <Globe className="h-4 w-4" />
+                  <span>{ar ? 'EN' : 'AR'}</span>
+                </button>
+                <button
+                  data-testid="mobile-theme-toggle"
+                  type="button"
+                  onClick={toggleTheme}
+                  className="flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-ui-border bg-ui-surface text-xs font-semibold text-ui-muted"
+                >
+                  {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+                  <span>{ar ? 'المظهر' : 'Theme'}</span>
+                </button>
+                <button
+                  data-testid="mobile-sign-out"
+                  type="button"
+                  onClick={signOut}
+                  className="flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-ui-danger/30 bg-ui-danger-soft text-xs font-semibold text-ui-danger"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>{ar ? 'خروج' : 'Exit'}</span>
+                </button>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold text-ui-text">
-                  {user?.full_name || user?.email || (ar ? 'مستخدم النظام' : 'System user')}
-                </p>
-                <p className="truncate text-xs text-ui-subtle">{user?.role || 'user'}</p>
-              </div>
+
+              {canOpenSettings && !visibleItems.some(item => item.route === APP_ROUTES.settings) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    navigate(APP_ROUTES.settings);
+                  }}
+                  className="flex min-h-10 items-center justify-center gap-2 rounded-full bg-ui-primary-soft px-3 text-xs font-bold text-ui-primary"
+                >
+                  <Settings className="h-4 w-4" />
+                  {ar ? 'إعدادات الحساب والنظام' : 'Account & system settings'}
+                </button>
+              )}
             </div>
-
-            <BranchScopeSelector mobile />
-
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                data-testid="mobile-language-toggle"
-                type="button"
-                onClick={() => setLang(ar ? 'en' : 'ar')}
-                className="flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-ui-border bg-ui-surface text-xs font-semibold text-ui-muted"
-              >
-                <Globe className="h-4 w-4" />
-                <span>{ar ? 'EN' : 'AR'}</span>
-              </button>
-              <button
-                data-testid="mobile-theme-toggle"
-                type="button"
-                onClick={toggleTheme}
-                className="flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-ui-border bg-ui-surface text-xs font-semibold text-ui-muted"
-              >
-                {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-                <span>{ar ? 'المظهر' : 'Theme'}</span>
-              </button>
-              <button
-                data-testid="mobile-sign-out"
-                type="button"
-                onClick={signOut}
-                className="flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-ui-danger/30 bg-ui-danger-soft text-xs font-semibold text-ui-danger"
-              >
-                <LogOut className="h-4 w-4" />
-                <span>{ar ? 'خروج' : 'Exit'}</span>
-              </button>
-            </div>
-
-            {canOpenSettings && !visibleItems.some(item => item.route === APP_ROUTES.settings) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  navigate(APP_ROUTES.settings);
-                }}
-                className="flex min-h-10 items-center justify-center gap-2 rounded-full bg-ui-primary-soft px-3 text-xs font-bold text-ui-primary"
-              >
-                <Settings className="h-4 w-4" />
-                {ar ? 'إعدادات الحساب والنظام' : 'Account & system settings'}
-              </button>
-            )}
-          </section>
+          </details>
 
           {user && visibleSections.length > 1 && !compactSidebar && (
             <div className="mb-2 flex items-center justify-between gap-1 px-2 text-[11px]">
