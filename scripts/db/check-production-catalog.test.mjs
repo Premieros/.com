@@ -1,0 +1,45 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {assessCatalog, assertCatalogTarget, inspectCatalog, CATALOG_SQL} from './check-production-catalog.mjs';
+
+const ref='hvqlkapynjfjikqithvd';
+const contract={rpcs:[{name:'example',params:['b','a']}],tables:['example_table']};
+const fn={name:'example',args:['p_a','p_b'],authenticated_execute:true,anon_execute:false};
+const relations=[{name:'example_table'}];
+
+test('exact named argument sets are order independent; match does not certify API',()=>{
+ const r=assessCatalog(contract,[fn],relations);
+ assert.equal(r.decision,'CATALOG_MATCH');
+ assert.ok(r.unverified.some(x=>x.includes('PostgREST')));
+});
+test('missing, denied and ambiguous signatures fail closed',()=>{
+ assert.equal(assessCatalog(contract,[{...fn,args:['p_a']}],relations).missing.length,1);
+ assert.equal(assessCatalog(contract,[{...fn,authenticated_execute:false}],relations).denied.length,1);
+ assert.equal(assessCatalog(contract,[fn,fn],relations).ambiguous.length,1);
+ assert.equal(assessCatalog(contract,[fn],[]).missing_relations.length,1);
+ assert.equal(assessCatalog(contract,[fn],[]).decision,'REVIEW_REQUIRED');
+});
+test('empty or malformed contract rejected',()=>{
+ assert.throws(()=>assessCatalog({rpcs:[],tables:[]},[],[]),/INVALID_CONTRACT/);
+ assert.throws(()=>assessCatalog({...contract,rpcs:[{name:'example',params:['a','a']}]},[],[]),/INVALID_CONTRACT/);
+});
+test('explicit canonical target and verified TLS required',()=>{
+ const env={SUPABASE_PROJECT_REF:ref,SUPABASE_DB_URL:'postgresql://postgres:placeholder@db.'+ref+'.supabase.co/postgres'};
+ const args=['--confirm-project='+ref];
+ assert.equal(assertCatalogTarget(args,env),env.SUPABASE_DB_URL);
+ assert.throws(()=>assertCatalogTarget([],env),/PROJECT_CONFIRMATION_REQUIRED/);
+ assert.throws(()=>assertCatalogTarget(args,{...env,SUPABASE_DB_URL:'postgresql://postgres@other.example/postgres?ref='+ref}),/WRONG_PROJECT_CONNECTION/);
+ assert.throws(()=>assertCatalogTarget(args,{...env,SUPABASE_DB_URL:env.SUPABASE_DB_URL+'?sslmode=disable'}),/VERIFIED_TLS_REQUIRED/);
+ assert.throws(()=>assertCatalogTarget(args,{...env,SUPABASE_DB_URL:env.SUPABASE_DB_URL+'?host=other.example'}),/UNSUPPORTED_DATABASE_OPTIONS/);
+});
+test('only catalog SELECTs inside read-only transaction; rollback on success or failure',async()=>{
+ for(const fail of [false,true]){
+   const seen=[];
+   const client={async query(sql){seen.push(sql);if(sql===CATALOG_SQL.functions){if(fail)throw Error('fixture failure');return {rows:[fn]};}if(sql===CATALOG_SQL.relations)return {rows:relations};return {rows:[]};}};
+   if(fail)await assert.rejects(inspectCatalog(client,contract),/fixture failure/);
+   else assert.equal((await inspectCatalog(client,contract)).decision,'CATALOG_MATCH');
+   assert.equal(seen[0],'BEGIN TRANSACTION READ ONLY');
+   assert.equal(seen.at(-1),'ROLLBACK');
+   assert.ok(seen.filter(s=>s.startsWith('SELECT')).every(s=>s.includes('pg_catalog.')));
+ }
+});
