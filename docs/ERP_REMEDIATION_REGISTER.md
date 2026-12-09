@@ -1,0 +1,164 @@
+# Premier OS — ERP remediation register / سجل خطة الإصلاحات
+
+**Opened:** 2026-12-09  
+**Repository:** Premieros/.com  
+**Development branch:** develop/erp-remediation-2026-12-09  
+**Audited production revision:** f20c9484273bb238a0ded93f1b85013687cc03f5  
+**Canonical Supabase project:** hvqlkapynjfjikqithvd  
+**Status:** OPEN — documentation only; no remediation or production change has been applied.
+
+## 1. Purpose and operating rules
+
+تثبيت النظام الحالي تدريجيًا قبل إضافة مزيد من الخصائص أو AI Agents. لا إعادة بناء شاملة، ولا حذف للجداول أو البيانات لمجرد وجود بنية قديمة وجديدة. Preserve existing business behavior, fiscal history, tenant isolation, and offline POS compatibility.
+
+- Use this branch for reviewed, incremental changes; never bypass the production parity gate.
+- Start with read-only evidence, then reproduce on disposable PostgreSQL / a separately authorized staging environment. Do not use production as a test fixture.
+- For each task: record evidence, proposed change, migration (if needed), affected RPCs/clients, tests, risk, rollback/forward-repair plan, PR/commit, and verification results.
+- No production migrations, credential changes, deletions, deployments, or main merges without an explicit release decision. Never record keys, tokens, or personal/customer records here.
+- Do not assume an advisor finding is an exploitable vulnerability or an unused index is safe to remove.
+- States: OPEN / IN PROGRESS / BLOCKED / VERIFIED / DEFERRED. VERIFIED requires evidence and acceptance criteria, not just a code commit.
+
+## 2. Baseline evidence (2026-12-09)
+
+| Area | Observed baseline |
+|---|---|
+| Deployment | Cloudflare Pages premieros production deployment 8fc501cb-b070-4692-9b1a-f43ee11a4235 succeeded at 11:43 UTC; revision matched main when audited |
+| CI | Verify main succeeded: lint, application/test typechecks, unit tests, build, disposable DB integration and RLS tests, Playwright smoke |
+| Deployment gate | GitHub Pages production-parity job failed at 10:32 UTC; four RPCs subsequently found in PostgreSQL, authenticated EXECUTE granted; API parity not rerun |
+| Database schema | 154 public + 27 private + 14 qr_private = 195 application tables in these schemas; public RLS 154/154, private 24/27, qr_private 14/14 |
+| FK integrity | 524 foreign keys across public/private/qr_private, all validated |
+| Live data (exact counts at audit) | 10 organizations, 14 branches, 15 warehouses, 2,178 items, 1,018 products, 1,121 raw materials, 517 recipes, 368 sales, 61 purchases, 480 inventory ledger rows, 741 journal entries, 1,495 journal lines |
+| Data checks | 0 branch mismatches in checked sale/product, purchase/product, purchase/raw, recipe/raw, journal/account and sale/customer joins; 741 journal entries had status POSTED, all balanced at 0.005 tolerance and at least two lines |
+| Schema evolution | Supabase migration history reported 825 entries |
+| Security Advisor | 309 authenticated and 5 anonymous SECURITY DEFINER executable findings; 64 RLS-enabled/no-policy findings; leaked password protection disabled |
+| Performance Advisor | 188 unindexed FK findings; 19 auth RLS initplan findings; 82 multiple permissive policy findings; 288 unused index findings |
+
+Sources:
+- [Audited revision](https://github.com/Premieros/.com/commit/f20c9484273bb238a0ded93f1b85013687cc03f5)
+- [Verify main](https://github.com/Premieros/.com/actions/runs/48281608706)
+- [Failed GitHub Pages parity gate](https://github.com/Premieros/.com/actions/runs/48281608456)
+- [Database identity lock](https://github.com/Premieros/.com/blob/f20c9484273bb238a0ded93f1b85013687cc03f5/scripts/db/verify-database-identity.js)
+- [Supabase security advisor](https://supabase.com/dashboard/project/hvqlkapynjfjikqithvd/advisors/security)
+- [Supabase performance advisor](https://supabase.com/dashboard/project/hvqlkapynjfjikqithvd/advisors/performance)
+
+Limitations: metadata, selected source files, existing CI results and read-only SQL were reviewed; no full source audit, live authenticated UI test, exhaustive RPC authorization test, workload benchmark or fresh production API parity run was performed. Counts are snapshots, not guarantees. Branch mismatches were checked only for specified joins; accounting balance alone does not establish correct recognition or valuation.
+
+## 3. Prioritized backlog
+
+| ID | Priority | Status | Workstream | Depends on |
+|---|---|---|---|---|
+| ERP-001 | P0 | OPEN | Production API parity and release gate | — |
+| ERP-002 | P0 | OPEN | RPC authorization and organization/branch isolation | ERP-001 baseline |
+| ERP-003 | P0 | OPEN | RLS/grants and authentication hardening | ERP-002 inventory |
+| ERP-004 | P1 | OPEN | Inventory and FIFO/COGS reconciliation | ERP-001, ERP-002 |
+| ERP-005 | P1 | OPEN | Financial posting and historical deletion safety | ERP-002, coordinate ERP-004 |
+| ERP-006 | P1 | OPEN | Performance: indexes and RLS | ERP-002, ERP-003 |
+| ERP-007 | P2 | OPEN | Canonical data ownership and legacy compatibility | ERP-004, ERP-005 |
+| ERP-008 | P3 | DEFERRED | AI agents with constrained capabilities | ERP-001–007 acceptance |
+
+### ERP-001 — Production contract and deployment (P0)
+
+Observed: GitHub Pages parity check failed for:
+- `create_barcode_product_batch(p_branch_id, p_category_id, p_rows)`
+- `get_kitchen_display_queue(p_branch_id, p_station)`
+- `get_pos_catalog_changes(p_after_revision, p_branch_id)`
+- `get_sales_by_employee_report(p_branch_ids, p_cashier_id, p_customer_id, p_from, p_order_type, p_payment_method, p_status, p_table_id, p_to, p_warehouse_id)`
+
+All four names and named arguments were later found in public PostgreSQL metadata with authenticated EXECUTE. Relevant migrations reported: 20261209104522 kitchen_display_queue_context; 20261209104653 pos_catalog_changes; 20261209104654 sales_employee_report_grouped; 20261209104701 create_barcode_product_batch. Their existence does not establish PostgREST visibility or runtime compatibility; migration/deployment timing is a hypothesis.
+
+- [ ] Read the parity script and deployment workflows; compare required RPC contracts, grants, schema exposure, overloads and migration manifests.
+- [ ] Re-run the existing non-mutating production parity checker with authorized configuration; confirm it cannot write business data before execution.
+- [ ] Verify affected client call sites and role-specific access with isolated integration fixtures; check PostgREST schema cache if necessary.
+- [ ] Enforce the same parity gate before publishing via every active release path (Cloudflare, GitHub Pages, Vercel if applicable); document deployment sequence and failure handling.
+
+Acceptance: full parity check green with retained logs; four RPC contracts verified; build, integration, security and smoke green; no deployment permitted on failed gate. If failure persists, keep release blocked and diagnose before retry. Rollback: revert workflow changes independently; use previously compatible artifact only after verifying DB compatibility.
+
+### ERP-002 — SECURITY DEFINER / permission-first access (P0)
+
+Observed: 309 authenticated and 5 anon executable SECURITY DEFINER findings. Sampled activate_subscription checks super-admin; add_inventory_batch checks permission/warehouse/branch; branch_website_links_public returns selected public fields for active branch/org. These examples do not prove all paths safe.
+
+- [ ] Inventory RPCs by signature, grants, owner, search_path, caller, side effects, and tenant/branch scope.
+- [ ] Prioritize money, refunds, inventory, subscriptions, admin, deletion, public QR and website endpoints. Review nested helper functions and dynamic SQL.
+- [ ] Verify explicit authenticated identity, capability and organization/branch checks; distinguish super-admin from branch roles and handle null/missing membership fail-closed.
+- [ ] Restrict EXECUTE for internal routines or move to non-exposed schema where compatible; retain intentionally public read-only endpoints with minimized response. Prefer invoker where suitable; avoid blanket privilege revocation.
+- [ ] Add negative cross-tenant/cross-branch and anonymous tests, plus allowed-role regression coverage.
+
+Acceptance: each flagged callable function classified as justified or remediated; no unauthorized read/write in tested role matrix; public endpoints limited to intended data; all existing permitted flows still work. Rollback: restore narrowly scoped prior grants/function definitions through reviewed migration only after security impact assessment.
+
+### ERP-003 — RLS / grants / password controls (P0)
+
+- [ ] Classify 64 no-policy findings by schema, API exposure, grants and intended access; check 3 private tables without RLS. No-policy may be intentional deny-by-default.
+- [ ] Check exposed views, table/column privileges, auth membership and storage policies; ensure tenant predicates on SELECT/INSERT/UPDATE/DELETE, including WITH CHECK.
+- [ ] Verify password-protection availability/configuration; enable leaked-password screening with authorization if supported, test login/password change.
+- [ ] Record justified exceptions and policy ownership.
+
+Acceptance: exposed data protected by least privilege; internal objects inaccessible to unauthorized roles; cross-tenant isolation tests green; password protection enabled or documented approved constraint. Rollback: staged policy changes with regression tests, no broad access as workaround.
+
+### ERP-004 — Inventory, BOM, FIFO and COGS (P1)
+
+Observed multiple layers: products/raw_materials/items; inventory/inventory_batches/inventory_ledger; raw_material_inventory/raw_material_batches; inventory_units/inventory_unit_batches; private.raw_warehouse_balances_v2. At audit: inventory 1, inventory_batches 1, raw_material_inventory 15, raw_material_batches 61, inventory_units 39, inventory_unit_batches 37, private.raw_warehouse_balances_v2 14. Counts alone do not prove drift.
+
+- [ ] Trace write/read paths and identify authoritative balance, batches, ledger, raw/unit/product valuation per branch/warehouse.
+- [ ] Reconcile opening + receipts + production + transfers - sales - waste +/- returns/adjustments to closing, including unit conversions, backdated events, negative stock/debt settlements and FIFO allocation.
+- [ ] Trace recipes/yield/wastage/modifiers, production and sale COGS snapshots, partial receipts, returns/reversals, transfer receipt and offline replay idempotency.
+- [ ] Test concurrent sales/stock deductions, duplicate events, rollback of partial failures, cross-branch constraints and accounting integration.
+- [ ] Record actual discrepancies with anonymized counts; propose a dry-run repair plan before any data rewrite.
+
+Acceptance: defined authoritative sources; reconciled quantities and valuation within documented tolerances; no double stock deduction or COGS posting on replay; atomic transactions; fixture tests for partial returns, transfers, production and FIFO. Rollback: preserve original ledger, use compensating events and verified recovery plan; never silently overwrite history.
+
+### ERP-005 — Accounting and historical record retention (P1)
+
+Observed 741 balanced POSTED journal entries. FK cascades from branches to sales and journal_entries and from journal entries to lines require deletion-path review.
+
+- [ ] Trace sale/purchase/payment/refund/transfer/production/waste to journal entries and treasury, ensure reference, posting date, period lock, branch and idempotency.
+- [ ] Inspect actual deletion RPCs, triggers, grants, retention rules and organization deletion jobs. Distinguish archive/deactivate from approved irreversible removal.
+- [ ] Ensure posted history protected against accidental deletion/mutation; use reversal/adjusting entries for corrections where required.
+- [ ] Reconcile sales/purchases and receivables/payables, inventory valuation, cash and trial balance with test scenarios.
+
+Acceptance: posting and reversal invariants; no unauthorized financial history deletion; closed-period controls; per-branch balanced journals and end-to-end reconciliation. Rollback: controlled corrective entries and recoverable schema changes; verified backup/PITR availability before any authorized production data change.
+
+### ERP-006 — Database performance (P1)
+
+- [ ] Refresh advisors; rank 188 unindexed FK findings by actual query plans, joins, delete/update paths, row counts and write costs.
+- [ ] Review 19 auth initplan and 82 multiple permissive policy findings; preserve authorization semantics when optimizing.
+- [ ] Review 288 unused indexes against stats reset time, representative workload, uniqueness/constraints and rare operational queries; do not bulk-drop.
+- [ ] Baseline representative POS catalog, checkout, stock, kitchen and sales-report queries with safe EXPLAIN and staging workload; measure p50/p95 and write overhead before/after.
+- [ ] Add or change indexes in reviewed migrations with lock/time/disk impact assessment.
+
+Acceptance: evidence of improvement against agreed baseline without regression or authorization changes; no unnecessary overlapping indexes; load and RLS tests green. Rollback: targeted reverse migration for each index/policy change.
+
+### ERP-007 — Canonical sources and legacy compatibility (P2)
+
+- [ ] Map ownership of item master, UOM, stock position, cost, recipe, sale and journal data and legacy/v2 adapters.
+- [ ] Inspect item_sites and private legacy link/outbox structures; define stable identifiers, branch scope and transition invariants.
+- [ ] Eliminate duplicate writes only after verified reconciliation and compatibility; use staged migration with read/dual-write monitoring where necessary.
+- [ ] Update documentation and generated frontend API contracts.
+
+Acceptance: documented source of truth per domain, consistent reads, no duplicate posting/stock movement, existing reports/offline clients remain compatible. Rollback: preserve compatibility during transition; no irreversible drops without separately approved evidence.
+
+### ERP-008 — AI agents readiness (P3, deferred)
+
+- [ ] Define read-only reporting first, tenant-scoped service capabilities, audit events and user approval for consequential actions.
+- [ ] No direct unrestricted SQL or service-role key in a client/agent; allowlisted tools with validated inputs, rate limits and idempotency.
+- [ ] Test prompt injection, cross-tenant access, privilege escalation and action approvals.
+
+Acceptance: all prerequisite workstreams accepted or explicitly risk-approved; scoped agent tools, traceability and negative tests. Start read-only before enabling writes.
+
+## 4. Execution and release checklist
+
+- [ ] Capture current branch/head, schema/migration and advisor baselines.
+- [ ] Resolve ERP-001, then ERP-002/003 before expanding privileged features.
+- [ ] Validate ERP-004/005 with isolated business fixtures.
+- [ ] Optimize ERP-006 based on measured workload, then complete ERP-007.
+- [ ] Run repository commands: npm run verify; npm run verify:full (requires isolated test DB configuration); existing CI browser smoke and production parity checks.
+- [ ] Review migration dependencies, backwards compatibility, recovery/rollback and release checklist.
+- [ ] Obtain explicit release authorization, then verify after any separately authorized deployment.
+
+## 5. Progress log
+
+| Date | Event | Result |
+|---|---|---|
+| 2026-12-09 | Read-only GitHub, Cloudflare and Supabase audit | Baseline captured; findings above |
+| 2026-12-09 | Created development remediation register | Plan documented; implementation not started |
+
+For every update append: date / task ID / owner or reviewer / state / commit or PR / migration version / evidence / remaining risk / next action. Keep historical entries rather than rewriting prior results.
