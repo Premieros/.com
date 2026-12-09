@@ -98,15 +98,6 @@
       ]
     },
     {
-      "name": "bootstrap_initial_super_admin",
-      "params": [
-        "email",
-        "full_name",
-        "password",
-        "username"
-      ]
-    },
-    {
       "name": "close_shift",
       "params": [
         "actual_amount",
@@ -314,12 +305,6 @@
     },
     {
       "name": "delete_branch_cascade",
-      "params": [
-        "branch_id"
-      ]
-    },
-    {
-      "name": "delete_demo_data",
       "params": [
         "branch_id"
       ]
@@ -1733,12 +1718,6 @@
       "params": [
         "expense_id",
         "reason"
-      ]
-    },
-    {
-      "name": "seed_demo_data",
-      "params": [
-        "branch_id"
       ]
     },
     {

@@ -42,7 +42,7 @@ jobs:
         run: npm run typecheck:all
       - run: npm run test:unit
       - name: Verify ERP catalog preflight invariants (no production connection)
-        run: node --test scripts/db/check-production-catalog.test.mjs
+        run: node --test scripts/db/check-production-catalog.test.mjs scripts/db/check-production-parity.test.mjs
       - name: Verify read-only production readiness audit invariants (no production connection)
         run: node --test scripts/readiness/audit-production.test.mjs
       - run: npm run build

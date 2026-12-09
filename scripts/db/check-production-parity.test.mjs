@@ -1,0 +1,39 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {assessOpenApi, assertApiConfig, inspectApi} from './check-production-parity.js';
+
+const contract={rpcs:[{name:'example',params:['branch_id','quantity']}],tables:['example_table']};
+const good={swagger:'2.0',paths:{'/rpc/example':{post:{parameters:[{in:'body',schema:{$ref:'#/definitions/Args'}}]}},'/example_table':{get:{}}},definitions:{Args:{properties:{p_quantity:{type:'number'},p_branch_id:{type:'string'}}}}};
+const env={VITE_SUPABASE_URL:'https://hvqlkapynjfjikqithvd.supabase.co',VITE_SUPABASE_ANON_KEY:'sb_publishable_fixture'};
+
+test('valid metadata verifies exact named body properties and relation route',()=>{
+ assert.equal(assessOpenApi(contract,[good]).decision,'METADATA_MATCH');
+ const bad=structuredClone(good); delete bad.definitions.Args.properties.p_quantity;
+ assert.deepEqual(assessOpenApi(contract,[bad]).unverified_signatures,['example']);
+ assert.equal(assessOpenApi(contract,[bad]).decision,'REVIEW_REQUIRED');
+});
+test('absent routes or invalid OpenAPI fail closed',()=>{
+ assert.deepEqual(assessOpenApi(contract,[{swagger:'2.0',paths:{}}]).missing_rpcs,['example']);
+ assert.throws(()=>assessOpenApi(contract,[{}]),/INVALID_OPENAPI/);
+});
+test('pinned project and public or authenticated credentials only',()=>{
+ assert.equal(assertApiConfig(env).key,env.VITE_SUPABASE_ANON_KEY);
+ assert.throws(()=>assertApiConfig({...env,VITE_SUPABASE_URL:'https://other.example'}),/WRONG_PROJECT/);
+ assert.throws(()=>assertApiConfig({...env,VITE_SUPABASE_ANON_KEY:'sb_secret_fixture'}),/PUBLISHABLE_KEY_REQUIRED/);
+ assert.throws(()=>assertApiConfig({...env,PARITY_AUTH_ACCESS_TOKEN:'not-a-token'}),/AUTHENTICATED_TOKEN_REQUIRED/);
+});
+test('only GET metadata and known sentinel; never business RPC',async()=>{
+ const seen=[];
+ const result=await inspectApi(contract,assertApiConfig(env),async(url,opts)=>{
+  seen.push([url,opts.method,opts.redirect]);
+  return {ok:true,json:async()=>url.endsWith('/rest/v1/')?good:true};
+ });
+ assert.equal(result.decision,'METADATA_MATCH');
+ assert.deepEqual(seen.map(x=>new URL(x[0]).pathname),['/rest/v1/','/rest/v1/rpc/_production_schema_contract_kitchen_v1']);
+ assert.ok(seen.every(x=>x[1]==='GET'&&x[2]==='error'));
+});
+test('HTTP errors and false sentinel fail closed',async()=>{
+ await assert.rejects(inspectApi(contract,assertApiConfig(env),async()=>({ok:false,status:500})),/METADATA_HTTP_FAILURE/);
+ const result=await inspectApi(contract,assertApiConfig(env),async(url)=>({ok:true,json:async()=>url.endsWith('/rest/v1/')?good:false}));
+ assert.equal(result.decision,'REVIEW_REQUIRED');
+});
