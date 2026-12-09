@@ -5,7 +5,7 @@
 **Development branch:** develop/erp-remediation-2026-12-09  
 **Audited production revision:** f20c9484273bb238a0ded93f1b85013687cc03f5  
 **Canonical Supabase project:** hvqlkapynjfjikqithvd  
-**Status:** OPEN — documentation only; no remediation or production change has been applied.
+**Status:** IN PROGRESS — ERP-001 started on development branch; production unchanged.
 
 ## 1. Purpose and operating rules
 
@@ -47,7 +47,7 @@ Limitations: metadata, selected source files, existing CI results and read-only 
 
 | ID | Priority | Status | Workstream | Depends on |
 |---|---|---|---|---|
-| ERP-001 | P0 | OPEN | Production API parity and release gate | — |
+| ERP-001 | P0 | IN PROGRESS | Production API parity and release gate | — |
 | ERP-002 | P0 | OPEN | RPC authorization and organization/branch isolation | ERP-001 baseline |
 | ERP-003 | P0 | OPEN | RLS/grants and authentication hardening | ERP-002 inventory |
 | ERP-004 | P1 | OPEN | Inventory and FIFO/COGS reconciliation | ERP-001, ERP-002 |
@@ -162,3 +162,5 @@ Acceptance: all prerequisite workstreams accepted or explicitly risk-approved; s
 | 2026-12-09 | Created development remediation register | Plan documented; implementation not started |
 
 For every update append: date / task ID / owner or reviewer / state / commit or PR / migration version / evidence / remaining risk / next action. Keep historical entries rather than rewriting prior results.
+
+| 2026-12-09 | ERP-001: read-only contract catalog verification and gate review | 237/237 exact named RPC signatures; 62/62 relations; 234/237 executable by authenticated or anon. Three denied: bootstrap_initial_super_admin, delete_demo_data, seed_demo_data. No grant changes. Existing checker POSTs nulls to business RPCs and accepts generic 400/401/403/5xx as present: unsafe and insufficient. Do not run it against production until replaced. Kitchen sentinel verified STABLE and catalog-only by definition. Full PostgREST visibility and release paths remain unverified. |
