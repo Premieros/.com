@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '@/api';
 import { useAuth } from '@/context/AuthContext';
 import type { Branch } from '@/lib/types';
@@ -15,21 +15,28 @@ async function fetchBranchesForUser(userId: string, force = false): Promise<Bran
   const existing = branchRequestByUser.get(userId);
   if (existing) return existing;
 
-  const pending = (async () => {
+  const pending: Promise<Branch[]> = Promise.resolve().then(async () => {
     const { data, error } = await supabase.from('branches').select('*').order('name');
+    // An invalidation may replace this request while it is in flight. Only
+    // the current request can publish or write the offline copy.
+    if (branchRequestByUser.get(userId) !== pending) {
+      return branchRequestByUser.get(userId) ?? branchCacheByUser.get(userId) ?? [];
+    }
     if (error) throw error;
     const next = (data as Branch[]) || [];
     branchCacheByUser.set(userId, next);
     try {
-      if (typeof localStorage !== 'undefined' && next.length > 0) {
-        localStorage.setItem(`premier:cached_branches:${userId}`, JSON.stringify(next));
+      if (typeof localStorage !== 'undefined') {
+        const storageKey = `premier:cached_branches:${userId}`;
+        if (next.length > 0) localStorage.setItem(storageKey, JSON.stringify(next));
+        else localStorage.removeItem(storageKey);
       }
     } catch {
-      // ignore
+      // The branch directory is still usable in memory.
     }
     return next;
-  })().finally(() => {
-    branchRequestByUser.delete(userId);
+  }).finally(() => {
+    if (branchRequestByUser.get(userId) === pending) branchRequestByUser.delete(userId);
   });
 
   branchRequestByUser.set(userId, pending);
@@ -62,66 +69,43 @@ function getInitialBranches(userId: string | null): Branch[] {
 export function useBranches() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
-  const initial = getInitialBranches(userId);
-  const [branches, setBranches] = useState<Branch[]>(initial);
-  const [loading, setLoading] = useState(Boolean(userId) && initial.length === 0);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState(() => {
+    const branches = getInitialBranches(userId);
+    return { userId, branches, loading: Boolean(userId) && branches.length === 0, error: null as string | null };
+  });
+  const currentUser = useRef(userId);
+  useLayoutEffect(() => {
+    currentUser.current = userId;
+    return () => { currentUser.current = null; };
+  }, [userId]);
 
   const refresh = useCallback(async () => {
-    if (!userId) {
-      setBranches([]);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-
-    setLoading(branches.length === 0);
+    if (!userId || currentUser.current !== userId) return;
+    setResult((previous) => previous.userId === userId
+      ? { ...previous, loading: previous.branches.length === 0 }
+      : { userId, branches: [], loading: true, error: null });
     try {
-      const next = await fetchBranchesForUser(userId, true);
-      setBranches(next);
-      setError(null);
+      const branches = await fetchBranchesForUser(userId, true);
+      if (currentUser.current === userId) setResult({ userId, branches, loading: false, error: null });
     } catch (err) {
-      // Offline fallback: keep current branches or read from storage
-      const fallback = getInitialBranches(userId);
-      if (fallback.length > 0) {
-        setBranches(fallback);
-        setError(null);
-      } else {
-        setBranches([]);
-        setError(userFacingErrorMessage(err));
-      }
-    } finally {
-      setLoading(false);
+      if (currentUser.current !== userId) return;
+      const branches = getInitialBranches(userId);
+      setResult({ userId, branches, loading: false, error: branches.length ? null : userFacingErrorMessage(err) });
     }
-  }, [userId, branches.length]);
+  }, [userId]);
 
   useEffect(() => {
-    if (!userId) {
-      setBranches([]);
-      setLoading(false);
-      setError(null);
-      return;
-    }
+    const cached = userId ? branchCacheByUser.get(userId) : [];
+    const branches = cached ?? getInitialBranches(userId);
+    setResult({ userId, branches, loading: cached === undefined && branches.length === 0, error: null });
+    if (cached === undefined) void refresh();
 
-    // Reset immediately on identity change; never show the previous tenant's branches.
-    setBranches(getInitialBranches(userId));
-    const sessionCached = branchCacheByUser.get(userId);
-    if (sessionCached !== undefined) {
-      setBranches(sessionCached);
-      setLoading(false);
-      setError(null);
-    } else {
-      void refresh();
-    }
-
-    if (typeof window === 'undefined') return;
-    const onBranchesChanged = () => {
-      branchCacheByUser.delete(userId);
-      void refresh();
-    };
-    window.addEventListener(BRANCHES_CHANGED_EVENT, onBranchesChanged);
-    return () => window.removeEventListener(BRANCHES_CHANGED_EVENT, onBranchesChanged);
+    window.addEventListener(BRANCHES_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(BRANCHES_CHANGED_EVENT, refresh);
   }, [refresh, userId]);
 
-  return { branches, loading, error, refresh };
+  const visible = result.userId === userId
+    ? result
+    : { branches: [], loading: Boolean(userId), error: null };
+  return { branches: visible.branches, loading: visible.loading, error: visible.error, refresh };
 }
