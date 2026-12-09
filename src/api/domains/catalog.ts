@@ -1,3 +1,4 @@
+import type { KitchenQueueItem } from '@/lib/types';
 import type { ApiResult } from '../types';
 import { rpc } from '../rpc';
 import { supabase } from '../client';
@@ -131,6 +132,8 @@ export type CanonicalItemReconciliationRow = {
   is_match: boolean;
 };
 export type KitchenOrderContextRow = { order_id: string; table_name: string | null; operator_name: string | null };
+export type KitchenCardContext = Omit<KitchenOrderContextRow, 'order_id'> & { order_type: string | null };
+export type KitchenDisplayQueueItem = KitchenQueueItem & { display_context: KitchenCardContext };
 export type KitchenCompletedHistoryRow = {
   order_id: string;
   order_number: string;
@@ -159,6 +162,7 @@ export const catalog = {
   getProductLiveCosts(p: { p_branch_id?: string | null }): ApiResult<ProductLiveCostRow[]> {
     return rpc<ProductLiveCostRow[]>('get_product_live_costs', p);
   },
+  getKitchenDisplayQueue(p: { p_station: string | null; p_branch_id: string }): ApiResult<KitchenDisplayQueueItem[]> { return rpc('get_kitchen_display_queue', p); },
   getKitchenOrderContext(p: { p_order_ids: string[]; p_branch_id: string }): ApiResult<KitchenOrderContextRow[]> { return rpc('get_kitchen_order_context', p); },
   getKitchenCompletedHistory(p: {
     p_branch_id: string;

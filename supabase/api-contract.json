@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07T11:58:35.892Z",
+  "generated_at": "2026-12-09T08:38:30.482Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -709,6 +709,13 @@
         "page",
         "station",
         "to_ts"
+      ]
+    },
+    {
+      "name": "get_kitchen_display_queue",
+      "params": [
+        "branch_id",
+        "station"
       ]
     },
     {
