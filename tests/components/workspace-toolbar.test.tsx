@@ -14,7 +14,9 @@ it('places the current page title and actions in the shared header', () => {
       <PageHeader title="المطبخ" subtitle="الطلبات" actions={<button onClick={action}>تحديث</button>} />
     </WorkspaceTitleTarget.Provider>
   </WorkspaceToolbarTarget.Provider>);
-  expect(within(title).getByRole('heading', { name: 'المطبخ' })).toHaveClass('truncate');
+  const heading = within(title).getByRole('heading', { name: 'المطبخ', level: 1 });
+  expect(heading).toHaveClass('workspace-heading');
+  expect(heading).toHaveAttribute('title', 'المطبخ');
   expect(view.getByTestId('page-description')).toHaveClass('sr-only');
   fireEvent.click(within(toolbar).getByRole('button', { name: 'تحديث' }));
   expect(action).toHaveBeenCalledOnce();

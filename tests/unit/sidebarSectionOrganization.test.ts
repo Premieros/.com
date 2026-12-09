@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 describe('Premier sidebar section organization', () => {
   it('keeps the visual sections in a predictable order', () => {
     expect(SIDEBAR_SECTION_ORDER).toEqual([
-      'main', 'orders', 'delivery', 'customers', 'reports', 'inventory', 'procurement', 'catalog', 'finance', 'centers', 'marketplace', 'admin',
+      'main', 'orders', 'delivery', 'catalog', 'inventory', 'procurement', 'customers', 'finance', 'reports', 'centers', 'marketplace', 'admin',
     ]);
   });
 
