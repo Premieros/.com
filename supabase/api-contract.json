@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07T11:58:35.892Z",
+  "generated_at": "2026-12-09T08:51:58.345Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -775,6 +775,13 @@
         "branch_id",
         "from_date",
         "to_date"
+      ]
+    },
+    {
+      "name": "get_pos_catalog_changes",
+      "params": [
+        "after_revision",
+        "branch_id"
       ]
     },
     {

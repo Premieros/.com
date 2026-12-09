@@ -1,3 +1,4 @@
+import type { PosCatalogChanges } from '@/features/pos/services/posCatalogChanges';
 import type { ApiResult } from '../types';
 import { rpc } from '../rpc';
 import { supabase } from '../client';
@@ -158,6 +159,9 @@ export const catalog = {
   },
   getProductLiveCosts(p: { p_branch_id?: string | null }): ApiResult<ProductLiveCostRow[]> {
     return rpc<ProductLiveCostRow[]>('get_product_live_costs', p);
+  },
+  getPosCatalogChanges(p: { p_branch_id: string; p_after_revision: string | null }): ApiResult<PosCatalogChanges> {
+    return rpc('get_pos_catalog_changes', p);
   },
   getKitchenOrderContext(p: { p_order_ids: string[]; p_branch_id: string }): ApiResult<KitchenOrderContextRow[]> { return rpc('get_kitchen_order_context', p); },
   getKitchenCompletedHistory(p: {

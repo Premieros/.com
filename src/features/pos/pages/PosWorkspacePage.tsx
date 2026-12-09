@@ -17,6 +17,7 @@ import { mergeEffectiveSettings, useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
 import { useToast } from '@/components/Toast';
 import { useOperationalGuard, PrerequisiteAlertBanner, PREREQUISITE_STEPS } from '@/core/guard';
+import { applyPosCatalogChanges, getPosCatalogSnapshot, savePosCatalogSnapshot } from '../services/posCatalogChanges';
 import type { Product, Customer, Settings, Branch, Category, RpcResult, Order, CartItem, DiningArea, DiningTable } from '@/lib/types';
 import { usePosOrder } from '../hooks/usePosOrder';
 import { fetchBranchWarehouseId } from '../services/payment';
@@ -464,14 +465,37 @@ export function PosWorkspacePage() {
           }
           return { data: products, error: null };
         };
-        const [pRes, cRes, catRes, aRes] = await Promise.allSettled([
-          loadCatalog(),
+        const known = user?.id && fixedBranch ? getPosCatalogSnapshot(user.id, fixedBranch) : null;
+        const readCatalog = async () => {
+          const changeResult = user?.id && fixedBranch ? await api.catalog.getPosCatalogChanges({
+            p_branch_id: fixedBranch, p_after_revision: known?.revision ?? null,
+          }).catch(() => null) : null;
+          const delta = typeof changeResult?.data?.revision === 'string' ? changeResult.data : null;
+          if (known && delta && !delta.full_snapshot && Array.isArray(delta.changes)) {
+            serverCatalogReceived = true;
+            const next = applyPosCatalogChanges(known, delta);
+            return { products: { data: next.products, error: null }, categories: { data: next.categories, error: null }, revision: next.revision, changed: delta.changes.length > 0 };
+          }
+          if (cancelled) return null;
+          const [products, categories] = await Promise.all([loadCatalog(), catq.order('name')]);
+          let revision: string | null = null;
+          if (!cancelled && user?.id && fixedBranch && delta && !products.error && !categories.error) {
+            // Do not assign a revision to pages fetched while the catalog changed.
+            const after = await api.catalog.getPosCatalogChanges({
+              p_branch_id: fixedBranch, p_after_revision: delta.revision,
+            }).catch(() => null);
+            if (after?.data?.revision === delta.revision) revision = delta.revision;
+          }
+          return { products, categories, revision, changed: true };
+        };
+        const [catalogRes, cRes, aRes] = await Promise.allSettled([
+          readCatalog(),
           cusq.order('name'),
-          catq.order('name'),
           areaq.order('name'),
         ]);
         if (cancelled) return;
-        
+        const catalogResult = catalogRes.status === 'fulfilled' ? catalogRes.value : null;
+
         let productLoadError: unknown = null;
         const secondaryErrors: unknown[] = [];
         let loadedProds: Product[] = [];
@@ -480,10 +504,10 @@ export function PosWorkspacePage() {
         const loadedSettings: Settings | null = sharedSettings;
         const loadedBranches: Branch[] = sharedBranches;
 
-        if (pRes.status === 'rejected') productLoadError = pRes.reason;
-        else if (pRes.value.error) productLoadError = pRes.value.error;
-        else {
-          loadedProds = (pRes.value.data as Product[]) || [];
+        if (catalogRes.status === 'rejected') productLoadError = catalogRes.reason;
+        else if (catalogResult?.products.error) productLoadError = catalogResult.products.error;
+        else if (catalogResult) {
+          loadedProds = (catalogResult.products.data as Product[]) || [];
           setProducts(loadedProds);
         }
 
@@ -494,10 +518,9 @@ export function PosWorkspacePage() {
           setCustomers(loadedCusts);
         }
 
-        if (catRes.status === 'rejected') secondaryErrors.push(catRes.reason);
-        else if (catRes.value.error) secondaryErrors.push(catRes.value.error);
-        else {
-          loadedCats = (catRes.value.data as Category[]) || [];
+        if (catalogResult?.categories.error) secondaryErrors.push(catalogResult.categories.error);
+        else if (catalogResult) {
+          loadedCats = (catalogResult.categories.data as Category[]) || [];
           setCategories(loadedCats);
         }
 
@@ -513,8 +536,13 @@ export function PosWorkspacePage() {
           );
         }
 
-        // Cache online data for offline use
-        if (loadedProds.length > 0) {
+        if (user?.id && fixedBranch && catalogResult?.revision) {
+          savePosCatalogSnapshot(user.id, fixedBranch, {
+            revision: catalogResult.revision, products: loadedProds, categories: loadedCats,
+          });
+        }
+        // Replace the offline copy after changes, including removal of the last product.
+        if (catalogResult?.changed && !productLoadError && !catalogResult.categories.error) {
           offlinePosManager.saveCatalogCache(fixedBranch || 'default', loadedProds, loadedCats);
           void cachePosData({
             branchId: fixedBranch || 'default',
@@ -579,7 +607,7 @@ export function PosWorkspacePage() {
     return () => {
       cancelled = true;
     };
-  }, [effectiveBranch, reloadKey, cachePosData, loadCachedPosData, sharedSettings, sharedBranches, isAr]);
+  }, [effectiveBranch, user?.id, reloadKey, cachePosData, loadCachedPosData, sharedSettings, sharedBranches, isAr]);
 
   useEffect(() => {
     if (!effectiveBranch) {
