@@ -12,7 +12,7 @@ import { DesignSurface, DesignPageHeader } from '@/components/design/DesignSurfa
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
 import { supabase } from '@/api';
-import { catalog } from '@/api/domains/catalog';
+import { catalog, type KitchenCardContext } from '@/api/domains/catalog';
 import { subscribePosRealtime } from '@/features/pos/services/posRealtime';
 import type { KitchenQueueItem, KitchenStation } from '@/lib/types';
 import { KitchenCompletedHistory } from '../components/KitchenCompletedHistory';
@@ -149,6 +149,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   const [loadError, setLoadError] = useState('');
   const [refreshInterrupted, setRefreshInterrupted] = useState(false);
   const sessionRecovery = useRef<Promise<boolean> | null>(null);
+  const legacyQueue = useRef(false);
   const loadSequence = useRef(0);
   const queueReads = useRef(new Map<string, { pending: boolean; promise: Promise<void> }>());
   const queueScope = JSON.stringify([branchFilter, station, canViewKds]);
@@ -161,7 +162,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   currentQueueScope.current = queueScope;
   useEffect(() => () => { loadSequence.current++; }, []);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [orderContext, setOrderContext] = useState<Record<string, { table_name: string | null; operator_name: string | null; order_type?: string | null }>>({});
+  const [orderContext, setOrderContext] = useState<Record<string, KitchenCardContext>>({});
   const previousKitchenOrders = useRef<Set<string> | null>(null);
   const previousQueueReadAt = useRef<number | null>(null);
   const [transferNotices, setTransferNotices] = useState<KitchenTransferNotice[]>([]);
@@ -231,10 +232,16 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
       // Display refresh is READ-ONLY: elapsed time must never silently mark
       // a real order as served/completed or alter its inventory/payment state.
       // Authorized staff can still use the explicit status controls below.
-      const readQueue = () => supabase.rpc('get_kitchen_queue', {
-        p_station: station || null,
-        p_branch_id: branchFilter,
-      });
+      const queueParams = { p_station: station || null, p_branch_id: branchFilter };
+      const readQueue = async () => {
+        if (!legacyQueue.current) {
+          const snapshot = await catalog.getKitchenDisplayQueue(queueParams);
+          if (snapshot.error?.code !== 'PGRST202') return { ...snapshot, enriched: true as const };
+          legacyQueue.current = true;
+        }
+        const result = await supabase.rpc('get_kitchen_queue', queueParams);
+        return { ...result, enriched: false as const };
+      };
       let result = await readQueue();
       if (!isCurrent()) return;
       if (isAuthSessionError(result.error)) {
@@ -263,6 +270,11 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
       setQueue({ scope: queueScope, items: newItems });
       void loadNotices();
 
+      if (result.enriched) {
+        setOrderContext(Object.fromEntries((result.data ?? []).map(item => [item.order_id, item.display_context])));
+        return;
+      }
+
       const orderIds = [...new Set(newItems.map((item) => item.order_id).filter(Boolean))];
       if (orderIds.length === 0) {
         setOrderContext({});
@@ -286,6 +298,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
         const { data: ords } = await supabase
           .from('orders')
           .select('id, order_type')
+          .eq('branch_id', branchFilter)
           .in('id', orderIds);
         if (ords) {
           for (const o of (ords as { id: string; order_type: string }[])) {
@@ -296,7 +309,8 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
         // Supplementary order_type fetch is non-critical
       }
 
-      const nextContext: Record<string, { table_name: string | null; operator_name: string | null; order_type: string | null }> = {};
+      if (!isCurrent()) return;
+      const nextContext: Record<string, KitchenCardContext> = {};
       for (const row of (contextRows ?? []) as { order_id: string; table_name: string | null; operator_name: string | null }[]) {
         nextContext[row.order_id] = {
           table_name: row.table_name,

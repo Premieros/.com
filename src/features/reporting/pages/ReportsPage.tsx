@@ -141,6 +141,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const [filtersDirty, setFiltersDirty] = useState(false);
   const [reportToolsOpen, setReportToolsOpen] = useState(false);
   const [detailFiltersOpen, setDetailFiltersOpen] = useState(false);
+  const [filterOptionsStatus, setFilterOptionsStatus] = useState<'loading' | 'error' | 'ready'>('ready');
   const filtersBeforeEditing = useRef<{ from: string; to: string; period: PeriodKey; filters: ReportFilters; dirty: boolean } | null>(null);
   const [queryVersion, setQueryVersion] = useState(0);
   const [options, setOptions] = useState<{
@@ -299,46 +300,33 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   }
 
   useEffect(() => {
-    if (reportBranchIds.length === 0) {
-      setOptions({ warehouses: [], cashiers: [], customers: [], suppliers: [], products: [], categories: [], tables: [], expenseCategories: [] });
-      return;
-    }
+    if (!detailFiltersOpen || reportBranchIds.length === 0) return;
 
     let cancelled = false;
+    setFilterOptionsStatus('loading');
+    setOptions({ warehouses: [], cashiers: [], customers: [], suppliers: [], products: [], categories: [], tables: [], expenseCategories: [] });
     (async () => {
       const dims = new Set(REPORT_FILTER_DIMS[reportType]);
-      const needsWarehouse = dims.has('warehouse');
-      const needsCashier = dims.has('cashier') || dims.has('buyer');
-      const needsCustomer = dims.has('customer');
-      const needsSupplier = dims.has('supplier');
-      const needsProduct = dims.has('product');
-      const needsCategory = dims.has('category') && reportType !== 'expenses';
-      const needsTable = dims.has('table');
-
-      const options = await loadReportFilterOptions(reportBranchIds, {
-        warehouse: needsWarehouse,
-        cashier: needsCashier,
-        customer: needsCustomer,
-        supplier: needsSupplier,
-        product: needsProduct,
-        category: needsCategory,
-        table: needsTable,
-      });
+      const [choices, expenseCategories] = await Promise.all([
+        loadReportFilterOptions(reportBranchIds, {
+          warehouse: dims.has('warehouse'),
+          cashier: dims.has('cashier') || dims.has('buyer'),
+          customer: dims.has('customer'),
+          supplier: dims.has('supplier'),
+          product: dims.has('product'),
+          category: dims.has('category') && reportType !== 'expenses',
+          table: dims.has('table'),
+        }),
+        reportType === 'expenses' ? loadExpenseCategoryOptions(reportBranchIds) : Promise.resolve([]),
+      ]);
 
       if (cancelled) return;
-      setOptions({ ...options, expenseCategories: [] });
-    })();
+      setOptions({ ...choices, expenseCategories });
+      setFilterOptionsStatus('ready');
+    })().catch(() => { if (!cancelled) setFilterOptionsStatus('error'); });
 
     return () => { cancelled = true; };
-  }, [reportType, branchScope.scopeKey, reportBranchIds]);
-
-  useEffect(() => {
-    if (reportType !== 'expenses' || reportBranchIds.length === 0) return;
-    (async () => {
-      const unique = await loadExpenseCategoryOptions(reportBranchIds);
-      setOptions((prev) => ({ ...prev, expenseCategories: unique }));
-    })();
-  }, [reportType, branchScope.scopeKey, reportBranchIds]);
+  }, [detailFiltersOpen, reportType, branchScope.scopeKey, reportBranchIds, user?.id]);
 
   useEffect(() => {
     void loadReport();
@@ -785,28 +773,34 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             __branch_id: branchId,
           }));
         });
-        // Current offer prices come from one catalog contract, not a costing snapshot.
+        const category = filters.category
+          ? await supabase.from('categories').select('name').in('branch_id', reportBranchIds)
+            .eq('id', filters.category).maybeSingle()
+          : null;
+        if (category?.error) throw category.error;
+        const categoryName = category?.data?.name ?? filters.category ?? '';
+        const matchingRows = overviewRows
+          .filter((row) => row.recipe_item_count > 0)
+          .filter((row) => !filters.product || row.product_id === filters.product)
+          .filter((row) => !categoryName || row.category_name === categoryName);
+
+        // Read published prices only for the products in the scoped report.
         const currentPrices = new Map<string, number>();
         for (const branchId of reportBranchIds) {
-          for (let offset = 0; ; offset += 1000) {
+          const productIds = [...new Set(matchingRows.filter(row => row.__branch_id === branchId).map(row => row.product_id))];
+          for (let offset = 0; offset < productIds.length; offset += 100) {
             const { data, error } = await supabase.from('v_current_sale_prices')
               .select('item_id,sale_price').eq('item_type', 'product')
-              .eq('branch_id', branchId).order('item_id').range(offset, offset + 999);
+              .eq('branch_id', branchId).in('item_id', productIds.slice(offset, offset + 100));
             if (error) throw error;
             if (!Array.isArray(data)) incompleteReportPayload('recipe_costs', branchId);
-            const batch = data;
-            for (const price of batch) {
+            for (const price of data) {
               if (!isRecordedNumber(price.sale_price) || !price.item_id) incompleteReportPayload('recipe_costs', branchId);
               currentPrices.set(branchId + ':' + price.item_id, Number(price.sale_price));
             }
-            if (batch.length < 1000) break;
           }
         }
-        const catName = filters.category ? options.categories.find((category) => category.id === filters.category)?.name ?? filters.category : '';
-        const rows = overviewRows
-          .filter((row) => row.recipe_item_count > 0)
-          .filter((row) => !filters.product || row.product_id === filters.product)
-          .filter((row) => !catName || row.category_name === catName)
+        const rows = matchingRows
           .map((row) => {
             const salePrice = currentPrices.get(row.__branch_id + ':' + row.product_id);
             if (salePrice === undefined) incompleteReportPayload('recipe_costs', row.__branch_id);
@@ -1529,6 +1523,12 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
 
   const filterPanel = (
     <div data-testid="detail-filters-popup" className="space-y-2">
+      {filterOptionsStatus === 'loading' && <p role="status" className="text-sm text-ui-muted">
+        {lang === 'ar' ? 'جارٍ تحميل خيارات الفلاتر…' : 'Loading filter options…'}
+      </p>}
+      {filterOptionsStatus === 'error' && <p role="alert" className="text-sm text-ui-danger">
+        {lang === 'ar' ? 'تعذر تحميل خيارات الفلاتر. تحقق من الاتصال ثم أعد فتح الفلاتر.' : 'Filter options could not be loaded. Check your connection and reopen Filters.'}
+      </p>}
       {!lockDateRange && <CustomReportBar
         savedReports={savedReports}
         currentReportType={reportType}

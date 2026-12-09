@@ -24,26 +24,30 @@ export async function loadReportFilterOptions(branchIds: string[], flags: Report
   const [warehouses, cashiers, customers, suppliers, products, categories, tables] = await Promise.all([
     flags.warehouse
       ? supabase.from('warehouses').select('id, name').in('branch_id', branchIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
     flags.cashier
       ? supabase.from('users').select('id, full_name, email').in('branch_id', branchIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
     flags.customer
       ? supabase.from('customers').select('id, name, name_en').in('branch_id', branchIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
     flags.supplier
       ? supabase.from('suppliers').select('id, name, name_en').in('branch_id', branchIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
     flags.product
       ? supabase.from('products').select('id, name, name_en').in('branch_id', branchIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
     flags.category
       ? supabase.from('categories').select('id, name, name_en').in('branch_id', branchIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
     flags.table
       ? supabase.from('dining_tables').select('id, name').in('branch_id', branchIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
   ]);
+
+  const failure = [warehouses, cashiers, customers, suppliers, products, categories, tables]
+    .find(result => result.error)?.error;
+  if (failure) throw failure;
 
   return {
     warehouses: (warehouses.data || []) as ReportFilterOptions['warehouses'],
@@ -57,7 +61,8 @@ export async function loadReportFilterOptions(branchIds: string[], flags: Report
 }
 
 export async function loadExpenseCategoryOptions(branchIds: string[]): Promise<string[]> {
-  const { data } = await supabase.from('expenses').select('category').in('branch_id', branchIds);
+  const { data, error } = await supabase.from('expenses').select('category').in('branch_id', branchIds);
+  if (error) throw error;
   return Array.from(
     new Set((data || []).map((row) => String((row as Record<string, unknown>).category || '')).filter(Boolean)),
   );

@@ -80,8 +80,9 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       stockMap?: Record<string, number>;
       rawShortageOnly?: Record<string, boolean>;
     }) => {
-      if (data.products) await saveOfflineCache('products', data.products);
-      if (data.categories) await saveOfflineCache('categories', data.categories);
+      const catalogBranch = data.branchId === 'default' ? undefined : data.branchId;
+      if (data.products) await saveOfflineCache('products', data.products, catalogBranch);
+      if (data.categories) await saveOfflineCache('categories', data.categories, catalogBranch);
       if (data.customers) await saveOfflineCache('customers', data.customers);
       if (data.tables) await saveOfflineCache('dining_tables', data.tables);
       if (data.branches) await saveOfflineCache('branches', data.branches);

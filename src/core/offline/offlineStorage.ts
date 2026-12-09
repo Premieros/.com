@@ -36,15 +36,29 @@ export const openOfflineDb = getLocalDb;
 
 // ── Cache operations ─────────────────────────────────────────────
 
-export async function saveOfflineCache<T>(storeName: string, items: T[]): Promise<void> {
+export async function saveOfflineCache<T>(storeName: string, items: T[], branchId?: string): Promise<void> {
   try {
     const db = await openOfflineDb();
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
-    await new Promise<void>((res, rej) => {
-      const clearReq = store.clear();
-      clearReq.onsuccess = () => res();
-      clearReq.onerror = () => rej(clearReq.error);
+    await new Promise<void>((resolve, reject) => {
+      if (!branchId) {
+        const clearRequest = store.clear();
+        clearRequest.onsuccess = () => resolve();
+        clearRequest.onerror = () => reject(clearRequest.error);
+        return;
+      }
+      const matching = store.index('branch_id').openKeyCursor(IDBKeyRange.only(branchId));
+      matching.onerror = () => reject(matching.error);
+      matching.onsuccess = () => {
+        const cursor = matching.result;
+        if (!cursor) {
+          resolve();
+          return;
+        }
+        store.delete(cursor.primaryKey);
+        cursor.continue();
+      };
     });
 
     for (const item of items) {

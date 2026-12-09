@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   canView: true,
   lang: 'en',
   rpc: vi.fn(),
+  context: vi.fn(async () => ({ data: [], error: null })),
 }));
 
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: state.userId } }) }));
@@ -19,7 +20,10 @@ vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => state.branchId 
 vi.mock('@/lib/permissions', () => ({ useCan: () => (permission: string) => state.canView && permission === 'pos.kds_view' }));
 vi.mock('@/api', () => ({ supabase: { rpc: state.rpc } }));
 vi.mock('@/api/domains/catalog', () => ({
-  catalog: { getKitchenOrderContext: async () => ({ data: [], error: null }) },
+  catalog: {
+    getKitchenDisplayQueue: (args: object) => state.rpc('get_kitchen_display_queue', args),
+    getKitchenOrderContext: state.context,
+  },
 }));
 vi.mock('@/features/pos/services/posRealtime', () => ({ subscribePosRealtime: () => () => {} }));
 vi.mock('@/features/qr/useQrNotificationTone', () => ({
@@ -39,12 +43,14 @@ beforeEach(() => {
   state.canView = true;
   state.lang = 'en';
   state.rpc.mockReset();
+  state.context.mockClear();
 });
 
 it('discards old branch and account cards even while newer reads are pending', async () => {
   type QueueResponse = { data: ReturnType<typeof ticket>[]; error: null };
   const pending = new Map<string, (response: QueueResponse) => void>();
   state.rpc.mockImplementation((name: string) => {
+    if (name === 'get_kitchen_display_queue') return Promise.resolve({ data: null, error: { code: 'PGRST202' } });
     if (name === 'get_kitchen_queue') {
       if (state.branchId === 'branch-a') return Promise.resolve({ data: [ticket('old-branch')], error: null });
       return new Promise<QueueResponse>(resolve => pending.set(state.userId, resolve));
@@ -88,6 +94,7 @@ it('labels later sends by their recorded send time and hides the old station whi
         { code: 'bar', name_en: 'Bar', name_ar: 'البار', is_active: true },
       ], error: null });
     }
+    if (name === 'get_kitchen_display_queue') return Promise.resolve({ data: null, error: { code: 'PGRST202' } });
     if (name === 'get_kitchen_queue') {
       if (params.p_station === 'bar') {
         return new Promise(resolve => { resolveStation = resolve; });
@@ -146,4 +153,27 @@ it('labels later sends by their recorded send time and hides the old station whi
   await act(async () => resolveStation?.({ data: [{ ...ticket('43'), station: 'bar' }], error: null }));
   expect(screen.getByText('#43')).toBeVisible();
   expect(screen.getByText('المحطة: البار')).toBeVisible();
+});
+
+it('reads the queue and card labels together with no additional order context lookup', async () => {
+  state.rpc.mockImplementation(async (name: string) => {
+    if (name === 'get_kitchen_display_queue') {
+      return {
+        data: [{
+          ...ticket('51'),
+          display_context: { table_name: 'Window', operator_name: 'Pilot Operator', order_type: 'delivery' },
+        }],
+        error: null,
+      };
+    }
+    return { data: name === 'get_kitchen_transfer_notices' ? { success: true, rows: [] } : [], error: null };
+  });
+
+  render(<KitchenDisplayPage />);
+  expect(await screen.findByText('#51')).toBeVisible();
+  expect(screen.getByText('Delivery')).toBeVisible();
+  expect(screen.getByText('User: Pilot Operator')).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith('get_kitchen_display_queue', { p_branch_id: 'branch-a', p_station: null });
+  expect(state.rpc.mock.calls.some(([name]) => name === 'get_kitchen_queue')).toBe(false);
+  expect(state.context).not.toHaveBeenCalled();
 });

@@ -103,6 +103,7 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
   const filterKey = JSON.stringify(filters ?? []);
   const excludeKey = JSON.stringify(exclude ?? null);
   const searchKey = JSON.stringify({ term: search?.term ?? '', columns: search?.columns ?? [], relations: search?.relations ?? {} });
+  const hasSearch = Boolean(safeSearchTerm(search?.term ?? '') && search?.columns.length);
   const orderKey = order?.column ?? '';
   const orderAsc = order?.ascending !== false;
   const userId = user?.id ?? 'anonymous';
@@ -141,6 +142,7 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
   const scope = useRef({ queryKey, enabled });
   const paginationRequest = useRef<number | null>(null);
   const refreshRequest = useRef<number | null>(null);
+  const searchRequest = useRef<AbortController | null>(null);
 
   const setRows = useCallback<Dispatch<SetStateAction<T[]>>>((update) => {
     if (scope.current.queryKey !== queryKey || !scope.current.enabled) return;
@@ -214,6 +216,8 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
     gen.current += 1;
     paginationRequest.current = null;
     refreshRequest.current = null;
+    searchRequest.current?.abort();
+    searchRequest.current = null;
     setError(null);
     setLoadingMore(false);
 
@@ -246,6 +250,9 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
     setLoadingMore(false);
     const g = ++gen.current;
     refreshRequest.current = g;
+    searchRequest.current?.abort();
+    const controller = hasSearch ? new AbortController() : null;
+    searchRequest.current = controller;
     const cached = readSessionCache<T>(queryKey);
     // Stale-while-revalidate: keep already known rows visible and refresh quietly.
     setLoading(!cached);
@@ -255,7 +262,8 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
       // Identical concurrent PostgREST GET requests are already coalesced by
       // createPostgrestDedupingFetch, which also avoids attaching post-mutation
       // reads to older in-flight responses. Keep this hook focused on display SWR.
-      const { data, error: err, status } = await buildDataQuery(0, pageSize);
+      const query = buildDataQuery(0, pageSize);
+      const { data, error: err, status } = await (controller ? query.abortSignal(controller.signal) : query);
       if (g !== gen.current) return;
       if (err) {
         setError(userFacingErrorMessage(err));
@@ -284,10 +292,11 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
     } finally {
       if (g === gen.current) {
         refreshRequest.current = null;
+        searchRequest.current = null;
         setLoading(false);
       }
     }
-  }, [buildDataQuery, enabled, pageSize, queryKey]);
+  }, [buildDataQuery, enabled, hasSearch, pageSize, queryKey]);
 
   const loadMore = useCallback(async () => {
     if (!enabled || loading || !hasMore || refreshRequest.current !== null || paginationRequest.current !== null
@@ -360,6 +369,8 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
     scope.current = { queryKey: '', enabled: false };
     gen.current += 1;
     paginationRequest.current = null;
+    searchRequest.current?.abort();
+    searchRequest.current = null;
   }, []);
 
   useEffect(() => {

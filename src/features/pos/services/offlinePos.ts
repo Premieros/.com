@@ -7,7 +7,6 @@ import type { ProcessSalePayload } from '../services/payment';
 import type { Product, Category } from '@/lib/types';
 import { offlineSyncEngine } from '@/core/offline/syncEngine';
 import { removeOfflineSale, getPendingSalesCount } from '@/core/offline/offlineStorage';
-import { ProductRepository } from '@/core/repositories/ProductRepository';
 
 const OFFLINE_QUEUE_KEY = 'pos_offline_sales_queue_v1';
 const OFFLINE_PRODUCTS_CACHE_KEY = 'pos_offline_products_cache_v1';
@@ -36,8 +35,6 @@ export const offlinePosManager = {
     } catch (e) {
       console.warn('Failed to cache catalog in localStorage', e);
     }
-    // Also persist into authoritative IndexedDB product repository
-    void ProductRepository.cacheCatalog(branchId, products, categories);
   },
 
   getCatalogCache(branchId: string): { products: Product[]; categories: Category[] } | null {
