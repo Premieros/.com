@@ -29,5 +29,7 @@ jobs:
           node-version: 22
       - name: Verify database identity
         run: node scripts/db/verify-database-identity.js
+      - name: Diagnose OpenAPI and kitchen sentinel independently (read only)
+        run: node scripts/db/check-production-parity.js --diagnose
       - name: Inspect anonymous PostgREST metadata without business calls
         run: node scripts/db/check-production-parity.js

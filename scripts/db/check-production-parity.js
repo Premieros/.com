@@ -64,6 +64,30 @@ export function assertApiConfig(env) {
   return {key, token};
 }
 
+// Independent diagnostics: fixed read-only paths, status and a boolean only.
+// Do not use this result as a replacement for the parity gate.
+export async function diagnoseApi(config, request = fetch) {
+  const headers = {apikey:config.key, Accept:'application/openapi+json'};
+  if (!config.key.startsWith('sb_publishable_')) headers.Authorization = 'Bearer ' + config.key;
+  const targets = [
+    ['ANON_OPENAPI', '/rest/v1/', headers],
+    ['KITCHEN_SENTINEL', '/rest/v1/rpc/' + SENTINEL, {...headers,Accept:'application/json'}]
+  ];
+  if (config.token) targets.push(['AUTH_OPENAPI','/rest/v1/',{...headers,Authorization:'Bearer ' + config.token}]);
+  return Promise.all(targets.map(async ([stage,path,requestHeaders]) => {
+    try {
+      const res = await request(BASE + path, {method:'GET',headers:requestHeaders,redirect:'error',signal:AbortSignal.timeout(15000)});
+      if (stage === 'KITCHEN_SENTINEL' && res.ok) {
+        const value = await res.json().catch(() => null);
+        return {stage,status:res.status,contract_true:value === true};
+      }
+      return {stage,status:res.status};
+    } catch {
+      return {stage,status:'UNVERIFIED'};
+    }
+  }));
+}
+
 export async function inspectApi(contract, config, request = fetch) {
   const headers = {apikey:config.key, Accept:'application/openapi+json'};
   if (!config.key.startsWith('sb_publishable_')) headers.Authorization = 'Bearer ' + config.key;
@@ -85,6 +109,10 @@ export async function inspectApi(contract, config, request = fetch) {
 
 async function main() {
   const config = assertApiConfig(process.env);
+  if (process.argv.includes('--diagnose')) {
+    console.log(JSON.stringify({diagnostics:await diagnoseApi(config),decision:'DIAGNOSTIC_ONLY'},null,2));
+    return;
+  }
   const contract = JSON.parse(readFileSync(new URL('../../supabase/api-contract.json', import.meta.url),'utf8'));
   const result = await inspectApi(contract, config);
   console.log(JSON.stringify(result,null,2));

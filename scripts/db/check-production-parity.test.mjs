@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {assessOpenApi, assertApiConfig, inspectApi} from './check-production-parity.js';
+import {assessOpenApi, assertApiConfig, inspectApi, diagnoseApi} from './check-production-parity.js';
 
 const contract={rpcs:[{name:'example',params:['branch_id','quantity']}],tables:['example_table']};
 const good={swagger:'2.0',paths:{'/rpc/example':{post:{parameters:[{in:'body',schema:{$ref:'#/definitions/Args'}}]}},'/example_table':{get:{}}},definitions:{Args:{properties:{p_quantity:{type:'number'},p_branch_id:{type:'string'}}}}};
@@ -36,4 +36,18 @@ test('HTTP errors and false sentinel fail closed',async()=>{
  await assert.rejects(inspectApi(contract,assertApiConfig(env),async()=>({ok:false,status:500})),/METADATA_HTTP_FAILURE:ANON_OPENAPI:500/);
  const result=await inspectApi(contract,assertApiConfig(env),async(url)=>({ok:true,json:async()=>url.endsWith('/rest/v1/')?good:false}));
  assert.equal(result.decision,'REVIEW_REQUIRED');
+});
+
+test('diagnostics distinguish an OpenAPI denial from a working sentinel without passing parity',async()=>{
+ const seen=[];
+ const result=await diagnoseApi(assertApiConfig(env),async(url,opts)=>{
+   seen.push([new URL(url).pathname,opts.method,opts.redirect]);
+   return url.endsWith('/rest/v1/')?{ok:false,status:401}:{ok:true,status:200,json:async()=>true};
+ });
+ assert.deepEqual(result,[{stage:'ANON_OPENAPI',status:401},{stage:'KITCHEN_SENTINEL',status:200,contract_true:true}]);
+ assert.deepEqual(seen,[['/rest/v1/','GET','error'],['/rest/v1/rpc/_production_schema_contract_kitchen_v1','GET','error']]);
+});
+test('diagnostic transport failures reveal no request or credential data',async()=>{
+ const result=await diagnoseApi(assertApiConfig(env),async()=>{throw Error('sensitive fixture');});
+ assert.deepEqual(result,[{stage:'ANON_OPENAPI',status:'UNVERIFIED'},{stage:'KITCHEN_SENTINEL',status:'UNVERIFIED'}]);
 });
