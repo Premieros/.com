@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07T11:58:35.892Z",
+  "generated_at": "2026-12-09T08:42:45.002Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -135,6 +135,14 @@
         "statement_balance",
         "statement_date",
         "treasury_account_id"
+      ]
+    },
+    {
+      "name": "create_barcode_product_batch",
+      "params": [
+        "branch_id",
+        "category_id",
+        "rows"
       ]
     },
     {

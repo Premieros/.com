@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as XLSX from 'xlsx';
 import { readBarcodeProducts, saveBarcodeProducts } from '@/features/catalog/barcodeProductImport';
 
-const mocks = vi.hoisted(() => ({ from: vi.fn(), createProduct: vi.fn() }));
+const mocks = vi.hoisted(() => ({ from: vi.fn(), createProduct: vi.fn(), createBatch: vi.fn() }));
 vi.mock('@/api', () => ({
   supabase: { from: mocks.from },
-  catalog: { createProduct: mocks.createProduct },
+  catalog: { createProduct: mocks.createProduct, createBarcodeProductBatch: mocks.createBatch },
 }));
 
 function workbook(rows: (string | number)[][], formats: Record<string, string> = {}) {
@@ -17,7 +17,10 @@ function workbook(rows: (string | number)[][], formats: Record<string, string> =
 }
 
 describe('barcode product import', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.createBatch.mockResolvedValue({ data: null, error: { code: 'PGRST202' } });
+  });
 
   it('reads 5,000 items, keeps zeros, and reports invalid or repeated rows by worksheet line', async () => {
     const items = Array.from({ length: 4998 }, (_, index) => [
@@ -49,6 +52,32 @@ describe('barcode product import', () => {
     } as File;
     const { rows } = await readBarcodeProducts(file);
     expect(rows[0]?.barcode).toBe('000012378901000001');
+  });
+
+  it('sends 5,000 products in 25 bounded calls without loading the existing catalog', async () => {
+    const rows = Array.from({ length: 5000 }, (_, i) => ({
+      row: i + 2, barcode: String(i + 1).padStart(8, '0'), name: `Item ${i}`, price: 10, cost: 5,
+    }));
+    mocks.createBatch.mockImplementation(async ({ p_rows }) => ({
+      data: p_rows.map(() => 'added'), error: null,
+    }));
+    const onProgress = vi.fn();
+    expect(await saveBarcodeProducts('branch-1', 'market', rows, onProgress)).toEqual({ added: 5000, issues: [] });
+    expect(mocks.createBatch).toHaveBeenCalledTimes(25);
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(onProgress).toHaveBeenLastCalledWith(5000);
+  });
+
+  it('stops after an unconfirmed batch and preserves confirmed counts for retry', async () => {
+    const rows = Array.from({ length: 201 }, (_, i) => ({
+      row: i + 2, barcode: String(i + 1), name: `Item ${i}`, price: 10, cost: 5,
+    }));
+    mocks.createBatch.mockResolvedValueOnce({ data: Array(200).fill('added'), error: null })
+      .mockRejectedValueOnce(new Error('connection interrupted'));
+    expect(await saveBarcodeProducts('branch-1', 'market', rows, vi.fn())).toEqual({
+      added: 200, issues: [{ row: 202, barcode: '201', reason: 'save' }],
+    });
+    expect(mocks.createProduct).not.toHaveBeenCalled();
   });
 
   it('skips existing codes across catalog pages and safely retries a failed row', async () => {
