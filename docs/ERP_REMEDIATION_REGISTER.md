@@ -164,3 +164,16 @@ Acceptance: all prerequisite workstreams accepted or explicitly risk-approved; s
 For every update append: date / task ID / owner or reviewer / state / commit or PR / migration version / evidence / remaining risk / next action. Keep historical entries rather than rewriting prior results.
 
 | 2026-12-09 | ERP-001: read-only contract catalog verification and gate review | 237/237 exact named RPC signatures; 62/62 relations; 234/237 executable by authenticated or anon. Three denied: bootstrap_initial_super_admin, delete_demo_data, seed_demo_data. No grant changes. Existing checker POSTs nulls to business RPCs and accepts generic 400/401/403/5xx as present: unsafe and insufficient. Do not run it against production until replaced. Kitchen sentinel verified STABLE and catalog-only by definition. Full PostgREST visibility and release paths remain unverified. |
+
+| 2026-12-09 | ERP-001: implement metadata-only preflight | Added scripts/db/check-production-catalog.mjs (7252ce7) and fixture tests (91449ec); five pure classification assertions passed in tool runtime. Extracted the actual new catalog SQL and ran it read-only through Supabase: 237 signatures, zero missing, zero ambiguous callable overloads, zero missing relations, three denied RPCs listed above. Added CI test and branch trigger (27850d5). Full Node test suite and fresh authenticated PostgREST parity are not yet verified; release remains blocked by plan. Existing deploy checker is not replaced or executed. No production mutations or deployments. |
+
+### ERP-001 implementation notes — 2026-12-09
+
+Safe preflight command (authorized operator with a TLS-verified database connection supplied through environment, never commit credentials):
+
+```sh
+SUPABASE_PROJECT_REF=hvqlkapynjfjikqithvd node scripts/db/check-production-catalog.mjs --confirm-project=hvqlkapynjfjikqithvd
+node --test scripts/db/check-production-catalog.test.mjs
+````
+
+Set SUPABASE_DB_URL securely before the first command. Preflight reads only pg_catalog metadata in a READ ONLY transaction, rolls back, checks exact named input sets and role EXECUTE grants, and distinguishes missing/denied/ambiguous signatures. Exit 2 means review required (not a release certification). No grant restoration for the three denied functions until legacy callers and intentional restrictions are reviewed. Next: verify the Node tests in CI, trace restricted functions' frontend reachability, design non-mutating PostgREST route/contract verification with role-aware evidence, then replace the old parity gate and wire all active release paths. Do not run old POST probe or publish on metadata evidence alone.
