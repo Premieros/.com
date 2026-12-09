@@ -54,7 +54,7 @@ export function notifyBranchesChanged(): void {
 function getInitialBranches(userId: string | null): Branch[] {
   if (!userId) return [];
   const inMem = branchCacheByUser.get(userId);
-  if (inMem && inMem.length > 0) return inMem;
+  if (inMem !== undefined) return inMem;
   try {
     if (typeof localStorage !== 'undefined') {
       const saved = localStorage.getItem(`premier:cached_branches:${userId}`);
@@ -104,7 +104,7 @@ export function useBranches() {
     return () => window.removeEventListener(BRANCHES_CHANGED_EVENT, refresh);
   }, [refresh, userId]);
 
-  const visible = result.userId === userId
+  const visible: Pick<typeof result, 'branches' | 'loading' | 'error'> = result.userId === userId
     ? result
     : { branches: [], loading: Boolean(userId), error: null };
   return { branches: visible.branches, loading: visible.loading, error: visible.error, refresh };
