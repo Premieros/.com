@@ -16,7 +16,19 @@ export type PeriodCloseEvidenceRow = {
   net_sales: number | null;
 };
 
+export type EmployeeSalesReportRow = {
+  branch_id: string;
+  cashier_name: string | null;
+  invoice_count: number;
+  net_sales: number;
+};
+
 export const reporting = {
+  getSalesByEmployeeReport(p: {
+    p_branch_ids: string[]; p_from: string; p_to: string;
+    p_warehouse_id: string | null; p_cashier_id: string | null; p_customer_id: string | null;
+    p_order_type: string | null; p_payment_method: string | null; p_status: string | null; p_table_id: string | null;
+  }): ApiResult<EmployeeSalesReportRow[]> { return rpc('get_sales_by_employee_report', p); },
   getPeriodCloseRecordedEvidence(p: { p_branch_id: string; p_from_date: string; p_to_date: string }): ApiResult<PeriodCloseEvidenceRow[]> {
     return rpc('get_period_close_recorded_evidence', p);
   },

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07T11:58:35.892Z",
+  "generated_at": "2026-12-09T09:31:26.359Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -861,6 +861,21 @@
       "name": "get_rfq_comparison",
       "params": [
         "rfq_id"
+      ]
+    },
+    {
+      "name": "get_sales_by_employee_report",
+      "params": [
+        "branch_ids",
+        "cashier_id",
+        "customer_id",
+        "from",
+        "order_type",
+        "payment_method",
+        "status",
+        "table_id",
+        "to",
+        "warehouse_id"
       ]
     },
     {
