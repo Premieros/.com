@@ -32,6 +32,7 @@ import { useBranches } from '@/hooks/useBranches';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { invalidatePosCatalogCache } from '@/core/offline/invalidatePosCatalogCache';
+import { BarcodeProductImportDialog } from '@/features/catalog/components/BarcodeProductImportDialog';
 import { ProductImage } from '@/features/catalog/components/ProductImage';
 import { ProductImageAdjustModal, type ProductImageView } from '@/features/catalog/components/ProductImageAdjustModal';
 import { BusinessAttributesFields } from '@/features/shared/BusinessAttributesFields';
@@ -89,6 +90,7 @@ export function ProductsPage() {
   const [ingredientsModalOpen, setIngredientsModalOpen] = useState(false);
   const [editSection, setEditSection] = useState<'basic' | 'components' | 'units'>('basic');
   const [catalogToolsOpen, setCatalogToolsOpen] = useState(false);
+  const [barcodeImportBranch, setBarcodeImportBranch] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [composedOnly, setComposedOnly] = useState(false);
@@ -991,8 +993,24 @@ export function ProductsPage() {
           <input ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} data-testid="products-import" />
           <Button variant="outline" onClick={() => fileRef.current?.click()} data-testid="products-import-button"><Upload className="w-4 h-4" /> {t('importExcel')}</Button>
         </>}
+        {can('products.import') && can('products.create') && <Button
+          variant="outline"
+          disabled={!branchFilter}
+          title={!branchFilter ? (lang === 'ar' ? 'اختر الفرع أولًا' : 'Choose a branch first') : undefined}
+          onClick={() => { setCatalogToolsOpen(false); setBarcodeImportBranch(branchFilter); }}
+        ><BarcodeIcon className="w-4 h-4" /> {lang === 'ar' ? 'استيراد أصناف بالباركود' : 'Import products by barcode'}</Button>}
         {can('products.export') && <Button variant="outline" onClick={handleExport} data-testid="products-export"><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
         {productToolItems.map((item) => <button key={item.route} type="button" onClick={() => { setCatalogToolsOpen(false); navigate(item.route); }} className="flex min-h-11 items-center justify-between rounded-xl border border-ui-border bg-ui-surface px-4 text-sm font-bold text-ui-text transition hover:bg-ui-page-alt"><span>{lang === 'ar' ? item.ar : item.en}</span><span className="text-ui-subtle">›</span></button>)}</div></Modal>
+      {barcodeImportBranch && can('products.import') && can('products.create') && <BarcodeProductImportDialog
+        branchId={barcodeImportBranch}
+        branchName={branchLabel(barcodeImportBranch)}
+        categories={categories.filter((category) => category.branch_id === barcodeImportBranch)}
+        onClose={() => setBarcodeImportBranch(null)}
+        onSaved={() => {
+          reloadProducts();
+          void invalidatePosCatalogCache(barcodeImportBranch);
+        }}
+      />}
       <Modal open={!!barcodeModal} onClose={() => setBarcodeModal(null)} title={t('barcode')} size="sm">{barcodeModal && <div className="flex flex-col items-center gap-4"><p className="font-medium text-ui-text">{barcodeModal.name}</p><canvas ref={barcodeCanvasRef} className="rounded-lg bg-ui-surface p-2" />{can('products.print') && <Button variant="outline" onClick={() => window.print()}><BarcodeIcon className="w-4 h-4" /> {t('print')}</Button>}</div>}</Modal>
       <Modal open={!!qrModal} onClose={() => setQrModal(null)} title={t('generateQR')} size="sm">{qrDataUrl && <div className="flex flex-col items-center gap-4"><img src={qrDataUrl} alt="QR Code" className="w-48 h-48 rounded-lg" />{can('products.print') && <Button variant="outline" onClick={() => window.print()}><QrCode className="w-4 h-4" /> {t('print')}</Button>}</div>}</Modal>
       <ProductImageAdjustModal
