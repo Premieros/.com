@@ -128,6 +128,11 @@ for (const lang of ['ar', 'en'] as const) {
     await page.getByTestId('sidebar-open').click();
     await expect(shell).toHaveAttribute('data-mobile-sidebar-open', 'true');
     await expect(html).toHaveCSS('overflow-y', 'hidden');
+    const mobileAccount = drawer.getByTestId('mobile-sidebar-controls');
+    await expect(mobileAccount.getByTestId('mobile-theme-toggle')).toBeHidden();
+    await mobileAccount.locator('summary').click();
+    await expect(mobileAccount.getByTestId('mobile-theme-toggle')).toBeVisible();
+    await mobileAccount.locator('summary').click();
     await expect(drawer).toHaveCSS('touch-action', 'pan-y');
     await expect(drawer).toHaveCSS('overscroll-behavior-y', 'contain');
     await expect(page.getByTestId('mobile-sidebar-backdrop')).toHaveCSS('touch-action', 'none');
@@ -151,6 +156,14 @@ for (const lang of ['ar', 'en'] as const) {
     const pageTools = main.getByTestId('page-top-controls');
     const actions = pageTools.getByTestId('workspace-actions');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'التقارير' : 'Reports');
+    await expect(header.getByRole('heading', { level: 1 })).toHaveCount(1);
+    const headerSurface = await header.evaluate(element => ({
+      surface: getComputedStyle(element).backgroundColor,
+      page: getComputedStyle(element.parentElement!).backgroundColor,
+      border: getComputedStyle(element).borderTopColor,
+    }));
+    expect(headerSurface.surface).not.toBe(headerSurface.page);
+    expect(headerSurface.border).not.toBe('rgba(0, 0, 0, 0)');
     await expect(header.getByTestId('reports-header-actions')).toHaveCount(0);
     await expect(pageTools.getByTestId('workspace-mobile-pages').locator('summary')).toBeVisible();
     await expect(actions.locator('summary')).toHaveCount(0);
@@ -175,7 +188,9 @@ for (const lang of ['ar', 'en'] as const) {
       expect(directoryBox).not.toBeNull();
       expect(filtersBox).not.toBeNull();
       expect(contentBox).not.toBeNull();
-      expect(Math.abs(directoryBox!.y - filtersBox!.y)).toBeLessThan(2);
+      const directoryMid = directoryBox!.y + directoryBox!.height / 2;
+      const filtersMid = filtersBox!.y + filtersBox!.height / 2;
+      expect(Math.abs(directoryMid - filtersMid)).toBeLessThan(2);
       expect(contentBox!.y).toBeGreaterThanOrEqual(filtersBox!.y + filtersBox!.height);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
@@ -248,6 +263,9 @@ for (const lang of ['ar', 'en'] as const) {
 
     await page.goto('/#/pos');
     const posTables = page.getByTestId('pos-tables-workspace');
+    const posHeader = page.getByTestId('pos-top-bar');
+    await expect(posHeader.getByRole('button', { name: lang === 'ar' ? 'طلب جديد' : 'New order', exact: true })).toBeVisible();
+    await expect.poll(() => posHeader.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
     const mapToggle = posTables.getByTestId('pos-dining-map-toggle');
     await expect(mapToggle).toHaveAttribute('aria-pressed', 'true');
     await expect(posTables.getByTestId('floor-drawing-layer')).toContainText('Entrance');

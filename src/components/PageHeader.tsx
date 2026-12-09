@@ -26,7 +26,7 @@ export function PageHeader({ title, subtitle, actions, primaryAction, breadcrumb
   const titleTarget = useContext(WorkspaceTitleTarget);
   if (toolbar !== undefined) return <>
     {!embedded && titleTarget && createPortal(
-      <h1 data-testid="page-title" className="truncate text-sm font-semibold text-ui-text lg:text-base">{title}</h1>,
+      <h1 data-testid="page-title" title={typeof title === 'string' ? title : undefined} className="workspace-heading">{title}</h1>,
       titleTarget,
     )}
     {!embedded && titleTarget === undefined && <h1 data-testid="page-title" className="sr-only">{title}</h1>}

@@ -113,7 +113,7 @@ export const MENU_ITEMS: MenuItemConfig[] = [
 export type SidebarSection = MenuGroup | 'orders' | 'customers' | 'delivery' | 'reports' | 'inventory' | 'procurement' | 'finance' | 'marketplace';
 
 export const SIDEBAR_SECTION_ORDER: readonly SidebarSection[] = [
-  'main', 'orders', 'delivery', 'customers', 'reports', 'inventory', 'procurement', 'catalog', 'finance', 'centers', 'marketplace', 'admin',
+  'main', 'orders', 'delivery', 'catalog', 'inventory', 'procurement', 'customers', 'finance', 'reports', 'centers', 'marketplace', 'admin',
 ] as const;
 
 export function sidebarSectionForItem(item: Pick<MenuItemConfig, 'id' | 'group' | 'sidebarSection'>): SidebarSection {

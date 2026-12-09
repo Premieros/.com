@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Plus, Wifi, WifiOff, Timer, Moon, Sun, LogOut, Clock3, MoreHorizontal, ListOrdered, RefreshCw, CalendarCheck, ChefHat, Truck, BadgeCheck } from 'lucide-react';
+import { Plus, Wifi, WifiOff, Timer, Moon, Sun, LayoutDashboard, LogOut, Clock3, MoreHorizontal, ListOrdered, RefreshCw, CalendarCheck, ChefHat, Truck, BadgeCheck } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
@@ -127,18 +127,19 @@ export function PosTopBar({
   );
 
   return (
-    <header data-testid="pos-top-bar" className="sticky top-0 z-50 flex min-h-14 items-center gap-1.5 border-b border-ui-border bg-ui-surface px-2.5 shadow-ui-sm md:px-3">
-      <div className="flex shrink-0 items-center gap-2">
-        <Logo variant="mark" size={32} tone="auto" />
-        <div className="hidden leading-tight sm:block">
-          <p className="text-sm font-black text-ui-text">Premier</p>
-          <p className="text-[9px] font-black uppercase tracking-[.12em] text-ui-accent">{isAr ? surface.title.ar : surface.title.en}</p>
+    <header data-testid="pos-top-bar" className="sticky top-0 z-50 flex min-h-14 items-center gap-1.5 border-b border-ui-border-strong bg-ui-surface px-2.5 shadow-ui-sm md:px-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="shrink-0"><Logo variant="mark" size={32} tone="auto" /></span>
+        <div className="min-w-0">
+          <p className="hidden text-xs font-semibold text-ui-muted sm:block">Premier</p>
+          <p className="line-clamp-2 text-xs font-bold leading-snug text-ui-text sm:text-sm">{isAr ? surface.title.ar : surface.title.en}</p>
         </div>
         {perms.canCreateOrder && (
           <button
             onClick={onNewOrder}
             data-testid="pos-action-new-order"
-            className="flex min-h-9 items-center gap-1.5 rounded-xl bg-ui-primary px-3 text-xs font-black text-ui-primary-fg shadow-ui-sm transition active:scale-95 hover:bg-ui-primary-hover"
+            aria-label={isAr ? surface.newSaleLabel.ar : surface.newSaleLabel.en}
+            className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl bg-ui-primary px-3 text-xs font-black text-ui-primary-fg shadow-ui-sm transition active:scale-95 hover:bg-ui-primary-hover"
           >
             <Plus className="h-4 w-4" />
             <span className="hidden sm:inline">{isAr ? surface.newSaleLabel.ar : surface.newSaleLabel.en}</span>
@@ -199,6 +200,7 @@ export function PosTopBar({
         <button
           onClick={() => setMore((value) => !value)}
           aria-label={isAr ? 'المزيد' : 'More'}
+          aria-expanded={more}
           className="flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-ui-border bg-ui-surface text-ui-muted hover:bg-ui-page-alt"
         >
           <MoreHorizontal className="h-5 w-5" />
@@ -289,7 +291,7 @@ export function PosTopBar({
                 onClick={() => { onExit(); setMore(false); }}
                 className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl bg-ui-page-alt text-[10px] font-black text-ui-muted"
               >
-                <LogOut className="h-4 w-4 rotate-180" />
+                <LayoutDashboard className="h-4 w-4" />
                 {isAr ? 'الرئيسية' : 'Exit'}
               </button>
               <button
@@ -320,7 +322,7 @@ export function PosTopBar({
       </button>
 
       <button onClick={onExit} aria-label={isAr ? 'خروج' : 'Exit'} className="hidden min-h-9 min-w-9 items-center justify-center rounded-xl text-ui-muted hover:bg-ui-page-alt sm:flex">
-        <LogOut className="h-4 w-4 rotate-180" />
+        <LayoutDashboard className="h-4 w-4" />
       </button>
 
       <button onClick={() => void signOut()} aria-label={isAr ? 'تسجيل الخروج' : 'Sign out'} className="hidden min-h-9 min-w-9 items-center justify-center rounded-xl text-ui-subtle hover:bg-ui-danger/10 hover:text-ui-danger sm:flex">
