@@ -1,0 +1,25 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {assertDisposable,stageCandidates} from './stage-erp-security-candidates.mjs';
+
+const env={CI:'true',GITHUB_ACTIONS:'true',ERP_SECURITY_CANDIDATES_CI_ONLY:'true',SUPABASE_DB_URL:'postgresql://postgres:postgres@localhost:5432/postgres'};
+test('requires exact disposable CI fixture and explicit opt-in',()=>{
+ assert.equal(assertDisposable(env),env.SUPABASE_DB_URL);
+ for(const bad of [{CI:'false'},{GITHUB_ACTIONS:''},{ERP_SECURITY_CANDIDATES_CI_ONLY:''},{SUPABASE_DB_URL:'postgresql://user:secret@db.example/postgres'},{SUPABASE_DB_URL:env.SUPABASE_DB_URL+'?host=remote.example'}]){
+  assert.throws(()=>assertDisposable({...env,...bad}),/DISPOSABLE_GITHUB_CI_ONLY/);
+ }
+});
+test('applies all three fixed candidates in one transaction',async()=>{
+ const calls=[];
+ await stageCandidates({query:async sql=>calls.push(sql)},name=>name);
+ assert.deepEqual(calls,['BEGIN','erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql','erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql','erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql','COMMIT']);
+});
+test('rolls back on any candidate error',async()=>{
+ const calls=[];
+ await assert.rejects(stageCandidates({query:async sql=>{
+  calls.push(sql);
+  if(sql.startsWith('erp002_return'))throw Error('fixture failure');
+ }},name=>name),/fixture failure/);
+ assert.equal(calls.at(-1),'ROLLBACK');
+ assert.ok(!calls.includes('COMMIT'));
+});

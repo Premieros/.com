@@ -42,13 +42,17 @@ jobs:
         run: npm run typecheck:all
       - run: npm run test:unit
       - name: Verify ERP catalog preflight invariants (no production connection)
-        run: node --test scripts/db/check-production-catalog.test.mjs scripts/db/check-production-parity.test.mjs
+        run: node --test scripts/db/check-production-catalog.test.mjs scripts/db/check-production-parity.test.mjs scripts/db/stage-erp-security-candidates.test.mjs
       - name: Verify read-only production readiness audit invariants (no production connection)
         run: node --test scripts/readiness/audit-production.test.mjs
       - run: npm run build
 
   db:
     needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        schema: ${{ startsWith(github.ref, 'refs/heads/develop/erp-remediation-') && fromJSON('["baseline","erp-security-candidates"]') || fromJSON('["baseline"]') }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -99,16 +103,28 @@ jobs:
         run: node scripts/db/apply-migration.js --file supabase/ci/seed_raw_material_branch.sql
       - name: Seed explicit Permission-First role capabilities (CI only)
         run: node scripts/db/apply-migration.js --file supabase/ci/permission_first_role_fixture.sql
+      - name: Stage combined ERP security candidates on disposable PostgreSQL
+        if: matrix.schema == 'erp-security-candidates'
+        env:
+          ERP_SECURITY_CANDIDATES_CI_ONLY: 'true'
+        run: node scripts/db/stage-erp-security-candidates.mjs
       - name: Run integration and security/RLS regression tests
         shell: bash
+        env:
+          ERP_TEST_SCHEMA: ${{ matrix.schema }}
         run: |
           set -o pipefail
-          npm run test:integration 2>&1 | tee integration-test.log
+          if [ "$ERP_TEST_SCHEMA" = "erp-security-candidates" ]; then
+            # These three tests install candidates themselves; baseline job runs them.
+            npm run test:integration -- --exclude tests/integration/erp002-inventory-branch-guard-candidate.test.ts --exclude tests/integration/erp002-return-branch-guard-candidate.test.ts --exclude tests/integration/erp003-client-least-privilege-candidate.test.ts 2>&1 | tee integration-test.log
+          else
+            npm run test:integration 2>&1 | tee integration-test.log
+          fi
       - name: Upload integration failure log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: verify-integration-log
+          name: verify-integration-log-${{ matrix.schema }}
           path: integration-test.log
           retention-days: 3
 
