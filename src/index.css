@@ -132,9 +132,9 @@
   --ui-space-12: 48px;
 
   /* === Typography === */
-  --ui-text-xs: 0.6875rem;
-  --ui-text-sm: 0.8125rem;
-  --ui-text-base: 0.875rem;
+  --ui-text-xs: 0.75rem;
+  --ui-text-sm: 0.875rem;
+  --ui-text-base: 0.9375rem;
   --ui-text-lg: 1rem;
   --ui-text-xl: 1.25rem;
   --ui-text-2xl: 1.625rem;
@@ -297,17 +297,19 @@
 
 @layer base {
   html {
-    font-family: 'Urbanist', 'Cairo', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-    letter-spacing: -0.008em;
+    font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Cairo', sans-serif;
+    letter-spacing: 0;
   }
 
   html[dir='rtl'] {
-    font-family: 'Cairo', 'Urbanist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: 'Cairo', 'Segoe UI', Tahoma, ui-sans-serif, system-ui, sans-serif;
     letter-spacing: 0;
   }
 
   body {
-    @apply bg-ui-page text-ui-text antialiased;
+    @apply bg-ui-page text-ui-text;
+    font-weight: 500;
+    line-height: 1.6;
     font-variant-numeric: tabular-nums;
     background-image:
       radial-gradient(65% 48% at 8% -4%, var(--premier-refresh-glow-a), transparent 72%),
@@ -705,13 +707,13 @@
   background: rgb(var(--ui-page-alt));
 }
 .premier-backoffice [data-testid='data-table'] th {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 700;
-  color: rgb(var(--ui-muted));
+  color: rgb(var(--ui-text));
   padding-block: 0.875rem;
 }
 .premier-backoffice [data-testid='data-table'] td {
-  font-size: 0.84375rem;
+  font-size: 0.875rem;
   padding-block: 0.925rem;
 }
 .premier-backoffice [data-testid='data-table'] tr {

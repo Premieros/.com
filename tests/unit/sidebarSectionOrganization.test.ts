@@ -10,6 +10,16 @@ describe('Premier sidebar section organization', () => {
     ]);
   });
 
+  it('uses stable distinct section icons regardless of visible child permissions', () => {
+    const layout = readFileSync('src/components/Layout.tsx', 'utf8');
+    const map = layout.split('const SECTION_ICONS: Record<SidebarSection, ReactNode> = {')[1]?.split('\n};')[0] ?? '';
+    const entries = map.trim().split('\n').map(line => line.trim().replace(/,$/, '').split(': '));
+    expect(entries.map(([section]) => section)).toEqual(SIDEBAR_SECTION_ORDER);
+    expect(new Set(entries.map(([, icon]) => icon)).size).toBe(SIDEBAR_SECTION_ORDER.length);
+    expect(layout.match(/SECTION_ICONS\[group\]/g)).toHaveLength(2);
+    expect(layout).not.toContain('ICONS[items[0]?.icon]');
+  });
+
   it('groups reports and inventory workspaces under their own expandable headings', () => {
     const group = (id: string) => {
       const item = MENU_ITEMS.find((candidate) => candidate.id === id);

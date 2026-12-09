@@ -5,8 +5,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Urbanist', 'Cairo', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        arabic: ['Cairo', 'Urbanist', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Cairo', 'sans-serif'],
+        arabic: ['Cairo', 'Segoe UI', 'Tahoma', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       colors: {
         navy: {

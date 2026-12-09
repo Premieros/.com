@@ -79,6 +79,22 @@ const ICONS: Record<MenuIcon, ReactNode> = {
   importExport: <FileSpreadsheet className="h-5 w-5" />,
 };
 
+// Stable section symbols: never inherit an icon from a permission-filtered child.
+const SECTION_ICONS: Record<SidebarSection, ReactNode> = {
+  main: ICONS.dashboard,
+  orders: ICONS.sales,
+  delivery: ICONS.purchases,
+  customers: ICONS.customers,
+  reports: ICONS.reports,
+  inventory: ICONS.inventory,
+  procurement: ICONS.pos,
+  catalog: ICONS.products,
+  finance: ICONS.accounts,
+  centers: ICONS.settings,
+  marketplace: <LayoutGrid className="h-5 w-5" />,
+  admin: ICONS.users,
+};
+
 function readSidebarPreference<T>(key: string, fallback: T): unknown {
   try {
     return JSON.parse(window.localStorage.getItem(key) ?? 'null') ?? fallback;
@@ -345,7 +361,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                         setQuickNewOpen(false);
                         navigate(action.to);
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2 text-start text-[13px] font-semibold text-ui-text transition hover:bg-ui-page-alt hover:text-ui-primary"
+                      className="flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2 text-start text-sm leading-6 font-semibold text-ui-text transition hover:bg-ui-page-alt hover:text-ui-primary"
                     >
                       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ui-primary-soft text-ui-primary">{action.icon}</span>
                       <span className="truncate">{ar ? action.ar : action.en}</span>
@@ -512,10 +528,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
                     onFocus={() => prefetchAppRoute(item.route)}
                     onTouchStart={() => prefetchAppRoute(item.route)}
                     onClick={() => setMobileOpen(false)}
-                    className={({ isActive }) => `group flex min-h-[42px] items-center gap-3 rounded-[14px] px-3.5 text-[13.5px] transition-all ${isActive ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}
+                    className={({ isActive }) => `group flex min-h-[42px] items-center gap-3 rounded-[14px] px-3.5 text-[15px] leading-6 transition-all ${isActive ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-semibold text-ui-text hover:bg-ui-page-alt'}`}
                   >
-                    {group === 'marketplace' ? <LayoutGrid className="h-[18px] w-[18px] shrink-0" /> : ICONS[item.icon]}
-                    <span className="premier-sidebar-label flex-1 truncate">{label}</span>
+                    <span className="shrink-0" aria-hidden="true">{SECTION_ICONS[group]}</span>
+                    <span className="premier-sidebar-label min-w-0 flex-1 whitespace-normal break-words">{label}</span>
                   </NavLink>
                 </section>
               );
@@ -540,11 +556,11 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   data-active-group={activeMenuGroup === group ? '' : undefined}
                   aria-expanded={!groupClosed}
                   aria-controls={`nav-group-items-${group}`}
-                  className="flex min-h-[42px] w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-[13.5px] font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
+                  className="flex min-h-[42px] w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-[15px] leading-6 font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
                 >
                   <span className="flex min-w-0 items-center gap-3 text-start">
-                    <span className="shrink-0">{ICONS[items[0]?.icon] || <LayoutDashboard className="h-[18px] w-[18px]" />}</span>
-                    <span className="premier-sidebar-label truncate">{label}</span>
+                    <span className="shrink-0" aria-hidden="true">{SECTION_ICONS[group]}</span>
+                    <span className="premier-sidebar-label min-w-0 whitespace-normal break-words">{label}</span>
                   </span>
                   <ChevronDown className={`premier-sidebar-label h-4 w-4 shrink-0 transition-transform duration-150 ${groupClosed ? '-rotate-90' : ''}`} />
                 </button>
@@ -567,9 +583,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
                         onClick={() => setMobileOpen(false)}
                         tabIndex={groupClosed ? -1 : undefined}
                         aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}
-                        className={`group flex min-h-[38px] items-center gap-2.5 rounded-[12px] ps-10 pe-3 text-[13px] transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}
+                        className={`group flex min-h-[38px] items-center gap-2.5 rounded-[12px] ps-10 pe-3 text-sm leading-6 transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-semibold text-ui-text hover:bg-ui-page-alt'}`}
                       >
-                        <span className="flex-1 truncate">{businessMenuLabel(
+                        <span className="min-w-0 flex-1 whitespace-normal break-words py-1">{businessMenuLabel(
                           runtime,
                           item.id,
                           ar ? 'ar' : 'en',
@@ -591,7 +607,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
             onClick={() => setHelpOpen(true)}
             aria-label={ar ? 'الاختصارات والمساعدة' : 'Help & keys'}
             title={ar ? 'الاختصارات والمساعدة' : 'Help & keys'}
-            className="flex h-10 w-full items-center gap-3 rounded-[14px] px-3 text-[13px] font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
+            className="flex h-10 w-full items-center gap-3 rounded-[14px] px-3 text-sm leading-6 font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
           >
             <HelpCircle className="h-4 w-4 shrink-0" />
             <span className="premier-sidebar-label">{ar ? 'الاختصارات والمساعدة' : 'Help & keys'}</span>
@@ -605,7 +621,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
             }}
             aria-controls="premier-sidebar-navigation"
             aria-expanded={!compactSidebar}
-            className="flex h-10 w-full items-center gap-3 rounded-[14px] px-3 text-[13px] font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
+            className="flex h-10 w-full items-center gap-3 rounded-[14px] px-3 text-sm leading-6 font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
             aria-label={compactSidebar ? (ar ? 'توسيع القائمة الجانبية' : 'Expand sidebar') : (ar ? 'تصغير القائمة الجانبية' : 'Collapse sidebar')}
             title={compactSidebar ? (ar ? 'توسيع القائمة الجانبية' : 'Expand sidebar') : (ar ? 'تصغير القائمة الجانبية' : 'Collapse sidebar')}
           >
