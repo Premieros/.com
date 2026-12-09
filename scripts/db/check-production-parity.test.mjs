@@ -51,3 +51,25 @@ test('diagnostic transport failures reveal no request or credential data',async(
  const result=await diagnoseApi(assertApiConfig(env),async()=>{throw Error('sensitive fixture');});
  assert.deepEqual(result,[{stage:'ANON_OPENAPI',status:'UNVERIFIED'},{stage:'KITCHEN_SENTINEL',status:'UNVERIFIED'}]);
 });
+
+test('explicit authenticated metadata can be inspected after anonymous 401 without treating anonymous as verified',async()=>{
+ const token='fixture.'+Buffer.from(JSON.stringify({role:'authenticated'})).toString('base64url')+'.fixture';
+ const config=assertApiConfig({...env,PARITY_AUTH_ACCESS_TOKEN:token});
+ const seen=[];
+ const result=await inspectApi(contract,config,async(url,opts)=>{
+  seen.push([new URL(url).pathname,opts.method,!!opts.headers.Authorization]);
+  if(url.endsWith('/rest/v1/')&&!opts.headers.Authorization)return {ok:false,status:401};
+  return {ok:true,json:async()=>url.endsWith('/rest/v1/')?good:true};
+ });
+ assert.equal(result.decision,'METADATA_MATCH');
+ assert.equal(result.anonymous_metadata,false);
+ assert.equal(result.authenticated_metadata,true);
+ assert.ok(result.unverified.includes('anonymous OpenAPI visibility'));
+ assert.deepEqual(seen,[['/rest/v1/','GET',false],['/rest/v1/','GET',true],['/rest/v1/rpc/_production_schema_contract_kitchen_v1','GET',false]]);
+});
+test('authenticated inspection never hides server failure or authenticated denial',async()=>{
+ const token='fixture.'+Buffer.from(JSON.stringify({role:'authenticated'})).toString('base64url')+'.fixture';
+ const config=assertApiConfig({...env,PARITY_AUTH_ACCESS_TOKEN:token});
+ await assert.rejects(inspectApi(contract,config,async()=>({ok:false,status:500})),/ANON_OPENAPI:500/);
+ await assert.rejects(inspectApi(contract,config,async()=>({ok:false,status:401})),/AUTH_OPENAPI:401/);
+});

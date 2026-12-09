@@ -96,15 +96,25 @@ export async function inspectApi(contract, config, request = fetch) {
     if (!res.ok) throw new Error('METADATA_HTTP_FAILURE:' + stage + ':' + res.status);
     return res.json();
   }
-  const documents = [await getJson('/rest/v1/', headers, 'ANON_OPENAPI')];
+  const documents = [];
+  let anonymous_metadata = true;
+  try {
+    documents.push(await getJson('/rest/v1/', headers, 'ANON_OPENAPI'));
+  } catch (error) {
+    // With an explicitly configured authenticated session, an anon metadata
+    // denial is not a reason to skip inspecting the authenticated document.
+    // Never swallow transport failures, 400 or 5xx.
+    if (!config.token || !/^METADATA_HTTP_FAILURE:ANON_OPENAPI:(401|403)$/.test(error.message)) throw error;
+    anonymous_metadata = false;
+  }
   if (config.token) documents.push(await getJson('/rest/v1/', {...headers,Authorization:'Bearer ' + config.token}, 'AUTH_OPENAPI'));
   const result = assessOpenApi(contract, documents);
   // This existing STABLE sentinel was inspected in SQL; it checks only catalog metadata.
   // GET is read-only in PostgREST; never POST to the sentinel or business RPCs.
   const sentinel = await getJson('/rest/v1/rpc/' + SENTINEL, {...headers,Accept:'application/json'}, 'KITCHEN_SENTINEL');
-  return {...result, kitchen_schema:sentinel === true, authenticated_metadata:!!config.token,
+  return {...result, kitchen_schema:sentinel === true, anonymous_metadata, authenticated_metadata:!!config.token,
     decision:result.decision === 'METADATA_MATCH' && sentinel === true ? 'METADATA_MATCH' : 'REVIEW_REQUIRED',
-    unverified:['per-user authorization and RLS','business RPC runtime behavior','complete frontend call extraction']};
+    unverified:[...(!anonymous_metadata ? ['anonymous OpenAPI visibility'] : []),'per-user authorization and RLS','business RPC runtime behavior','complete frontend call extraction']};
 }
 
 async function main() {
