@@ -5,11 +5,10 @@ import { BUNKER_BRANCH } from '@/features/qr/websiteInlineEditor';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, BarChart3, BadgeDollarSign, Boxes, BookOpenText, Building2, Calculator, ChefHat,
-  ChevronDown, ClipboardCheck, FileSpreadsheet, FileText, FlaskConical,
-  Globe, GripVertical, HandCoins, HelpCircle, Keyboard, Landmark, Layers, LayoutDashboard, LayoutGrid, LogOut, Menu, Moon, NotebookPen,
-  Package, Plus, Receipt, Scale, ScrollText, Settings, ShoppingCart, SlidersHorizontal, Store, Sun,
-  Tags, Timer, Trash2, Truck, UserCog, Users, Wallet, Warehouse, X,
+  Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, BarChart3, Boxes,
+  ChevronDown, ClipboardCheck, Globe, GripVertical, HelpCircle, Keyboard, Landmark, Layers,
+  LayoutDashboard, LayoutGrid, LogOut, Menu, Moon, Package, Plus, Settings, ShieldCheck,
+  ShoppingBag, ShoppingCart, SlidersHorizontal, Sun, Tags, Truck, Users, X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -23,7 +22,7 @@ import { ApprovalInbox } from './ApprovalInbox';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { workspaceSectionForPath } from '@/core/navigation/workspaceSections';
 import { prefetchAppRoute } from '@/core/navigation/prefetch';
-import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_SECTION_ORDER, sidebarSectionForItem, type MenuIcon, type SidebarSection } from '@/core/navigation/menu.config';
+import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_SECTION_ORDER, sidebarSectionForItem, type SidebarSection } from '@/core/navigation/menu.config';
 import { CommandPalette, CommandPaletteTrigger } from './CommandPalette';
 import { Modal } from './Modal';
 import { useToast } from './Toast';
@@ -34,50 +33,20 @@ import { businessGroupLabel, businessMenuLabel } from '@/core/organizations/busi
 import { moduleForPath } from '@/core/modules/module.config';
 import { useBranchScope } from '@/lib/branchScope';
 
-const ICONS: Record<MenuIcon, ReactNode> = {
-  dashboard: <LayoutDashboard className="h-5 w-5" />,
-  pos: <ShoppingCart className="h-5 w-5" />,
-  products: <Package className="h-5 w-5" />,
-  pricing: <BadgeDollarSign className="h-5 w-5" />,
-  productModifiers: <SlidersHorizontal className="h-5 w-5" />,
-  categories: <Tags className="h-5 w-5" />,
-  components: <Layers className="h-5 w-5" />,
-  rawMaterials: <FlaskConical className="h-5 w-5" />,
-  recipes: <ChefHat className="h-5 w-5" />,
-  inventory: <Boxes className="h-5 w-5" />,
-  warehouses: <Warehouse className="h-5 w-5" />,
-  transfers: <ArrowLeftRight className="h-5 w-5" />,
-  inventoryLedger: <BookOpenText className="h-5 w-5" />,
-  stockCounts: <ClipboardCheck className="h-5 w-5" />,
-  inventoryBatches: <Layers className="h-5 w-5" />,
-  stockValuation: <BadgeDollarSign className="h-5 w-5" />,
-  lowStockAlerts: <AlertTriangle className="h-5 w-5" />,
-  inventoryUnits: <Package className="h-5 w-5" />,
-  wasteCenter: <Trash2 className="h-5 w-5" />,
-  kitchenDisplay: <ChefHat className="h-5 w-5" />,
-  kitchenStations: <SlidersHorizontal className="h-5 w-5" />,
-  costingCenter: <Calculator className="h-5 w-5" />,
-  branches: <Store className="h-5 w-5" />,
-  purchases: <Truck className="h-5 w-5" />,
-  customers: <Users className="h-5 w-5" />,
-  suppliers: <Building2 className="h-5 w-5" />,
-  expenses: <Receipt className="h-5 w-5" />,
-  accounts: <Landmark className="h-5 w-5" />,
-  openingBalances: <HandCoins className="h-5 w-5" />,
-  payments: <HandCoins className="h-5 w-5" />,
-  journal: <NotebookPen className="h-5 w-5" />,
-  treasury: <Wallet className="h-5 w-5" />,
-  reconciliation: <Scale className="h-5 w-5" />,
-  financialReports: <FileSpreadsheet className="h-5 w-5" />,
-  sales: <FileText className="h-5 w-5" />,
-  shifts: <Timer className="h-5 w-5" />,
-  reports: <BarChart3 className="h-5 w-5" />,
-  users: <UserCog className="h-5 w-5" />,
-  auditLog: <ScrollText className="h-5 w-5" />,
-  settings: <Settings className="h-5 w-5" />,
-  superAdmin: <SlidersHorizontal className="h-5 w-5 text-brand-500" />,
-  importExport: <FileSpreadsheet className="h-5 w-5" />,
-};
+const SIDEBAR_ICONS = {
+  main: LayoutDashboard,
+  orders: ShoppingCart,
+  delivery: Truck,
+  catalog: Tags,
+  inventory: Boxes,
+  procurement: ShoppingBag,
+  customers: Users,
+  finance: Landmark,
+  reports: BarChart3,
+  centers: Settings,
+  marketplace: LayoutGrid,
+  admin: ShieldCheck,
+} satisfies Record<SidebarSection, typeof LayoutDashboard>;
 
 function readSidebarPreference<T>(key: string, fallback: T): unknown {
   try {
@@ -122,8 +91,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
     const saved = readSidebarPreference(`${preferenceKey}:hidden`, null);
     return typeof saved === 'boolean' ? saved : null;
   });
-  // Default to the compact rail on the overview only. User choices still win on every page.
-  const desktopSidebarHidden = desktopSidebarPreference ?? (location.pathname === APP_ROUTES.dashboard);
+  const desktopSidebarHidden = desktopSidebarPreference ?? false;
   const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     const breakpoint = window.matchMedia('(min-width: 1024px)');
@@ -138,7 +106,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
     const valid = Array.isArray(saved)
       ? saved.filter((section): section is SidebarSection => SIDEBAR_SECTION_ORDER.includes(section))
       : [];
-    return [...new Set([...valid, ...SIDEBAR_SECTION_ORDER])];
+    const previousDefault = 'main,orders,delivery,customers,reports,inventory,procurement,catalog,finance,centers,marketplace,admin';
+    return valid.join(',') === previousDefault
+      ? [...SIDEBAR_SECTION_ORDER]
+      : [...new Set([...valid, ...SIDEBAR_SECTION_ORDER])];
   });
   const [editingSidebar, setEditingSidebar] = useState(false);
   const [draggedSection, setDraggedSection] = useState<SidebarSection | null>(null);
@@ -234,18 +205,21 @@ function AccountLayout({ children }: { children: ReactNode }) {
     .reduce<(typeof visibleItems)[number] | undefined>((best, item) => !best || item.route.length > best.route.length ? item : best, undefined)
     ?? visibleItems.find((item) => item.route === workspace?.section.anchor);
   const activeMenuGroup = activeSidebarItem ? sidebarSectionForItem(activeSidebarItem) : null;
+  const fallbackTitle = activeSidebarItem && businessMenuLabel(
+    runtime, activeSidebarItem.id, lang, activeSidebarItem.label?.[lang] ?? t(activeSidebarItem.labelKey),
+  );
 
   const sidebarSectionLabel = (group: SidebarSection) => {
     if (group === 'delivery') return ar ? 'التوصيل' : 'Delivery';
-    if (group === 'orders') return ar ? 'الطلبات' : 'Orders';
-    if (group === 'customers') return ar ? 'العملاء' : 'Customers';
+    if (group === 'orders') return ar ? 'المبيعات والطلبات' : 'Sales & orders';
+    if (group === 'customers') return ar ? 'العملاء والسجلات' : 'Customers & records';
     if (group === 'reports') return ar ? 'التقارير' : 'Reports';
     if (group === 'inventory') return ar ? 'المخزون' : 'Inventory';
     if (group === 'procurement') return ar ? 'المشتريات' : 'Purchasing';
     if (group === 'finance') return ar ? 'المالية' : 'Finance';
     if (group === 'marketplace') return ar ? 'متجر التطبيقات' : 'Marketplace';
-    if (group === 'catalog') return ar ? 'القائمة والمنتجات' : 'Menu';
-    if (group === 'centers') return ar ? 'الإدارة' : 'Manage';
+    if (group === 'catalog') return ar ? 'الأصناف والإنتاج' : 'Catalog & production';
+    if (group === 'centers') return ar ? 'إدارة الفروع والنظام' : 'Branch & system management';
     if (group === 'admin') return ar ? 'إدارة المنصة' : 'Administration';
     return businessGroupLabel(runtime, group, ar ? 'ar' : 'en', MENU_GROUPS[group][ar ? 'ar' : 'en']);
   };
@@ -278,10 +252,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
     <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
-        className="premier-refresh-topbar-glass fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"
+        className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"
       >
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2" data-testid="app-header-navigation">
-          <button data-testid="sidebar-open" type="button" onClick={() => setMobileOpen(true)} className="shrink-0 rounded-full p-2 text-ui-muted hover:bg-ui-page-alt lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
+          <button data-testid="sidebar-open" type="button" onClick={() => setMobileOpen(true)} aria-expanded={mobileOpen} aria-controls="premier-sidebar-navigation" className="shrink-0 rounded-full border border-ui-border bg-ui-page-alt p-2 text-ui-text hover:border-ui-border-strong lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
             <Menu className="h-5 w-5" />
           </button>
           <Link to={APP_ROUTES.dashboard} className="flex shrink-0 items-center pe-1" aria-label="Premier" data-testid="premier-header-logo">
@@ -307,7 +281,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
         </div>
 
         <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5" data-testid="contextual-header-controls">
-          <div ref={setTitleTarget} className="min-w-0 flex-1 empty:hidden" />
+          <div className="min-w-0 flex-1">
+            <div ref={setTitleTarget} className="workspace-title-target empty:hidden" />
+            {fallbackTitle && <h1 title={fallbackTitle} className="workspace-title-fallback workspace-heading">{fallbackTitle}</h1>}
+          </div>
           <WorkspaceNavigationTabs links={workspaceTabs} pathname={location.pathname} label={ar ? 'التنقّل الرئيسي' : 'Main navigation'} />
         </div>
 
@@ -379,7 +356,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
           <button data-testid="sidebar-close" type="button" onClick={() => setMobileOpen(false)} className="rounded-full p-1.5 text-ui-muted hover:bg-ui-page-alt" aria-label={ar ? 'إغلاق القائمة' : 'Close sidebar'}><X className="h-5 w-5" /></button>
         </div>
 
-        <nav id="premier-sidebar-navigation" data-testid="app-navigation" className="premier-motion-navigation min-h-0 flex-1 overflow-y-auto rounded-[22px] border border-ui-border bg-ui-surface p-2.5 shadow-ui">
+        <nav id="premier-sidebar-navigation" data-testid="app-navigation" aria-label={ar ? 'أقسام النظام' : 'Workspace sections'} className="premier-motion-navigation min-h-0 flex-1 overflow-y-auto rounded-[22px] border border-ui-border bg-ui-surface p-2.5 shadow-ui">
           <section data-testid="mobile-sidebar-controls" className="mb-4 grid gap-3 rounded-[18px] border border-ui-border bg-ui-page-alt p-3 lg:hidden">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ui-primary-soft text-sm font-bold text-ui-primary">
@@ -460,6 +437,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
           {visibleSections.map((group, index) => {
             const items = grouped[group] ?? [];
+            const SectionIcon = SIDEBAR_ICONS[group];
             if (editingSidebar && !compactSidebar) {
               const label = sidebarSectionLabel(group);
               const previous = visibleSections[index - 1];
@@ -497,7 +475,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 </section>
               );
             }
-            if (group === 'delivery' || group === 'main' || group === 'marketplace') {
+            if (items.length === 1 && (group === 'delivery' || group === 'main' || group === 'marketplace')) {
               const item = items[0];
               const label = group === 'marketplace' ? (ar ? 'متجر التطبيقات' : 'Marketplace')
                 : businessMenuLabel(runtime, item.id, lang, item.label?.[lang] ?? t(item.labelKey));
@@ -512,9 +490,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
                     onFocus={() => prefetchAppRoute(item.route)}
                     onTouchStart={() => prefetchAppRoute(item.route)}
                     onClick={() => setMobileOpen(false)}
-                    className={({ isActive }) => `group flex min-h-[42px] items-center gap-3 rounded-[14px] px-3.5 text-[13.5px] transition-all ${isActive ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}
+                    className={({ isActive }) => `group flex min-h-11 items-center gap-3 rounded-[14px] px-3.5 text-sm transition-all ${isActive ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
                   >
-                    {group === 'marketplace' ? <LayoutGrid className="h-[18px] w-[18px] shrink-0" /> : ICONS[item.icon]}
+                    <SectionIcon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
                     <span className="premier-sidebar-label flex-1 truncate">{label}</span>
                   </NavLink>
                 </section>
@@ -540,13 +518,13 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   data-active-group={activeMenuGroup === group ? '' : undefined}
                   aria-expanded={!groupClosed}
                   aria-controls={`nav-group-items-${group}`}
-                  className="flex min-h-[42px] w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-[13.5px] font-medium text-ui-muted transition hover:bg-ui-page-alt hover:text-ui-text"
+                  className="flex min-h-11 w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-sm font-semibold text-ui-text transition hover:bg-ui-page-alt"
                 >
                   <span className="flex min-w-0 items-center gap-3 text-start">
-                    <span className="shrink-0">{ICONS[items[0]?.icon] || <LayoutDashboard className="h-[18px] w-[18px]" />}</span>
+                    <SectionIcon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
                     <span className="premier-sidebar-label truncate">{label}</span>
                   </span>
-                  <ChevronDown className={`premier-sidebar-label h-4 w-4 shrink-0 transition-transform duration-150 ${groupClosed ? '-rotate-90' : ''}`} />
+                  <ChevronDown aria-hidden="true" className={`premier-sidebar-label h-4 w-4 shrink-0 text-ui-muted transition-transform duration-150 ${groupClosed ? '' : 'rotate-180'}`} />
                 </button>
                 <div
                   id={`nav-group-items-${group}`}
@@ -555,7 +533,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   className={`premier-motion-nav-panel ${groupClosed ? 'premier-motion-nav-panel--closed' : ''}`}
                 >
                   <div className="premier-motion-nav-panel-inner">
-                    <div className="mt-0.5 space-y-0.5 pb-1.5">
+                    <div className="mb-2 ms-5 mt-1 space-y-0.5 border-s border-ui-border ps-2">
                     {items.map((item) => (
                       <Link
                         data-testid={`nav-item-${item.id}`}
@@ -567,7 +545,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                         onClick={() => setMobileOpen(false)}
                         tabIndex={groupClosed ? -1 : undefined}
                         aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}
-                        className={`group flex min-h-[38px] items-center gap-2.5 rounded-[12px] ps-10 pe-3 text-[13px] transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-muted hover:bg-ui-page-alt hover:text-ui-text'}`}
+                        className={`group flex min-h-10 items-center rounded-xl px-3 text-[13px] transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
                       >
                         <span className="flex-1 truncate">{businessMenuLabel(
                           runtime,

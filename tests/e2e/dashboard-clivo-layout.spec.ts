@@ -142,13 +142,22 @@ for (const lang of ['ar', 'en'] as const) {
     if (lang === 'ar') {
       const sidebar = page.getByTestId('app-sidebar');
       const toggle = sidebar.getByTestId('desktop-sidebar-toggle');
-      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
-      await expect(sidebar.getByTestId('app-navigation')).toHaveCount(1);
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
+      const navigation = sidebar.getByTestId('app-navigation');
+      await expect(navigation).toHaveCount(1);
+      const sectionIcons = await navigation.locator('[data-testid^="nav-group-"] > :is(a, button) svg:not(.lucide-chevron-down)').evaluateAll(
+        icons => icons.map(icon => Array.from(icon.classList).find(name => name.startsWith('lucide-'))),
+      );
+      expect(sectionIcons.length).toBeGreaterThan(5);
+      expect(new Set(sectionIcons).size).toBe(sectionIcons.length);
+      await expect(navigation.getByTestId('nav-group-toggle-orders')).toHaveAccessibleName('المبيعات والطلبات');
       await expect(page.getByTestId('app-sidebar-rail')).toHaveCount(0);
       await expect(header.getByTestId('workspace-main-tabs').locator('[aria-current=page]')).toBeVisible();
       const bounds = await grid.locator(':scope > *').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().x));
       expect(bounds).toEqual([...bounds].sort((a,b) => b-a));
       await sidebar.evaluate(node => node.setAttribute('data-test-same-node', 'yes'));
+      await toggle.click();
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
       await toggle.click();
       await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
       await expect(sidebar).toHaveAttribute('data-test-same-node', 'yes');

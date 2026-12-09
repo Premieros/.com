@@ -21,9 +21,28 @@
   --workspace-clivo-pill: #4155b5;
 }
 .premier-clivo-workspace [data-testid="app-header"] {
-  background: var(--workspace-clivo-bg);
-  border-color: transparent;
-  box-shadow: none;
+  background: rgb(var(--ui-surface));
+  border-color: rgb(var(--ui-border-strong));
+  box-shadow: var(--ui-shadow);
+}
+.premier-workspace-header .workspace-heading {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: rgb(var(--ui-text));
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.premier-workspace-header .workspace-title-target:not(:empty) + .workspace-title-fallback {
+  display: none;
+}
+@media (min-width: 768px) {
+  .premier-workspace-header .workspace-heading {
+    font-size: 1.125rem;
+    -webkit-line-clamp: 1;
+  }
 }
 /* Expanded and compact are width states of the same sidebar, including its scroll container. */
 .premier-unified-sidebar {

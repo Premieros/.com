@@ -151,6 +151,14 @@ for (const lang of ['ar', 'en'] as const) {
     const pageTools = main.getByTestId('page-top-controls');
     const actions = pageTools.getByTestId('workspace-actions');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'التقارير' : 'Reports');
+    await expect(header.getByRole('heading', { level: 1 })).toHaveCount(1);
+    const headerSurface = await header.evaluate(element => ({
+      surface: getComputedStyle(element).backgroundColor,
+      page: getComputedStyle(element.parentElement!).backgroundColor,
+      border: getComputedStyle(element).borderTopColor,
+    }));
+    expect(headerSurface.surface).not.toBe(headerSurface.page);
+    expect(headerSurface.border).not.toBe('rgba(0, 0, 0, 0)');
     await expect(header.getByTestId('reports-header-actions')).toHaveCount(0);
     await expect(pageTools.getByTestId('workspace-mobile-pages').locator('summary')).toBeVisible();
     await expect(actions.locator('summary')).toHaveCount(0);
@@ -248,6 +256,9 @@ for (const lang of ['ar', 'en'] as const) {
 
     await page.goto('/#/pos');
     const posTables = page.getByTestId('pos-tables-workspace');
+    const posHeader = page.getByTestId('pos-top-bar');
+    await expect(posHeader.getByRole('button', { name: lang === 'ar' ? 'طلب جديد' : 'New order', exact: true })).toBeVisible();
+    await expect.poll(() => posHeader.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
     const mapToggle = posTables.getByTestId('pos-dining-map-toggle');
     await expect(mapToggle).toHaveAttribute('aria-pressed', 'true');
     await expect(posTables.getByTestId('floor-drawing-layer')).toContainText('Entrance');
