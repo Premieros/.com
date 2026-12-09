@@ -1,0 +1,33 @@
+name: ERP production API metadata (read only)
+
+on:
+  push:
+    branches: ['develop/erp-remediation-*']
+    paths:
+      - '.github/workflows/erp-production-metadata.yml'
+      - 'scripts/db/check-production-parity.js'
+      - 'supabase/api-contract.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: startsWith(github.ref, 'refs/heads/develop/erp-remediation-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_PROJECT_REF: hvqlkapynjfjikqithvd
+      VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+      # Public browser key only. Never attach a service-role key or user token here.
+      VITE_SUPABASE_ANON_KEY: sb_publishable_9W6651rcdIsyBoegwGe_qw_MvCPRIPK
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify database identity
+        run: node scripts/db/verify-database-identity.js
+      - name: Inspect anonymous PostgREST metadata without business calls
+        run: node scripts/db/check-production-parity.js
