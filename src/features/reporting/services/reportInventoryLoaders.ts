@@ -16,32 +16,39 @@ const filterQ = <T,>(
 const fetchRows = <T,>(query: unknown): Promise<T[]> =>
   fetchAllReportRows(query as RangePageQuery<T>);
 
-export async function loadSalesByProductItems(args: {
+type ProductPeriod = {
   branchId: string | null;
   branchIds?: string[];
+  fromTs: string;
+  toExclusiveTs: string;
   filters: ReportFilters;
-}): Promise<Record<string, unknown>[]> {
-  let q = supabase
-    .from('sale_items')
-    .select('sale_id, quantity, refunded_quantity, total, refunded_amount, product:products(name), sale:sales(id, created_at, branch_id, status, order_type, warehouse_id, cashier_id, customer_id, payment_method, total, refunded_amount)');
-  if (args.branchIds?.length) q = q.in('sale.branch_id', args.branchIds);
-  else if (args.branchId) q = q.eq('sale.branch_id', args.branchId);
-  q = filterQ(q, args.filters, applySaleItemFilters);
-  return fetchRows<Record<string, unknown>>(q);
+};
+
+async function loadProductPeriodRows(args: ProductPeriod, salesRevenue: boolean): Promise<Record<string, unknown>[]> {
+  // Revenue allocation needs every line of the included invoice as its denominator.
+  // Quantity-only reports can filter products/categories before transferring rows.
+  const product = salesRevenue ? 'product:products(name,category_id)'
+    : args.filters.category ? 'product:products!inner(name)' : 'product:products(name)';
+  const columns = salesRevenue
+    ? 'sale_id, product_id, quantity, refunded_quantity, total, refunded_amount'
+    : 'quantity, refunded_quantity';
+  const sale = 'sale:sales!inner(created_at, branch_id, status, order_type, warehouse_id, cashier_id, customer_id, payment_method, total, refunded_amount)';
+  let query = supabase.from('sale_items').select(`${columns}, ${product}, ${sale}`)
+    .gte('sale.created_at', args.fromTs).lt('sale.created_at', args.toExclusiveTs)
+    .order('id');
+  if (args.branchIds?.length) query = query.in('sale.branch_id', args.branchIds);
+  else if (args.branchId) query = query.eq('sale.branch_id', args.branchId);
+  else return [];
+  const filters = salesRevenue ? { ...args.filters, product: undefined, category: undefined } : args.filters;
+  return fetchRows<Record<string, unknown>>(filterQ(query, filters, applySaleItemFilters));
 }
 
-export async function loadTopConsumedProductItems(args: {
-  branchId: string | null;
-  branchIds?: string[];
-  filters: ReportFilters;
-}): Promise<Record<string, unknown>[]> {
-  let q = supabase
-    .from('sale_items')
-    .select('quantity, refunded_quantity, product:products(name), sale:sales(created_at, branch_id, order_type, warehouse_id, cashier_id, customer_id)');
-  if (args.branchIds?.length) q = q.in('sale.branch_id', args.branchIds);
-  else if (args.branchId) q = q.eq('sale.branch_id', args.branchId);
-  q = filterQ(q, args.filters, applySaleItemFilters);
-  return fetchRows<Record<string, unknown>>(q);
+export function loadSalesByProductItems(args: ProductPeriod) {
+  return loadProductPeriodRows(args, true);
+}
+
+export function loadTopConsumedProductItems(args: ProductPeriod) {
+  return loadProductPeriodRows(args, false);
 }
 
 export async function loadComponentConsumptionRows(args: {

@@ -42,7 +42,7 @@ import { ReportFilterBar } from '../ReportFilterBar';
 import { loadExpenseCategoryOptions, loadReportFilterOptions } from '../services/reportFilterOptions';
 import { classifyReportFailure, describeReportFailure, type ReportFailure } from '../reportFailure';
 import { loadExpenseReportRows, loadPurchaseReportRows, loadSalesReportRows } from '../services/reportCoreLoaders';
-import { loadCashierPerformanceRows, loadDetailedInvoiceRows, loadReturnRows, loadSalesByEmployeeRows } from '../services/reportSalesLoaders';
+import { loadCashierPerformanceRows, loadDetailedInvoiceRows, loadReturnRows, loadEmployeeSalesSummary } from '../services/reportSalesLoaders';
 import { loadComponentConsumptionRows, loadInventoryBatchRows, loadLowStockSources, loadSalesByProductItems, loadTopConsumedComponentRows, loadTopConsumedProductItems, loadWasteRows } from '../services/reportInventoryLoaders';
 import { useBranches } from '@/hooks/useBranches';
 import { useSettings } from '@/context/SettingsContext';
@@ -585,33 +585,28 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           count: paymentInvoiceCount,
         });
       } else if (reportType === 'sales_by_employee') {
-        const sales = await loadSalesByEmployeeRows({
+        const sales = await loadEmployeeSalesSummary({
           branchId: effectiveBranchFilter || null,
           branchIds: reportBranchIds,
           fromTs,
           toExclusiveTs,
           filters,
         });
-        const empMap = new Map<string, { branchId: string; name: string; total: number; count: number }>();
-        sales.forEach((sale: Record<string, unknown>) => {
-          const cashier = sale.users as { full_name?: string; email?: string } | null;
-          const name = cashier?.full_name || cashier?.email || (lang === 'ar' ? 'غير معروف' : 'Unknown');
-          const branchId = String(sale.branch_id || '');
-          const key = `${branchId}\u0000${String(sale.cashier_id || name)}`;
-          const existing = empMap.get(key) || { branchId, name, total: 0, count: 0 };
-          existing.total += netSaleAmount(sale);
-          existing.count += 1;
-          empMap.set(key, existing);
-        });
-        const rows = Array.from(empMap.values()).sort((a, b) => b.total - a.total).map((employee) => withBranch(employee.branchId, {
-          [lang === 'ar' ? 'الموظف' : 'Employee']: employee.name,
-          [lang === 'ar' ? 'صافي المبيعات' : 'Net Sales']: employee.total,
-          [lang === 'ar' ? 'الفواتير' : 'Invoices']: employee.count,
-          [lang === 'ar' ? 'متوسط الفاتورة' : 'Avg Invoice']: employee.count > 0 ? employee.total / employee.count : 0,
+        if (!current()) return;
+        const sorted = [...sales].sort((a, b) => b.net_sales - a.net_sales);
+        const label = (employee: typeof sorted[number]) => employee.cashier_name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
+        const rows = sorted.map((employee) => withBranch(employee.branch_id, {
+          [lang === 'ar' ? 'الموظف' : 'Employee']: label(employee),
+          [lang === 'ar' ? 'صافي المبيعات' : 'Net Sales']: employee.net_sales,
+          [lang === 'ar' ? 'الفواتير' : 'Invoices']: employee.invoice_count,
+          [lang === 'ar' ? 'متوسط الفاتورة' : 'Avg Invoice']: employee.invoice_count > 0 ? employee.net_sales / employee.invoice_count : 0,
         }));
         setData(rows);
-        setChartData(Array.from(empMap.values()).sort((a, b) => b.total - a.total).slice(0, 10).map((employee) => ({ name: employee.name, value: employee.total })));
-        setSummary({ total: sales.reduce((sum: number, sale: Record<string, unknown>) => sum + netSaleAmount(sale), 0), count: sales.length });
+        setChartData(sorted.slice(0, 10).map(employee => ({ name: label(employee), value: employee.net_sales })));
+        setSummary({
+          total: sales.reduce((sum, employee) => sum + employee.net_sales, 0),
+          count: sales.reduce((sum, employee) => sum + employee.invoice_count, 0),
+        });
       } else if (reportType === 'sales_by_product' && filters.recorded_modifier_combinations) {
         const products = summarizeRecordedModifierSales(await loadRecordedModifierSales({ branchIds: reportBranchIds, fromTs, toExclusiveTs, filters }),lang);
         if (!current()) return;
@@ -629,21 +624,21 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         const items = await loadSalesByProductItems({
           branchId: effectiveBranchFilter || null,
           branchIds: reportBranchIds,
+          fromTs,
+          toExclusiveTs,
           filters,
         });
         if (!current()) return;
-        const filtered = items.filter((item: Record<string, unknown>) => {
-          const sale = item.sale as { created_at: string } | null;
-          return !!sale && sale.created_at >= fromTs && sale.created_at < toExclusiveTs;
-        });
         const saleBaseTotals = new Map<string, number>();
-        filtered.forEach((item: Record<string, unknown>) => {
+        items.forEach((item: Record<string, unknown>) => {
           const saleId = String(item.sale_id || '');
           saleBaseTotals.set(saleId, (saleBaseTotals.get(saleId) || 0) + netSaleItemRevenue(item));
         });
         const prodMap = new Map<string, { branchId: string; name: string; quantity: number; total: number }>();
-        filtered.forEach((item: Record<string, unknown>) => {
-          const product = item.product as { name: string } | null;
+        items.forEach((item: Record<string, unknown>) => {
+          const product = item.product as { name: string; category_id?: string } | null;
+          if ((filters.product && item.product_id !== filters.product)
+            || (filters.category && product?.category_id !== filters.category)) return;
           const sale = item.sale as { branch_id?: string; total?: number | string | null; refunded_amount?: number | string | null } | null;
           const name = product?.name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
           const branchId = String(sale?.branch_id || '');
@@ -751,14 +746,12 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         const items = await loadTopConsumedProductItems({
           branchId: effectiveBranchFilter || null,
           branchIds: reportBranchIds,
+          fromTs,
+          toExclusiveTs,
           filters,
         });
-        const filtered = items.filter((item: Record<string, unknown>) => {
-          const sale = item.sale as { created_at: string } | null;
-          return !!sale && sale.created_at >= fromTs && sale.created_at < toExclusiveTs;
-        });
         const prodMap = new Map<string, { branchId: string; name: string; quantity: number }>();
-        filtered.forEach((item: Record<string, unknown>) => {
+        items.forEach((item: Record<string, unknown>) => {
           const product = item.product as { name: string } | null;
           const sale = item.sale as { branch_id?: string } | null;
           const name = product?.name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
