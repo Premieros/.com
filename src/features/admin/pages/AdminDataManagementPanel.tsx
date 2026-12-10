@@ -48,6 +48,12 @@ export function AdminDataManagementPanel() {
     setBusy(null);
     setConfirm(null);
     if (error || !data?.success) {
+      if ((data as RpcErrorData | null)?.error === 'BRANCH_HAS_ACCOUNTING_OR_STOCK_HISTORY') {
+        show(ar
+          ? 'تم منع الحذف الجماعي لأن الفرع يحتوي على تاريخ محاسبي أو مخزني. استخدم إجراءات الإلغاء أو المرتجع أو التسوية المعتمدة بدل حذف السجلات.'
+          : 'Bulk deletion blocked because this branch has accounting or stock history. Use the approved void, refund or adjustment workflows instead.', 'error');
+        return;
+      }
       if (data?.detail === 'SALE_HAS_POSTED_JOURNAL') {
         show(ar
           ? 'تعذّر الحذف لأن إحدى الفواتير مرتبطة بقيد محاسبي. راجع الفاتورة في شاشة المبيعات وصحّحها بالإلغاء أو المرتجع حسب حالتها.'
