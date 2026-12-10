@@ -2,6 +2,7 @@
 // Run manually only. Aggregate-only, read-only production health snapshot.
 // SUPABASE_PROJECT_REF=... SUPABASE_DB_URL=... node scripts/readiness/audit-production.mjs --confirm-project=...
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 
 export const READINESS_QUERIES = {
   schema: [
@@ -57,6 +58,7 @@ select
  (select count(*) from public.raw_material_batches where quantity<0) as negative_raw_batches,
  (select count(*) from public.inventory_unit_batches where quantity<0) as negative_unit_batches,
  (select count(*) from public.raw_fifo_debts where debt_quantity>coalesce(settled_quantity,0)) as unsettled_fifo_debts`,
+  catalog: readFileSync(new URL('./catalog-reconciliation.sql', import.meta.url), 'utf8'),
   accounts: [
     "select",
     "(select count(*) from public.users u left join auth.users a on a.id=u.id where u.is_active and a.id is null) as active_without_auth,",
@@ -97,6 +99,16 @@ export function classifyReadiness(snapshot) {
   check('negative_raw_balances', snapshot.inventory.negatives, 'REVIEW');
   check('negative_raw_batches', snapshot.inventory.negative_raw_batches, 'REVIEW');
   check('unsettled_fifo_debts', snapshot.inventory.unsettled_fifo_debts, 'REVIEW');
+  // The compatibility projection is not yet the operational write model.
+  // Tenant ownership drift is a blocker; other divergence requires review
+  // before any canonical catalog read/write cutover.
+  for (const key of ['legacy_rows','canonical_items','canonical_sites']) integer(snapshot.catalog[key]);
+  check('catalog_scope_mismatches', snapshot.catalog.scope_mismatches, 'BLOCKER');
+  for (const key of ['missing_links','missing_items','missing_sites','type_mismatches',
+    'item_field_mismatches','site_field_mismatches','orphan_links','unlinked_items',
+    'extra_sites','multi_source_items','duplicate_source_links','duplicate_site_keys']) {
+    check('catalog_' + key, snapshot.catalog[key], 'REVIEW');
+  }
   check('active_profiles_without_auth', snapshot.accounts.active_without_auth, 'REVIEW');
   check('branches_without_active_members', snapshot.accounts.branches_without_members, 'REVIEW');
   // Do not interpret pre-existing employee records or inventory-opening inputs

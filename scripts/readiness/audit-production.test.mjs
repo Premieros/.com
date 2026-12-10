@@ -9,6 +9,9 @@ const clean = () => ({
   inventory: { negatives:0, negative_raw_batches:0, raw_batch_balance_mismatches:0,
     negative_balance_batch_disagreements:0, raw_warehouse_balance_mismatches:0,
     raw_warehouse_missing_cache_keys:0, finished_warehouse_balance_mismatches:0, negative_unit_batches:0, unsettled_fifo_debts:0 },
+  catalog: { legacy_rows:0, canonical_items:0, canonical_sites:0, missing_links:0, missing_items:0,
+    missing_sites:0, scope_mismatches:0, type_mismatches:0, item_field_mismatches:0, site_field_mismatches:0,
+    orphan_links:0, unlinked_items:0, extra_sites:0, multi_source_items:0, duplicate_source_links:0, duplicate_site_keys:0 },
   accounts: { active_without_auth:0, branches_without_members:0 }
 });
 
@@ -58,7 +61,7 @@ test('rejects arbitrary project and database connections before connecting', () 
 });
 
 test('audit queries do not contain data mutation and cover critical integrity invariants', () => {
-  assert.deepEqual(Object.keys(READINESS_QUERIES), ['schema','integrity','accounting','inventory','accounts']);
+  assert.deepEqual(Object.keys(READINESS_QUERIES), ['schema','integrity','accounting','inventory','catalog','accounts']);
   for (const sql of Object.values(READINESS_QUERIES)) {
     assert.match(sql, /select/i);
     assert.doesNotMatch(sql, /\b(insert|update|delete|alter|drop|truncate|create)\s+(into|table|from|public|private|auth)\b/i);
@@ -117,4 +120,23 @@ test('warehouse-aware full joins include batch-only and cache-only stock, posted
  assert.match(READINESS_QUERIES.inventory,/full join raw_batches b using\(branch_id,warehouse_id,raw_material_id\)/);
  assert.match(READINESS_QUERIES.inventory,/full join finished_batches b using\(branch_id,warehouse_id,product_id\)/);
  assert.match(READINESS_QUERIES.accounting,/upper\(posting_status\)='POSTED'/);
+});
+
+test('matching catalog totals cannot hide field or link drift',()=>{
+ const data=clean();
+ Object.assign(data.catalog,{legacy_rows:2178,canonical_items:2178,canonical_sites:2178,item_field_mismatches:1,missing_links:1});
+ const result=classifyReadiness(data);
+ assert.equal(result.decision,'REVIEW_REQUIRED');
+ assert.equal(result.checks.find(x=>x.id==='catalog_item_field_mismatches').count,1);
+ assert.equal(result.checks.find(x=>x.id==='catalog_missing_links').status,'REVIEW');
+});
+test('catalog organization mismatch blocks technical approval',()=>{
+ const data=clean();data.catalog.scope_mismatches=1;
+ assert.equal(classifyReadiness(data).decision,'NO_GO');
+});
+test('catalog audit fails closed for missing or malformed counts',()=>{
+ const data=clean();delete data.catalog.extra_sites;
+ assert.throws(()=>classifyReadiness(data),/INVALID_AGGREGATE/);
+ const malformed=clean();malformed.catalog.legacy_rows=null;
+ assert.throws(()=>classifyReadiness(malformed),/INVALID_AGGREGATE/);
 });
