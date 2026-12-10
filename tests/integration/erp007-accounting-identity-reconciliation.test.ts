@@ -12,7 +12,8 @@ const disposable=url==='postgresql://postgres:postgres@localhost:5432/postgres' 
  it('distinguishes immutable capture status from current mappings and drift',async()=>{
   const [org,branch,account,first,second]=Array.from({length:5},()=>randomUUID());
   const tag=randomUUID().slice(0,8);
-  const code='CI-ERP7-'+tag;
+  // Phase 5I requires a nonempty, trimmed, uppercase organization account code.
+  const code='CI-ERP7-'+tag.toUpperCase();
   const sql=readFileSync(new URL('../../scripts/readiness/accounting-identity-reconciliation.sql',import.meta.url),'utf8');
   const snapshot=async():Promise<Record<string,number>>=>Object.fromEntries(Object.entries((await db.query(sql)).rows[0]).map(([k,v])=>[k,Number(v)]));
   await db.query('BEGIN');
