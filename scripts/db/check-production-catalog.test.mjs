@@ -5,7 +5,7 @@ import {assessCatalog, assertCatalogTarget, inspectCatalog, CATALOG_SQL} from '.
 const ref='hvqlkapynjfjikqithvd';
 const contract={rpcs:[{name:'example',params:['b','a']}],tables:['example_table']};
 const fn={name:'example',args:['p_a','p_b'],authenticated_execute:true,anon_execute:false};
-const relations=[{name:'example_table'}];
+const relations=[{name:'example_table',authenticated_select:true,anon_select:false}];
 
 test('exact named argument sets are order independent; match does not certify API',()=>{
  const r=assessCatalog(contract,[fn],relations);
@@ -38,8 +38,16 @@ test('only catalog SELECTs inside read-only transaction; rollback on success or 
    const client={async query(sql){seen.push(sql);if(sql===CATALOG_SQL.functions){if(fail)throw Error('fixture failure');return {rows:[fn]};}if(sql===CATALOG_SQL.relations)return {rows:relations};return {rows:[]};}};
    if(fail)await assert.rejects(inspectCatalog(client,contract),/fixture failure/);
    else assert.equal((await inspectCatalog(client,contract)).decision,'CATALOG_MATCH');
-   assert.equal(seen[0],'BEGIN TRANSACTION READ ONLY');
+   assert.equal(seen[0],'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
    assert.equal(seen.at(-1),'ROLLBACK');
    assert.ok(seen.filter(s=>s.startsWith('SELECT')).every(s=>s.includes('pg_catalog.')));
+ }
+});
+
+test('existing relations without proven client SELECT grants fail closed',()=>{
+ for(const relation of [{name:'example_table'},{name:'example_table',authenticated_select:false,anon_select:false}]){
+  const r=assessCatalog(contract,[fn],[relation]);
+  assert.deepEqual(r.denied_relations,['example_table']);
+  assert.equal(r.decision,'REVIEW_REQUIRED');
  }
 });

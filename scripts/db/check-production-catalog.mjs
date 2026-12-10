@@ -16,7 +16,10 @@ export const CATALOG_SQL = Object.freeze({
     pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE') AS anon_execute
     FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public' AND p.prokind='f'`,
-  relations: `SELECT c.relname AS name FROM pg_catalog.pg_class c
+  relations: `SELECT c.relname AS name,
+    pg_catalog.has_table_privilege('authenticated',c.oid,'SELECT') AS authenticated_select,
+    pg_catalog.has_table_privilege('anon',c.oid,'SELECT') AS anon_select
+    FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')`
 });
@@ -38,7 +41,9 @@ export function assessCatalog(contract, functions, relations) {
   }
   if (contract.tables.some(t => typeof t !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(t)) || new Set(contract.tables).size !== contract.tables.length) throw new Error('INVALID_CONTRACT');
   const missingRelations = contract.tables.filter(t => !relations.some(r => r.name === t));
-  return { decision: missing.length || denied.length || ambiguous.length || missingRelations.length ? 'REVIEW_REQUIRED' : 'CATALOG_MATCH', rpc_count: contract.rpcs.length, relation_count: contract.tables.length, missing, denied, ambiguous, missing_relations: missingRelations, unverified: ['PostgREST schema cache and exposed schemas','RPC argument types and runtime authorization','table grants and RLS behavior','release workflow parity'] };
+  const deniedRelations = contract.tables.filter(t => relations.some(r=>r.name===t) &&
+    !relations.some(r=>r.name===t && (r.authenticated_select===true || r.anon_select===true)));
+  return { decision: missing.length || denied.length || ambiguous.length || missingRelations.length || deniedRelations.length ? 'REVIEW_REQUIRED' : 'CATALOG_MATCH', rpc_count: contract.rpcs.length, relation_count: contract.tables.length, missing, denied, ambiguous, missing_relations: missingRelations, denied_relations: deniedRelations, unverified: ['PostgREST schema cache and exposed schemas','RPC argument types and runtime authorization','required per-operation table grants, column grants and RLS behavior','release workflow parity'] };
 }
 
 export function assertCatalogTarget(args, env) {
@@ -58,7 +63,7 @@ export function assertCatalogTarget(args, env) {
 }
 
 export async function inspectCatalog(client, contract) {
-  await client.query('BEGIN TRANSACTION READ ONLY');
+  await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
     await client.query("SET LOCAL statement_timeout = '12000ms'");
     const {rows: functions} = await client.query(CATALOG_SQL.functions);

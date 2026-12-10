@@ -13,6 +13,12 @@ const disposable=url==='postgresql://postgres:postgres@localhost:5432/postgres' 
   const tag=randomUUID().slice(0,8);
   await db.query('BEGIN');
   try{
+   // The CI role seed intentionally does not provision all business capabilities.
+   // Explicitly model permitted and denied actors inside this rollback-only fixture.
+   await db.query(`insert into public.roles(role,name_ar,name_en,permissions,scope,is_active)
+     values('owner','مالك','Owner','["accounts.view","reports.view"]'::jsonb,'branch',true),
+           ('cashier','كاشير','Cashier','[]'::jsonb,'branch',true)
+     on conflict(role) do update set permissions=excluded.permissions,is_active=true`);
    await db.query("select set_config('app.register_branch','on',true)");
    await db.query("insert into public.organizations(id,name,slug) values($1,'CI agent A',$2),($3,'CI agent B',$4)",[orgA,'ci-agent-a-'+tag,orgB,'ci-agent-b-'+tag]);
    await db.query("insert into public.branches(id,name,organization_id) values($1,'CI agent A',$2),($3,'CI agent B',$4)",[branchA,orgA,branchB,orgB]);
@@ -45,6 +51,8 @@ const disposable=url==='postgresql://postgres:postgres@localhost:5432/postgres' 
    expect(await read(cashier,branchA)).toEqual({success:false,error:'NOT_AUTHORIZED'});
    expect(await read(owner,branchB)).toEqual({success:false,error:'NOT_AUTHORIZED'});
    expect(await read(owner,null)).toEqual({success:false,error:'NOT_AUTHORIZED'});
+   await db.query("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[owner,JSON.stringify({sub:owner,role:'authenticated'})]);
+   expect((await db.query("select public.can_permission('accounts.view') accounts,public.can_permission('reports.view') reports,public.user_may_access_branch($1) branch",[branchA])).rows[0]).toEqual({accounts:true,reports:true,branch:true});
    const own=await read(owner,branchA);
    expect(own).toEqual({success:true,organization_id:orgA,branch_id:branchA,read_only:true,agent_execution_enabled:false,
      journal_lines_with_identity_evidence:2,unmapped_journal_lines_at_posting:2,procurement_receipt_discrepancies:0,
