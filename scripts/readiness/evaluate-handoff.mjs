@@ -3,6 +3,8 @@
 // Usage: node scripts/readiness/evaluate-handoff.mjs readiness-audit.json evidence.json identity-access-audit.json
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { classifyReadiness } from './audit-production.mjs';
+import { classifyAccess } from './audit-identity-access.mjs';
 
 export const REQUIRED_EVIDENCE = [
   'restore_rehearsal',
@@ -31,38 +33,50 @@ export const REQUIRED_ACCESS_CHECKS = [
   'anonymous_security_definer_functions'
 ];
 
-export function evaluateHandoff(audit, evidence, access) {
+// Conservative default for live database snapshots. Operational test reports
+// still require an identified reviewer; this gate does not authenticate signatures.
+export const MAX_AUDIT_AGE_MS = 24 * 60 * 60 * 1000;
+
+function validTimestamp(value,now,maxAge=Infinity) {
+  if(typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return false;
+  const time=Date.parse(value);
+  if(!Number.isFinite(time))return false;
+  // Reject dates normalized by Date.parse, e.g. February 30.
+  const normalized=value.replace(/(?:\.(\d{1,3}))?Z$/,(_,ms)=>'.'+(ms??'').padEnd(3,'0')+'Z');
+  return new Date(time).toISOString()===normalized && time<=now && now-time<=maxAge;
+}
+
+function verifyChecks(report, expected, prefix) {
+  const checks=report.checks;
+  if(!Array.isArray(checks) || checks.length!==expected.checks.length ||
+     new Set(checks.map(c=>c?.id)).size!==checks.length ||
+     expected.checks.some(c=>!checks.some(x=>x?.id===c.id))) throw Error(prefix+'_CHECKS_INCOMPLETE');
+  for(const c of expected.checks){
+    const actual=checks.find(x=>x.id===c.id);
+    if(actual.count!==c.count || actual.status!==c.status)throw Error(prefix+'_CHECK_MISMATCH');
+  }
+  if(report.decision!==expected.decision)throw Error(prefix+'_DECISION_MISMATCH');
+  return expected.checks;
+}
+
+export function evaluateHandoff(audit, evidence, access, now=Date.now()) {
+  if(!Number.isFinite(now))throw Error('INVALID_CLOCK');
   if (!audit || typeof audit !== 'object' || !Array.isArray(audit.checks))
     throw Error('INVALID_AUDIT');
-  if (audit.project_ref !== 'hvqlkapynjfjikqithvd')
-    throw Error('WRONG_PROJECT');
-  // Identity/permission acceptance is independent of stock/accounting readiness.
-  // Fail closed when access evidence is absent, stale/invalidly structured or for another project.
+  if (audit.project_ref !== 'hvqlkapynjfjikqithvd') throw Error('WRONG_PROJECT');
+  if(!validTimestamp(audit.checked_at,now,MAX_AUDIT_AGE_MS))throw Error('INVALID_AUDIT_TIMESTAMP');
   if (!access || typeof access !== 'object' || !Array.isArray(access.checks))
     throw Error('ACCESS_AUDIT_REQUIRED');
-  if (access.project_ref !== audit.project_ref)
-    throw Error('WRONG_ACCESS_PROJECT');
-  if (!access.checked_at || Number.isNaN(Date.parse(access.checked_at)))
-    throw Error('INVALID_ACCESS_TIMESTAMP');
-  if (access.checks.length !== REQUIRED_ACCESS_CHECKS.length ||
-      new Set(access.checks.map(c=>c.id)).size !== REQUIRED_ACCESS_CHECKS.length ||
-      REQUIRED_ACCESS_CHECKS.some(id=>!access.checks.some(c=>c.id===id)))
-    throw Error('ACCESS_CHECKS_INCOMPLETE');
-  if (access.checks.some(c =>
-    !['PASS','REVIEW','BLOCKER'].includes(c.status) ||
-    !Number.isSafeInteger(Number(c.count)) || Number(c.count)<0 ||
-    ((Number(c.count)===0)!==(c.status==='PASS'))
-  )) throw Error('INVALID_ACCESS_CHECK');
-  const accessBlocking = access.checks
-    .filter(c => c.status !== 'PASS')
-    .map(c => c.id);
-  const checks = audit.checks;
-  if (checks.some(c => !['PASS','REVIEW','BLOCKER'].includes(c.status)))
-    throw Error('INVALID_CHECK');
-  const customerDataIds = new Set([
-    'negative_raw_balances','negative_raw_batches',
-    'active_profiles_without_auth','branches_without_active_members'
-  ]);
+  if (access.project_ref !== audit.project_ref) throw Error('WRONG_ACCESS_PROJECT');
+  if(!validTimestamp(access.checked_at,now,MAX_AUDIT_AGE_MS))throw Error('INVALID_ACCESS_TIMESTAMP');
+  // Recompute using the same classifiers as the producers. Missing or old-schema
+  // aggregate counts cannot masquerade as a clean list of PASS checks.
+  const verifiedAudit=classifyReadiness(audit.counts);
+  const verifiedAccess=classifyAccess(access.counts);
+  const checks=verifyChecks(audit,verifiedAudit,'AUDIT');
+  const accessChecks=verifyChecks(access,verifiedAccess,'ACCESS');
+  const accessBlocking=accessChecks.filter(c=>c.status!=='PASS').map(c=>c.id);
+  const customerDataIds=new Set(verifiedAudit.customer_data_checks);
   const dataReview = checks.filter(c => c.status !== 'PASS' && customerDataIds.has(c.id)).map(c => c.id);
   const technicalIssues = checks.filter(c => c.status !== 'PASS' && !customerDataIds.has(c.id)).map(c => c.id);
   // The all-in customer-onboarding gate stays conservative. A customer-data issue
@@ -73,7 +87,7 @@ export function evaluateHandoff(audit, evidence, access) {
     return !record || record.result !== 'PASS' ||
       typeof record.owner !== 'string' || !record.owner.trim() ||
       typeof record.reference !== 'string' || !record.reference.trim() ||
-      typeof record.checked_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(record.checked_at);
+      !validTimestamp(record.checked_at,now);
   });
   return {
     decision: blocking.length === 0 && accessBlocking.length === 0 &&

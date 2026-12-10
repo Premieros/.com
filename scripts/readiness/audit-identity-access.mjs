@@ -62,6 +62,7 @@ export const ACCESS_QUERIES = {
 };
 
 function nonnegative(value){
+  if(typeof value!=='number' && (typeof value!=='string' || !/^\d+$/.test(value)))throw Error('INVALID_AGGREGATE');
   const x=Number(value);
   if(!Number.isSafeInteger(x)||x<0)throw Error('INVALID_AGGREGATE');
   return x;

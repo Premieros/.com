@@ -50,3 +50,10 @@ test('super-admin must stay global without branch binding or direct grant',()=>{
  s.super_admin_scope.non_global_super_admin_profiles=1;
  assert.equal(classifyAccess(s).decision,'BLOCKED');
 });
+
+test('null, blank and boolean access counts cannot be treated as zero',()=>{
+ for(const value of [null,'',false,' ',undefined]){
+  const s=clean();s.identities.active_missing_auth=value;
+  assert.throws(()=>classifyAccess(s),/INVALID_AGGREGATE/);
+ }
+});
