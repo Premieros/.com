@@ -2,6 +2,7 @@
 // Run manually only. Aggregate-only, read-only production health snapshot.
 // SUPABASE_PROJECT_REF=... SUPABASE_DB_URL=... node scripts/readiness/audit-production.mjs --confirm-project=...
 import { fileURLToPath } from 'node:url';
+import { assertCatalogTarget } from '../db/check-production-catalog.mjs';
 import { readFileSync } from 'node:fs';
 
 export const READINESS_QUERIES = {
@@ -164,23 +165,15 @@ export function classifyReadiness(snapshot) {
   };
 }
 
+// All readiness audits share the same canonical target and TLS policy.
 export function assertTarget(args, env) {
-  const confirmed = args.find(arg => arg.startsWith('--confirm-project='))?.split('=')[1];
-  const ref = env.SUPABASE_PROJECT_REF;
-  if (!ref || !/^[a-z0-9]{20}$/.test(ref) || ref !== confirmed)
-    throw new Error('PROJECT_CONFIRMATION_REQUIRED');
-  if (!env.SUPABASE_DB_URL) throw new Error('SUPABASE_DB_URL_REQUIRED');
-  const uri = new URL(env.SUPABASE_DB_URL);
-  if (!['postgresql:','postgres:'].includes(uri.protocol)) throw new Error('INVALID_PROTOCOL');
-  if (!uri.hostname.includes(ref) && !decodeURIComponent(uri.username).includes(ref))
-    throw new Error('WRONG_PROJECT_CONNECTION');
-  return { ref, url: env.SUPABASE_DB_URL };
+  return {ref:env.SUPABASE_PROJECT_REF,url:assertCatalogTarget(args,env)};
 }
 
 export async function audit(args = process.argv.slice(2), env = process.env) {
   const { ref, url } = assertTarget(args, env);
   const { default: pg } = await import('pg');
-  const client = new pg.Client({ connectionString:url, connectionTimeoutMillis:8000 });
+  const client = new pg.Client({ connectionString:url, ssl:{rejectUnauthorized:true}, connectionTimeoutMillis:8000 });
   await client.connect();
   let started = false;
   try {
@@ -209,7 +202,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }).catch(error => {
     // Do not expose DB error text or credentials in automated log output.
     const allowed = new Set(['PROJECT_CONFIRMATION_REQUIRED','SUPABASE_DB_URL_REQUIRED',
-      'INVALID_PROTOCOL','WRONG_PROJECT_CONNECTION','INVALID_AGGREGATE']);
+      'INVALID_DATABASE_URL','WRONG_PROJECT_CONNECTION','VERIFIED_TLS_REQUIRED','UNSUPPORTED_DATABASE_OPTIONS','INVALID_AGGREGATE']);
     process.stderr.write((allowed.has(error.message) ? error.message : 'READINESS_AUDIT_FAILED') + '\n');
     process.exitCode = 1;
   });

@@ -184,3 +184,15 @@ test('inventory scope audit fails closed on missing counts',()=>{
  const data=clean();delete data.inventory_scope.ambiguous_ledger_items;
  assert.throws(()=>classifyReadiness(data),/INVALID_AGGREGATE/);
 });
+
+test('readiness tools use exact canonical target and reject TLS or routing overrides',()=>{
+ const ref='hvqlkapynjfjikqithvd',args=['--confirm-project='+ref];
+ const url='postgresql://postgres:fixture@db.'+ref+'.supabase.co/postgres';
+ const env={SUPABASE_PROJECT_REF:ref,SUPABASE_DB_URL:url};
+ assert.equal(assertTarget(args,{...env,SUPABASE_DB_URL:url+'?sslmode=verify-full'}).url,url);
+ for(const bad of [url+'?sslmode=disable',url+'?user=other',
+   'postgresql://postgres.'+ref+'@example.invalid/postgres',
+   url.replace('.supabase.co/','.supabase.co.example.invalid/')])
+  assert.throws(()=>assertTarget(args,{...env,SUPABASE_DB_URL:bad}));
+ assert.throws(()=>assertTarget(['--confirm-project=aaaaaaaaaaaaaaaaaaaa'],{...env,SUPABASE_PROJECT_REF:'aaaaaaaaaaaaaaaaaaaa'}),/PROJECT_CONFIRMATION_REQUIRED/);
+});

@@ -47,19 +47,31 @@ export function assessCatalog(contract, functions, relations) {
 }
 
 export function assertCatalogTarget(args, env) {
-  if (env.SUPABASE_PROJECT_REF !== PROJECT || !args.includes('--confirm-project=' + PROJECT)) throw new Error('PROJECT_CONFIRMATION_REQUIRED');
+  if (env.SUPABASE_PROJECT_REF !== PROJECT ||
+      args.filter(arg=>arg.startsWith('--confirm-project=')).length!==1 ||
+      !args.includes('--confirm-project=' + PROJECT)) throw new Error('PROJECT_CONFIRMATION_REQUIRED');
   if (!env.SUPABASE_DB_URL) throw new Error('SUPABASE_DB_URL_REQUIRED');
-  let uri;
-  try { uri = new URL(env.SUPABASE_DB_URL); } catch { throw new Error('INVALID_DATABASE_URL'); }
-  if (!['postgres:', 'postgresql:'].includes(uri.protocol)) throw new Error('INVALID_DATABASE_URL');
-  const direct = uri.hostname === 'db.' + PROJECT + '.supabase.co';
-  const pooled = uri.hostname.endsWith('.pooler.supabase.com') && decodeURIComponent(uri.username).endsWith('.' + PROJECT);
+  let uri,username;
+  try { uri = new URL(env.SUPABASE_DB_URL); username=decodeURIComponent(uri.username); }
+  catch { throw new Error('INVALID_DATABASE_URL'); }
+  if (!['postgres:', 'postgresql:'].includes(uri.protocol) || uri.hash || !username || uri.pathname!=='/postgres')
+    throw new Error('INVALID_DATABASE_URL');
+  const direct = uri.hostname === 'db.' + PROJECT + '.supabase.co' && (!uri.port || uri.port==='5432');
+  const pooled = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(uri.hostname) &&
+    new RegExp('^[a-zA-Z0-9_-]+\\.'+PROJECT+'$').test(username) &&
+    (!uri.port || ['5432','6543'].includes(uri.port));
   if (!direct && !pooled) throw new Error('WRONG_PROJECT_CONNECTION');
-  if (uri.searchParams.has('sslmode') && !['verify-full','verify-ca'].includes(uri.searchParams.get('sslmode'))) throw new Error('VERIFIED_TLS_REQUIRED');
-  for (const key of ['host','hostaddr','port','user','dbname','service','options','ssl','sslrootcert','sslcert','sslkey']) {
-    if (uri.searchParams.has(key)) throw new Error('UNSUPPORTED_DATABASE_OPTIONS');
-  }
-  return env.SUPABASE_DB_URL;
+  // Disallow every query option except a single verified TLS mode.
+  // pg-connection-string can otherwise override the URL host, credentials,
+  // database or SSL configuration. Strip the accepted sslmode so the
+  // explicit ssl:{rejectUnauthorized:true} client setting is authoritative.
+  const modes=uri.searchParams.getAll('sslmode');
+  if (modes.length>1 || (modes.length && !['verify-full','verify-ca'].includes(modes[0])))
+    throw new Error('VERIFIED_TLS_REQUIRED');
+  if ([...uri.searchParams.keys()].some(key=>key!=='sslmode'))
+    throw new Error('UNSUPPORTED_DATABASE_OPTIONS');
+  uri.search='';
+  return uri.toString();
 }
 
 export async function inspectCatalog(client, contract) {

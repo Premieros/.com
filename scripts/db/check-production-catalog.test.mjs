@@ -51,3 +51,26 @@ test('existing relations without proven client SELECT grants fail closed',()=>{
   assert.equal(r.decision,'REVIEW_REQUIRED');
  }
 });
+
+test('strict target guard rejects deceptive hosts, usernames, DB paths, ports and query overrides',()=>{
+ const args=['--confirm-project='+ref];
+ const direct='postgresql://postgres:placeholder@db.'+ref+'.supabase.co/postgres';
+ const pool='postgresql://postgres.'+ref+':placeholder@aws-0-eu-central-1.pooler.supabase.com:6543/postgres';
+ const guard=url=>assertCatalogTarget(args,{SUPABASE_PROJECT_REF:ref,SUPABASE_DB_URL:url});
+ assert.equal(guard(direct),direct);
+ assert.equal(guard(pool+'?sslmode=verify-full'),pool);
+ assert.equal(guard(direct+'?sslmode=verify-ca'),direct);
+ for(const url of [
+  'postgresql://postgres.'+ref+'@unrelated.example/postgres',
+  'postgresql://postgres@db.'+ref+'.supabase.co.attacker.example/postgres',
+  'postgresql://postgres.'+ref+'@aws-0.pooler.supabase.com.attacker.example/postgres',
+  'postgresql://postgres.fake.'+ref+'@aws-0.pooler.supabase.com/postgres',
+  direct.replace('/postgres','/other'),direct+'#fragment',
+  direct.replace('.supabase.co/','.supabase.co:6543/'),
+  direct+'?sslmode=verify-full&sslmode=disable',direct+'?sslmode=require',
+  direct+'?application_name=unexpected',direct+'?hostaddr=127.0.0.1',
+  direct+'?sslmode=verify-full&ssl=false'
+ ])assert.throws(()=>guard(url));
+ assert.throws(()=>assertCatalogTarget([...args,'--confirm-project=another'],{SUPABASE_PROJECT_REF:ref,SUPABASE_DB_URL:direct}),/PROJECT_CONFIRMATION_REQUIRED/);
+ assert.throws(()=>assertCatalogTarget(['--confirm-project=aaaaaaaaaaaaaaaaaaaa'],{SUPABASE_PROJECT_REF:'aaaaaaaaaaaaaaaaaaaa',SUPABASE_DB_URL:direct}),/PROJECT_CONFIRMATION_REQUIRED/);
+});

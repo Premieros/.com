@@ -51,7 +51,7 @@ export function classifyImpact({ debt_scope: d, relationships: r, inventory: i, 
 export async function auditImpact(args=process.argv.slice(2),env=process.env) {
   const { ref,url }=assertTarget(args,env);
   const { default: pg }=await import('pg');
-  const client=new pg.Client({connectionString:url,connectionTimeoutMillis:8000});
+  const client=new pg.Client({connectionString:url,ssl:{rejectUnauthorized:true},connectionTimeoutMillis:8000});
   await client.connect();
   let open=false;
   try {
