@@ -15,9 +15,11 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
   await db.query('BEGIN');
   try {
    const aclSql=`select proacl::text acl,prosecdef,proconfig from pg_proc
-    where oid='public.admin_data_delete_section(uuid,text)'::regprocedure`;
+    where oid in ('public.admin_data_delete_section(uuid,text)'::regprocedure,'public.admin_data_seed_all(uuid)'::regprocedure) order by oid`;
    const before=(await db.query(aclSql)).rows;
-   await db.query(readFileSync(new URL('../../scripts/db/candidates/erp005_admin_bulk_delete_guard_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   if(process.env.ERP_TEST_SCHEMA!=='erp-security-candidates'){
+    await db.query(readFileSync(new URL('../../scripts/db/candidates/erp005_admin_bulk_delete_guard_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   }
    expect((await db.query(aclSql)).rows).toEqual(before);
    await db.query("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]'::jsonb,'global',true) on conflict(role) do nothing");
    await db.query("select set_config('app.register_branch','on',true)");
@@ -44,11 +46,26 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    const defaultLayout=(await db.query(defaultLayoutSql,[empty])).rows;
    expect(defaultLayout).not.toHaveLength(0);
    const call=async(branch:string,section:string)=>(await db.query("select public.admin_data_delete_section($1,$2) result",[branch,section])).rows[0].result;
+   const seed=async(branch:string)=>(await db.query("select public.admin_data_seed_all($1) result",[branch])).rows[0].result;
+   const seedStateSql=`select
+     (select count(*)::int from public.products where branch_id=$1) products,
+     (select count(*)::int from public.raw_materials where branch_id=$1) raws,
+     (select count(*)::int from public.raw_material_batches where branch_id=$1) batches,
+     (select count(*)::int from public.inventory_ledger where branch_id=$1) ledger,
+     (select count(*)::int from public.journal_entries where branch_id=$1) journals,
+     (select count(*)::int from public.sales where branch_id=$1) sales,
+     (select count(*)::int from public.purchases where branch_id=$1) purchases,
+     (select count(*)::int from public.expenses where branch_id=$1) expenses`;
+   const seedState=(await db.query(seedStateSql,[empty])).rows[0];
    await db.query('SET LOCAL ROLE authenticated');
    await db.query("select set_config('app.user_id',$1,true)",[randomUUID()]);
    expect(await call(finance,'accounting')).toMatchObject({success:false,error:'SUPER_ADMIN_ONLY'});
+   expect(await seed(empty)).toMatchObject({success:false,error:'SUPER_ADMIN_ONLY'});
    await db.query("select set_config('app.user_id',$1,true)",[user]);
    expect(await call(randomUUID(),'all')).toMatchObject({success:false,error:'BRANCH_NOT_FOUND'});
+   expect(await seed(randomUUID())).toMatchObject({success:false,error:'BRANCH_NOT_FOUND'});
+   expect(await seed(empty)).toMatchObject({success:false,error:'DEMO_SEED_REQUIRES_ISOLATION'});
+   expect(await seed(stock)).toMatchObject({success:false,error:'DEMO_SEED_REQUIRES_ISOLATION'});
    expect(await call(finance,'invalid')).toMatchObject({success:false,error:'INVALID_SECTION'});
    for(const section of ['accounting','customers','suppliers','catalog','sales','orders','purchasing','manufacturing','shifts','warehouses','expenses','tables','all']){
     expect(await call(finance,section)).toMatchObject({success:false,error:'BRANCH_HAS_ACCOUNTING_OR_STOCK_HISTORY'});
@@ -65,6 +82,7 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    const safeArea=(await db.query("select public.floor_plan_remove_custom_area($1,false) result",[areaC])).rows[0].result;
    expect(safeArea,JSON.stringify(safeArea)).toMatchObject({success:true});
    await db.query('RESET ROLE');
+   expect((await db.query(seedStateSql,[empty])).rows[0]).toEqual(seedState);
    expect((await db.query(defaultLayoutSql,[empty])).rows).toEqual(defaultLayout);
    expect((await db.query("select count(*)::int n,coalesce(sum(debit-credit),0)::float8 net from public.journal_entry_lines where journal_entry_id=$1",[journal])).rows[0]).toEqual({n:2,net:0});
    expect((await db.query("select posting_status from public.journal_entries where id=$1",[journal])).rows[0].posting_status).toBe('POSTED');

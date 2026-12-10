@@ -59,3 +59,38 @@ BEGIN
   EXECUTE replace(original,marker,guard||chr(10)||marker);
 END
 $candidate$;
+
+-- Suspend the second legacy comprehensive seeder too. Preserve function
+-- signature, owner, ACL, security mode and settings; refuse unknown source.
+-- No production application or existing demo data cleanup is authorized.
+DO $seed_candidate$
+DECLARE
+  target regprocedure := 'public.admin_data_seed_all(uuid)'::regprocedure;
+  original text;
+  header text;
+BEGIN
+  original := replace(pg_catalog.pg_get_functiondef(target),chr(13),'');
+  IF original IS NULL
+     OR position('IF NOT public.is_super_admin()' in original)=0
+     OR position('BRANCH_NOT_FOUND' in original)=0
+     OR position('PERFORM public.seed_demo_data(p_branch_id);' in original)=0
+     OR position('INSERT INTO public.raw_material_batches' in original)=0
+     OR position('AS $function$' in original)=0
+     OR position('DEMO_SEED_REQUIRES_ISOLATION' in original)>0
+  THEN
+    RAISE EXCEPTION 'ERP005_DEMO_SEED_CANDIDATE_DRIFT';
+  END IF;
+  header := split_part(original,'AS $function$',1);
+  EXECUTE header || $replacement$AS $function$
+BEGIN
+  IF NOT public.is_super_admin() THEN
+    RETURN jsonb_build_object('success',false,'error','SUPER_ADMIN_ONLY');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.branches WHERE id=p_branch_id) THEN
+    RETURN jsonb_build_object('success',false,'error','BRANCH_NOT_FOUND');
+  END IF;
+  RETURN jsonb_build_object('success',false,'error','DEMO_SEED_REQUIRES_ISOLATION');
+END;
+$function$$replacement$;
+END
+$seed_candidate$;

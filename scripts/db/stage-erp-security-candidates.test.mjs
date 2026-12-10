@@ -9,10 +9,10 @@ test('requires exact disposable CI fixture and explicit opt-in',()=>{
   assert.throws(()=>assertDisposable({...env,...bad}),/DISPOSABLE_GITHUB_CI_ONLY/);
  }
 });
-test('applies all four fixed candidates in one transaction',async()=>{
+test('applies all five fixed candidates in one transaction',async()=>{
  const calls=[];
  await stageCandidates({query:async sql=>calls.push(sql)},name=>name);
- assert.deepEqual(calls,['BEGIN','erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql','erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql','erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql','erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql','COMMIT']);
+ assert.deepEqual(calls,['BEGIN','erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql','erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql','erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql','erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql','erp005_admin_bulk_delete_guard_NOT_FOR_PRODUCTION.sql','COMMIT']);
 });
 test('rolls back on any candidate error',async()=>{
  const calls=[];
@@ -24,7 +24,7 @@ test('rolls back on any candidate error',async()=>{
  assert.ok(!calls.includes('COMMIT'));
 });
 
-test('rolls back even if the last inventory candidate fails',async()=>{
+test('rolls back if the inventory candidate fails',async()=>{
  const calls=[];
  await assert.rejects(stageCandidates({query:async sql=>{
   calls.push(sql);
@@ -32,5 +32,16 @@ test('rolls back even if the last inventory candidate fails',async()=>{
  }},name=>name),/inventory fixture failure/);
  assert.equal(calls.at(-1),'ROLLBACK');
  assert.ok(calls.includes('erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql'));
+ assert.ok(!calls.includes('COMMIT'));
+});
+
+test('rolls back the entire staged set if the final financial candidate fails',async()=>{
+ const calls=[];
+ await assert.rejects(stageCandidates({query:async sql=>{
+  calls.push(sql);
+  if(sql.startsWith('erp005_'))throw Error('finance fixture failure');
+ }},name=>name),/finance fixture failure/);
+ assert.equal(calls.at(-1),'ROLLBACK');
+ assert.ok(calls.includes('erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql'));
  assert.ok(!calls.includes('COMMIT'));
 });
