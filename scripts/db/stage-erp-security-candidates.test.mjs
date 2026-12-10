@@ -9,10 +9,10 @@ test('requires exact disposable CI fixture and explicit opt-in',()=>{
   assert.throws(()=>assertDisposable({...env,...bad}),/DISPOSABLE_GITHUB_CI_ONLY/);
  }
 });
-test('applies all five fixed candidates in one transaction',async()=>{
+test('applies all seven fixed candidates in one transaction',async()=>{
  const calls=[];
  await stageCandidates({query:async sql=>calls.push(sql)},name=>name);
- assert.deepEqual(calls,['BEGIN','erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql','erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql','erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql','erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql','erp005_admin_bulk_delete_guard_NOT_FOR_PRODUCTION.sql','COMMIT']);
+ assert.deepEqual(calls,['BEGIN','erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql','erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql','erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql','erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql','erp005_admin_bulk_delete_guard_NOT_FOR_PRODUCTION.sql','erp006_inventory_unit_recipe_raw_index_NOT_FOR_PRODUCTION.sql','erp006_rls_identity_initplan_NOT_FOR_PRODUCTION.sql','COMMIT']);
 });
 test('rolls back on any candidate error',async()=>{
  const calls=[];
@@ -35,7 +35,7 @@ test('rolls back if the inventory candidate fails',async()=>{
  assert.ok(!calls.includes('COMMIT'));
 });
 
-test('rolls back the entire staged set if the final financial candidate fails',async()=>{
+test('rolls back the entire staged set if the financial candidate fails',async()=>{
  const calls=[];
  await assert.rejects(stageCandidates({query:async sql=>{
   calls.push(sql);
@@ -43,5 +43,17 @@ test('rolls back the entire staged set if the final financial candidate fails',a
  }},name=>name),/finance fixture failure/);
  assert.equal(calls.at(-1),'ROLLBACK');
  assert.ok(calls.includes('erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql'));
+ assert.ok(!calls.includes('COMMIT'));
+});
+
+test('rolls back every earlier candidate if the final RLS optimization fails',async()=>{
+ const calls=[];
+ await assert.rejects(stageCandidates({query:async sql=>{
+  calls.push(sql);
+  if(sql.startsWith('erp006_rls_'))throw Error('policy fixture failure');
+ }},name=>name),/policy fixture failure/);
+ assert.equal(calls.at(-1),'ROLLBACK');
+ assert.ok(calls.includes('erp006_inventory_unit_recipe_raw_index_NOT_FOR_PRODUCTION.sql'));
+ assert.ok(calls.includes('erp005_admin_bulk_delete_guard_NOT_FOR_PRODUCTION.sql'));
  assert.ok(!calls.includes('COMMIT'));
 });

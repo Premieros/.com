@@ -28,6 +28,7 @@ const nodes=(plan:Plan):Plan[]=>[plan,...(plan.Plans??[]).flatMap(nodes)];
    const candidate=readFileSync(new URL('../../scripts/db/candidates/erp006_inventory_unit_recipe_raw_index_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8');
    const metadata=(await db.query(metadataSql)).rows;
    const oldIndexes=(await db.query(indexSql)).rows;
+   if(process.env.ERP_TEST_SCHEMA==='erp-security-candidates')expect(oldIndexes.length).toBeGreaterThan(0);
    const beforeRows=(await db.query('select count(*)::int n from public.inventory_unit_recipes')).rows;
    await db.query(candidate);
    const newIndexes=(await db.query(indexSql)).rows;

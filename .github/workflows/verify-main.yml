@@ -103,7 +103,7 @@ jobs:
         run: node scripts/db/apply-migration.js --file supabase/ci/seed_raw_material_branch.sql
       - name: Seed explicit Permission-First role capabilities (CI only)
         run: node scripts/db/apply-migration.js --file supabase/ci/permission_first_role_fixture.sql
-      - name: Stage combined ERP security inventory and financial candidates on disposable PostgreSQL
+      - name: Stage combined ERP security inventory finance and performance candidates on disposable PostgreSQL
         if: matrix.schema == 'erp-security-candidates'
         env:
           ERP_SECURITY_CANDIDATES_CI_ONLY: 'true'
@@ -115,7 +115,7 @@ jobs:
         run: |
           set -o pipefail
           if [ "$ERP_TEST_SCHEMA" = "erp-security-candidates" ]; then
-            # ERP-002/003 self-install tests run in baseline; ERP-004/005 also run here against the pre-staged schema.
+            # ERP-002/003 self-install tests run in baseline; ERP-004/005/006 also run here against the pre-staged schema.
             npm run test:integration -- --exclude tests/integration/erp002-inventory-branch-guard-candidate.test.ts --exclude tests/integration/erp002-return-branch-guard-candidate.test.ts --exclude tests/integration/erp003-client-least-privilege-candidate.test.ts 2>&1 | tee integration-test.log
           else
             npm run test:integration 2>&1 | tee integration-test.log

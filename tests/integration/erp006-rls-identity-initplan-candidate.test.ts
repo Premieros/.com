@@ -54,7 +54,17 @@ const disposable=url==='postgresql://postgres:postgres@localhost:5432/postgres' 
    expect(before[0].roles.length).toBeGreaterThan(0);
    expect(before[3]).toEqual({orgs:[],members:[],roles:[]});
 
-   await db.query(readFileSync(new URL('../../scripts/db/candidates/erp006_rls_identity_initplan_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   // Baseline compares the original and altered predicates; combined CI
+   // must already have the optimized policies before this test begins.
+   const staged=process.env.ERP_TEST_SCHEMA==='erp-security-candidates';
+   const selectedBefore=beforeMeta.filter(r=>selected.includes(r.polname));
+   expect(selectedBefore).toHaveLength(3);
+   if(staged){
+    for(const row of selectedBefore)expect(row.qual).toMatch(/SELECT auth\.uid\(\)/i);
+   }else{
+    for(const row of selectedBefore)expect(row.qual).not.toMatch(/SELECT auth\.uid\(\)/i);
+    await db.query(readFileSync(new URL('../../scripts/db/candidates/erp006_rls_identity_initplan_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   }
    const afterMeta=(await db.query(metaSql)).rows;
    expect(afterMeta.map(r=>selected.includes(r.polname)?{...r,qual:null}:r))
      .toEqual(beforeMeta.map(r=>selected.includes(r.polname)?{...r,qual:null}:r));
