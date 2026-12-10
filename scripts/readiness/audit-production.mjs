@@ -58,6 +58,7 @@ select
  (select count(*) from public.raw_material_batches where quantity<0) as negative_raw_batches,
  (select count(*) from public.inventory_unit_batches where quantity<0) as negative_unit_batches,
  (select count(*) from public.raw_fifo_debts where debt_quantity>coalesce(settled_quantity,0)) as unsettled_fifo_debts`,
+  inventory_scope: readFileSync(new URL('./inventory-ownership.sql', import.meta.url), 'utf8'),
   accounting_identity: readFileSync(new URL('./accounting-identity-reconciliation.sql', import.meta.url), 'utf8'),
   catalog: readFileSync(new URL('./catalog-reconciliation.sql', import.meta.url), 'utf8'),
   accounts: [
@@ -124,6 +125,12 @@ export function classifyReadiness(snapshot) {
     'posted_unmapped_at_capture','posted_without_valid_current_mapping','used_posted_accounts_without_valid_mapping']) {
     check('accounting_identity_' + key, snapshot.accounting_identity[key], 'REVIEW');
   }
+  integer(snapshot.inventory_scope.stock_rows);
+  for (const key of ['missing_branch_or_org','missing_items','item_scope_mismatches',
+    'warehouse_scope_mismatches','ambiguous_ledger_items']) {
+    check('inventory_scope_' + key, snapshot.inventory_scope[key], 'BLOCKER');
+  }
+  check('inventory_scope_missing_warehouse', snapshot.inventory_scope.missing_warehouse, 'REVIEW');
   check('active_profiles_without_auth', snapshot.accounts.active_without_auth, 'REVIEW');
   check('branches_without_active_members', snapshot.accounts.branches_without_members, 'REVIEW');
   // Do not interpret pre-existing employee records or inventory-opening inputs

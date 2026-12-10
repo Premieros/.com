@@ -44,6 +44,9 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
      (select coalesce(sum(quantity),0)::float8 from public.raw_material_batches where branch_id=$1 and warehouse_id=$2 and raw_material_id=$3) batches,
      (select quantity::float8 from private.raw_warehouse_balances_v2 where branch_id=$1 and warehouse_id=$2 and raw_material_id=$3) projection,
      (select coalesce(sum(quantity),0)::float8 from public.inventory_ledger where branch_id=$1 and warehouse_id=$2 and raw_material_id=$3) ledger`,[branch,warehouse,raw])).rows[0];
+   const scopeSql=readFileSync(new URL('../../scripts/readiness/inventory-ownership.sql',import.meta.url),'utf8');
+   const scope=async():Promise<Record<string,number>>=>Object.fromEntries(Object.entries((await db.query(scopeSql)).rows[0]).map(([key,value])=>[key,Number(value)]));
+   const beforeScope=await scope();
    await add(whA,5,'purchase');
    expect(await state(whA)).toEqual({batches:5,projection:5,ledger:5});
    await add(whB,3,'purchase');
@@ -73,6 +76,11 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    expect(await state(whA)).toEqual({batches:4,projection:4,ledger:4});
    expect(await state(whB)).toEqual({batches:5,projection:5,ledger:5});
    expect((await db.query("select quantity::float8 q from public.raw_material_inventory where branch_id=$1 and raw_material_id=$2",[branch,raw])).rows[0].q).toBe(9);
+   const afterScope=await scope();
+   expect(afterScope.stock_rows).toBeGreaterThan(beforeScope.stock_rows);
+   for(const key of Object.keys(beforeScope).filter(k=>k!=='stock_rows')){
+    expect(afterScope[key],key).toBe(beforeScope[key]);
+   }
   }finally{await db.query('ROLLBACK')}
  });
 });

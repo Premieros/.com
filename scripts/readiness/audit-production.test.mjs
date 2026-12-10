@@ -9,6 +9,8 @@ const clean = () => ({
   inventory: { negatives:0, negative_raw_batches:0, raw_batch_balance_mismatches:0,
     negative_balance_batch_disagreements:0, raw_warehouse_balance_mismatches:0,
     raw_warehouse_missing_cache_keys:0, finished_warehouse_balance_mismatches:0, negative_unit_batches:0, unsettled_fifo_debts:0 },
+  inventory_scope: { stock_rows:0,missing_branch_or_org:0,missing_items:0,item_scope_mismatches:0,
+    warehouse_scope_mismatches:0,missing_warehouse:0,ambiguous_ledger_items:0 },
   accounting_identity: { journal_lines:0,evidence_rows:0,missing_evidence:0,orphan_evidence:0,
     mismatched_evidence:0,journal_account_scope_mismatches:0,branch_accounts:0,organization_accounts:0,
     account_links:0,unlinked_accounts:0,link_scope_mismatches:0,link_definition_mismatches:0,
@@ -66,7 +68,7 @@ test('rejects arbitrary project and database connections before connecting', () 
 });
 
 test('audit queries do not contain data mutation and cover critical integrity invariants', () => {
-  assert.deepEqual(Object.keys(READINESS_QUERIES), ['schema','integrity','accounting','inventory','accounting_identity','catalog','accounts']);
+  assert.deepEqual(Object.keys(READINESS_QUERIES), ['schema','integrity','accounting','inventory','inventory_scope','accounting_identity','catalog','accounts']);
   for (const sql of Object.values(READINESS_QUERIES)) {
     assert.match(sql, /select/i);
     assert.doesNotMatch(sql, /\b(insert|update|delete|alter|drop|truncate|create)\s+(into|table|from|public|private|auth)\b/i);
@@ -165,5 +167,20 @@ test('valid current mapping does not erase unmapped capture history',()=>{
 });
 test('missing accounting identity evidence counts fail closed',()=>{
  const data=clean();delete data.accounting_identity.missing_evidence;
+ assert.throws(()=>classifyReadiness(data),/INVALID_AGGREGATE/);
+});
+
+test('stock identity or warehouse ownership mismatch blocks integrity even with matching totals',()=>{
+ for(const key of ['missing_branch_or_org','missing_items','item_scope_mismatches','warehouse_scope_mismatches','ambiguous_ledger_items']){
+  const data=clean();data.inventory_scope[key]=1;
+  assert.equal(classifyReadiness(data).decision,'NO_GO');
+ }
+});
+test('missing warehouse on a warehouse-specific stock row needs review',()=>{
+ const data=clean();data.inventory_scope.missing_warehouse=1;
+ assert.equal(classifyReadiness(data).decision,'REVIEW_REQUIRED');
+});
+test('inventory scope audit fails closed on missing counts',()=>{
+ const data=clean();delete data.inventory_scope.ambiguous_ledger_items;
  assert.throws(()=>classifyReadiness(data),/INVALID_AGGREGATE/);
 });
