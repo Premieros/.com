@@ -16,7 +16,8 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
   try {
    const aclSql=`select p.oid,p.proacl::text acl,p.prosecdef,p.proconfig
      from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-     where n.nspname='public' and p.proname in ('_raw_add','_raw_remove_fifo') order by p.oid`;
+     where (n.nspname='public' and p.proname in ('_raw_add','_raw_remove_fifo'))
+        or (n.nspname='private' and p.proname='consume_kitchen_raw_without_fifo_v1') order by p.oid`;
    const acl=(await db.query(aclSql)).rows;
    await db.query(readFileSync(new URL('../../scripts/db/candidates/erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
    expect((await db.query(aclSql)).rows).toEqual(acl);
@@ -46,6 +47,9 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    const event=randomUUID();
    const consumed=(await db.query("select private.consume_kitchen_raw_without_fifo_v1($1,$2,$3,2,$4,null,$5) result",[raw,branch,whA,event,user])).rows[0].result;
    expect(consumed.success,JSON.stringify(consumed)).toBe(true);
+   expect(await state(whA)).toEqual({batches:3,projection:3,ledger:3});
+   const replay=(await db.query("select private.consume_kitchen_raw_without_fifo_v1($1,$2,$3,2,$4,null,$5) result",[raw,branch,whA,event,user])).rows[0].result;
+   expect(replay).toMatchObject({success:false,error:'KITCHEN_MATERIAL_EVENT_ALREADY_DEDUCTED'});
    expect(await state(whA)).toEqual({batches:3,projection:3,ledger:3});
    // The existing kitchen snapshot restoration delegates to this same explicit _raw_add overload.
    await add(whA,2,'kitchen_void');
