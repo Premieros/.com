@@ -9,10 +9,10 @@ test('requires exact disposable CI fixture and explicit opt-in',()=>{
   assert.throws(()=>assertDisposable({...env,...bad}),/DISPOSABLE_GITHUB_CI_ONLY/);
  }
 });
-test('applies all three fixed candidates in one transaction',async()=>{
+test('applies all four fixed candidates in one transaction',async()=>{
  const calls=[];
  await stageCandidates({query:async sql=>calls.push(sql)},name=>name);
- assert.deepEqual(calls,['BEGIN','erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql','erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql','erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql','COMMIT']);
+ assert.deepEqual(calls,['BEGIN','erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql','erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql','erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql','erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql','COMMIT']);
 });
 test('rolls back on any candidate error',async()=>{
  const calls=[];
@@ -21,5 +21,16 @@ test('rolls back on any candidate error',async()=>{
   if(sql.startsWith('erp002_return'))throw Error('fixture failure');
  }},name=>name),/fixture failure/);
  assert.equal(calls.at(-1),'ROLLBACK');
+ assert.ok(!calls.includes('COMMIT'));
+});
+
+test('rolls back even if the last inventory candidate fails',async()=>{
+ const calls=[];
+ await assert.rejects(stageCandidates({query:async sql=>{
+  calls.push(sql);
+  if(sql.startsWith('erp004_'))throw Error('inventory fixture failure');
+ }},name=>name),/inventory fixture failure/);
+ assert.equal(calls.at(-1),'ROLLBACK');
+ assert.ok(calls.includes('erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql'));
  assert.ok(!calls.includes('COMMIT'));
 });

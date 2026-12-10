@@ -1,4 +1,4 @@
-// CI-only combined ERP security rehearsal. No production execution path.
+// CI-only combined ERP security and stock rehearsal. No production execution path.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -6,7 +6,8 @@ const LOCAL_FIXTURE = 'postgresql://postgres:postgres@localhost:5432/postgres';
 const candidates = [
   'erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql',
   'erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql',
-  'erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql'
+  'erp003_client_least_privilege_NOT_FOR_PRODUCTION.sql',
+  'erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql'
 ];
 
 export function assertDisposable(env) {
@@ -36,7 +37,7 @@ async function main() {
   await db.connect();
   try {
     await stageCandidates(db);
-    console.log('ERP-002 + ERP-003 candidates staged on disposable CI only');
+    console.log('ERP-002 + ERP-003 + ERP-004 candidates staged on disposable CI only');
   } finally { await db.end(); }
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

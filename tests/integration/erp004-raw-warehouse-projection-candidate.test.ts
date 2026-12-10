@@ -19,7 +19,11 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
      where (n.nspname='public' and p.proname in ('_raw_add','_raw_remove_fifo'))
         or (n.nspname='private' and p.proname='consume_kitchen_raw_without_fifo_v1') order by p.oid`;
    const acl=(await db.query(aclSql)).rows;
-   await db.query(readFileSync(new URL('../../scripts/db/candidates/erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   // Baseline rehearses the guarded DDL and ACL preservation; combined CI
+   // already applied all four candidates atomically on its fresh database.
+   if(process.env.ERP_TEST_SCHEMA!=='erp-security-candidates'){
+    await db.query(readFileSync(new URL('../../scripts/db/candidates/erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   }
    expect((await db.query(aclSql)).rows).toEqual(acl);
    await db.query("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]'::jsonb,'global',true) on conflict(role) do nothing");
    await db.query("select set_config('app.register_branch','on',true)");
@@ -52,13 +56,23 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    expect(replay).toMatchObject({success:false,error:'KITCHEN_MATERIAL_EVENT_ALREADY_DEDUCTED'});
    expect(await state(whA)).toEqual({batches:3,projection:3,ledger:3});
    // The existing kitchen snapshot restoration delegates to this same explicit _raw_add overload.
+   // Simulate the stale projection observed in the read-only production audit.
+   // A normal reversal must recompute from batches, not increment a stale cache.
+   await db.query("update private.raw_warehouse_balances_v2 set quantity=-6 where branch_id=$1 and warehouse_id=$2 and raw_material_id=$3",[branch,whA,raw]);
+   expect(await state(whA)).toEqual({batches:3,projection:-6,ledger:3});
    await add(whA,2,'kitchen_void');
    expect(await state(whA)).toEqual({batches:5,projection:5,ledger:5});
+   // Simulate a missing projection for an existing warehouse. A subsequent
+   // ordinary receipt must reconstruct the full balance, not just its delta.
+   await db.query("delete from private.raw_warehouse_balances_v2 where branch_id=$1 and warehouse_id=$2 and raw_material_id=$3",[branch,whB,raw]);
+   expect(await state(whB)).toEqual({batches:3,projection:null,ledger:3});
+   await add(whB,2,'purchase');
+   expect(await state(whB)).toEqual({batches:5,projection:5,ledger:5});
    const removed=(await db.query("select public._raw_remove_fifo($1::uuid,$2::uuid,$3::uuid,1::numeric,'production','production',$4::uuid,null,$5::uuid,false) result",[raw,branch,whA,randomUUID(),user])).rows[0].result;
    expect(removed).toMatchObject({success:true,removed:1,shortage:0});
    expect(await state(whA)).toEqual({batches:4,projection:4,ledger:4});
-   expect(await state(whB)).toEqual({batches:3,projection:3,ledger:3});
-   expect((await db.query("select quantity::float8 q from public.raw_material_inventory where branch_id=$1 and raw_material_id=$2",[branch,raw])).rows[0].q).toBe(7);
+   expect(await state(whB)).toEqual({batches:5,projection:5,ledger:5});
+   expect((await db.query("select quantity::float8 q from public.raw_material_inventory where branch_id=$1 and raw_material_id=$2",[branch,raw])).rows[0].q).toBe(9);
   }finally{await db.query('ROLLBACK')}
  });
 });
