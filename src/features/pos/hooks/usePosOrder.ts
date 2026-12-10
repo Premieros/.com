@@ -10,9 +10,10 @@ import { getPinnedSaleWarehouse } from '@/core/offline/warehouseBinding';
 import { refreshVerifiedWarehouseStock } from '@/core/repositories/warehouseSnapshotRefresh';
 import type { OrderSettlementPreview } from '../services/settlementPreview';
 import { useScopedSettlementPreview } from './useScopedSettlementPreview';
-import { APPROVED_FIXED_THERMAL_WIDTH_MM, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, openPrintWindow, type ReceiptData } from '../utils/printing';
+import { APPROVED_FIXED_THERMAL_WIDTH_MM, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, openPrintWindow, printDesktopCashierReceipt, type ReceiptData } from '../utils/printing';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
+import { isRunningInElectron } from '../services/localPrintAgent';
 import { ORDER_TYPE_KEY } from '../utils/orderTypes';
 import { resolveOrderBindingForSave } from '../utils/orderBinding';
 import { usePosPermissions } from './usePosPermissions';
@@ -455,7 +456,28 @@ export function usePosOrder(input: UsePosOrderInput) {
     }
     if (!input.effSettings) return;
 
+    const printDesktop = async (receipt: ReceiptData) => {
+      if (!input.effSettings) return;
+      const result = await printDesktopCashierReceipt({ receipt, settings: input.effSettings, lang, isAr });
+      if (result.accepted) return;
+      const error = result.error;
+      if (error === 'PRINT_ALREADY_IN_PROGRESS') return;
+      if (error === 'PRINT_SENT_RECORD_UNCONFIRMED' || error === 'PRINT_OUTCOME_UNCONFIRMED') {
+        show(isAr ? 'راجع الطابعة قبل إعادة الطباعة. لا تكرر التحصيل.' : 'Check the printer before reprinting. Do not take payment again.', 'warning');
+      } else if (error === 'CASHIER_PRINTER_NOT_CONFIGURED' || error?.startsWith('PRINTER_NOT_FOUND')) {
+        show(isAr ? 'اختر طابعة الكاشير المتصلة من إعدادات الطباعة.' : 'Select the connected cashier printer in print settings.', 'warning');
+      } else if (error === 'REPRINT_APPROVAL_PENDING') {
+        show(isAr ? 'طلب إعادة الطباعة في انتظار اعتماد المدير.' : 'Reprint is awaiting manager approval.', 'warning');
+      } else {
+        show(isAr ? 'تعذرت الطباعة المباشرة. راجع صلاحية الطباعة وإعدادات الطابعة.' : 'Direct printing failed. Check print permission and printer settings.', 'warning');
+      }
+    };
     if (!base.activeOrderId) {
+      if (isRunningInElectron()) {
+        const receipt = settlementReceipt || base.lastReceipt;
+        if (receipt) await printDesktop(receipt);
+        return;
+      }
       if (settlementReceipt) {
         const html = await buildReceiptHtml(settlementReceipt, input.effSettings, lang, isAr);
         if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
@@ -474,6 +496,10 @@ export function usePosOrder(input: UsePosOrderInput) {
 
     const receipt = buildSettlementReceipt(preview, base.activeOrderNumber || `ORDER-${Date.now()}`, 0);
     receipt.isOpenOrder = true;
+    if (isRunningInElectron()) {
+      await printDesktop(receipt);
+      return;
+    }
     if (!isCloudPrintConfiguredForBranch(input.branchId)) {
       const html = await buildReceiptHtml(receipt, input.effSettings, lang, isAr, { authorize: false });
       if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
