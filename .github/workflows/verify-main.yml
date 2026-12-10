@@ -103,6 +103,11 @@ jobs:
         run: node scripts/db/apply-migration.js --file supabase/ci/seed_raw_material_branch.sql
       - name: Seed explicit Permission-First role capabilities (CI only)
         run: node scripts/db/apply-migration.js --file supabase/ci/permission_first_role_fixture.sql
+      - name: Rehearse rollback of all seven ERP candidates and compare database metadata
+        if: matrix.schema == 'erp-security-candidates'
+        env:
+          ERP_SECURITY_CANDIDATES_CI_ONLY: 'true'
+        run: node scripts/db/stage-erp-security-candidates.mjs --rehearse-rollback
       - name: Stage combined ERP security inventory finance and performance candidates on disposable PostgreSQL
         if: matrix.schema == 'erp-security-candidates'
         env:
