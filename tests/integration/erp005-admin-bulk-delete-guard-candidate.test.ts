@@ -37,6 +37,12 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    const movement=(await db.query("select public._raw_add($1::uuid,$2::uuid,$3::uuid,5::numeric,2::numeric,null::text,null::date,null::date,'purchase','purchase',$4::uuid,null::text,$5::uuid) result",[raw,stock,wh,randomUUID(),user])).rows[0].result;
    expect(movement.success,JSON.stringify(movement)).toBe(true);
    await db.query("insert into public.dining_areas(id,branch_id,name) values($1,$4,'CI protected finance'),($2,$5,'CI protected stock'),($3,$6,'CI empty cleanup')",[areaA,areaB,areaC,finance,stock,empty]);
+   const defaultLayoutSql=`select a.id area_id,t.id table_id,t.name,t.is_active
+     from public.dining_areas a left join public.dining_tables t
+       on t.area_id=a.id and t.branch_id=a.branch_id
+     where a.branch_id=$1 and a.is_default order by t.id`;
+   const defaultLayout=(await db.query(defaultLayoutSql,[empty])).rows;
+   expect(defaultLayout).not.toHaveLength(0);
    const call=async(branch:string,section:string)=>(await db.query("select public.admin_data_delete_section($1,$2) result",[branch,section])).rows[0].result;
    await db.query('SET LOCAL ROLE authenticated');
    await db.query("select set_config('app.user_id',$1,true)",[randomUUID()]);
@@ -50,8 +56,16 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    for(const section of ['manufacturing','warehouses','catalog','all']){
     expect(await call(stock,section)).toMatchObject({success:false,error:'BRANCH_HAS_ACCOUNTING_OR_STOCK_HISTORY'});
    }
-   expect(await call(empty,'tables')).toMatchObject({success:true});
+   // Bulk floor-plan deletion is not a valid positive control: even a new
+   // branch has protected system-managed tables. Use its supported workflow.
+   expect(await call(empty,'tables')).toMatchObject({success:false,error:'USE_SAFE_FLOOR_PLAN_WORKFLOW'});
+   expect(await call(empty,'all')).toMatchObject({success:false,error:'USE_SAFE_FLOOR_PLAN_WORKFLOW'});
+   const permitted=await call(empty,'expenses');
+   expect(permitted,JSON.stringify(permitted)).toMatchObject({success:true});
+   const safeArea=(await db.query("select public.floor_plan_remove_custom_area($1,false) result",[areaC])).rows[0].result;
+   expect(safeArea,JSON.stringify(safeArea)).toMatchObject({success:true});
    await db.query('RESET ROLE');
+   expect((await db.query(defaultLayoutSql,[empty])).rows).toEqual(defaultLayout);
    expect((await db.query("select count(*)::int n,coalesce(sum(debit-credit),0)::float8 net from public.journal_entry_lines where journal_entry_id=$1",[journal])).rows[0]).toEqual({n:2,net:0});
    expect((await db.query("select posting_status from public.journal_entries where id=$1",[journal])).rows[0].posting_status).toBe('POSTED');
    expect((await db.query("select sum(quantity)::float8 q from public.inventory_ledger where branch_id=$1 and raw_material_id=$2",[stock,raw])).rows[0].q).toBe(5);

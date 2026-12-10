@@ -54,6 +54,12 @@ export function AdminDataManagementPanel() {
           : 'Bulk deletion blocked because this branch has accounting or stock history. Use the approved void, refund or adjustment workflows instead.', 'error');
         return;
       }
+      if ((data as RpcErrorData | null)?.error === 'USE_SAFE_FLOOR_PLAN_WORKFLOW') {
+        show(ar
+          ? 'تم منع الحذف الجماعي لحماية الطاولات النظامية. استخدم شاشة خريطة الصالة لأرشفة الطاولات المخصصة أو إزالة المناطق المخصصة.'
+          : 'Bulk cleanup blocked to preserve system-managed tables. Use the floor plan to archive custom tables or remove custom areas.', 'error');
+        return;
+      }
       if (data?.detail === 'SALE_HAS_POSTED_JOURNAL') {
         show(ar
           ? 'تعذّر الحذف لأن إحدى الفواتير مرتبطة بقيد محاسبي. راجع الفاتورة في شاشة المبيعات وصحّحها بالإلغاء أو المرتجع حسب حالتها.'

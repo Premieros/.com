@@ -35,6 +35,12 @@ DECLARE
   THEN
     RETURN jsonb_build_object('success',false,'error','BRANCH_HAS_ACCOUNTING_OR_STOCK_HISTORY');
   END IF;
+  -- Legacy tables deletes also target the immutable Main Area and canonical
+  -- table IDs. Do not bypass their triggers, or delete historical table IDs.
+  -- The recursive 'all' path includes tables, so fail before any child write.
+  IF p_section IN ('tables','all') THEN
+    RETURN jsonb_build_object('success',false,'error','USE_SAFE_FLOOR_PLAN_WORKFLOW');
+  END IF;
 $guard$;
 BEGIN
   original := replace(pg_catalog.pg_get_functiondef(target),chr(13),'');
