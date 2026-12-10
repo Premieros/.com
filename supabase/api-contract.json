@@ -61,12 +61,6 @@
       ]
     },
     {
-      "name": "admin_data_seed_all",
-      "params": [
-        "branch_id"
-      ]
-    },
-    {
       "name": "apply_stock_count",
       "params": [
         "stock_count_id"

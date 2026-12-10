@@ -23,10 +23,19 @@ export interface SeedResult {
   };
 }
 
+// Temporary fail-closed policy: no branch, environment, or caller can opt in.
+// Retain the dormant legacy implementation solely for reference during redesign.
+function legacyDemoSeedingEnabled(): boolean {
+  return false;
+}
+
 export async function seedComprehensiveDemoData(
   branchId: string,
   onProgress?: SeedProgressCallback
 ): Promise<SeedResult> {
+  if (!legacyDemoSeedingEnabled()) {
+    return { success: false, message: 'DEMO_SEED_REQUIRES_ISOLATION' };
+  }
   try {
     if (!branchId) {
       throw new Error('Branch ID is required');
