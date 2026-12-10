@@ -1,155 +1,189 @@
 #!/usr/bin/env node
-// ============================================================================
-// Production schema-parity gate.
-//
-// RPC/table routes are checked through PostgREST with the anon key. A 401/403
-// can still prove that an exact route exists. Structural DB requirements are
-// verified through a narrow, data-free schema sentinel RPC instead of guessing
-// from table SELECT permissions/RLS.
-// ============================================================================
-
+// ERP-001: inspect API metadata without invoking business RPCs.
+// This verifies the generated contract, not runtime authorization or all callers.
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = resolve(fileURLToPath(import.meta.url), '..');
-const ROOT = resolve(__dirname, '..', '..');
+const BASE = 'https://hvqlkapynjfjikqithvd.supabase.co';
+const SENTINEL = '_production_schema_contract_kitchen_v1';
 
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
-const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY;
-const SCHEMA_SENTINEL_RPC = '_production_schema_contract_kitchen_v1';
-
-if (!SUPABASE_URL || !ANON_KEY) {
-  console.error('ERROR: VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY must be set (as in the build job).');
-  process.exit(1);
-}
-
-function loadContract() {
-  const file = join(ROOT, 'supabase', 'api-contract.json');
-  try {
-    const c = JSON.parse(readFileSync(file, 'utf8'));
-    const rpcs = new Map(c.rpcs.map(({ name, params }) => [name, params]));
-    return { rpcs, tables: c.tables };
-  } catch (err) {
-    console.error(`ERROR: cannot read ${file} (${err.message}). Run \`node scripts/db/gen-contract.js\` first.`);
-    process.exit(1);
+function resolveRef(doc, value) {
+  const seen = new Set();
+  while (value && typeof value.$ref === 'string') {
+    const ref = value.$ref;
+    if (!ref.startsWith('#/') || seen.has(ref)) return null;
+    seen.add(ref);
+    value = ref.slice(2).split('/').reduce((node, key) =>
+      node?.[key.replace(/~1/g, '/').replace(/~0/g, '~')], doc);
   }
+  return value;
 }
 
-async function readResponse(res) {
-  const text = await res.text();
-  let code = '';
-  let json = null;
-  try {
-    json = JSON.parse(text);
-    code = json?.code || '';
-  } catch {
-    // Non-JSON responses are classified by HTTP status below.
+function namedArgs(doc, operation) {
+  const params = (operation.parameters || []).map(p => resolveRef(doc, p));
+  const body = params.find(p => p?.in === 'body');
+  const requestBody = resolveRef(doc, operation.requestBody);
+  const schema = resolveRef(doc, body?.schema || requestBody?.content?.['application/json']?.schema);
+  if (schema?.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)) {
+    return Object.keys(schema.properties).sort();
   }
-  return { text, code, json };
+  if (!body && !requestBody && !params.length) return [];
+  return null;
 }
 
-async function probeRpc(name, params, headers) {
-  const body = Object.fromEntries(params.map((p) => [`p_${p}`, null]));
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const { text, code } = await readResponse(res);
-
-  if (res.status === 404 && (code === 'PGRST202' || text.includes('PGRST202'))) return 'missing';
-  if (res.ok || res.status === 400 || res.status === 401 || res.status === 403 || res.status >= 500) return 'present';
-  return 'unverifiable';
+export function assessOpenApi(contract, documents) {
+  if (!Array.isArray(contract.rpcs) || !contract.rpcs.length || !Array.isArray(contract.tables) || !contract.tables.length) throw new Error('INVALID_CONTRACT');
+  if (!Array.isArray(documents) || !documents.length || documents.some(d => !d || !(d.swagger || d.openapi) || !d.paths || typeof d.paths !== 'object' || Array.isArray(d.paths))) throw new Error('INVALID_OPENAPI');
+  const missing_rpcs = [], unverified_signatures = [], missing_relations = [];
+  for (const {name, params} of contract.rpcs) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) || !Array.isArray(params) || params.some(p => typeof p !== 'string' || !/^\w+$/.test(p))) throw new Error('INVALID_CONTRACT');
+    const expected = params.map(p => 'p_' + p).sort();
+    const routes = documents.map(doc => ({doc, post:doc.paths['/rpc/' + name]?.post})).filter(x => x.post);
+    if (!routes.length) missing_rpcs.push(name);
+    else if (!routes.some(({doc,post}) => JSON.stringify(namedArgs(doc, post)) === JSON.stringify(expected))) unverified_signatures.push(name);
+  }
+  for (const name of contract.tables) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) throw new Error('INVALID_CONTRACT');
+    if (!documents.some(doc => doc.paths['/' + name]?.get)) missing_relations.push(name);
+  }
+  return {rpc_count:contract.rpcs.length, relation_count:contract.tables.length,
+    missing_rpcs, unverified_signatures, missing_relations,
+    decision:missing_rpcs.length || unverified_signatures.length || missing_relations.length ? 'REVIEW_REQUIRED' : 'METADATA_MATCH'};
 }
 
-async function probeTable(name, headers) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${name}?select=*&limit=0`, {
-    method: 'GET',
-    headers,
-  });
-  const { text, code } = await readResponse(res);
-
-  if (res.status === 404 && (code === 'PGRST205' || text.includes('PGRST205'))) return 'missing';
-  // A zero-row projection verifies the relation without assuming an id column
-  // or returning any data. Unexpected 400 responses must fail closed.
-  if (res.ok || res.status === 401 || res.status === 403) return 'present';
-  return 'unverifiable';
+export function assertApiConfig(env) {
+  if ((env.VITE_SUPABASE_URL || '').replace(/\/$/, '') !== BASE) throw new Error('WRONG_PROJECT');
+  const role = token => {
+    try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).role; }
+    catch { return null; }
+  };
+  const key = env.VITE_SUPABASE_ANON_KEY?.trim();
+  if (!key || (!key.startsWith('sb_publishable_') && role(key) !== 'anon')) throw new Error('PUBLISHABLE_KEY_REQUIRED');
+  const token = env.PARITY_AUTH_ACCESS_TOKEN?.trim();
+  if (token && role(token) !== 'authenticated') throw new Error('AUTHENTICATED_TOKEN_REQUIRED');
+  const legacyKey = env.PARITY_LEGACY_ANON_KEY?.trim();
+  if (legacyKey && role(legacyKey) !== 'anon') throw new Error('LEGACY_ANON_KEY_REQUIRED');
+  return {key, token, legacyKey};
 }
 
-async function probeSchemaSentinel(headers) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${SCHEMA_SENTINEL_RPC}`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: '{}',
-  });
-  const { text, code, json } = await readResponse(res);
+// Independent diagnostics: fixed read-only paths, status and a boolean only.
+// Do not use this result as a replacement for the parity gate.
+export async function diagnoseApi(config, request = fetch) {
+  const headers = {apikey:config.key, Accept:'application/openapi+json'};
+  if (!config.key.startsWith('sb_publishable_')) headers.Authorization = 'Bearer ' + config.key;
+  const targets = [
+    ['ANON_OPENAPI', '/rest/v1/', headers],
+    ['KITCHEN_SENTINEL', '/rest/v1/rpc/' + SENTINEL, {...headers,Accept:'application/json'}]
+  ];
+  if (config.token) targets.push(['AUTH_OPENAPI','/rest/v1/',{...headers,Authorization:'Bearer ' + config.token}]);
+  return Promise.all(targets.map(async ([stage,path,requestHeaders]) => {
+    try {
+      const res = await request(BASE + path, {method:'GET',headers:requestHeaders,redirect:'error',signal:AbortSignal.timeout(15000)});
+      if (stage === 'KITCHEN_SENTINEL' && res.ok) {
+        const value = await res.json().catch(() => null);
+        return {stage,status:res.status,contract_true:value === true};
+      }
+      return {stage,status:res.status};
+    } catch {
+      return {stage,status:'UNVERIFIED'};
+    }
+  }));
+}
 
-  if (res.status === 404 && (code === 'PGRST202' || text.includes('PGRST202'))) return 'missing';
-  if (!res.ok) return 'unverifiable';
-  return json === true ? 'present' : 'missing';
+// Targeted diagnostic for hosted root authorization. Never log the response
+// body or credentials. A successful diagnostic is NOT release evidence.
+export async function probeMetadataRoot(contract, config, request = fetch) {
+  const headers={apikey:config.key,Accept:'application/openapi+json','Accept-Profile':'public'};
+  if(!config.key.startsWith('sb_publishable_'))headers.Authorization='Bearer '+config.key;
+  const targets=[
+    ['PUBLIC_PROFILE_ROOT','/rest/v1/',headers],
+    ['ROOT_WITHOUT_TRAILING_SLASH','/rest/v1',headers]
+  ];
+  if(config.key.startsWith('sb_publishable_'))targets.push(
+    ['MATCHING_PUBLIC_BEARER','/rest/v1/',{...headers,Authorization:'Bearer '+config.key}]);
+  if(config.token)targets.push(
+    ['AUTHENTICATED_PROFILE_ROOT','/rest/v1/',{...headers,Authorization:'Bearer '+config.token}]);
+  if(config.legacyKey)targets.push(
+    ['LEGACY_ANON_ROOT','/rest/v1/',{...headers,apikey:config.legacyKey,Authorization:'Bearer '+config.legacyKey}]);
+  const results=[];
+  for(const [stage,path,requestHeaders] of targets){
+    try{
+      const res=await request(BASE+path,{method:'GET',headers:requestHeaders,redirect:'manual',signal:AbortSignal.timeout(15000)});
+      const body=await res.json().catch(()=>null);
+      if(res.ok){
+        try{
+          const checked=assessOpenApi(contract,[body]);
+          results.push({stage,status:res.status,decision:checked.decision,
+            missing_rpc_count:checked.missing_rpcs.length,
+            unverified_signature_count:checked.unverified_signatures.length,
+            missing_relation_count:checked.missing_relations.length});
+        }catch{results.push({stage,status:res.status,error_class:'INVALID_OPENAPI'});}
+      }else{
+        // Match a closed set of classifications, never echo arbitrary text.
+        const message=typeof body?.message==='string'?body.message:'';
+        const error_class=/service.?role|secret key/i.test(message)?'PRIVILEGED_KEY_REQUIRED':
+          /jwt|token/i.test(message)?'JWT_OR_TOKEN_REJECTED':
+          /api.?key/i.test(message)?'API_KEY_REJECTED':
+          /openapi|swagger/i.test(message)?'METADATA_ACCESS_RESTRICTED':
+          /permission|unauthorized|forbidden/i.test(message)?'ACCESS_DENIED':'OTHER_HTTP_ERROR';
+        const code=typeof body?.code==='string'&&/^(?:PGRST[0-9]{3}|[0-9A-Z]{5})$/.test(body.code)?body.code:null;
+        results.push({stage,status:res.status,error_class,code});
+      }
+    }catch{results.push({stage,status:'UNVERIFIED'});}
+  }
+  return {decision:'DIAGNOSTIC_ONLY',authenticated_session_configured:!!config.token,
+    legacy_anon_configured:!!config.legacyKey,results};
+}
+
+export async function inspectApi(contract, config, request = fetch) {
+  const headers = {apikey:config.key, Accept:'application/openapi+json'};
+  if (!config.key.startsWith('sb_publishable_')) headers.Authorization = 'Bearer ' + config.key;
+  async function getJson(path, requestHeaders, stage) {
+    const res = await request(BASE + path, {method:'GET',headers:requestHeaders,redirect:'error',signal:AbortSignal.timeout(15000)});
+    if (!res.ok) throw new Error('METADATA_HTTP_FAILURE:' + stage + ':' + res.status);
+    return res.json();
+  }
+  const documents = [];
+  let anonymous_metadata = true;
+  try {
+    documents.push(await getJson('/rest/v1/', headers, 'ANON_OPENAPI'));
+  } catch (error) {
+    // With an explicitly configured authenticated session, an anon metadata
+    // denial is not a reason to skip inspecting the authenticated document.
+    // Never swallow transport failures, 400 or 5xx.
+    if (!config.token || !/^METADATA_HTTP_FAILURE:ANON_OPENAPI:(401|403)$/.test(error.message)) throw error;
+    anonymous_metadata = false;
+  }
+  if (config.token) documents.push(await getJson('/rest/v1/', {...headers,Authorization:'Bearer ' + config.token}, 'AUTH_OPENAPI'));
+  const result = assessOpenApi(contract, documents);
+  // This existing STABLE sentinel was inspected in SQL; it checks only catalog metadata.
+  // GET is read-only in PostgREST; never POST to the sentinel or business RPCs.
+  const sentinel = await getJson('/rest/v1/rpc/' + SENTINEL, {...headers,Accept:'application/json'}, 'KITCHEN_SENTINEL');
+  return {...result, kitchen_schema:sentinel === true, anonymous_metadata, authenticated_metadata:!!config.token,
+    decision:result.decision === 'METADATA_MATCH' && sentinel === true ? 'METADATA_MATCH' : 'REVIEW_REQUIRED',
+    unverified:[...(!anonymous_metadata ? ['anonymous OpenAPI visibility'] : []),'per-user authorization and RLS','business RPC runtime behavior','complete frontend call extraction']};
 }
 
 async function main() {
-  const headers = { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` };
-  const { rpcs, tables } = loadContract();
-
-  console.log(`PRODUCTION PARITY CHECK  ${SUPABASE_URL}`);
-  console.log(`RPC functions to verify : ${rpcs.size}`);
-  console.log(`Tables to verify       : ${tables.length}`);
-  console.log(`Schema sentinel        : ${SCHEMA_SENTINEL_RPC}`);
-  console.log('');
-
-  const missingRpc = [];
-  const missingTables = [];
-  const unverifiable = [];
-
-  for (const [name, params] of rpcs) {
-    const status = await probeRpc(name, params, headers);
-    const signature = `${name}(${params.map((p) => `p_${p}`).join(', ')})`;
-    if (status === 'missing') missingRpc.push(signature);
-    if (status === 'unverifiable') unverifiable.push(`rpc ${signature}`);
-    process.stdout.write(`  ${status === 'present' ? 'ok ' : status === 'missing' ? 'FAIL' : '????'} rpc ${name}\n`);
+  const config = assertApiConfig(process.env);
+  if (process.argv.includes('--diagnose')) {
+    console.log(JSON.stringify({diagnostics:await diagnoseApi(config),decision:'DIAGNOSTIC_ONLY'},null,2));
+    return;
   }
-
-  for (const name of tables) {
-    const status = await probeTable(name, headers);
-    if (status === 'missing') missingTables.push(name);
-    if (status === 'unverifiable') unverifiable.push(`table ${name}`);
-    process.stdout.write(`  ${status === 'present' ? 'ok ' : status === 'missing' ? 'FAIL' : '????'} table ${name}\n`);
+  const contract = JSON.parse(readFileSync(new URL('../../supabase/api-contract.json', import.meta.url),'utf8'));
+  if (process.argv.includes('--probe-root')) {
+    console.log(JSON.stringify(await probeMetadataRoot(contract, config),null,2));
+    return;
   }
-
-  const schemaStatus = await probeSchemaSentinel(headers);
-  if (schemaStatus === 'unverifiable') unverifiable.push(`schema sentinel ${SCHEMA_SENTINEL_RPC}`);
-  process.stdout.write(`  ${schemaStatus === 'present' ? 'ok ' : schemaStatus === 'missing' ? 'FAIL' : '????'} schema kitchen_inventory_v1\n`);
-
-  console.log('');
-  if (missingRpc.length === 0 && missingTables.length === 0 && schemaStatus === 'present' && unverifiable.length === 0) {
-    console.log('PARITY OK: frontend API routes and the required Production schema sentinel are verified.');
-    process.exit(0);
-  }
-
-  console.error('PARITY FAILED: production schema is missing required objects or could not be verified.');
-  console.error('Do NOT publish until the database contract is verified.');
-  if (missingRpc.length) {
-    console.error(`\nMissing RPC functions (${missingRpc.length}):`);
-    missingRpc.forEach((f) => console.error(`  - ${f}`));
-  }
-  if (missingTables.length) {
-    console.error(`\nMissing tables (${missingTables.length}):`);
-    missingTables.forEach((t) => console.error(`  - ${t}`));
-  }
-  if (schemaStatus === 'missing') {
-    console.error(`\nMissing/failed schema contract: ${SCHEMA_SENTINEL_RPC}`);
-  }
-  if (unverifiable.length) {
-    console.error(`\nUnverifiable schema probes (${unverifiable.length}):`);
-    unverifiable.forEach((item) => console.error(`  - ${item}`));
-  }
-  process.exit(1);
+  const result = await inspectApi(contract, config);
+  console.log(JSON.stringify(result,null,2));
+  process.exitCode = result.decision === 'METADATA_MATCH' ? 0 : 2;
 }
-
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main().catch(error => {
+    const safe = new Set(['WRONG_PROJECT','PUBLISHABLE_KEY_REQUIRED','AUTHENTICATED_TOKEN_REQUIRED','LEGACY_ANON_KEY_REQUIRED','INVALID_CONTRACT','INVALID_OPENAPI','METADATA_HTTP_FAILURE']);
+    const diagnostic = /^METADATA_HTTP_FAILURE:(ANON_OPENAPI|AUTH_OPENAPI|KITCHEN_SENTINEL):[1-5][0-9]{2}$/.test(error.message);
+    console.error(safe.has(error.message) || diagnostic ? error.message : 'PRODUCTION_METADATA_CHECK_FAILED');
+    process.exitCode = 1;
+  });
+}

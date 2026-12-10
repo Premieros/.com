@@ -2,6 +2,11 @@ import type { ApiResult } from '../types';
 import type { RpcResult } from '@/lib/types';
 import { rpc } from '../rpc';
 
+// Preserve legacy method types, but never call server-only RPCs from a browser.
+function serverOnly<T>(): ApiResult<T> {
+  return Promise.resolve({ data: null, error: { code: 'PERMISSION_DENIED', message: 'This operation is server-only.' } });
+}
+
 export const admin = {
   createUser(p: { p_email: string; p_password: string; p_full_name: string; p_role: string; p_branch_id: string | null; p_is_active: boolean; p_username: string }): ApiResult<RpcResult> { return rpc('create_user', p); },
   updateUserPassword(p: { p_user_id: string; p_new_password: string }): ApiResult<null> { return rpc('update_user_password', p); },
@@ -9,15 +14,15 @@ export const admin = {
   getLoginEmail(p: { p_username: string }): ApiResult<{ success?: boolean; email?: string; error?: string }> { return rpc('get_login_email', p); },
   recordLoginFailure(p: { p_username: string }): ApiResult<{ success?: boolean }> { return rpc('record_login_failure', p); },
   recordLoginSuccess(p: { p_user_id: string }): ApiResult<{ success?: boolean; error?: string }> { return rpc('record_login_success', p); },
-  seedDemoData(p: { p_branch_id: string }): ApiResult<RpcResult & { seeded?: number; existing?: boolean; products?: number; customers?: number; tables?: number }> { return rpc('seed_demo_data', p); },
-  deleteDemoData(p: { p_branch_id: string }): ApiResult<RpcResult & { orders?: number; sales?: number; customers?: number; products?: number; tables?: number }> { return rpc('delete_demo_data', p); },
+  seedDemoData(p: { p_branch_id: string }): ApiResult<RpcResult & { seeded?: number; existing?: boolean; products?: number; customers?: number; tables?: number }> { void p; return serverOnly(); },
+  deleteDemoData(p: { p_branch_id: string }): ApiResult<RpcResult & { orders?: number; sales?: number; customers?: number; products?: number; tables?: number }> { void p; return serverOnly(); },
   deleteDataSection(p: { p_branch_id: string; p_section: string }): ApiResult<RpcResult & { affected?: number; section?: string }> { return rpc('admin_data_delete_section', p); },
-  seedAllDemoData(p: { p_branch_id: string }): ApiResult<RpcResult & { seeded?: boolean; section_count?: number }> { return rpc('admin_data_seed_all', p); },
+  seedAllDemoData(p: { p_branch_id: string }): ApiResult<RpcResult & { seeded?: boolean; section_count?: number }> { void p; return Promise.resolve({ data: null, error: { code: 'DEMO_SEED_REQUIRES_ISOLATION', message: 'An approved isolated demo workflow is required.' } }); },
   canCreateNewUser(): ApiResult<{ allowed: boolean; message?: string; is_super_admin?: boolean }> { return rpc('can_create_new_user', {}); },
   toggleUserCreationSetting(p_allowed: boolean): ApiResult<{ success: boolean; allow_new_user_creation?: boolean; error?: string; message?: string }> { return rpc('toggle_user_creation_setting', { p_allowed }); },
   getFinancialVisibilitySettings(): ApiResult<{ success: boolean; recent_days?: number; historical_percent?: number; error?: string }> { return rpc('get_financial_visibility_settings', {}); },
   updateFinancialVisibilitySettings(p: { p_recent_days: number; p_historical_percent: number }): ApiResult<{ success: boolean; recent_days?: number; historical_percent?: number; error?: string }> { return rpc('update_financial_visibility_settings', p); },
-  bootstrapInitialSuperAdmin(p: { p_email: string; p_password: string; p_full_name?: string; p_username?: string }): ApiResult<{ success: boolean; user_id?: string; email?: string; error?: string; message?: string }> { return rpc('bootstrap_initial_super_admin', p); },
+  bootstrapInitialSuperAdmin(p: { p_email: string; p_password: string; p_full_name?: string; p_username?: string }): ApiResult<{ success: boolean; user_id?: string; email?: string; error?: string; message?: string }> { void p; return serverOnly(); },
   getSuperAdminTenantStats(): ApiResult<Array<{ organization_id: string; organization_name: string; organization_slug: string; is_active: boolean; created_at: string; branch_count: number; user_count: number; total_branches: number; active_branches: number; has_active_subscription?: boolean }>> { return rpc('get_super_admin_tenant_stats', {}); },
   createOrganizationFromProfile(p: {
     p_name: string;

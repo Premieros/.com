@@ -89,7 +89,7 @@ export function assessPostReset(snapshot) {
 export async function auditPostReset(args=process.argv.slice(2), env=process.env) {
   const {ref,url}=assertTarget(args,env);
   const {default:pg}=await import('pg');
-  const client=new pg.Client({connectionString:url,connectionTimeoutMillis:8000});
+  const client=new pg.Client({connectionString:url,ssl:{rejectUnauthorized:true},connectionTimeoutMillis:8000});
   await client.connect();
   let started=false;
   try {
@@ -113,7 +113,7 @@ export async function auditPostReset(args=process.argv.slice(2), env=process.env
 if(process.argv[1] && fileURLToPath(import.meta.url)===process.argv[1]){
   auditPostReset().then(x=>{process.stdout.write(JSON.stringify(x,null,2)+'\n');
     process.exitCode=x.decision==='RESET_INCOMPLETE'?2:0;})
-   .catch(e=>{const safe=new Set(['PROJECT_CONFIRMATION_REQUIRED','SUPABASE_DB_URL_REQUIRED','INVALID_PROTOCOL','WRONG_PROJECT_CONNECTION','INVALID_AGGREGATE','INVALID_SNAPSHOT']);
+   .catch(e=>{const safe=new Set(['PROJECT_CONFIRMATION_REQUIRED','SUPABASE_DB_URL_REQUIRED','INVALID_DATABASE_URL','WRONG_PROJECT_CONNECTION','VERIFIED_TLS_REQUIRED','UNSUPPORTED_DATABASE_OPTIONS','INVALID_AGGREGATE','INVALID_SNAPSHOT']);
      process.stderr.write((safe.has(e.message)?e.message:'POST_RESET_AUDIT_FAILED')+'\n');
      process.exitCode=1;});
 }

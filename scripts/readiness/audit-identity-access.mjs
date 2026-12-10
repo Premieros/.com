@@ -62,6 +62,7 @@ export const ACCESS_QUERIES = {
 };
 
 function nonnegative(value){
+  if(typeof value!=='number' && (typeof value!=='string' || !/^\d+$/.test(value)))throw Error('INVALID_AGGREGATE');
   const x=Number(value);
   if(!Number.isSafeInteger(x)||x<0)throw Error('INVALID_AGGREGATE');
   return x;
@@ -105,7 +106,7 @@ export function classifyAccess(s){
 export async function auditAccess(args=process.argv.slice(2),env=process.env){
   const {ref,url}=assertTarget(args,env);
   const {default:pg}=await import('pg');
-  const client=new pg.Client({connectionString:url,connectionTimeoutMillis:8000});
+  const client=new pg.Client({connectionString:url,ssl:{rejectUnauthorized:true},connectionTimeoutMillis:8000});
   await client.connect();let started=false;
   try {
     await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
@@ -128,6 +129,6 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
   auditAccess().then(x=>{process.stdout.write(JSON.stringify(x,null,2)+'\n');
     process.exitCode=x.decision==='BLOCKED'?2:0;})
   .catch(e=>{const safe=['PROJECT_CONFIRMATION_REQUIRED','SUPABASE_DB_URL_REQUIRED',
-    'INVALID_PROTOCOL','WRONG_PROJECT_CONNECTION','INVALID_AGGREGATE','INVALID_SNAPSHOT'];
+    'INVALID_DATABASE_URL','WRONG_PROJECT_CONNECTION','VERIFIED_TLS_REQUIRED','UNSUPPORTED_DATABASE_OPTIONS','INVALID_AGGREGATE','INVALID_SNAPSHOT'];
     process.stderr.write((safe.includes(e.message)?e.message:'ACCESS_AUDIT_FAILED')+'\n');process.exitCode=1;});
 }

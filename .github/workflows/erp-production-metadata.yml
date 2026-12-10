@@ -1,0 +1,42 @@
+name: ERP production API metadata (read only)
+
+on:
+  push:
+    branches: ['develop/erp-remediation-*']
+    paths:
+      - '.github/workflows/erp-production-metadata.yml'
+      - 'scripts/db/check-production-parity.js'
+      - 'supabase/api-contract.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: startsWith(github.ref, 'refs/heads/develop/erp-remediation-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_PROJECT_REF: hvqlkapynjfjikqithvd
+      VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+      # Public browser key. Optional scoped auth session is available only to the metadata steps; never a service-role key.
+      VITE_SUPABASE_ANON_KEY: sb_publishable_9W6651rcdIsyBoegwGe_qw_MvCPRIPK
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify database identity
+        run: node scripts/db/verify-database-identity.js
+      - name: Diagnose OpenAPI and kitchen sentinel independently (read only)
+        run: node scripts/db/check-production-parity.js --diagnose
+      - name: Compare supported metadata root authentication paths
+        env:
+          PARITY_AUTH_ACCESS_TOKEN: ${{ secrets.PARITY_AUTH_ACCESS_TOKEN }}
+          PARITY_LEGACY_ANON_KEY: ${{ secrets.PARITY_LEGACY_ANON_KEY }}
+        run: node scripts/db/check-production-parity.js --probe-root
+      - name: Inspect PostgREST metadata without business calls
+        env:
+          PARITY_AUTH_ACCESS_TOKEN: ${{ secrets.PARITY_AUTH_ACCESS_TOKEN }}
+        run: node scripts/db/check-production-parity.js
