@@ -40,11 +40,21 @@ Abort before COMMIT on source drift, privilege changes beyond plan, failed check
 
 | Gate | Current state |
 | --- | --- |
-| Latest CI for exact revision | Pending for new rollback rehearsal |
-| Combined transactional rollback | Added, pending actual CI |
-| Hosted live-vs-replay schema diff | Partial; full promotion review pending |
+| Latest CI for exact revision | Passed on 24f8596 (run 48553882590); reverify any later revision |
+| Combined transactional rollback | Passed on disposable CI; not post-COMMIT reversal |
+| Hosted live-vs-replay schema diff | Hosted candidate anchor/ACL checks passed 2026-12-10; exact replay definition diff and independent review pending |
 | Canonical migrations and post-commit reversal | Not generated/verified |
-| Alternate API evidence | Code tested; full live report and independent policy approval pending |
+| Alternate API evidence | Fresh catalog evidence matches 233 RPCs / 62 relations; full live collector and independent policy approval pending |
 | Backup restoration, RPO/RTO | Not demonstrated |
 | Operational acceptance / reviewer signoff | Pending |
 | Production merge/deploy/AI actions | Not authorized |
+
+## 2026-12-10 — fresh read-only candidate preflight
+
+- Reviewed revision `24f859664baf9b66e8bd7d9c65dd2b47ca0d6b7b`; [run 48553882590](https://github.com/Premieros/.com/actions/runs/48553882590) completed success: verify, baseline DB, combined seven-candidate DB, browser-smoke, and transactional metadata rollback rehearsal. Main baseline f20c9484273bb238a0ded93f1b85013687cc03f5; branch 43 ahead, 0 behind before this documentation update. This update requires checking the subsequent head CI.
+- Canonical hosted project hvqlkapynjfjikqithvd, PostgreSQL 17.6; fresh management-connector SELECT metadata only at 13:30–13:31 UTC. 154 public tables, 825 registered migrations. No candidate SQL, DDL/DML, business RPC or customer data read.
+- ERP-001: exact pinned API contract blob 14803b6edfaa11e0ae307aebad9b07c3890e7ab1. 233 named-input signatures / 62 relations; zero missing, denied or ambiguous callable signatures, zero missing or denied SELECT relations. Authenticated EXECUTE on all 233 signatures; anon on 21; authenticated SELECT on all 62 relations, anon table SELECT on none. This is PostgreSQL catalog evidence only; current sentinel not rerun, full alternative collector not executed, exact argument types/defaults, route/schema cache and authorization semantics still unverified. OpenAPI remains unverified and the strict gate remains mandatory.
+- ERP-002: all three inventory old guard strings occur exactly once and BRANCH_MISMATCH anchors exist. Both return old guards and returned-state markers occur exactly once. Refund core is not client-executable. ERP-003: across public relations authenticated has effective TRUNCATE on 104, TRIGGER and REFERENCES on 109 each; anon zero for those privileges. Three target private tables have RLS off and zero client table/column grants in scope. These are metadata findings, not demonstrated exploitation.
+- ERP-004: both explicit warehouse raw helpers have exact insertion anchors and reviewed lock expressions, no warehouse v2 projection reference, no anon/authenticated EXECUTE. Hosted kitchen helper has existing insert/update projection, matching lock and branch/warehouse/material scope anchors; preserve this hosted shape rather than blindly reapplying the replay repair. ERP-005: legacy delete and seed marker predicates match; broad business restriction and concurrent first posting race remain open. ERP-006: validated raw FK; three existing indexes, no leading raw_material_id btree; three policy predicates/roles/commands match candidate expectations after whitespace normalization; auth.uid() stable, zero-arg, UUID.
+- Captured hosted definition fingerprints (MD5 of pg_get_functiondef, drift aid only; not cryptographic approval): add_inventory_batch 8aa1d60d4275aecc5c4a93936d4a2fa8; adjust_raw_stock 2074e025400bb77c5c6bdd2c48b76102; adjust_stock c1fb14090a9f562605803fe1795d3cb8; _process_refund_single_core 946cebe32dc007556999a720bd1c1c7f; process_purchase_return e29297ffe325b2141b3df00c3ba6dcb8; _raw_add a604719308b7ad66592aa9c4f37663b8; _raw_remove_fifo 876ac3c5709b589437a23bfeb4a0a7e1; consume_kitchen_raw_without_fifo_v1 f91e8b254d8da6b1a935be2a8546c0e9; admin_data_delete_section 69c148774f62eb6c29acf102c80a1d1c; admin_data_seed_all 7214e90230deea42a24719d658fbae50; auth.uid ea3b41bf29e2ad573067939329aa088e.
+- Limitations: anchor checks and fingerprints do not prove complete hosted-vs-replay equivalence, effective inherited/column privileges across all objects, positive business flow or safe post-commit rollback. No full definitions retained in this document, no production credentials, no independent signoff, no new migration. Next: extract full reviewed definitions and normalized replay metadata securely, compare by stable identity (not OID), resolve differences and test forward/reversal on isolated hosted-version staging. Obtain backup restore and operational evidence. NO GO unchanged.
