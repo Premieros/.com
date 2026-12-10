@@ -15,6 +15,8 @@ const disposable=url==='postgresql://postgres:postgres@localhost:5432/postgres' 
   // Phase 5I requires a nonempty, trimmed, uppercase organization account code.
   const code='CI-ERP7-'+tag.toUpperCase();
   const sql=readFileSync(new URL('../../scripts/readiness/accounting-identity-reconciliation.sql',import.meta.url),'utf8');
+  const prioritySql=readFileSync(new URL('../../scripts/readiness/accounting-sync-priority.sql',import.meta.url),'utf8');
+  const priority=async()=>(await db.query(prioritySql)).rows.filter(r=>r.organization_id===org);
   const snapshot=async():Promise<Record<string,number>>=>Object.fromEntries(Object.entries((await db.query(sql)).rows[0]).map(([k,v])=>[k,Number(v)]));
   await db.query('BEGIN');
   try{
@@ -37,6 +39,11 @@ const disposable=url==='postgresql://postgres:postgres@localhost:5432/postgres' 
     used_posted_accounts_without_valid_mapping:start.used_posted_accounts_without_valid_mapping+1});
    const evidence=async()=>(await db.query("select * from private.organization_journal_line_evidence_v2 where journal_entry_id=$1 order by journal_line_id",[first])).rows;
    const original=await evidence();
+   const queueBefore=await priority();
+   expect(queueBefore[0]).toMatchObject({branch_account_id:account,posted_lines:'2',
+     review_priority:1,plan_status:'READY',operation:'LINK_NEW',existing_master:false,
+     code_valid:true,has_pending_request:false,next_review_step:'ELIGIBLE_TO_PROPOSE'});
+   expect(queueBefore.slice(1).every(r=>r.review_priority===2)).toBe(true);
    // Synthetic fixture only: the real mapping workflow needs independent approval.
    await db.query("insert into private.organization_accounts_v2(organization_id,code,name,account_type,is_system,is_active,initial_branch_account_count,initial_readiness_status) values($1,$2,'CI expense','expense',false,true,1,'CONSISTENT')",[org,code]);
    await db.query("insert into private.organization_account_branch_links_v2(branch_account_id,organization_account_id,organization_id,branch_id) select $1,id,$2,$3 from private.organization_accounts_v2 where organization_id=$2 and code=$4",[account,org,branch,code]);
@@ -47,6 +54,7 @@ const disposable=url==='postgresql://postgres:postgres@localhost:5432/postgres' 
     posted_unmapped_capture_now_validly_linked:start.posted_unmapped_capture_now_validly_linked+2,
     link_scope_mismatches:start.link_scope_mismatches,link_definition_mismatches:start.link_definition_mismatches});
    expect(await evidence()).toEqual(original);
+   expect((await priority()).some(r=>r.branch_account_id===account)).toBe(false);
    await journal(second,'-2');
    expect((await db.query("select distinct mapping_status from private.organization_journal_line_evidence_v2 where journal_entry_id=$1",[second])).rows).toEqual([{mapping_status:'MAPPED_AT_POSTING'}]);
    const mapped=await snapshot();
@@ -59,6 +67,10 @@ const disposable=url==='postgresql://postgres:postgres@localhost:5432/postgres' 
      posted_unmapped_capture_now_validly_linked:mapped.posted_unmapped_capture_now_validly_linked-2,
      mismatched_evidence:mapped.mismatched_evidence});
    expect(await evidence()).toEqual(original);
+   const driftQueue=await priority();
+   expect(driftQueue[0]).toMatchObject({branch_account_id:account,posted_lines:'4',
+     review_priority:1,plan_status:'READY',operation:'REFRESH_LABELS',existing_master:true,
+     next_review_step:'ELIGIBLE_TO_PROPOSE'});
    await db.query('SAVEPOINT immutable');
    await expect(db.query("update private.organization_journal_line_evidence_v2 set debit=999 where journal_entry_id=$1",[first])).rejects.toThrow(/PHASE5L_IMMUTABLE_LEDGER_EVIDENCE/);
    await db.query('ROLLBACK TO SAVEPOINT immutable');
