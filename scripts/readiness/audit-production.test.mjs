@@ -7,7 +7,8 @@ const clean = () => ({
   integrity: { orphan_items:0, orphan_payments:0, orphan_lines:0, duplicate_invoices:0 },
   accounting: { unbalanced:0, unbalanced_posted:0, empty_entries:0 },
   inventory: { negatives:0, negative_raw_batches:0, raw_batch_balance_mismatches:0,
-    negative_balance_batch_disagreements:0, unsettled_fifo_debts:0 },
+    negative_balance_batch_disagreements:0, raw_warehouse_balance_mismatches:0,
+    raw_warehouse_missing_cache_keys:0, finished_warehouse_balance_mismatches:0, negative_unit_batches:0, unsettled_fifo_debts:0 },
   accounts: { active_without_auth:0, branches_without_members:0 }
 });
 
@@ -81,4 +82,39 @@ test('actual database integrity failure still blocks technical readiness despite
  const result=classifyReadiness(data);
  assert.equal(result.decision,'NO_GO');
  assert.equal(result.customer_data_decision,'CUSTOMER_DATA_CLEAN');
+});
+
+test('staged warehouse cache drift is visible without claiming canonical stock corruption',()=>{
+ const data=clean();
+ data.inventory.raw_warehouse_balance_mismatches=2;
+ data.inventory.raw_warehouse_missing_cache_keys=1;
+ const result=classifyReadiness(data);
+ assert.equal(result.decision,'REVIEW_REQUIRED');
+ assert.equal(result.checks.find(x=>x.id==='raw_warehouse_balance_mismatches').status,'REVIEW');
+ assert.equal(result.checks.find(x=>x.id==='raw_warehouse_missing_cache_keys').count,1);
+});
+test('finished warehouse balance mismatch blocks integrity approval',()=>{
+ const data=clean();
+ data.inventory.finished_warehouse_balance_mismatches=1;
+ assert.equal(classifyReadiness(data).decision,'NO_GO');
+});
+test('signed manufactured movements are review data, not automatically corrupted stock',()=>{
+ const data=clean();
+ data.inventory.negative_unit_batches=37;
+ const result=classifyReadiness(data);
+ assert.equal(result.decision,'TECHNICAL_CHECKS_PASS');
+ assert.equal(result.customer_data_decision,'CUSTOMER_DATA_REVIEW');
+});
+test('missing or null counts fail closed rather than looking like zero',()=>{
+ const data=clean();
+ data.inventory.raw_warehouse_balance_mismatches=null;
+ assert.throws(()=>classifyReadiness(data),/INVALID_AGGREGATE/);
+ delete data.inventory.raw_warehouse_balance_mismatches;
+ assert.throws(()=>classifyReadiness(data),/INVALID_AGGREGATE/);
+});
+test('warehouse-aware full joins include batch-only and cache-only stock, posted status is case-insensitive',()=>{
+ assert.match(READINESS_QUERIES.inventory,/full join raw_branch_batches/);
+ assert.match(READINESS_QUERIES.inventory,/full join raw_batches b using\(branch_id,warehouse_id,raw_material_id\)/);
+ assert.match(READINESS_QUERIES.inventory,/full join finished_batches b using\(branch_id,warehouse_id,product_id\)/);
+ assert.match(READINESS_QUERIES.accounting,/upper\(posting_status\)='POSTED'/);
 });

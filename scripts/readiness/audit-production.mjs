@@ -21,22 +21,42 @@ export const READINESS_QUERIES = {
     "from public.journal_entries e left join public.journal_entry_lines l on l.journal_entry_id=e.id",
     "group by e.id,e.posting_status) select",
     "count(*) filter(where abs(dr-cr)>0.005) as unbalanced,",
-    "count(*) filter(where posting_status='posted' and abs(dr-cr)>0.005) as unbalanced_posted,",
+    "count(*) filter(where upper(posting_status)='POSTED' and abs(dr-cr)>0.005) as unbalanced_posted,",
     "count(*) filter(where lines=0) as empty_entries from sums"
   ].join(' '),
-  inventory: [
-    "with batches as (select branch_id,raw_material_id,sum(quantity) qty",
-    "from public.raw_material_batches group by branch_id,raw_material_id),",
-    "balances as (select r.branch_id,r.raw_material_id,r.quantity,coalesce(b.qty,0) batch_quantity",
-    "from public.raw_material_inventory r left join batches b",
-    "on b.branch_id=r.branch_id and b.raw_material_id=r.raw_material_id) select",
-    "count(*) filter(where quantity<0) as negatives,",
-    "count(*) filter(where abs(quantity-batch_quantity)>0.0001) as raw_batch_balance_mismatches,",
-    "count(*) filter(where quantity<0 and batch_quantity>=0) as negative_balance_batch_disagreements,",
-    "(select count(*) from public.raw_material_batches where quantity<0) as negative_raw_batches,",
-    "(select count(*) from public.raw_fifo_debts where debt_quantity>coalesce(settled_quantity,0)) as unsettled_fifo_debts",
-    "from balances"
-  ].join(' '),
+  inventory: `with raw_batches as (
+ select branch_id,warehouse_id,raw_material_id,sum(quantity) qty
+ from public.raw_material_batches group by 1,2,3
+), raw_branch_batches as (
+ select branch_id,raw_material_id,sum(qty) qty from raw_batches group by 1,2
+), raw_branch_cache as (
+ select branch_id,raw_material_id,sum(quantity) qty from public.raw_material_inventory group by 1,2
+), raw_branch_compare as (
+ select coalesce(r.qty,0) quantity,coalesce(b.qty,0) batch_quantity
+ from raw_branch_cache r full join raw_branch_batches b using(branch_id,raw_material_id)
+), raw_warehouse_cache as (
+ select branch_id,warehouse_id,raw_material_id,sum(quantity) qty from private.raw_warehouse_balances_v2 group by 1,2,3
+), raw_warehouse_compare as (
+ select r.qty cache_qty,b.qty batch_qty
+ from raw_warehouse_cache r full join raw_batches b using(branch_id,warehouse_id,raw_material_id)
+), finished_cache as (
+ select branch_id,warehouse_id,product_id,sum(quantity) qty from public.inventory group by 1,2,3
+), finished_batches as (
+ select branch_id,warehouse_id,product_id,sum(quantity) qty from public.inventory_batches group by 1,2,3
+), finished_compare as (
+ select r.qty cache_qty,b.qty batch_qty
+ from finished_cache r full join finished_batches b using(branch_id,warehouse_id,product_id)
+)
+select
+ (select count(*) from raw_branch_compare where quantity<0) as negatives,
+ (select count(*) from raw_branch_compare where abs(quantity-batch_quantity)>0.0001) as raw_batch_balance_mismatches,
+ (select count(*) from raw_branch_compare where quantity<0 and batch_quantity>=0) as negative_balance_batch_disagreements,
+ (select count(*) from raw_warehouse_compare where abs(coalesce(cache_qty,0)-coalesce(batch_qty,0))>0.0001) as raw_warehouse_balance_mismatches,
+ (select count(*) from raw_warehouse_compare where cache_qty is null and batch_qty is not null) as raw_warehouse_missing_cache_keys,
+ (select count(*) from finished_compare where abs(coalesce(cache_qty,0)-coalesce(batch_qty,0))>0.0001) as finished_warehouse_balance_mismatches,
+ (select count(*) from public.raw_material_batches where quantity<0) as negative_raw_batches,
+ (select count(*) from public.inventory_unit_batches where quantity<0) as negative_unit_batches,
+ (select count(*) from public.raw_fifo_debts where debt_quantity>coalesce(settled_quantity,0)) as unsettled_fifo_debts`,
   accounts: [
     "select",
     "(select count(*) from public.users u left join auth.users a on a.id=u.id where u.is_active and a.id is null) as active_without_auth,",
@@ -45,6 +65,7 @@ export const READINESS_QUERIES = {
 };
 
 function integer(value) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+$/.test(value))) throw new Error('INVALID_AGGREGATE');
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < 0) throw new Error('INVALID_AGGREGATE');
   return n;
@@ -68,6 +89,11 @@ export function classifyReadiness(snapshot) {
   // inconsistency; compare live stock against its batches, not historical debts.
   check('raw_batch_balance_mismatches', snapshot.inventory.raw_batch_balance_mismatches, 'BLOCKER');
   check('negative_balance_batch_disagreements', snapshot.inventory.negative_balance_batch_disagreements, 'BLOCKER');
+  check('finished_warehouse_balance_mismatches', snapshot.inventory.finished_warehouse_balance_mismatches, 'BLOCKER');
+  // v2 is a staged projection, not yet the sole operational source. Review drift without auto-repair.
+  check('raw_warehouse_balance_mismatches', snapshot.inventory.raw_warehouse_balance_mismatches, 'REVIEW');
+  check('raw_warehouse_missing_cache_keys', snapshot.inventory.raw_warehouse_missing_cache_keys, 'REVIEW');
+  check('negative_unit_batches', snapshot.inventory.negative_unit_batches, 'REVIEW');
   check('negative_raw_balances', snapshot.inventory.negatives, 'REVIEW');
   check('negative_raw_batches', snapshot.inventory.negative_raw_batches, 'REVIEW');
   check('unsettled_fifo_debts', snapshot.inventory.unsettled_fifo_debts, 'REVIEW');
@@ -76,7 +102,7 @@ export function classifyReadiness(snapshot) {
   // Do not interpret pre-existing employee records or inventory-opening inputs
   // as software defects. Keep their remediation visible for customer onboarding.
   const customerDataIds = new Set([
-    'negative_raw_balances', 'negative_raw_batches',
+    'negative_raw_balances', 'negative_raw_batches', 'negative_unit_batches',
     'active_profiles_without_auth', 'branches_without_active_members'
   ]);
   const technical = checks.filter(c => !customerDataIds.has(c.id));
@@ -124,7 +150,7 @@ export async function audit(args = process.argv.slice(2), env = process.env) {
   await client.connect();
   let started = false;
   try {
-    await client.query('BEGIN TRANSACTION READ ONLY');
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     started = true;
     await client.query("SET LOCAL statement_timeout = '12000ms'");
     const snapshot = {};
