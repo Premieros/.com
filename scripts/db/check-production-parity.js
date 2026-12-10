@@ -61,7 +61,9 @@ export function assertApiConfig(env) {
   if (!key || (!key.startsWith('sb_publishable_') && role(key) !== 'anon')) throw new Error('PUBLISHABLE_KEY_REQUIRED');
   const token = env.PARITY_AUTH_ACCESS_TOKEN?.trim();
   if (token && role(token) !== 'authenticated') throw new Error('AUTHENTICATED_TOKEN_REQUIRED');
-  return {key, token};
+  const legacyKey = env.PARITY_LEGACY_ANON_KEY?.trim();
+  if (legacyKey && role(legacyKey) !== 'anon') throw new Error('LEGACY_ANON_KEY_REQUIRED');
+  return {key, token, legacyKey};
 }
 
 // Independent diagnostics: fixed read-only paths, status and a boolean only.
@@ -86,6 +88,51 @@ export async function diagnoseApi(config, request = fetch) {
       return {stage,status:'UNVERIFIED'};
     }
   }));
+}
+
+// Targeted diagnostic for hosted root authorization. Never log the response
+// body or credentials. A successful diagnostic is NOT release evidence.
+export async function probeMetadataRoot(contract, config, request = fetch) {
+  const headers={apikey:config.key,Accept:'application/openapi+json','Accept-Profile':'public'};
+  if(!config.key.startsWith('sb_publishable_'))headers.Authorization='Bearer '+config.key;
+  const targets=[
+    ['PUBLIC_PROFILE_ROOT','/rest/v1/',headers],
+    ['ROOT_WITHOUT_TRAILING_SLASH','/rest/v1',headers]
+  ];
+  if(config.key.startsWith('sb_publishable_'))targets.push(
+    ['MATCHING_PUBLIC_BEARER','/rest/v1/',{...headers,Authorization:'Bearer '+config.key}]);
+  if(config.token)targets.push(
+    ['AUTHENTICATED_PROFILE_ROOT','/rest/v1/',{...headers,Authorization:'Bearer '+config.token}]);
+  if(config.legacyKey)targets.push(
+    ['LEGACY_ANON_ROOT','/rest/v1/',{...headers,apikey:config.legacyKey,Authorization:'Bearer '+config.legacyKey}]);
+  const results=[];
+  for(const [stage,path,requestHeaders] of targets){
+    try{
+      const res=await request(BASE+path,{method:'GET',headers:requestHeaders,redirect:'manual',signal:AbortSignal.timeout(15000)});
+      const body=await res.json().catch(()=>null);
+      if(res.ok){
+        try{
+          const checked=assessOpenApi(contract,[body]);
+          results.push({stage,status:res.status,decision:checked.decision,
+            missing_rpc_count:checked.missing_rpcs.length,
+            unverified_signature_count:checked.unverified_signatures.length,
+            missing_relation_count:checked.missing_relations.length});
+        }catch{results.push({stage,status:res.status,error_class:'INVALID_OPENAPI'});}
+      }else{
+        // Match a closed set of classifications, never echo arbitrary text.
+        const message=typeof body?.message==='string'?body.message:'';
+        const error_class=/service.?role|secret key/i.test(message)?'PRIVILEGED_KEY_REQUIRED':
+          /jwt|token/i.test(message)?'JWT_OR_TOKEN_REJECTED':
+          /api.?key/i.test(message)?'API_KEY_REJECTED':
+          /openapi|swagger/i.test(message)?'METADATA_ACCESS_RESTRICTED':
+          /permission|unauthorized|forbidden/i.test(message)?'ACCESS_DENIED':'OTHER_HTTP_ERROR';
+        const code=typeof body?.code==='string'&&/^(?:PGRST[0-9]{3}|[0-9A-Z]{5})$/.test(body.code)?body.code:null;
+        results.push({stage,status:res.status,error_class,code});
+      }
+    }catch{results.push({stage,status:'UNVERIFIED'});}
+  }
+  return {decision:'DIAGNOSTIC_ONLY',authenticated_session_configured:!!config.token,
+    legacy_anon_configured:!!config.legacyKey,results};
 }
 
 export async function inspectApi(contract, config, request = fetch) {
@@ -124,13 +171,17 @@ async function main() {
     return;
   }
   const contract = JSON.parse(readFileSync(new URL('../../supabase/api-contract.json', import.meta.url),'utf8'));
+  if (process.argv.includes('--probe-root')) {
+    console.log(JSON.stringify(await probeMetadataRoot(contract, config),null,2));
+    return;
+  }
   const result = await inspectApi(contract, config);
   console.log(JSON.stringify(result,null,2));
   process.exitCode = result.decision === 'METADATA_MATCH' ? 0 : 2;
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main().catch(error => {
-    const safe = new Set(['WRONG_PROJECT','PUBLISHABLE_KEY_REQUIRED','AUTHENTICATED_TOKEN_REQUIRED','INVALID_CONTRACT','INVALID_OPENAPI','METADATA_HTTP_FAILURE']);
+    const safe = new Set(['WRONG_PROJECT','PUBLISHABLE_KEY_REQUIRED','AUTHENTICATED_TOKEN_REQUIRED','LEGACY_ANON_KEY_REQUIRED','INVALID_CONTRACT','INVALID_OPENAPI','METADATA_HTTP_FAILURE']);
     const diagnostic = /^METADATA_HTTP_FAILURE:(ANON_OPENAPI|AUTH_OPENAPI|KITCHEN_SENTINEL):[1-5][0-9]{2}$/.test(error.message);
     console.error(safe.has(error.message) || diagnostic ? error.message : 'PRODUCTION_METADATA_CHECK_FAILED');
     process.exitCode = 1;

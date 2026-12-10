@@ -20,7 +20,7 @@ jobs:
     env:
       SUPABASE_PROJECT_REF: hvqlkapynjfjikqithvd
       VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
-      # Public browser key only. Never attach a service-role key or user token here.
+      # Public browser key. Optional scoped auth session is available only to the metadata steps; never a service-role key.
       VITE_SUPABASE_ANON_KEY: sb_publishable_9W6651rcdIsyBoegwGe_qw_MvCPRIPK
     steps:
       - uses: actions/checkout@v4
@@ -31,5 +31,12 @@ jobs:
         run: node scripts/db/verify-database-identity.js
       - name: Diagnose OpenAPI and kitchen sentinel independently (read only)
         run: node scripts/db/check-production-parity.js --diagnose
-      - name: Inspect anonymous PostgREST metadata without business calls
+      - name: Compare supported metadata root authentication paths
+        env:
+          PARITY_AUTH_ACCESS_TOKEN: ${{ secrets.PARITY_AUTH_ACCESS_TOKEN }}
+          PARITY_LEGACY_ANON_KEY: ${{ secrets.PARITY_LEGACY_ANON_KEY }}
+        run: node scripts/db/check-production-parity.js --probe-root
+      - name: Inspect PostgREST metadata without business calls
+        env:
+          PARITY_AUTH_ACCESS_TOKEN: ${{ secrets.PARITY_AUTH_ACCESS_TOKEN }}
         run: node scripts/db/check-production-parity.js
