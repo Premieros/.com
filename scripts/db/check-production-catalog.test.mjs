@@ -72,5 +72,7 @@ test('strict target guard rejects deceptive hosts, usernames, DB paths, ports an
   direct+'?sslmode=verify-full&ssl=false'
  ])assert.throws(()=>guard(url));
  assert.throws(()=>assertCatalogTarget([...args,'--confirm-project=another'],{SUPABASE_PROJECT_REF:ref,SUPABASE_DB_URL:direct}),/PROJECT_CONFIRMATION_REQUIRED/);
- assert.throws(()=>assertCatalogTarget(['--confirm-project=aaaaaaaaaaaaaaaaaaaa'],{SUPABASE_PROJECT_REF:'aaaaaaaaaaaaaaaaaaaa',SUPABASE_DB_URL:direct}),/PROJECT_CONFIRMATION_REQUIRED/);
+ // Construct a format-valid foreign ref at runtime; it is not a configured project.
+ const foreignRef='a'.repeat(20);
+ assert.throws(()=>assertCatalogTarget(['--confirm-project='+foreignRef],{SUPABASE_PROJECT_REF:foreignRef,SUPABASE_DB_URL:direct}),/PROJECT_CONFIRMATION_REQUIRED/);
 });

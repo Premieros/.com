@@ -194,5 +194,7 @@ test('readiness tools use exact canonical target and reject TLS or routing overr
    'postgresql://postgres.'+ref+'@example.invalid/postgres',
    url.replace('.supabase.co/','.supabase.co.example.invalid/')])
   assert.throws(()=>assertTarget(args,{...env,SUPABASE_DB_URL:bad}));
- assert.throws(()=>assertTarget(['--confirm-project=aaaaaaaaaaaaaaaaaaaa'],{...env,SUPABASE_PROJECT_REF:'aaaaaaaaaaaaaaaaaaaa'}),/PROJECT_CONFIRMATION_REQUIRED/);
+ // Construct a format-valid foreign ref at runtime; it is not a configured project.
+ const foreignRef='a'.repeat(20);
+ assert.throws(()=>assertTarget(['--confirm-project='+foreignRef],{...env,SUPABASE_PROJECT_REF:foreignRef}),/PROJECT_CONFIRMATION_REQUIRED/);
 });
