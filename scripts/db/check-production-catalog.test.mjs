@@ -65,7 +65,7 @@ test('strict target guard rejects deceptive hosts, usernames, DB paths, ports an
   'postgresql://postgres@db.'+ref+'.supabase.co.attacker.example/postgres',
   'postgresql://postgres.'+ref+'@aws-0.pooler.supabase.com.attacker.example/postgres',
   'postgresql://postgres.fake.'+ref+'@aws-0.pooler.supabase.com/postgres',
-  direct.replace('/postgres','/other'),direct+'#fragment',
+  direct.replace(/\/postgres$/,'/other'),direct+'#fragment',
   direct.replace('.supabase.co/','.supabase.co:6543/'),
   direct+'?sslmode=verify-full&sslmode=disable',direct+'?sslmode=require',
   direct+'?application_name=unexpected',direct+'?hostaddr=127.0.0.1',
