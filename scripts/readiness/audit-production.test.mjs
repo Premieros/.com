@@ -9,6 +9,11 @@ const clean = () => ({
   inventory: { negatives:0, negative_raw_batches:0, raw_batch_balance_mismatches:0,
     negative_balance_batch_disagreements:0, raw_warehouse_balance_mismatches:0,
     raw_warehouse_missing_cache_keys:0, finished_warehouse_balance_mismatches:0, negative_unit_batches:0, unsettled_fifo_debts:0 },
+  accounting_identity: { journal_lines:0,evidence_rows:0,missing_evidence:0,orphan_evidence:0,
+    mismatched_evidence:0,journal_account_scope_mismatches:0,branch_accounts:0,organization_accounts:0,
+    account_links:0,unlinked_accounts:0,link_scope_mismatches:0,link_definition_mismatches:0,
+    posted_lines:0,posted_unmapped_at_capture:0,posted_without_valid_current_mapping:0,used_posted_accounts:0,
+    used_posted_accounts_without_valid_mapping:0,posted_unmapped_capture_now_validly_linked:0 },
   catalog: { legacy_rows:0, canonical_items:0, canonical_sites:0, missing_links:0, missing_items:0,
     missing_sites:0, scope_mismatches:0, type_mismatches:0, item_field_mismatches:0, site_field_mismatches:0,
     orphan_links:0, unlinked_items:0, extra_sites:0, multi_source_items:0, duplicate_source_links:0, duplicate_site_keys:0 },
@@ -61,7 +66,7 @@ test('rejects arbitrary project and database connections before connecting', () 
 });
 
 test('audit queries do not contain data mutation and cover critical integrity invariants', () => {
-  assert.deepEqual(Object.keys(READINESS_QUERIES), ['schema','integrity','accounting','inventory','catalog','accounts']);
+  assert.deepEqual(Object.keys(READINESS_QUERIES), ['schema','integrity','accounting','inventory','accounting_identity','catalog','accounts']);
   for (const sql of Object.values(READINESS_QUERIES)) {
     assert.match(sql, /select/i);
     assert.doesNotMatch(sql, /\b(insert|update|delete|alter|drop|truncate|create)\s+(into|table|from|public|private|auth)\b/i);
@@ -139,4 +144,26 @@ test('catalog audit fails closed for missing or malformed counts',()=>{
  assert.throws(()=>classifyReadiness(data),/INVALID_AGGREGATE/);
  const malformed=clean();malformed.catalog.legacy_rows=null;
  assert.throws(()=>classifyReadiness(malformed),/INVALID_AGGREGATE/);
+});
+
+test('immutable journal evidence mismatch blocks integrity even if totals match',()=>{
+ const data=clean();Object.assign(data.accounting_identity,{journal_lines:1495,evidence_rows:1495,mismatched_evidence:1});
+ assert.equal(classifyReadiness(data).decision,'NO_GO');
+});
+test('unmapped historical evidence is a review issue, not a broken journal',()=>{
+ const data=clean();Object.assign(data.accounting_identity,{posted_lines:1495,posted_unmapped_at_capture:1495,posted_without_valid_current_mapping:1495,used_posted_accounts_without_valid_mapping:22});
+ const result=classifyReadiness(data);
+ assert.equal(result.decision,'REVIEW_REQUIRED');
+ assert.equal(result.checks.find(c=>c.id==='accounting_identity_mismatched_evidence').status,'PASS');
+ assert.equal(result.checks.find(c=>c.id==='accounting_identity_posted_unmapped_at_capture').status,'REVIEW');
+});
+test('valid current mapping does not erase unmapped capture history',()=>{
+ const data=clean();Object.assign(data.accounting_identity,{posted_lines:2,posted_unmapped_at_capture:2,posted_unmapped_capture_now_validly_linked:2});
+ const result=classifyReadiness(data);
+ assert.equal(result.decision,'REVIEW_REQUIRED');
+ assert.equal(result.checks.find(c=>c.id==='accounting_identity_posted_without_valid_current_mapping').status,'PASS');
+});
+test('missing accounting identity evidence counts fail closed',()=>{
+ const data=clean();delete data.accounting_identity.missing_evidence;
+ assert.throws(()=>classifyReadiness(data),/INVALID_AGGREGATE/);
 });

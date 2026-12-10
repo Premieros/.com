@@ -58,6 +58,7 @@ select
  (select count(*) from public.raw_material_batches where quantity<0) as negative_raw_batches,
  (select count(*) from public.inventory_unit_batches where quantity<0) as negative_unit_batches,
  (select count(*) from public.raw_fifo_debts where debt_quantity>coalesce(settled_quantity,0)) as unsettled_fifo_debts`,
+  accounting_identity: readFileSync(new URL('./accounting-identity-reconciliation.sql', import.meta.url), 'utf8'),
   catalog: readFileSync(new URL('./catalog-reconciliation.sql', import.meta.url), 'utf8'),
   accounts: [
     "select",
@@ -108,6 +109,20 @@ export function classifyReadiness(snapshot) {
     'item_field_mismatches','site_field_mismatches','orphan_links','unlinked_items',
     'extra_sites','multi_source_items','duplicate_source_links','duplicate_site_keys']) {
     check('catalog_' + key, snapshot.catalog[key], 'REVIEW');
+  }
+  // Immutable capture mismatches are integrity failures. Missing organization
+  // mappings are shadow-model readiness issues, not proof of invalid journals.
+  for (const key of ['journal_lines','evidence_rows','branch_accounts','organization_accounts',
+    'account_links','posted_lines','used_posted_accounts','posted_unmapped_capture_now_validly_linked']) {
+    integer(snapshot.accounting_identity[key]);
+  }
+  for (const key of ['missing_evidence','orphan_evidence','mismatched_evidence',
+    'journal_account_scope_mismatches','link_scope_mismatches']) {
+    check('accounting_identity_' + key, snapshot.accounting_identity[key], 'BLOCKER');
+  }
+  for (const key of ['unlinked_accounts','link_definition_mismatches',
+    'posted_unmapped_at_capture','posted_without_valid_current_mapping','used_posted_accounts_without_valid_mapping']) {
+    check('accounting_identity_' + key, snapshot.accounting_identity[key], 'REVIEW');
   }
   check('active_profiles_without_auth', snapshot.accounts.active_without_auth, 'REVIEW');
   check('branches_without_active_members', snapshot.accounts.branches_without_members, 'REVIEW');
