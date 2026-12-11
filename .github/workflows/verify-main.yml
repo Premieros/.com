@@ -56,7 +56,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # Match the production PostgreSQL major in the isolated ERP lane; keep the baseline fixture unchanged.
+        image: postgres:${{ matrix.schema == 'erp-security-candidates' && '17' || '16' }}
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_USER: postgres
