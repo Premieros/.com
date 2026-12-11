@@ -177,6 +177,24 @@ jobs:
             exit 1
           fi
           echo "Synthetic pre-change backup restored in $elapsed seconds; source still has the committed ERP guard."
+      - name: Commit and reverse the exact ERP006 release-review SQL on the recovered copy
+        if: matrix.schema == 'erp-security-candidates' && github.ref == 'refs/heads/develop/erp-remediation-production-review'
+        shell: bash
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$CI_POSTGRES_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          normalize() { sed -E '/^\\(un)?restrict [[:alnum:]]+$/d'; }
+          snapshot() { docker exec "$CI_POSTGRES_CONTAINER" pg_dump -U postgres -d erp_restore_rehearsal | normalize | sha256sum | cut -d ' ' -f1; }
+          before="$(snapshot)"
+          for direction in forward reverse; do
+            docker exec -i "$CI_POSTGRES_CONTAINER" psql -X -q -1 -v ON_ERROR_STOP=1 -U postgres -d erp_restore_rehearsal < "scripts/db/release-review/erp006_$direction.sql"
+            current="$(snapshot)"
+            if [[ "$direction" == forward ]]; then [[ "$current" != "$before" ]]; else [[ "$current" == "$before" ]]; fi
+          done
+          echo "Exact ERP006 SQL committed; separate reversal restored the recovered fixture to the pre-change snapshot."
       - name: Remove synthetic restore scratch files
         if: always() && matrix.schema == 'erp-security-candidates'
         shell: bash
