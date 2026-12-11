@@ -1,0 +1,43 @@
+name: Premier Management API parity rehearsal
+
+# Isolated read-only rehearsal. Never runs on main or PR events.
+on:
+  push:
+    branches:
+      - work/premier-openapi-management-probe
+    paths:
+      - .github/workflows/premier-management-parity-rehearsal.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: premier-management-parity-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  verify-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check probe safeguards with no keys or network requests
+        run: node --test scripts/db/check-management-parity.test.js
+  live-read-only:
+    needs: verify-probe
+    if: github.repository == 'Premieros/.com' && github.ref == 'refs/heads/work/premier-openapi-management-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: premier-parity-readonly
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare hosted API metadata and read-only kitchen sentinel
+        env:
+          VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+          VITE_SUPABASE_ANON_KEY: sb_publishable_9W6651rcdIsyBoegwGe_qw_MvCPRIPK
+          PARITY_MANAGEMENT_READ_TOKEN: ${{ secrets.PARITY_MANAGEMENT_READ_TOKEN }}
+        run: node scripts/db/check-management-parity.js
