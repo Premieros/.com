@@ -13,7 +13,7 @@ BEGIN
   IF current_user <> 'postgres' THEN RAISE EXCEPTION 'ERP002_WRONG_OWNER'; END IF;
   FOR target IN SELECT * FROM (VALUES
     ($p$public.add_inventory_batch(uuid,uuid,uuid,numeric,numeric,text,date,date,text,text)$p$, $p$9058b37128d66b5844eebf11238a2cdd$p$, $p$8aa1d60d4275aecc5c4a93936d4a2fa8$p$, $p$IF v_user_branch IS NOT NULL AND v_user_branch <> p_branch_id THEN$p$, $p$IF v_user_branch IS NULL OR p_branch_id IS NULL OR v_user_branch IS DISTINCT FROM p_branch_id THEN$p$, $p$$p$, $p$$p$, $p$$p$, true),
-    ($p$public.adjust_raw_stock(uuid,uuid,numeric,text)$p$, $p$82eca10b874f97f076ee624bfcab3666$p$, $p$2074e025400bb77c5c6bdd2c48b76102$p$, $p$IF v_user_branch IS NOT NULL AND p_branch_id <> v_user_branch THEN$p$, $p$IF v_user_branch IS NULL OR p_branch_id IS NULL OR v_user_branch IS DISTINCT FROM p_branch_id THEN$p$, $p$$p$, $p$$p$, $p$$p$, true),
+    ($p$public.adjust_raw_stock(uuid,uuid,numeric,text)$p$, $p$91faea9075433c7452c440101ef7d35f$p$, $p$2074e025400bb77c5c6bdd2c48b76102$p$, $p$IF v_user_branch IS NOT NULL AND p_branch_id <> v_user_branch THEN$p$, $p$IF v_user_branch IS NULL OR p_branch_id IS NULL OR v_user_branch IS DISTINCT FROM p_branch_id THEN$p$, $p$$p$, $p$$p$, $p$$p$, true),
     ($p$public.adjust_stock(uuid,numeric,text)$p$, $p$9ea5c05dc03725956e8805f002c293e0$p$, $p$c1fb14090a9f562605803fe1795d3cb8$p$, $p$IF v_user_branch IS NOT NULL AND v_inv.branch_id IS NOT NULL AND v_user_branch <> v_inv.branch_id THEN$p$, $p$IF v_user_branch IS NULL OR v_inv.branch_id IS NULL OR v_user_branch IS DISTINCT FROM v_inv.branch_id THEN$p$, $p$$p$, $p$$p$, $p$$p$, true),
     ($p$public._process_refund_single_core(uuid,jsonb,text)$p$, $p$fa8c78f31e7337c8e4a06e4461b84d45$p$, $p$946cebe32dc007556999a720bd1c1c7f$p$, $p$    -- Branch isolation
     SELECT branch_id INTO v_user_branch FROM users WHERE id = auth.uid();
@@ -67,6 +67,10 @@ $p$, $p$    -- ===== VALIDATION PHASE =====
       after_text := replace(before_text, target.new_patch, target.old_patch);
     ELSE
       after_text := replace(replace(before_text, target.early_guard || target.early_anchor, target.early_anchor), target.late_anchor, target.old_patch || target.late_anchor);
+    END IF;
+    -- PostgreSQL 17 has no built-in MIN(uuid); the cardinality check is unchanged.
+    IF target.signature = 'public.adjust_raw_stock(uuid,uuid,numeric,text)' THEN
+      after_text := replace(after_text, 'SELECT count(*),min(id::text)::uuid INTO v_warehouse_count,v_warehouse_id', 'SELECT count(*),min(id) INTO v_warehouse_count,v_warehouse_id');
     END IF;
     IF pg_catalog.md5(after_text) IS DISTINCT FROM target.after_hash
     THEN RAISE EXCEPTION 'ERP002_PATCH_HASH_MISMATCH: %', target.signature; END IF;
