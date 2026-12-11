@@ -104,6 +104,16 @@ jobs:
         run: node scripts/db/apply-migration.js --file supabase/ci/seed_raw_material_branch.sql
       - name: Seed explicit Permission-First role capabilities (CI only)
         run: node scripts/db/apply-migration.js --file supabase/ci/permission_first_role_fixture.sql
+      - name: Set the isolated kitchen helper to the reviewed hosted definition
+        if: matrix.schema == 'erp-security-candidates' && github.ref == 'refs/heads/develop/erp-remediation-production-review'
+        shell: bash
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_POSTGRES_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          docker exec -i "$CI_POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/ci/erp004_hosted_kitchen_fixture.sql
+          docker exec "$CI_POSTGRES_CONTAINER" psql -X -Aqt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "SELECT md5(pg_get_functiondef('private.consume_kitchen_raw_without_fifo_v1(uuid,uuid,uuid,numeric,uuid,text,uuid)'::regprocedure)) = 'f91e8b254d8da6b1a935be2a8546c0e9'" | grep -x t
       - name: Rehearse rollback of all seven ERP candidates and compare database metadata
         if: matrix.schema == 'erp-security-candidates'
         env:
@@ -127,6 +137,15 @@ jobs:
         env:
           ERP_SECURITY_CANDIDATES_CI_ONLY: 'true'
         run: node scripts/db/stage-erp-security-candidates.mjs
+      - name: Verify the combined ERP changes preserve the hosted kitchen helper
+        if: matrix.schema == 'erp-security-candidates' && github.ref == 'refs/heads/develop/erp-remediation-production-review'
+        shell: bash
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_POSTGRES_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          docker exec "$CI_POSTGRES_CONTAINER" psql -X -Aqt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "SELECT md5(pg_get_functiondef('private.consume_kitchen_raw_without_fifo_v1(uuid,uuid,uuid,numeric,uuid,text,uuid)'::regprocedure)) = 'f91e8b254d8da6b1a935be2a8546c0e9'" | grep -x t
       - name: Rehearse recovery after ERP candidates commit
         if: matrix.schema == 'erp-security-candidates'
         shell: bash
