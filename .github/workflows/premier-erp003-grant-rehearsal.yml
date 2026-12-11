@@ -1,0 +1,33 @@
+name: Premier ERP003 isolated grant rehearsal
+on:
+  push:
+    branches: [work/premier-erp003-grant-review]
+permissions:
+  contents: read
+jobs:
+  exact-application-and-reversal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: erp003_rehearsal
+        ports: ["56423:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d erp003_rehearsal"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node scripts/db/release-review/erp003_rehearsal.cjs
