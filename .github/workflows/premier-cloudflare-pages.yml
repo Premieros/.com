@@ -37,6 +37,8 @@ jobs:
       - run: npm run verify:db-identity
       - run: node scripts/db/verify-project-references.js
       - run: node scripts/db/gen-contract.js --check
+      - name: Verify parity probe safeguards without keys or network
+        run: node --test scripts/db/check-management-parity.test.js
       - run: npm run build
       - name: Identify the exact UI build
         run: git rev-parse HEAD > dist/premier-release-commit.txt
@@ -67,8 +69,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Verify strict live database parity before release
         env:
-          PARITY_AUTH_ACCESS_TOKEN: ${{ secrets.PARITY_AUTH_ACCESS_TOKEN }}
-        run: node scripts/db/check-production-parity.js
+          PARITY_MANAGEMENT_READ_TOKEN: ${{ secrets.PARITY_MANAGEMENT_READ_TOKEN }}
+        run: node scripts/db/check-management-parity.js
       - uses: actions/download-artifact@v4
         with:
           name: premier-pages-${{ github.event.workflow_run.head_sha }}
