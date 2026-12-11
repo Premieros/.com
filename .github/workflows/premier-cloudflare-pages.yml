@@ -1,0 +1,123 @@
+name: Premier Cloudflare Pages release (staged)
+on:
+  workflow_run:
+    workflows: ['Verify main']
+    types: [completed]
+    branches: [main]
+  # Isolated rehearsal: a push to this draft branch only builds artifacts.
+  push:
+    branches: [work/premier-pages-main-automation]
+permissions:
+  contents: read
+concurrency:
+  group: premier-cloudflare-main
+  cancel-in-progress: false
+env:
+  SUPABASE_PROJECT_REF: hvqlkapynjfjikqithvd
+  VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+  VITE_SUPABASE_ANON_KEY: sb_publishable_9W6651rcdIsyBoegwGe_qw_MvCPRIPK
+  VITE_BASE_PATH: /
+  VITE_WORK_AUTHORIZATION_GATE: '0'
+jobs:
+  stage:
+    if: >-
+      github.repository == 'Premieros/.com' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/work/premier-pages-main-automation') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run verify:db-identity
+      - run: node scripts/db/verify-project-references.js
+      - run: node scripts/db/gen-contract.js --check
+      - name: Verify parity probe safeguards without keys or network
+        run: node --test scripts/db/check-management-parity.test.js
+      - run: npm run build
+      - name: Verify Pages artifact without publishing or contacting production
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test -s dist/index.html && test -s dist/sw.js
+          printf '%s\n' "$RELEASE_SHA" > dist/premier-release-commit.txt
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync, existsSync } from 'node:fs';
+          const index = readFileSync('dist/index.html', 'utf8');
+          const refs = [...index.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => m[1]);
+          assert(refs.some(s => s.endsWith('.js')) && refs.some(s => s.endsWith('.css')));
+          for (const ref of refs) assert(existsSync('dist' + ref), 'Missing Pages asset: ' + ref);
+          for (const f of ['.env', '.env.local', '.git', '.npmrc']) assert(!existsSync('dist/' + f), 'Unexpected file: ' + f);
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: premier-pages-${{ github.event.workflow_run.head_sha || github.sha }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+  deploy:
+    # Intentionally disabled in this staged PR. Do not enable until the
+    # approved restore evidence, independent release review and live parity
+    # are complete; configure the protected production environment first.
+    if: ${{ false }}
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: premier-cloudflare-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Verify strict live database parity before release
+        env:
+          PARITY_MANAGEMENT_READ_TOKEN: ${{ secrets.PARITY_MANAGEMENT_READ_TOKEN }}
+        run: node scripts/db/check-management-parity.js
+      - uses: actions/download-artifact@v4
+        with:
+          name: premier-pages-${{ github.event.workflow_run.head_sha }}
+          path: dist
+      - name: Refuse a stale commit or mismatched artifact
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_SHA"
+          test "$(cat dist/premier-release-commit.txt)" = "$RELEASE_SHA"
+      - name: Publish to existing Premier Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          wranglerVersion: '4.51.0'
+          command: pages deploy dist --project-name=premieros --branch=main --commit-hash=${{ github.event.workflow_run.head_sha }}
+      - name: Verify the release served at the canonical URL
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          for retry in {1..12}; do
+            actual="$(curl -fsS --max-time 10 "https://premieros.pages.dev/premier-release-commit.txt?sha=$RELEASE_SHA" || true)"
+            if [ "$actual" = "$RELEASE_SHA" ]; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Canonical Pages URL did not return the expected commit"
+          exit 1
