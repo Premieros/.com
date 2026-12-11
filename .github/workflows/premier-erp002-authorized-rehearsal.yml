@@ -24,7 +24,6 @@ jobs:
       SUPABASE_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
       SUPABASE_PROJECT_REF: hvqlkapynjfjikqithvd
       VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
-      CI_POSTGRES: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,6 +43,8 @@ jobs:
           done
       - name: Apply exact reviewed SQL to the disposable database
         id: forward
+        env:
+          CI_POSTGRES: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           [[ "$CI_POSTGRES" =~ ^[a-f0-9]{64}$ ]]
@@ -57,6 +58,8 @@ jobs:
             tests/integration/pos-split-tender-idempotent-cycle.test.ts
       - name: Reverse exact SQL and verify original function fingerprints
         if: always() && steps.forward.outcome == 'success'
+        env:
+          CI_POSTGRES: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           [[ "$CI_POSTGRES" =~ ^[a-f0-9]{64}$ ]]
