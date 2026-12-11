@@ -11,6 +11,11 @@ const disposable = Boolean(url && process.env.CI === 'true' &&
   beforeAll(async () => {
     await db.connect();
     expect((await db.query('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
+    const applied = await db.query(
+      "select md5(pg_get_functiondef('public.adjust_raw_stock(uuid,uuid,numeric,text)'::regprocedure)) as fingerprint",
+    );
+    expect(applied.rows[0].fingerprint, 'Run this suite only after applying the exact ERP002 review SQL')
+      .toBe('91faea9075433c7452c440101ef7d35f');
   });
   afterAll(async () => { await db.end(); });
 

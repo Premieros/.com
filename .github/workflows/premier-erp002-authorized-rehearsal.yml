@@ -52,10 +52,11 @@ jobs:
       - name: Exercise authorized stock operations and financial return scenarios
         run: |
           npm run test:integration -- \
-            tests/integration/erp002-authorized-inventory-regression.test.ts \
             tests/integration/purchase-return-fifo-shortage-guard.test.ts \
             tests/integration/pos-delivery-fee-settlement.test.ts \
             tests/integration/pos-split-tender-idempotent-cycle.test.ts
+      - name: Verify the exact migration fixes authorized raw stock adjustments
+        run: npx --no-install vitest run --config vitest.erp-release.config.ts
       - name: Reverse exact SQL and verify original function fingerprints
         if: always() && steps.forward.outcome == 'success'
         env:
