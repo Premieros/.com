@@ -4,6 +4,9 @@ on:
     workflows: ['Verify main']
     types: [completed]
     branches: [main]
+  # Isolated rehearsal: a push to this draft branch only builds artifacts.
+  push:
+    branches: [work/premier-pages-main-automation]
 permissions:
   contents: read
 concurrency:
@@ -18,16 +21,17 @@ env:
 jobs:
   stage:
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.repository == 'Premieros/.com' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/work/premier-pages-main-automation') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -40,11 +44,26 @@ jobs:
       - name: Verify parity probe safeguards without keys or network
         run: node --test scripts/db/check-management-parity.test.js
       - run: npm run build
-      - name: Identify the exact UI build
-        run: git rev-parse HEAD > dist/premier-release-commit.txt
+      - name: Verify Pages artifact without publishing or contacting production
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test -s dist/index.html && test -s dist/sw.js
+          printf '%s\n' "$RELEASE_SHA" > dist/premier-release-commit.txt
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync, existsSync } from 'node:fs';
+          const index = readFileSync('dist/index.html', 'utf8');
+          const refs = [...index.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => m[1]);
+          assert(refs.some(s => s.endsWith('.js')) && refs.some(s => s.endsWith('.css')));
+          for (const ref of refs) assert(existsSync('dist' + ref), 'Missing Pages asset: ' + ref);
+          for (const f of ['.env', '.env.local', '.git', '.npmrc']) assert(!existsSync('dist/' + f), 'Unexpected file: ' + f);
+          NODE
       - uses: actions/upload-artifact@v4
         with:
-          name: premier-pages-${{ github.event.workflow_run.head_sha }}
+          name: premier-pages-${{ github.event.workflow_run.head_sha || github.sha }}
           path: dist
           if-no-files-found: error
           retention-days: 7
