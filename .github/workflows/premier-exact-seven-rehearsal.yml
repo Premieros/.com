@@ -1,0 +1,53 @@
+name: Rehearse exact seven Premier changes
+on:
+  push:
+    branches: [develop/erp-remediation-exact-seven]
+permissions:
+  contents: read
+jobs:
+  exact-seven:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      SUPABASE_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      SUPABASE_PROJECT_REF: hvqlkapynjfjikqithvd
+      VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Replay the canonical schema into disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          node scripts/db/apply-migration.js --file supabase/ci/stub_auth.sql
+          node scripts/db/apply-migration.js --dir supabase/migrations --ci-replay
+          for file in scripts/db/candidates/premier_ready_product_batch_cogs_NOT_FOR_PRODUCTION.sql supabase/ci/disable_subscription_guard.sql supabase/ci/seed_raw_material_branch.sql supabase/ci/permission_first_role_fixture.sql; do
+            node scripts/db/apply-migration.js --file "$file"
+          done
+      - name: Commit all seven exact changes locally
+        id: forward
+        run: ERP_SNAPSHOT="$RUNNER_TEMP/erp-exact-catalog.json" node scripts/db/ci/rehearse-exact-release.mjs forward
+      - name: Regress authenticated inventory and sale and purchase returns
+        run: |
+          npm run test:integration -- tests/integration/purchase-return-fifo-shortage-guard.test.ts tests/integration/pos-delivery-fee-settlement.test.ts tests/integration/pos-split-tender-idempotent-cycle.test.ts
+          npx --no-install vitest run --config vitest.erp-release.config.ts
+      - name: Reverse changes and compare function, policy, ACL and index metadata
+        if: always() && steps.forward.outcome == 'success'
+        run: ERP_SNAPSHOT="$RUNNER_TEMP/erp-exact-catalog.json" node scripts/db/ci/rehearse-exact-release.mjs reverse

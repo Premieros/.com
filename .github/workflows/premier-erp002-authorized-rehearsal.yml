@@ -1,0 +1,67 @@
+name: Premier ERP002 authorized workflows rehearsal
+on:
+  push:
+    branches: [work/premier-erp002-branch-guard-review]
+permissions:
+  contents: read
+jobs:
+  full-disposable-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SUPABASE_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      SUPABASE_PROJECT_REF: hvqlkapynjfjikqithvd
+      VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Replay schema into disposable database
+        run: |
+          set -euo pipefail
+          node scripts/db/apply-migration.js --file supabase/ci/stub_auth.sql
+          node scripts/db/apply-migration.js --dir supabase/migrations --ci-replay
+          for file in scripts/db/candidates/premier_ready_product_batch_cogs_NOT_FOR_PRODUCTION.sql supabase/ci/disable_subscription_guard.sql supabase/ci/seed_raw_material_branch.sql supabase/ci/permission_first_role_fixture.sql; do
+            node scripts/db/apply-migration.js --file "$file"
+          done
+      - name: Apply exact reviewed SQL to the disposable database
+        id: forward
+        env:
+          CI_POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_POSTGRES" =~ ^[a-f0-9]{64}$ ]]
+          docker exec -i "$CI_POSTGRES" psql -X -q -1 -v ON_ERROR_STOP=1 -U postgres -d postgres < scripts/db/release-review/erp002_forward.sql
+      - name: Exercise authorized stock operations and financial return scenarios
+        run: |
+          npm run test:integration -- \
+            tests/integration/purchase-return-fifo-shortage-guard.test.ts \
+            tests/integration/pos-delivery-fee-settlement.test.ts \
+            tests/integration/pos-split-tender-idempotent-cycle.test.ts
+      - name: Verify the exact migration fixes authorized raw stock adjustments
+        run: npx --no-install vitest run --config vitest.erp-release.config.ts
+      - name: Reverse exact SQL and verify original function fingerprints
+        if: always() && steps.forward.outcome == 'success'
+        env:
+          CI_POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_POSTGRES" =~ ^[a-f0-9]{64}$ ]]
+          docker exec -i "$CI_POSTGRES" psql -X -q -1 -v ON_ERROR_STOP=1 -U postgres -d postgres < scripts/db/release-review/erp002_reverse.sql
