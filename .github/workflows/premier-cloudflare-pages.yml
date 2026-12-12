@@ -71,7 +71,13 @@ jobs:
     # Intentionally disabled in this staged PR. Do not enable until the
     # approved restore evidence, independent release review and live parity
     # are complete; configure the protected production environment first.
-    if: ${{ false }}
+    if: >-
+      github.repository == 'Premieros/.com' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     needs: stage
     runs-on: ubuntu-latest
     timeout-minutes: 15
