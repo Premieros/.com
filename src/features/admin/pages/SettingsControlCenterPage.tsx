@@ -88,32 +88,35 @@ export function SettingsControlCenterPage() {
       || branches.find(branch => branch.id === actionBranchId)?.id
       || ''
     : myBranchId;
-  const { origin: websiteOrigin } = useBranchWebsitePublication(can('website.edit') ? targetBranchId : null);
+  const websiteBranchId = isSuperAdmin ? targetBranchId : actionBranchId;
+  const { origin: websiteOrigin } = useBranchWebsitePublication(can('website.edit') ? websiteBranchId : null);
   const section = active === 'website_social' && !websiteOrigin ? 'branch_profile' : active;
   useEffect(() => {
     if (searchParams.get('section') !== 'website_social') return;
     const requestedBranch = searchParams.get('website_branch');
-    if (requestedBranch && branches.some(branch => branch.id === requestedBranch) &&
-        (isSuperAdmin || requestedBranch === myBranchId)) setSelectedBranchId(requestedBranch);
+    if (requestedBranch && !isSuperAdmin && requestedBranch !== websiteBranchId) return;
+    if (requestedBranch && isSuperAdmin && branches.some(branch => branch.id === requestedBranch)) {
+      setSelectedBranchId(requestedBranch);
+    }
     setActive('website_social');
-  }, [searchParams, branches, isSuperAdmin, myBranchId]);
+  }, [searchParams, branches, isSuperAdmin, websiteBranchId]);
   useEffect(() => {
     let alive = true;
     setThemeMessage('');
-    if (!targetBranchId || !websiteOrigin) return;
-    void supabase.rpc('branch_website_theme_settings', { p_branch: targetBranchId })
+    if (!websiteBranchId || !websiteOrigin) return;
+    void supabase.rpc('branch_website_theme_settings', { p_branch: websiteBranchId })
       .then(({ data, error }) => {
         if (!alive) return;
         if (error) setThemeMessage(isAr ? 'تعذر تحميل مظهر موقع الفرع' : 'Could not load branch website theme');
         else if (data === 'dark' || data === 'light') setCustomerTheme(data);
       });
     return () => { alive = false; };
-  }, [targetBranchId, websiteOrigin, isAr]);
+  }, [websiteBranchId, websiteOrigin, isAr]);
 
   const publishBranchTheme = async (mode: 'light' | 'dark') => {
-    if (!targetBranchId || !websiteOrigin) return;
+    if (!websiteBranchId || !websiteOrigin) return;
     setThemeSaving(true); setThemeMessage('');
-    const { error } = await supabase.rpc('branch_website_theme_save', { p_branch: targetBranchId, p_mode: mode });
+    const { error } = await supabase.rpc('branch_website_theme_save', { p_branch: websiteBranchId, p_mode: mode });
     setThemeSaving(false);
     if (error) {
       setThemeMessage(isAr ? 'تغير مظهر النظام على جهازك، لكن تعذر نشر المظهر لموقع الفرع: ' + error.message : 'App mode changed locally, but customer theme could not be published: ' + error.message);
@@ -302,7 +305,7 @@ export function SettingsControlCenterPage() {
         </div>
 
         <div className="md:col-span-3 space-y-6">
-          {section === 'website_social' && websiteOrigin && <><WebsiteTextSettings key={`text-${targetBranchId}`} branchId={targetBranchId} /><WebsitePhotosSettings key={`photos-${targetBranchId}`} branchId={targetBranchId} /><WebsiteSocialSettings key={targetBranchId} branchId={targetBranchId} /></>}
+          {section === 'website_social' && websiteOrigin && websiteBranchId && <><WebsiteTextSettings key={`text-${websiteBranchId}`} branchId={websiteBranchId} /><WebsitePhotosSettings key={`photos-${websiteBranchId}`} branchId={websiteBranchId} /><WebsiteSocialSettings key={websiteBranchId} branchId={websiteBranchId} /></>}
           {section === 'customer_orders' && <CustomerOrderSettings key={targetBranchId} branchId={targetBranchId} />}
           {section === 'branch_profile' && (
             <Card className="space-y-6 p-4 sm:p-6">
@@ -836,7 +839,9 @@ export function SettingsControlCenterPage() {
 
               <div>
                 <p className="text-xs font-bold text-ui-text mb-2">{isAr ? 'وضع الإضاءة:' : 'Theme Mode:'}</p>
-                <p className="mb-3 text-xs text-ui-muted">{isAr ? 'اختيارك يغيّر واجهة Premier على هذا الجهاز، وينشر نفس الوضع لموقع الفرع المحدد وصفحة طلبات عملائه.' : 'Changing mode updates Premier on this device and publishes the selected branch website and customer ordering theme.'}</p>
+                <p className="mb-3 text-xs text-ui-muted">{websiteOrigin
+                  ? (isAr ? 'اختيارك يغيّر واجهة Premier على هذا الجهاز وينشر نفس الوضع لموقع الفرع.' : 'Changing mode updates Premier on this device and publishes the theme for the branch website.')
+                  : (isAr ? 'اختيارك يغيّر واجهة Premier على هذا الجهاز فقط.' : 'Changing mode updates Premier on this device only.')}</p>
                 <div className="grid max-w-md grid-cols-2 gap-3">
                   <button
                     type="button"
