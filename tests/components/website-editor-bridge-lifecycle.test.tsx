@@ -10,6 +10,7 @@ vi.mock('@/features/qr/websiteInlineEditor',async importOriginal=>({
  ...await importOriginal<typeof import('@/features/qr/websiteInlineEditor')>(),executeWebsiteEdit:mocks.execute,
 }));
 vi.mock('@/api',()=>({supabase:{}}));
+vi.mock('@/features/qr/useBranchWebsitePublication',()=>({useBranchWebsitePublication:()=>({origin:mocks.auth.user ? 'https://bunker-egy.com' : null,pending:false})}));
 afterEach(()=>{cleanup();mocks.execute.mockReset();mocks.auth.user={id:'manager',name:'cached'};mocks.auth.loading=false;Object.defineProperty(window,'opener',{configurable:true,value:null});});
 
 it('keeps in-flight editor reads alive through StrictMode and cached-to-fresh profile updates',async()=>{

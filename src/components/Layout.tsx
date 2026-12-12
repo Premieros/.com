@@ -1,7 +1,7 @@
 import './premierWorkspaceClivo.css';
 import { WorkspaceNavigationTabs } from './WorkspaceNavigationTabs';
 import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
-import { BUNKER_BRANCH } from '@/features/qr/websiteInlineEditor';
+import { useBranchWebsitePublication } from '@/features/qr/useBranchWebsitePublication';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -126,6 +126,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const ar = lang === 'ar';
   const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
+  const websiteBranchId = accountOpen && !branchScope.loading && can('website.edit') ? branchScope.actionBranchId : null;
+  const { origin: websiteOrigin } = useBranchWebsitePublication(websiteBranchId);
   const { canAccessModule, canAccessPath, runtime } = useOrganizationModules();
   const isPosRoute = location.pathname === APP_ROUTES.pos || location.pathname.startsWith(`${APP_ROUTES.pos}/`);
   const isAdmin = isAdminRole(user?.role);
@@ -676,8 +678,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
             className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">
             <Settings className="h-4 w-4" />{ar ? 'الإعدادات' : 'Settings'}
           </Link>}
-          {can('website.edit') && branchScope.actionBranchId === BUNKER_BRANCH &&
-            <Link to={`/website-contact/${BUNKER_BRANCH}`} onClick={() => setAccountOpen(false)}
+          {websiteBranchId && websiteOrigin &&
+            <Link to={`/website-contact/${websiteBranchId}`} onClick={() => setAccountOpen(false)}
               className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">
               <Globe className="h-4 w-4" />{ar ? 'تعديل موقع الفرع' : 'Edit branch website'}
             </Link>}

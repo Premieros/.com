@@ -249,8 +249,8 @@ const EFFECTS: Partial<Record<Permission, { ar: string; en: string; notesAr?: st
     en: 'Manages branch settings, printers, and kitchen stations inside accessible branches.',
   },
   'website.edit': {
-    ar: 'تعديل نصوص الموقع وصوره ونشرها من الصفحة نفسها داخل الفروع المسموح بها.',
-    en: 'Edits and publishes website text and photos in place within accessible branches.',
+    ar: 'تعديل موقع الفرع المسجّل فقط، داخل الفروع المسموح بها.',
+    en: 'Edits an accessible branch’s own registered website only.',
     notesAr: 'صلاحية مستقلة؛ لا تمنح إدارة الإعدادات أو المخزون أو المبيعات.',
     notesEn: 'Independent capability; does not grant settings, inventory, or sales administration.',
   },
