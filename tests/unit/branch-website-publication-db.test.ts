@@ -46,7 +46,7 @@ it('allows writes only to the actor’s own active, registered website; public r
       '20261122090000_bunker_photo_atomic_save',
     ]) await db.exec(migration(name));
     const contact = migration('20261122120000_branch_customer_support');
-    await db.exec(contact.slice(contact.indexOf('-- Reuse the existing social settings')).replaceAll('\n', '\r\n'));
+    await db.exec(contact.slice(contact.indexOf('-- Reuse the existing social settings')).replace(/\n/g, '\r\n'));
     await db.exec(migration('20261130073453_restore_guarded_website_content_rpc_execution'));
     await db.exec(migration('20261213090000_branch_website_publication_scope'));
     await db.query('insert into qr_private.branch_site_publications(branch_id, origin) values ($1,$2)', [otherSite, 'https://other.example']);
