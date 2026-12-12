@@ -17,7 +17,10 @@ describe('Premier motion phase one', () => {
     expect(layout).toContain('setCollapsed((v) => ({ ...v, [group]: !v[group] }));');
     expect(layout).not.toContain('data-testid="app-sidebar-rail"');
     expect(layout).toContain('data-desktop-collapsed={compactSidebar}');
-    expect(layout).toContain('onPointerEnter={() => prefetchAppRoute(item.route)}');
+    expect(layout).toContain("if (event.pointerType === 'mouse') prefetchAppRoute(item.route)");
+    expect(layout).toContain("if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(item.route)");
+    expect(layout).toContain('onClick={() => { prefetchAppRoute(item.route); setMobileOpen(false); }}');
+    expect(layout).not.toContain('onTouchStart={() => prefetchAppRoute');
   });
 
   it('replaces the legacy dashboard animation without changing the page layout', () => {

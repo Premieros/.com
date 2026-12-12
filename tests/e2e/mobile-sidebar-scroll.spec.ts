@@ -125,7 +125,13 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(shell).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
     await expect(html).not.toHaveCSS('overflow-y', 'hidden');
     await expect(page.getByTestId('mobile-bottom-nav')).toHaveCount(0);
-    await page.getByTestId('sidebar-open').click();
+    const openDrawer = page.getByTestId('sidebar-open');
+    const closeDrawer = page.getByTestId('sidebar-close');
+    await expect(openDrawer).toHaveCSS('min-height', '44px');
+    await openDrawer.click();
+    await expect(closeDrawer).toBeFocused();
+    await expect(closeDrawer).toHaveCSS('min-height', '44px');
+    await expect(drawer.getByTestId('nav-item-dashboard')).toHaveCSS('min-height', '44px');
     await expect(shell).toHaveAttribute('data-mobile-sidebar-open', 'true');
     await expect(html).toHaveCSS('overflow-y', 'hidden');
     const mobileAccount = drawer.getByTestId('mobile-sidebar-controls');
@@ -145,12 +151,23 @@ for (const lang of ['ar', 'en'] as const) {
     await expect.poll(() => drawer.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(windowScroll);
 
-    await page.getByTestId('sidebar-close').click();
+    await page.keyboard.press('Escape');
+    await expect(openDrawer).toBeFocused();
+    await expect(shell).not.toHaveAttribute('data-mobile-sidebar-open', 'true');
+    await openDrawer.click();
+    await closeDrawer.click();
+    await expect(openDrawer).toBeFocused();
     await expect(shell).not.toHaveAttribute('data-mobile-sidebar-open', 'true');
     await expect(html).not.toHaveCSS('overflow-y', 'hidden');
     await expect(page.getByTestId('mobile-bottom-nav')).toHaveCount(0);
 
-    await page.goto('/#/reports');
+    await openDrawer.click();
+    await drawer.getByTestId('nav-group-toggle-reports').click();
+    const reportsLink = drawer.getByTestId('nav-item-reports');
+    await expect(reportsLink).toHaveCSS('min-height', '44px');
+    await reportsLink.click();
+    await expect(page).toHaveURL(/#\/reports$/);
+    await expect(shell).not.toHaveAttribute('data-mobile-sidebar-open', 'true');
     const header = page.getByTestId('app-header');
     const main = page.getByTestId('app-main');
     const pageTools = main.getByTestId('page-top-controls');

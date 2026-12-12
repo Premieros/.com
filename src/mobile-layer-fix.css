@@ -5,6 +5,13 @@
  * workspace. POS-specific presentation rules remain below and do not change
  * permissions, routing, inventory or transaction behavior. */
 
+@media (max-width: 1023px) {
+  [data-testid="app-sidebar"] [data-testid="app-navigation"] a[data-testid^="nav-item-"],
+  [data-testid="workspace-section-navigation"] a {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 767px) {
   html,
   body,
@@ -49,6 +56,11 @@
       min-width: 44px !important;
       min-height: 44px !important;
     }
+  }
+
+  [data-testid="sidebar-open"] {
+    min-width: 44px !important;
+    min-height: 44px !important;
   }
 
   [data-testid="user-menu-button"] {
