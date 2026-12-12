@@ -491,6 +491,53 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
   return true;
 }
 
+const nativeReceiptJobs = new Set<string>();
+
+/** Cashier-shell print only. No browser popup, cloud enqueue or localhost fallback. */
+export async function printDesktopCashierReceipt(params: {
+  receipt: ReceiptData;
+  settings: Settings;
+  lang: Language;
+  isAr: boolean;
+  paidSaleId?: string;
+}): Promise<{ accepted: boolean; error?: string }> {
+  const bridge = typeof window !== 'undefined' ? window.electronAPI : undefined;
+  if (!bridge?.isElectron || !isSilentPrintEnabled()) return { accepted: false, error: 'DESKTOP_PRINT_DISABLED' };
+  const routes = getLocalPrinterRoutes();
+  const printerName = routes.cashier || routes.receipt || routes.main || '';
+  if (!printerName) return { accepted: false, error: 'CASHIER_PRINTER_NOT_CONFIGURED' };
+  const key = (params.receipt.isOpenOrder ? 'check:' : 'receipt:') + params.receipt.invoice;
+  if (nativeReceiptJobs.has(key)) return { accepted: false, error: 'PRINT_ALREADY_IN_PROGRESS' };
+  nativeReceiptJobs.add(key);
+  try {
+    const auth = params.receipt.isOpenOrder ? null : await authorizeReceiptPrint(params.receipt);
+    if (params.paidSaleId && auth?.saleId !== params.paidSaleId) {
+      return { accepted: false, error: 'RECEIPT_SALE_MISMATCH' };
+    }
+    let result: Awaited<ReturnType<typeof bridge.printSilent>>;
+    try {
+      result = await bridge.printSilent({
+        printerName,
+        html: buildFixedThermalTemplateHtml(buildReceiptFixedTemplate(params.receipt, params.settings, params.lang, params.isAr)),
+        paperWidthMm: APPROVED_FIXED_THERMAL_WIDTH_MM,
+        copies: 1,
+      });
+    } catch {
+      return { accepted: false, error: 'PRINT_OUTCOME_UNCONFIRMED' };
+    }
+    if (!result?.success) return { accepted: false, error: result?.error || 'PRINT_FAILED' };
+    if (auth) {
+      try { await recordReceiptPrint(auth); }
+      catch { return { accepted: false, error: 'PRINT_SENT_RECORD_UNCONFIRMED' }; }
+    }
+    return { accepted: true };
+  } catch (error) {
+    return { accepted: false, error: error instanceof ReceiptPrintApprovalError ? error.code : 'PRINT_AUTHORIZATION_FAILED' };
+  } finally {
+    nativeReceiptJobs.delete(key);
+  }
+}
+
 export async function enqueueAutomaticReceiptPrint(params: {
   saleId: string;
   branchId?: string | null;
@@ -501,6 +548,7 @@ export async function enqueueAutomaticReceiptPrint(params: {
 }): Promise<{ accepted: boolean; jobId?: string; error?: string }> {
   const saleId = params.saleId?.trim();
   if (!saleId) return { accepted: false, error: 'SALE_ID_REQUIRED' };
+  if (isRunningInElectron()) return printDesktopCashierReceipt({ ...params, paidSaleId: saleId });
 
   if (!isCloudPrintConfiguredForBranch(params.branchId)) {
     const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);

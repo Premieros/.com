@@ -1,15 +1,15 @@
 // Premier Print Agent - Windows desktop shell and local thermal print bridge.
 // Every physical printer owns an independent FIFO queue and hidden print worker.
 
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 const { PerPrinterQueue, withTimeout } = require('./printerQueue.cjs');
 
-const DEFAULT_URL = 'https://premieros.github.io/.com/';
-const TRUSTED_ORIGIN = 'https://premieros.github.io';
+const DEFAULT_URL = 'https://premieros.pages.dev/#/pos';
+const TRUSTED_ORIGIN = 'https://premieros.pages.dev';
 const DEFAULT_THERMAL_WIDTH_MM = 80;
 const PRINT_LOAD_TIMEOUT_MS = 6000;
 const PRINT_CALLBACK_TIMEOUT_MS = 12000;
@@ -19,17 +19,28 @@ let allowQuit = false;
 const printerQueue = new PerPrinterQueue();
 const printWorkerWindows = new Map();
 
-function resolveTargetUrl() {
-  const candidate = process.env.ELECTRON_START_URL || process.env.POS_APP_URL || DEFAULT_URL;
+function isTrustedAppUrl(url) {
   try {
-    const parsed = new URL(candidate);
-    const isTrustedProduction = parsed.origin === TRUSTED_ORIGIN && parsed.pathname.startsWith('/.com');
-    const isLocalDev = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
-    if (isTrustedProduction || isLocalDev) return candidate;
+    const parsed = new URL(url);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.origin === TRUSTED_ORIGIN && parsed.pathname === '/') return true;
+    return !app.isPackaged && parsed.protocol === 'http:' &&
+      ['127.0.0.1', 'localhost'].includes(parsed.hostname);
   } catch {
-    // Fall through to the pinned production URL.
+    return false;
   }
-  return DEFAULT_URL;
+}
+
+function resolveTargetUrl() {
+  const candidate = process.env.ELECTRON_START_URL || process.env.POS_APP_URL;
+  return !app.isPackaged && isTrustedAppUrl(candidate) ? candidate : DEFAULT_URL;
+}
+
+function isTrustedPrinterRequest(event) {
+  const frame = event?.senderFrame;
+  return Boolean(mainWindow && frame && event.sender === mainWindow.webContents &&
+    frame === mainWindow.webContents.mainFrame && isTrustedAppUrl(frame.url) &&
+    new URL(frame.url).origin === new URL(resolveTargetUrl()).origin);
 }
 
 function workerKey(printerName) {
@@ -209,7 +220,7 @@ function createWindow() {
     height: 800,
     minWidth: 1024,
     minHeight: 700,
-    title: 'Premier Print Agent',
+    title: 'Premier POS',
     autoHideMenuBar: true,
     backgroundColor: '#0f172a',
     webPreferences: {
@@ -222,27 +233,21 @@ function createWindow() {
   });
 
   mainWindow.setMenuBarVisibility(false);
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\//i.test(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    try {
-      const parsed = new URL(url);
-      const target = new URL(resolveTargetUrl());
-      const sameTrustedApp = parsed.origin === target.origin && parsed.pathname.startsWith('/.com');
-      const sameLocalDev = (target.hostname === 'localhost' || target.hostname === '127.0.0.1') && parsed.origin === target.origin;
-      if (!sameTrustedApp && !sameLocalDev) event.preventDefault();
-    } catch {
-      event.preventDefault();
-    }
-  });
-
+  // Never load a popup or navigation target into the window that hosts the print bridge.
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const targetUrl = resolveTargetUrl();
+  const pinnedOrigin = new URL(targetUrl).origin;
+  const guardNavigation = (event, url) => {
+    if (!isTrustedAppUrl(url) || new URL(url).origin !== pinnedOrigin) event.preventDefault();
+  };
+  mainWindow.webContents.on('will-navigate', guardNavigation);
+  mainWindow.webContents.on('will-redirect', guardNavigation);
+  mainWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  mainWindow.webContents.session.setPermissionCheckHandler(() => false);
+
   mainWindow.loadURL(targetUrl).catch((error) => {
-    console.error('[Premier Print Agent] Failed to load remote app:', error);
-    const localIndex = path.join(__dirname, '..', 'dist', 'index.html');
-    if (fs.existsSync(localIndex) && mainWindow) void mainWindow.loadFile(localIndex);
+    // Do not load a stale bundled copy with production credentials on network failure.
+    console.error('[Premier POS] Failed to load Premier:', error);
   });
 
   mainWindow.on('close', (event) => {
@@ -256,7 +261,8 @@ function createWindow() {
   });
 }
 
-ipcMain.handle('pos:get-printers', async () => {
+ipcMain.handle('pos:get-printers', async (event) => {
+  if (!isTrustedPrinterRequest(event)) return [];
   try {
     if (!mainWindow) return [];
     const printers = await mainWindow.webContents.getPrintersAsync();
@@ -273,7 +279,9 @@ ipcMain.handle('pos:get-printers', async () => {
   }
 });
 
-ipcMain.handle('pos:print-silent', async (_event, options = {}) => {
+ipcMain.handle('pos:print-silent', async (event, options = {}) => {
+  if (!isTrustedPrinterRequest(event)) return { success: false, error: 'UNTRUSTED_PRINT_ORIGIN' };
+  if (!options || typeof options !== 'object') return { success: false, error: 'INVALID_PRINT_REQUEST' };
   const printerName = typeof options.printerName === 'string' ? options.printerName.trim() : '';
   const html = typeof options.html === 'string' ? options.html : '';
   const text = typeof options.text === 'string' ? options.text : '';
@@ -301,7 +309,8 @@ ipcMain.handle('pos:print-silent', async (_event, options = {}) => {
   }
 });
 
-ipcMain.handle('pos:kick-drawer', async (_event, requestedPrinterName) => {
+ipcMain.handle('pos:kick-drawer', async (event, requestedPrinterName) => {
+  if (!isTrustedPrinterRequest(event)) return { success: false, error: 'UNTRUSTED_PRINT_ORIGIN' };
   const printerName = typeof requestedPrinterName === 'string' ? requestedPrinterName.trim() : '';
   if (!printerName) return { success: false, error: 'PRINTER_NAME_REQUIRED' };
 
@@ -322,13 +331,13 @@ ipcMain.handle('pos:kick-drawer', async (_event, requestedPrinterName) => {
   });
 });
 
-ipcMain.handle('pos:get-system-info', async () => ({
+ipcMain.handle('pos:get-system-info', async (event) => isTrustedPrinterRequest(event) ? ({
   isElectron: true,
   platform: process.platform,
   hostname: os.hostname(),
   arch: process.arch,
   version: app.getVersion(),
-}));
+}) : null);
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
