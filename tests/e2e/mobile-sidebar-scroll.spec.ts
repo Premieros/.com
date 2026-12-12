@@ -127,6 +127,9 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(page.getByTestId('mobile-bottom-nav')).toHaveCount(0);
     const openDrawer = page.getByTestId('sidebar-open');
     const closeDrawer = page.getByTestId('sidebar-close');
+    await page.setViewportSize({ width: 768, height: 460 });
+    await expect(openDrawer).toHaveCSS('min-height', '44px');
+    await page.setViewportSize({ width: 360, height: 460 });
     await expect(openDrawer).toHaveCSS('min-height', '44px');
     await openDrawer.click();
     await expect(closeDrawer).toBeFocused();
@@ -170,6 +173,7 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(shell).not.toHaveAttribute('data-mobile-sidebar-open', 'true');
     const header = page.getByTestId('app-header');
     const main = page.getByTestId('app-main');
+    await expect(main).toBeFocused();
     const pageTools = main.getByTestId('page-top-controls');
     const actions = pageTools.getByTestId('workspace-actions');
     await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'التقارير' : 'Reports');

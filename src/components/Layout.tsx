@@ -79,6 +79,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileSidebarOpenButton = useRef<HTMLButtonElement>(null);
   const mobileSidebarCloseButton = useRef<HTMLButtonElement>(null);
+  const mainContentRef = useRef<HTMLElement>(null);
   const dismissMobileSidebar = useCallback(() => {
     setMobileOpen(false);
     mobileSidebarOpenButton.current?.focus({ preventScroll: true });
@@ -258,6 +259,14 @@ function AccountLayout({ children }: { children: ReactNode }) {
   }, [preferenceKey, collapsed, desktopSidebarPreference, sectionOrder]);
 
   const visibleSections = sectionOrder.filter((section) => grouped[section]?.length);
+
+  function activateSidebarRoute(route: string) {
+    prefetchAppRoute(route);
+    if (mobileOpen && !desktopWide) {
+      setMobileOpen(false);
+      mainContentRef.current?.focus({ preventScroll: true });
+    }
+  }
 
   function moveSection(section: SidebarSection, target: SidebarSection) {
     if (section === target) return;
@@ -505,7 +514,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                     title={compactSidebar ? label : undefined}
                     onPointerEnter={(event) => { if (event.pointerType === 'mouse') prefetchAppRoute(item.route); }}
                     onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(item.route); }}
-                    onClick={() => { prefetchAppRoute(item.route); setMobileOpen(false); }}
+                    onClick={() => activateSidebarRoute(item.route)}
                     className={({ isActive }) => `group flex min-h-11 items-center gap-3 rounded-[14px] px-3.5 text-sm transition-all ${isActive ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
                   >
                     <SectionIcon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
@@ -557,7 +566,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                         to={item.route}
                         onPointerEnter={(event) => { if (event.pointerType === 'mouse') prefetchAppRoute(item.route); }}
                         onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(item.route); }}
-                        onClick={() => { prefetchAppRoute(item.route); setMobileOpen(false); }}
+                        onClick={() => activateSidebarRoute(item.route)}
                         tabIndex={groupClosed ? -1 : undefined}
                         aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}
                         className={`group flex min-h-10 items-center rounded-xl px-3 text-[13px] transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
@@ -647,7 +656,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         )}
-        <main data-testid="app-main" className="min-h-[calc(100vh-78px)] bg-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:px-5">
+        <main ref={mainContentRef} tabIndex={-1} data-testid="app-main" className="min-h-[calc(100vh-78px)] bg-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:px-5">
           <div
             data-testid="design-content-surface"
             className={`w-full min-w-0 space-y-3 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
