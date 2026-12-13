@@ -186,7 +186,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   }
   .receipt {
     width: 100%;
-    ${kitchen ? '' : `max-width:${printableWidth}mm;margin-inline:auto;`}
+    ${kitchen ? '' : `max-width: ${printableWidth}mm; margin-inline: auto;`}
     padding: ${kitchen ? '3.4mm 4mm 3.2mm' : '3mm 2mm 3mm'};
     font-size: ${kitchen ? '11pt' : '12pt'};
     line-height: 1.26;
@@ -343,7 +343,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     padding: 2mm 2.2mm;
   }
   .total-row {
-    ${kitchen ? 'display:flex;justify-content:space-between;gap:2mm;' : 'display:grid;grid-template-columns:minmax(0,1fr) minmax(0,55%);gap:1mm;'}
+    ${kitchen ? 'display:flex;justify-content:space-between;gap:2mm;' : 'display:grid;grid-template-columns:minmax(0,1fr) minmax(0,55%);gap:1mm;align-items:baseline;'}
     margin: 1mm 0;
     font-size: 12.5pt;
   }
