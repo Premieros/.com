@@ -19,6 +19,7 @@ export interface Branch {
 }
 
 export interface BranchSettings {
+  cashier_receipt_queue_enabled?: boolean;
   branch_id: string;
   receipt_header: string | null;
   receipt_footer: string | null;
@@ -41,6 +42,8 @@ export interface BranchSettings {
 }
 
 export interface Settings {
+  /** Branch-specific routing derived from branch_settings, never a global default. */
+  cashier_receipt_queue_branch_id?: string | null;
   id: string;
   store_name: string;
   store_name_en: string | null;

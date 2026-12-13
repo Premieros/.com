@@ -2,7 +2,7 @@ import type { Language, Settings } from '@/lib/types';
 import { escapeHtml } from '@/lib/format';
 import { supabase } from '@/api';
 import { enqueueCloudReceiptPrint } from '../services/cloudPrint';
-import { isCloudPrintConfiguredForBranch } from '../services/printMode';
+import { isBranchCashierReceiptQueueEnabled, isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { openBrowserPrintDocument } from '../services/browserPrint';
 import {
   buildFixedThermalTemplateHtml,
@@ -57,6 +57,7 @@ type ReceiptPrintAuthorization = {
 
 type PendingReceiptPrint = {
   authorization: ReceiptPrintAuthorization;
+  branchCashierQueue: boolean;
   plainText: string;
   template: FixedThermalTemplate;
 };
@@ -424,7 +425,8 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
     return openBrowserPrintDocument(html, widthMm);
   }
 
-  if (isCloudPrintConfiguredForBranch(pending.authorization.branchId) && !isRunningInElectron()) {
+  if (pending.branchCashierQueue ||
+      (isCloudPrintConfiguredForBranch(pending.authorization.branchId) && !isRunningInElectron())) {
     void (async () => {
       try {
         const cloud = await enqueueCloudReceiptPrint({
@@ -505,7 +507,8 @@ export async function enqueueAutomaticReceiptPrint(params: {
   const saleId = params.saleId?.trim();
   if (!saleId) return { accepted: false, error: 'SALE_ID_REQUIRED' };
 
-  if (!isCloudPrintConfiguredForBranch(params.branchId)) {
+  if (!isBranchCashierReceiptQueueEnabled(params.settings, params.branchId) &&
+      !isCloudPrintConfiguredForBranch(params.branchId)) {
     const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);
     return openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)
       ? { accepted: true }
@@ -539,6 +542,7 @@ export async function buildReceiptHtml(
     printToken = newPrintToken();
     pendingReceiptPrints.set(printToken, {
       authorization,
+      branchCashierQueue: isBranchCashierReceiptQueueEnabled(s, authorization.branchId),
       plainText: buildReceiptThermalText(receipt, s, lang, isAr),
       template,
     });

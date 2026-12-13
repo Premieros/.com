@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
 import { useToast } from '@/components/Toast';
 import { useLanguage } from '@/context/LanguageContext';
+import { useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
 import { useCan } from '@/lib/permissions';
 import {
@@ -97,6 +98,9 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
   const { lang } = useLanguage();
   const isAr = lang === 'ar';
   const { show } = useToast();
+  const { branchSettingsMap, saveBranchSettings } = useSettings();
+  const [savingCashierQueue, setSavingCashierQueue] = useState(false);
+  const [savedCashierRoute, setSavedCashierRoute] = useState(() => getLocalPrinterRoutes().cashier);
 
   const [printers, setPrinters] = useState<DetectedPrinter[]>([]);
   const [routes, setRoutes] = useState<PrinterRouteConfig>({});
@@ -303,6 +307,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
     setSilentPrintEnabled(silentPrint);
     setAutoDrawerKick(autoDrawer);
     saveLocalPrinterRoutes(routes);
+    setSavedCashierRoute(routes.cashier);
     // Both Electron and browser/localhost transports are supported by CloudPrintAgent.
     // Persist only the operator's explicit selection; the agent independently checks transport availability.
     saveCloudPrintAgentConfig({ enabled: cloudAgentEnabled, branchId: selectedBranchId });
@@ -313,6 +318,27 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
         : (isAr ? 'تم الحفظ محليًا، لكن Local Print Agent غير متصل حاليًا' : 'Saved locally, but the Local Print Agent is not currently connected'),
       agentSynced ? 'success' : 'warning',
     );
+  };
+
+  const branchCashierQueue = branchSettingsMap[selectedBranchId]?.cashier_receipt_queue_enabled === true;
+  const canEnableCashierQueue = Boolean(
+    selectedBranch?.is_active && isCloudPrintAgentEnabled() && isSilentPrintEnabled() &&
+    getCloudPrintAgentBranchId() === selectedBranchId &&
+    savedCashierRoute && printers.some(printer => printer.name === savedCashierRoute),
+  );
+
+  const toggleBranchCashierQueue = async () => {
+    if (!selectedBranchId || savingCashierQueue || (!branchCashierQueue && !canEnableCashierQueue)) return;
+    setSavingCashierQueue(true);
+    try {
+      const saved = await saveBranchSettings(selectedBranchId, { cashier_receipt_queue_enabled: !branchCashierQueue });
+      if (!saved) throw new Error('CASHIER_QUEUE_SETTINGS_SAVE_FAILED');
+      show(isAr ? 'تم حفظ مسار إيصالات الفرع' : 'Branch receipt routing saved', 'success');
+    } catch {
+      show(isAr ? 'تعذر حفظ مسار إيصالات الفرع' : 'Could not save branch receipt routing', 'error');
+    } finally {
+      setSavingCashierQueue(false);
+    }
   };
 
   const setRoute = (station: StationOption, printerName: string) => {
@@ -405,6 +431,16 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
             </Select>
           </div>
           <p className="mt-3 text-xs text-ui-subtle">{isAr ? 'يعمل الوكيل عبر تطبيق Windows أو خدمة Local Print Agent من المتصفح. يجب أن تبقى خدمة الطباعة والجلسة متصلتين؛ لن يستلم الوكيل مهامًا دون اكتشاف طابعة.' : 'The agent supports Windows desktop or browser with the Local Print Agent. Keep the session and print service available; no jobs are claimed without a detected printer.'}</p>
+          {selectedBranch && <div className="mt-4 space-y-2 border-t border-ui-border pt-3">
+            <p className="text-sm font-bold">{isAr ? 'إيصالات العملاء على طابعة كاشير الفرع' : 'Customer receipts on the branch cashier printer'}</p>
+            <p className="text-xs text-ui-subtle">{isAr
+              ? 'بعد اختبار الطابعة وحفظ إعدادات هذا الجهاز، يمكنك إرسال إيصالات المستخدمين المصرّح لهم في الفرع إلى طابعة الكاشير.'
+              : 'After testing the printer and saving this device’s configuration, route authorized users’ customer receipts to the branch cashier.'}</p>
+            <Button size="sm" variant="outline" disabled={savingCashierQueue || (!branchCashierQueue && !canEnableCashierQueue)}
+              onClick={() => void toggleBranchCashierQueue()}>
+              {branchCashierQueue ? (isAr ? 'إيقاف توجيه إيصالات الفرع' : 'Disable branch receipt routing') : (isAr ? 'تفعيل توجيه إيصالات الفرع' : 'Enable branch receipt routing')}
+            </Button>
+          </div>}
           {cloudAgentEnabled && <p role="status" className="mt-2 text-xs text-ui-warning">{isAr ? 'قبل الحفظ، راجع التذاكر المعلقة لهذا الفرع. عند اتصال الوكيل يمكن إرسال التذاكر القديمة الموجودة في الطابور؛ لا تفعّل الجهاز قبل مراجعتها.' : 'Before saving, review this branch’s pending tickets. Connecting the agent may submit old queued tickets; do not enable until they have been reviewed.'}</p>}
         </div>
 

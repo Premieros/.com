@@ -15,6 +15,7 @@ export function mergeEffectiveSettings(global: Settings, branch?: BranchSettings
   if (!branch) return global;
   return {
     ...global,
+    cashier_receipt_queue_branch_id: branch.cashier_receipt_queue_enabled === true ? branch.branch_id : null,
     currency: branch.currency ?? global.currency,
     tax_rate: branch.tax_rate ?? global.tax_rate,
     tax_enabled: branch.tax_enabled ?? global.tax_enabled,

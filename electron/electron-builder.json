@@ -5,25 +5,26 @@
     "output": "electron/release"
   },
   "files": [
-    "electron/**/*",
+    "electron/main.cjs",
+    "electron/preload.cjs",
+    "electron/printerQueue.cjs",
     "dist/**/*"
   ],
   "extraMetadata": {
-    "main": "electron/main.cjs"
+    "main": "electron/main.cjs",
+    "version": "1.0.1"
   },
   "win": {
     "target": [
       {
         "target": "nsis",
-        "arch": ["x64"]
-      },
-      {
-        "target": "portable",
-        "arch": ["x64"]
+        "arch": [
+          "x64"
+        ]
       }
     ],
     "requestedExecutionLevel": "asInvoker",
-    "artifactName": "Premier-Print-Agent-${version}-${arch}.${ext}"
+    "artifactName": "Premier-Cashier-Print-Agent-Setup-${version}-${arch}.${ext}"
   },
   "nsis": {
     "oneClick": false,
@@ -32,5 +33,6 @@
     "createStartMenuShortcut": true,
     "shortcutName": "Premier Print Agent"
   },
-  "electronVersion": "38.1.0"
+  "electronVersion": "38.1.0",
+  "publish": null
 }

@@ -3,13 +3,15 @@
 
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 const { PerPrinterQueue, withTimeout } = require('./printerQueue.cjs');
 
-const DEFAULT_URL = 'https://premieros.github.io/.com/';
-const TRUSTED_ORIGIN = 'https://premieros.github.io';
+const DEFAULT_URL = 'https://com.sayedalaa82285.workers.dev/';
+const TRUSTED_ORIGIN = new URL(DEFAULT_URL).origin;
+const BUNDLED_INDEX = path.join(__dirname, '..', 'dist', 'index.html');
 const DEFAULT_THERMAL_WIDTH_MM = 80;
 const PRINT_LOAD_TIMEOUT_MS = 6000;
 const PRINT_CALLBACK_TIMEOUT_MS = 12000;
@@ -20,16 +22,38 @@ const printerQueue = new PerPrinterQueue();
 const printWorkerWindows = new Map();
 
 function resolveTargetUrl() {
-  const candidate = process.env.ELECTRON_START_URL || process.env.POS_APP_URL || DEFAULT_URL;
+  if (app.isPackaged) return DEFAULT_URL;
+  const candidate = process.env.ELECTRON_START_URL || process.env.POS_APP_URL;
   try {
     const parsed = new URL(candidate);
-    const isTrustedProduction = parsed.origin === TRUSTED_ORIGIN && parsed.pathname.startsWith('/.com');
-    const isLocalDev = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
-    if (isTrustedProduction || isLocalDev) return candidate;
+    if (parsed.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(parsed.hostname)) return parsed.href;
   } catch {
     // Fall through to the pinned production URL.
   }
   return DEFAULT_URL;
+}
+
+function isTrustedAppPage(url) {
+  try {
+    const page = new URL(url);
+    const target = new URL(resolveTargetUrl());
+    const bundled = pathToFileURL(BUNDLED_INDEX).href;
+    page.search = '';
+    page.hash = '';
+    return page.origin === TRUSTED_ORIGIN && page.pathname === '/' ||
+      page.href === bundled ||
+      !app.isPackaged && target.origin !== TRUSTED_ORIGIN && page.origin === target.origin;
+  } catch {
+    return false;
+  }
+}
+
+function requireAppFrame(event) {
+  const contents = mainWindow?.webContents;
+  if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame ||
+      !isTrustedAppPage(event.senderFrame?.url)) {
+    throw new Error('PRINT_BRIDGE_NOT_AVAILABLE');
+  }
 }
 
 function workerKey(printerName) {
@@ -226,23 +250,16 @@ function createWindow() {
     if (/^https:\/\//i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    try {
-      const parsed = new URL(url);
-      const target = new URL(resolveTargetUrl());
-      const sameTrustedApp = parsed.origin === target.origin && parsed.pathname.startsWith('/.com');
-      const sameLocalDev = (target.hostname === 'localhost' || target.hostname === '127.0.0.1') && parsed.origin === target.origin;
-      if (!sameTrustedApp && !sameLocalDev) event.preventDefault();
-    } catch {
-      event.preventDefault();
-    }
-  });
+  const restrictNavigation = (event, url) => {
+    if (!isTrustedAppPage(url)) event.preventDefault();
+  };
+  mainWindow.webContents.on('will-navigate', restrictNavigation);
+  mainWindow.webContents.on('will-redirect', restrictNavigation);
 
   const targetUrl = resolveTargetUrl();
   mainWindow.loadURL(targetUrl).catch((error) => {
     console.error('[Premier Print Agent] Failed to load remote app:', error);
-    const localIndex = path.join(__dirname, '..', 'dist', 'index.html');
-    if (fs.existsSync(localIndex) && mainWindow) void mainWindow.loadFile(localIndex);
+    if (fs.existsSync(BUNDLED_INDEX) && mainWindow) void mainWindow.loadFile(BUNDLED_INDEX);
   });
 
   mainWindow.on('close', (event) => {
@@ -256,7 +273,8 @@ function createWindow() {
   });
 }
 
-ipcMain.handle('pos:get-printers', async () => {
+ipcMain.handle('pos:get-printers', async (event) => {
+  requireAppFrame(event);
   try {
     if (!mainWindow) return [];
     const printers = await mainWindow.webContents.getPrintersAsync();
@@ -273,7 +291,8 @@ ipcMain.handle('pos:get-printers', async () => {
   }
 });
 
-ipcMain.handle('pos:print-silent', async (_event, options = {}) => {
+ipcMain.handle('pos:print-silent', async (event, options = {}) => {
+  requireAppFrame(event);
   const printerName = typeof options.printerName === 'string' ? options.printerName.trim() : '';
   const html = typeof options.html === 'string' ? options.html : '';
   const text = typeof options.text === 'string' ? options.text : '';
@@ -301,7 +320,8 @@ ipcMain.handle('pos:print-silent', async (_event, options = {}) => {
   }
 });
 
-ipcMain.handle('pos:kick-drawer', async (_event, requestedPrinterName) => {
+ipcMain.handle('pos:kick-drawer', async (event, requestedPrinterName) => {
+  requireAppFrame(event);
   const printerName = typeof requestedPrinterName === 'string' ? requestedPrinterName.trim() : '';
   if (!printerName) return { success: false, error: 'PRINTER_NAME_REQUIRED' };
 
