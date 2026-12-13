@@ -161,7 +161,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   ).join('');
 
   const width = kitchen
-    ? Math.max(50, Math.min(100, Number(template.paperWidthMm) || 80))
+    ? (Number(template.paperWidthMm) || 80)
     : Number(template.paperWidthMm) === 58 ? 58 : 80;
   // Reserve the non-printable roller margins; actual driver media still wins.
   const printableWidth = width === 58 ? 48 : 72;
@@ -171,10 +171,10 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
 <head>
 <meta charset="utf-8">
 <style>
-  @page { margin: 0; }
+  @page { ${kitchen ? `size: ${width}mm auto;` : ''} margin: 0; }
   * { box-sizing: border-box; }
   html, body {
-    width: 100%;
+    ${kitchen ? `width:${width}mm;min-width:${width}mm;max-width:${width}mm;` : 'width:100%;'}
     margin: 0;
     padding: 0;
     background: #fff;
@@ -186,8 +186,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   }
   .receipt {
     width: 100%;
-    max-width: ${kitchen ? width - 4 : printableWidth}mm;
-    margin-inline: auto;
+    ${kitchen ? '' : `max-width:${printableWidth}mm;margin-inline:auto;`}
     padding: ${kitchen ? '3.4mm 4mm 3.2mm' : '3mm 2mm 3mm'};
     font-size: ${kitchen ? '11pt' : '12pt'};
     line-height: 1.26;
@@ -200,7 +199,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     line-height: 1;
     font-weight: 900;
     letter-spacing: -.5px;
-    overflow-wrap: anywhere;
+    ${kitchen ? '' : 'overflow-wrap:anywhere;'}
     margin: 0 0 1.2mm;
   }
   .brand-sub {
@@ -249,14 +248,14 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   }
   .meta-row {
     display: grid;
-    grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+    grid-template-columns: ${kitchen ? (ar ? '1fr 23mm' : '23mm 1fr') : 'minmax(0, 42%) minmax(0, 1fr)'};
     gap: 2mm;
     align-items: baseline;
     margin: .75mm 0;
     min-height: ${kitchen ? '5.2mm' : '5.6mm'};
   }
-  .meta-label { font-weight: 700; text-align: start; }
-  .meta-value { font-weight: 500; overflow-wrap: anywhere; text-align: end; }
+  .meta-label { font-weight: 700; ${kitchen ? (ar ? 'grid-column:2;text-align:right;' : 'text-align:left;') : 'text-align:start;'} }
+  .meta-value { font-weight: 500; overflow-wrap: anywhere; ${kitchen ? (ar ? 'grid-column:1;grid-row:1;text-align:right;' : 'text-align:left;') : 'text-align:end;'} }
   .meta-row.emphasis .meta-label, .meta-row.emphasis .meta-value { font-weight: 800; }
   .section {
     border-top: .25mm solid #111;
@@ -344,22 +343,20 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     padding: 2mm 2.2mm;
   }
   .total-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 55%);
-    gap: 1mm;
+    ${kitchen ? 'display:flex;justify-content:space-between;gap:2mm;' : 'display:grid;grid-template-columns:minmax(0,1fr) minmax(0,55%);gap:1mm;'}
     margin: 1mm 0;
     font-size: 12.5pt;
   }
-  .total-row > span:first-child { min-width: 0; overflow-wrap: normal; }
+  .total-row > span:first-child { min-width: 0; overflow-wrap: ${kitchen ? 'anywhere' : 'normal'}; }
   .total-row > span:last-child {
-    min-width: 0;
+    ${kitchen ? 'flex:0 0 auto;' : 'min-width:0;'}
     direction: ltr;
     unicode-bidi: isolate;
-    overflow-wrap: anywhere;
+    ${kitchen ? 'white-space:nowrap;' : 'overflow-wrap:anywhere;'}
     font-variant-numeric: tabular-nums;
-    text-align: ${ar ? 'left' : 'right'};
+    text-align: ${!kitchen && ar ? 'left' : 'right'};
   }
-  .grand-total { font-size: ${width === 58 ? '11pt' : '13pt'}; font-weight: 900; margin-top: 1.8mm; padding-top: 1.8mm; border-top: .45mm solid #000; }
+  .grand-total { font-size: ${kitchen ? '17.5pt' : width === 58 ? '11pt' : '13pt'}; font-weight: 900; margin-top: 1.8mm; padding-top: 1.8mm; border-top: .45mm solid #000; }
   .footer { text-align: center; margin-top: ${kitchen ? '3mm' : '5mm'}; }
   .footer-line { font-size: ${kitchen ? '11.5pt' : '12pt'}; margin: 1mm 0; }
   .kitchen-end { font-size: 13.5pt; font-weight: 900; margin-top: 1.2mm; }
