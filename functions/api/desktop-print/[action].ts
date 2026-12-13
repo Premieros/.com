@@ -17,10 +17,23 @@ export async function onRequest({ request, params }: { request: Request; params:
     return response({error:'STAFF_ACCESS_TOKEN_REQUIRED'},401);
   }
   if (!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||'')) return response({error:'INVALID_CONTENT_TYPE'},415);
+  if(Number(request.headers.get('Content-Length'))>4096) return response({error:'MESSAGE_TOO_LARGE'},413);
   let body: Record<string, unknown>;
   try {
-    const raw = await request.text();
-    if (raw.length > 4096) return response({error:'MESSAGE_TOO_LARGE'},413);
+    const reader=request.body?.getReader();
+    if(!reader) throw Error();
+    const decoder=new TextDecoder('utf-8',{fatal:true});
+    let raw='',bytes=0;
+    try {
+      for(;;) {
+        const chunk=await reader.read();
+        if(chunk.done) break;
+        bytes+=chunk.value.byteLength;
+        if(bytes>4096){ await reader.cancel().catch(()=>{}); return response({error:'MESSAGE_TOO_LARGE'},413); }
+        raw+=decoder.decode(chunk.value,{stream:true});
+      }
+      raw+=decoder.decode();
+    } finally {reader.releaseLock();}
     body = JSON.parse(raw);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error();
   } catch { return response({error:'INVALID_JSON'},400); }
