@@ -42,6 +42,8 @@ export interface BranchSettings {
 
 export interface Settings {
   id: string;
+  /** Runtime branch-only receipt branding; never written to global settings. */
+  receiptLogoSrc?: string | null;
   store_name: string;
   store_name_en: string | null;
   store_address: string | null;
