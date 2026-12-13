@@ -75,7 +75,7 @@ export function SalesPage() {
   const [displayStatus, setDisplayStatus] = useState<'all' | 'today' | 'completed' | 'returned' | 'other'>('all');
   const [displayDate, setDisplayDate] = useState('');
   const [displayOrderType, setDisplayOrderType] = useState('');
-  const [filterDraft, setFilterDraft] = useState({ date: '', orderType: '' });
+  const [filterDraft, setFilterDraft] = useState({ orderType: '' });
   const now = new Date();
   const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'),
     String(now.getDate()).padStart(2, '0')].join('-');
@@ -718,7 +718,7 @@ export function SalesPage() {
 
   return (
     <DesignSurface testId="sales-page">
-      <DesignPageHeader title={t('salesInvoices')} actions={
+      <DesignPageHeader title={isAr ? 'فواتير المبيعات' : 'Sales invoices'} actions={
         <>
           <input
             data-testid="sales-search"
@@ -735,9 +735,19 @@ export function SalesPage() {
               className="accent-brand-600" />
             {isAr ? 'كل أرقام الفواتير' : 'All invoice numbers'}
           </label>
+          <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-2.5 text-xs text-ui-text" htmlFor="sales-view-date">
+            <CalendarDays className="h-4 w-4" aria-hidden="true" />
+            <span>{isAr ? 'تاريخ الفاتورة' : 'Invoice date'}</span>
+            <input id="sales-view-date" data-testid="sales-view-date" type="date"
+              className="min-w-0 max-w-36 bg-ui-surface text-ui-text"
+              value={displayDate} onChange={(event) => {
+                setDisplayDate(event.target.value);
+                if (event.target.value && displayStatus === 'today') setDisplayStatus('all');
+              }} />
+          </label>
           <Button variant="outline" size="sm"
             onClick={() => {
-              setFilterDraft({ date: displayDate, orderType: displayOrderType });
+              setFilterDraft({ orderType: displayOrderType });
               setShowViewFilters(true);
             }}
             data-testid="sales-toggle-filters"
@@ -745,7 +755,7 @@ export function SalesPage() {
             aria-expanded={showViewFilters}
           >
             <Filter className="h-4 w-4" />
-            {isAr ? 'تصفية' : 'Filters'}
+            {isAr ? 'فلاتر متقدمة' : 'Advanced filters'}
           </Button>
           <Button variant="outline" size="sm" onClick={() => void reloadSales()} data-testid="sales-view-refresh">
             <RefreshCw className="h-4 w-4" /> <span className="hidden sm:inline">{isAr ? 'تحديث' : 'Refresh'}</span>
@@ -763,7 +773,7 @@ export function SalesPage() {
         const paidTotal = filtered.reduce((sum, r) => sum + Number(r.paid_amount || 0), 0);
         const refundedTotal = filtered.reduce((sum, r) => sum + Number(r.refunded_amount || 0), 0);
         return (
-          <section className="premier-refresh-stagger grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+          <section className="premier-refresh-stagger dashboard-fill-grid grid gap-2.5">
             <StatCard
               title={isAr ? 'الفواتير المعروضة' : 'Loaded invoices'}
               value={String(filtered.length)}
@@ -809,6 +819,10 @@ export function SalesPage() {
         <div className="flex flex-wrap items-center gap-2 text-xs text-ui-muted" data-testid="sales-applied-filters">
           {displayDate && <span dir="ltr" className="rounded-lg bg-ui-page-alt px-3 py-1.5">{displayDate}</span>}
           {displayOrderType && <span className="rounded-lg bg-ui-page-alt px-3 py-1.5">{orderTypeLabelForSale(displayOrderType)}</span>}
+          <button type="button" className="min-h-10 px-2 font-semibold text-ui-primary"
+            onClick={() => { setDisplayDate(''); setDisplayOrderType(''); }}>
+            {isAr ? 'مسح الفلاتر' : 'Clear filters'}
+          </button>
         </div>
       )}
       {showViewFilters && (
@@ -816,21 +830,10 @@ export function SalesPage() {
           onClose={() => setShowViewFilters(false)}>
           <form data-testid="sales-expanded-filters" className="space-y-4" onSubmit={(event) => {
             event.preventDefault();
-            setDisplayDate(filterDraft.date);
             setDisplayOrderType(filterDraft.orderType);
-            if (filterDraft.date && displayStatus === 'today') setDisplayStatus('all');
             setShowViewFilters(false);
           }}>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-xs font-semibold text-ui-muted" htmlFor="sales-view-date">
-                <span>{isAr ? 'تاريخ الإنشاء (توقيت الجهاز)' : 'Creation date (device time)'}</span>
-                <span className="inline-flex h-9 items-center gap-2 rounded-lg border border-ui-border bg-ui-surface px-3">
-                  <CalendarDays className="h-4 w-4 text-ui-subtle" />
-                  <input id="sales-view-date" data-testid="sales-view-date" type="date"
-                    className="min-w-0 bg-transparent text-sm text-ui-text"
-                    value={filterDraft.date} onChange={(event) => setFilterDraft({ ...filterDraft, date: event.target.value })} />
-                </span>
-              </label>
               <label className="flex flex-col gap-1 text-xs font-semibold text-ui-muted">
                 {isAr ? 'نوع الطلب' : 'Order type'}
                 <select value={filterDraft.orderType} onChange={(event) => setFilterDraft({ ...filterDraft, orderType: event.target.value })}
@@ -841,7 +844,7 @@ export function SalesPage() {
               </label>
             </div>
             <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setFilterDraft({ date: '', orderType: '' })}>
+              <Button type="button" variant="outline" size="sm" onClick={() => setFilterDraft({ orderType: '' })}>
                 {isAr ? 'مسح التصفية' : 'Clear filters'}
               </Button>
               <Button type="submit" size="sm">{isAr ? 'تطبيق' : 'Apply'}</Button>

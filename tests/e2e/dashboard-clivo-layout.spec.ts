@@ -152,7 +152,8 @@ for (const lang of ['ar', 'en'] as const) {
       expect(new Set(sectionIcons).size).toBe(sectionIcons.length);
       await expect(navigation.getByTestId('nav-group-toggle-orders')).toHaveAccessibleName('المبيعات والطلبات');
       await expect(page.getByTestId('app-sidebar-rail')).toHaveCount(0);
-      await expect(header.getByTestId('workspace-main-tabs').locator('[aria-current=page]')).toBeVisible();
+      await expect(header.getByTestId('workspace-main-tabs')).toHaveCount(0);
+      await expect(navigation.getByTestId('nav-item-dashboard')).toHaveAttribute('aria-current', 'page');
       const bounds = await grid.locator(':scope > *').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().x));
       expect(bounds).toEqual([...bounds].sort((a,b) => b-a));
       await sidebar.evaluate(node => node.setAttribute('data-test-same-node', 'yes'));

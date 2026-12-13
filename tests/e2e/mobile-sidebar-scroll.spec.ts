@@ -165,8 +165,14 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(page.getByTestId('mobile-bottom-nav')).toHaveCount(0);
 
     await openDrawer.click();
-    await drawer.getByTestId('nav-group-toggle-reports').click();
+    await drawer.getByTestId('nav-group-toggle-finance').click();
     const reportsLink = drawer.getByTestId('nav-item-reports');
+    if (process.env.CLIVO_SCREENSHOT_DIR) {
+      await page.setViewportSize({ width: 400, height: 820 });
+      await reportsLink.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-Navigation-${lang}.png` });
+      await page.setViewportSize({ width: 360, height: 460 });
+    }
     await expect(reportsLink).toHaveCSS('min-height', '44px');
     await reportsLink.click();
     await expect(page).toHaveURL(/#\/reports$/);
@@ -186,15 +192,15 @@ for (const lang of ['ar', 'en'] as const) {
     expect(headerSurface.surface).not.toBe(headerSurface.page);
     expect(headerSurface.border).not.toBe('rgba(0, 0, 0, 0)');
     await expect(header.getByTestId('reports-header-actions')).toHaveCount(0);
-    await expect(pageTools.getByTestId('workspace-mobile-pages').locator('summary')).toBeVisible();
+    await expect(pageTools.getByTestId('workspace-mobile-pages')).toHaveCount(0);
+    await expect(pageTools.getByTestId('page-branch-wrapper')).toBeVisible();
     await expect(actions.locator('summary')).toHaveCount(0);
     const filters = pageTools.getByTestId('toggle-reports-filters');
     await filters.click();
-    const filterDialog = page.getByRole('dialog', { name: lang === 'ar' ? 'الفترة والفرع' : 'Dates and branch' });
+    const filterDialog = page.getByRole('dialog', { name: lang === 'ar' ? 'فترة مخصّصة' : 'Custom dates' });
     await expect(filterDialog).toBeVisible();
     await expect(filterDialog.getByTestId('apply-summary-filters')).toBeVisible();
-    await filterDialog.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
-    await expect(filters).toBeVisible();
+    await expect(filterDialog.getByLabel(lang === 'ar' ? 'من تاريخ' : 'From', { exact: true })).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(filterDialog).toHaveCount(0);
@@ -209,17 +215,15 @@ for (const lang of ['ar', 'en'] as const) {
       expect(directoryBox).not.toBeNull();
       expect(filtersBox).not.toBeNull();
       expect(contentBox).not.toBeNull();
-      const directoryMid = directoryBox!.y + directoryBox!.height / 2;
-      const filtersMid = filtersBox!.y + filtersBox!.height / 2;
-      expect(Math.abs(directoryMid - filtersMid)).toBeLessThan(2);
       expect(contentBox!.y).toBeGreaterThanOrEqual(filtersBox!.y + filtersBox!.height);
+      expect(Math.max(directoryBox!.width, filtersBox!.width)).toBeLessThan(width);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
     await page.setViewportSize({ width: 360, height: 460 });
 
-    await filters.click();
-    await filterDialog.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true }).click();
-    await filterDialog.getByTestId('apply-summary-filters').click();
+    const today = pageTools.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true });
+    await today.click();
+    await expect(today).toHaveAttribute('aria-pressed', 'true');
     await expect(page).toHaveURL(/#\/reports\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
     const overviewUrl = page.url();
     await directory.click();

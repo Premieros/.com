@@ -1,0 +1,80 @@
+import { expect, test } from '@playwright/test';
+import { DEFAULT_ROLE_PERMISSIONS } from '../../src/lib/permissionDefs';
+
+const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
+const uid = '00000000-0000-0000-0000-000000000081';
+const branch = '00000000-0000-0000-0000-000000000082';
+
+for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
+  test(`Premier departments follow ${role} permissions on desktop and touch`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => {
+      localStorage.setItem('pos_lang', 'ar');
+      localStorage.setItem('pos_lang_preference_locked', '1');
+    });
+    const email = 'navigation-fixture@example.test';
+    const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const session = {
+      access_token: [encode({ alg: 'none', typ: 'JWT' }), encode({ ...user, sub: uid, exp }), 'mock-navigation-signature'].join('.'),
+      refresh_token: 'mock-navigation-refresh', expires_in: 3600, expires_at: exp, token_type: 'bearer', user,
+    };
+    await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => { ws.onMessage(() => {}); });
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      if (['127.0.0.1', 'localhost'].includes(url.hostname)) return route.continue();
+      const json = (value: unknown) => route.fulfill({ json: value });
+      if (url.origin !== project) return route.abort();
+      if (url.pathname.endsWith('/token')) return json(session);
+      if (url.pathname.endsWith('/auth/v1/user')) return json(user);
+      if (url.pathname.endsWith('/get_login_email')) return json({ success: true, email });
+      if (url.pathname.endsWith('/record_login_success')) return json({ success: true });
+      if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'مستخدم تجريبي', role, is_active: true, branch_id: branch, username: 'nav-fixture' }]);
+      if (url.pathname.endsWith('/roles')) return json([{ role, name_ar: role, name_en: role, permissions: DEFAULT_ROLE_PERMISSIONS[role], is_active: true }]);
+      if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'فرع تجريبي', is_active: true, organization_id: branch }]);
+      if (url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
+      return json([]);
+    });
+    await page.goto('/#/login');
+    await page.locator('#login-username').fill('nav-fixture');
+    await page.locator('#login-pin').fill('1234');
+    await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
+    await expect(page).toHaveURL(/#\/dashboard$/);
+    const nav = page.getByTestId('app-navigation');
+    const mainSection = role === 'cashier' ? 'orders' : role === 'accountant' ? 'finance' : 'main';
+    const sections = nav.locator(':scope > section');
+    await expect(sections.first()).toHaveAttribute('data-testid', `nav-group-${mainSection}`);
+    await expect(page.getByTestId('workspace-main-tabs')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-mobile-pages')).toHaveCount(0);
+    const openDepartment = async (key: string) => {
+      const button = nav.getByTestId(`nav-group-toggle-${key}`);
+      if (await button.getAttribute('aria-expanded') === 'false') await button.click();
+    };
+    if (role === 'cashier') {
+      await openDepartment('orders');
+      await expect(nav.getByTestId('nav-item-pos')).toBeVisible();
+      await expect(nav.getByTestId('nav-item-treasury')).toHaveCount(0);
+    } else if (role === 'accountant') {
+      await openDepartment('finance');
+      await expect(nav.getByTestId('nav-item-treasury')).toBeVisible();
+      await expect(nav.getByTestId('nav-item-pos')).toHaveCount(0);
+    } else {
+      await openDepartment('inventory');
+      await expect(nav.getByTestId('nav-item-purchase-invoices')).toBeVisible();
+      await expect(nav.getByTestId('nav-item-super-admin')).toHaveCount(0);
+    }
+
+    await page.setViewportSize({ width: 390, height: 860 });
+    await page.getByTestId('sidebar-open').click();
+    await expect(nav).toBeVisible();
+    await expect(sections.first()).toHaveAttribute('data-testid', `nav-group-${mainSection}`);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    if (process.env.CLIVO_SCREENSHOT_DIR) {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-role-${role}.png` });
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('sidebar-open')).toBeFocused();
+  });
+}

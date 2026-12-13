@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MENU_ITEMS, SIDEBAR_SECTION_ORDER, sidebarSectionForItem } from '@/core/navigation/menu.config';
+import { NAVIGATION_SECTION_ORDER, organizeNavigation, navigationSectionOrder } from '@/core/navigation/sidebarPresentation';
+import { DEFAULT_ROLE_PERMISSIONS } from '@/lib/permissionDefs';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { readFileSync } from 'node:fs';
 
@@ -47,7 +49,7 @@ describe('Premier sidebar section organization', () => {
       route: '/delivery', permission: 'pos.view',
     });
     expect(MENU_ITEMS.find((item) => item.id === 'sales-invoices')).toMatchObject({
-      label: { ar: 'الطلبات', en: 'Orders' },
+      label: { ar: 'فواتير المبيعات', en: 'Sales invoices' },
       route: '/sales', permission: 'sales.view',
     });
   });
@@ -70,6 +72,53 @@ describe('Premier sidebar section organization', () => {
       .filter((section) => sidebarSectionForItem(item) === section)
       .map(() => item.id));
     expect(routed).toEqual(ids);
+  });
+
+  it('exposes six departments and the home shortcut without dropping any route', () => {
+    expect(NAVIGATION_SECTION_ORDER).toEqual(['main', 'orders', 'catalog', 'inventory', 'customers', 'finance', 'centers']);
+    const grouped = organizeNavigation(MENU_ITEMS);
+    const ids = Object.values(grouped).flatMap(bucket => [...bucket.daily, ...bucket.more].map(item => item.id));
+    expect([...ids].sort()).toEqual(MENU_ITEMS.map(item => item.id).sort());
+    expect(grouped.orders?.daily.map(item => item.id)).toContain('delivery');
+    expect(grouped.inventory?.daily.map(item => item.id)).toContain('purchase-invoices');
+    expect(grouped.finance?.daily.map(item => item.id)).toContain('reports');
+    expect(grouped.finance?.more.map(item => item.id)).toContain('month-review');
+  });
+
+  it('does not add navigation links or create a More trap for a restricted role', () => {
+    const allowed = MENU_ITEMS.filter(item => ['pos', 'inventory-ledger'].includes(item.id));
+    const sections = organizeNavigation(allowed);
+    expect(Object.keys(sections)).toEqual(['orders', 'inventory']);
+    expect(sections.inventory?.daily.map(item => item.id)).toEqual(['inventory-ledger']);
+    expect(sections.inventory?.more).toEqual([]);
+  });
+
+  it.each(['cashier', 'accountant', 'branch_manager'] as const)('keeps the exact permitted destinations for %s', role => {
+    const granted = new Set(DEFAULT_ROLE_PERMISSIONS[role]);
+    const allowed = MENU_ITEMS.filter(item => !item.superAdminOnly
+      && (!item.permission || granted.has(item.permission))
+      && (!item.permissionsAny || item.permissionsAny.some(permission => granted.has(permission))));
+    const sections = organizeNavigation(allowed);
+    const ids = Object.values(sections).flatMap(bucket => [...bucket.daily, ...bucket.more].map(item => item.id));
+    expect([...ids].sort()).toEqual(allowed.map(item => item.id).sort());
+    if (role === 'cashier') {
+      expect(sections.orders?.daily[0].id).toBe('pos');
+      expect(ids).not.toContain('treasury');
+    } else if (role === 'accountant') {
+      expect(sections.finance?.daily[0].id).toBe('treasury');
+      expect(ids).not.toContain('pos');
+    } else {
+      expect(sections.main?.daily[0].id).toBe('dashboard');
+      expect(ids).not.toContain('super-admin');
+    }
+  });
+
+  it('orders by role on first use and retains the order of consolidated custom sections', () => {
+    expect(navigationSectionOrder([], 'cashier')[0]).toBe('orders');
+    expect(navigationSectionOrder([], 'accountant')[0]).toBe('finance');
+    expect(navigationSectionOrder([], 'super_admin')[0]).toBe('main');
+    expect(navigationSectionOrder(['reports', 'delivery', 'finance', 'procurement']).slice(0, 3))
+      .toEqual(['finance', 'orders', 'inventory']);
   });
 
   it('lists every canonical authenticated workspace under a sidebar section', () => {
