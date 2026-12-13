@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BranchSettings, Settings } from '@/lib/types';
 import { mergeEffectiveSettings } from '@/context/SettingsContext';
 import { buildReceiptHtml, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
-import { safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
+import { buildFixedThermalTemplateHtml, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
 
 const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock('@/api', () => ({ supabase: db }));
@@ -25,6 +25,14 @@ afterEach(() => {
   db.rpc.mockReset();
 });
 describe('customer thermal receipts', () => {
+  it('retains existing kitchen paper width, padding, metadata, and no customer image', () => {
+    const html = buildFixedThermalTemplateHtml({version:1,kind:'kitchen',isAr:true,paperWidthMm:70,storeName:'Kitchen',storeSubtitle:'Prep',storeLogoSrc:branchLogo,title:'المطبخ',meta:[],itemsHeading:'الأصناف',items:[]});
+    expect(html).toContain('size: 70mm auto');
+    expect(html).toContain('width:70mm;min-width:70mm;max-width:70mm;');
+    expect(html).toContain('padding: 3.4mm 4mm 3.2mm');
+    expect(html).toContain('grid-template-columns: 1fr 23mm');
+    expect(html).not.toContain(branchLogo);
+  });
   it.each([[58, 48], [80, 72]])('renders the issued receipt at %i mm with a %i mm safe content area', async (width, contentWidth) => {
     const html = await buildReceiptHtml(receipt, settings(width), 'ar', true, { authorize: false });
     expect(html).toContain(`max-width: ${contentWidth}mm`);
