@@ -87,7 +87,7 @@ export async function enqueueCloudKitchenPrintJobs(params: { branchId: string; i
       ? deltaIdentities.join(',')
       : `${safeText(params.context.orderNumber)}:${fallbackIdentities.join(',')}`;
     const idempotencyKey = `kitchen:${station}:${keySeed}`;
-    const paperWidthMm = Number(params.paperWidthMm || 80);
+    const paperWidthMm = Number(params.context.kitchenDesign?.width || params.paperWidthMm || 80);
     const payload = {
       text: buildStationTicketText(station, stationItems, params.context),
       template: buildKitchenFixedTemplate(station, stationItems, params.context, paperWidthMm),
