@@ -1,8 +1,11 @@
+import { useLayoutEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 
 const runtimeMocks = vi.hoisted(() => {
   let activeBranchId = 'branch-restaurant';
+  const signedIn = { id: 'super-admin-user', role: 'super_admin', branch_id: 'branch-restaurant' };
+  let user: typeof signedIn | null = signedIn;
 
   const branches = [
     { id: 'branch-restaurant', name: 'Restaurant', organization_id: 'org-restaurant' },
@@ -67,6 +70,8 @@ const runtimeMocks = vi.hoisted(() => {
   return {
     branches,
     supabase,
+    get user() { return user; },
+    setSignedIn(value: boolean) { user = value ? signedIn : null; },
     get activeBranchId() {
       return activeBranchId;
     },
@@ -79,11 +84,7 @@ const runtimeMocks = vi.hoisted(() => {
 vi.mock('@/api', () => ({ supabase: runtimeMocks.supabase }));
 vi.mock('@/context/AuthContext', () => ({
   useAuth: () => ({
-    user: {
-      id: 'super-admin-user',
-      role: 'super_admin',
-      branch_id: 'branch-restaurant',
-    },
+    user: runtimeMocks.user,
   }),
 }));
 vi.mock('@/hooks/useBranches', () => ({
@@ -117,9 +118,32 @@ function Probe() {
 describe('organization runtime switching', () => {
   beforeEach(() => {
     localStorage.clear();
+    runtimeMocks.setSignedIn(true);
     runtimeMocks.setActiveBranchId('branch-restaurant');
     runtimeMocks.supabase.rpc.mockClear();
     runtimeMocks.supabase.from.mockClear();
+  });
+
+  it('waits for the authenticated organization catalog on the first signed-in render', async () => {
+    runtimeMocks.setSignedIn(false);
+    const snapshots: Array<{ loading: boolean; catalog: boolean }> = [];
+    function RoutePermissionProbe() {
+      const { loading, canAccessModule } = useOrganizationModules();
+      const catalog = canAccessModule('catalog');
+      const signedIn = Boolean(runtimeMocks.user);
+      useLayoutEffect(() => {
+        if (signedIn) snapshots.push({ loading, catalog });
+      }, [loading, catalog, signedIn]);
+      return <div data-testid="access">{loading ? 'loading' : catalog ? 'allowed' : 'denied'}</div>;
+    }
+    const renderScope = () => <OrganizationModulesProvider><RoutePermissionProbe /></OrganizationModulesProvider>;
+    const view = render(renderScope());
+    expect(screen.getByTestId('access')).toHaveTextContent('denied');
+    runtimeMocks.setSignedIn(true);
+    view.rerender(renderScope());
+    await waitFor(() => expect(screen.getByTestId('access')).toHaveTextContent('allowed'));
+    expect(snapshots[0]).toEqual({ loading: true, catalog: false });
+    expect(snapshots).not.toContainEqual({ loading: false, catalog: false });
   });
 
   it('makes a super admin runtime follow the selected organization instead of enabling everything globally', async () => {

@@ -83,10 +83,12 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
         localStorage.setItem('pos_theme_preference_locked', '1');
       });
       await page.goto('/#/products');
+      await expect(page.getByTestId('products-search')).toBeVisible();
       await page.reload();
       await expect(page.locator('html')).toHaveClass(/dark/);
       const productTools = page.getByTestId('page-top-controls');
       await expect(productTools.getByTestId('products-search')).toBeVisible();
+      await expect(page).toHaveURL(/#\/products$/);
       await expect(productTools.getByTestId('page-branch-wrapper')).toBeVisible();
       await productTools.getByTestId('products-search').fill('test');
       await productTools.getByRole('button', { name: 'مسح الفلاتر', exact: true }).click();
