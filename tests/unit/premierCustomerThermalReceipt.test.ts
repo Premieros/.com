@@ -100,9 +100,8 @@ describe('paid receipt authorization through native F2', () => {
     const printSilent = vi.fn().mockRejectedValue(new Error('timeout after submit'));
     const open = vi.spyOn(window, 'open');
     const html = await prepare(printSilent, true);
-    expect(openPrintWindow(html, 80)).toBe(true);
-    await vi.waitFor(() => expect(logger).toHaveBeenCalled());
-    expect(openPrintWindow(html, 80)).toBe(false);
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:false,error:'NATIVE_RECEIPT_PRINT_UNCONFIRMED'});
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:false,error:'PRINT_AUTHORIZATION_EXPIRED'});
     expect(printSilent).toHaveBeenCalledTimes(1);
     expect(db.rpc).toHaveBeenCalledTimes(1);
     expect(open).not.toHaveBeenCalled();
