@@ -24,6 +24,7 @@ import { join, resolve, basename } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { stageExactSevenCiBaseline } from './ci-exact-seven-baseline.js';
 import { assertCiReplayOnly, normalizeHistoricalMigrationForCi } from './ci-migration-compat.js';
 
 const __dirname = resolve(fileURLToPath(import.meta.url), '..');
@@ -182,12 +183,20 @@ async function main() {
       // sent to a disposable CI PostgreSQL instance gets the one pinned fix.
       const replaySql = opts.ciReplay ? normalizeHistoricalMigrationForCi(target, sql) : sql;
       const runSql = opts.dryRun ? neutralizeTxnControl(replaySql) : replaySql;
+      const needsExactSevenFixture = opts.ciReplay && target === resolve(ROOT,
+        'supabase/migrations/20261211192720_premier_erp_exact_seven.sql');
+      const applyTarget = async () => {
+        if (needsExactSevenFixture) {
+          await stageExactSevenCiBaseline(client, { databaseUrl: dbUrl, env: process.env, originalSql: sql });
+        }
+        await client.query(runSql);
+      };
       const label = opts.dryRun ? 'DRY-RUN' : 'APPLY';
 
       if (opts.dryRun) {
         await client.query('BEGIN');
         try {
-          await client.query(runSql);
+          await applyTarget();
           await client.query('ROLLBACK');
           applied.push(name);
           console.log(`  [ok] ${label}  ${name}`);
@@ -201,7 +210,7 @@ async function main() {
       } else {
         try {
           await client.query('BEGIN');
-          await client.query(runSql);
+          await applyTarget();
           await client.query(
             'INSERT INTO public.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)',
             [version, name, checksum],
