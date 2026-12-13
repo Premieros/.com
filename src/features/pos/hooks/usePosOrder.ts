@@ -38,11 +38,11 @@ export function usePosOrder(input: UsePosOrderInput) {
     () => Object.fromEntries(input.products.map(product => [product.id, allowNegative])),
     [input.products, allowNegative],
   );
-  const base = usePosOrderBase({ ...input, rawShortageOnly });
+  const perms = usePosPermissions();
+  const base = usePosOrderBase({ ...input, rawShortageOnly, canPrintKitchen: perms.canPrintKitchen });
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
   const { show } = useToast();
-  const perms = usePosPermissions();
   const [offlineCompleting, setOfflineCompleting] = useState(false);
   const settlementLockRef = useRef(false);
   // Reuse the same financial operation key on an unresolved offline retry.
