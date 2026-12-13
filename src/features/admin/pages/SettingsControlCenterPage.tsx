@@ -40,9 +40,36 @@ import type { BranchSettings } from '@/lib/types';
 import { useCan } from '@/lib/permissions';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { APP_ROUTES } from '@/core/navigation/routes';
+import { MAX_THERMAL_LOGO_LENGTH, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
 import { PrinterSettingsLauncher } from '@/features/pos/components/settings/PrinterSettingsLauncher';
 
 type SettingsTab = 'website_social' | 'customer_orders' | 'branch_profile' | 'tax' | 'business_day' | 'inventory' | 'payments' | 'branch_staff' | 'appearance' | 'language';
+
+async function encodeReceiptLogo(file: File): Promise<string> {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+    throw new Error('RECEIPT_LOGO_UNSUPPORTED');
+  }
+  const bitmap = await createImageBitmap(file, { resizeWidth: 320, resizeQuality: 'high' });
+  try {
+    if (!bitmap.width || !bitmap.height) throw new Error('RECEIPT_LOGO_INVALID');
+    const scale = Math.min(1, 320 / bitmap.width, 160 / bitmap.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('RECEIPT_LOGO_CONVERSION_FAILED');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const src = canvas.toDataURL('image/jpeg', 0.86);
+    if (src.length > MAX_THERMAL_LOGO_LENGTH || !safeThermalLogoSrc(src)) {
+      throw new Error('RECEIPT_LOGO_TOO_LARGE');
+    }
+    return src;
+  } finally {
+    bitmap.close();
+  }
+}
 
 interface UserRow {
   id: string;
@@ -70,6 +97,7 @@ export function SettingsControlCenterPage() {
 
   const [active, setActive] = useState<SettingsTab>('branch_profile');
   const [saving, setSaving] = useState(false);
+  const [convertingLogo, setConvertingLogo] = useState(false);
   const [customerTheme, setCustomerTheme] = useState<'light' | 'dark'>('dark');
   const [themeSaving, setThemeSaving] = useState(false);
   const [themeMessage, setThemeMessage] = useState('');
@@ -180,8 +208,24 @@ export function SettingsControlCenterPage() {
     void publishBranchTheme(p.mode);
   };
 
+  const selectReceiptLogo = async (file: File | undefined) => {
+    if (!file || !targetBranchId) return;
+    const branchId = targetBranchId;
+    setConvertingLogo(true);
+    try {
+      const src = await encodeReceiptLogo(file);
+      setBranchForm((previous) => previous.branch_id === branchId
+        ? { ...previous, logo_url: src }
+        : previous);
+    } catch {
+      show(isAr ? 'تعذرت قراءة الصورة. اختَر PNG أو JPG أو WebP حتى ٥ ميجابايت.' : 'Could not open the image. Choose a PNG, JPG, or WebP up to 5 MB.', 'error');
+    } finally {
+      setConvertingLogo(false);
+    }
+  };
+
   const saveBranchSpecific = async () => {
-    if (!targetBranchId) return;
+    if (!targetBranchId || branchForm.branch_id !== targetBranchId || convertingLogo) return;
     setSaving(true);
     const patch: Partial<BranchSettings> = {
       receipt_header: branchForm.receipt_header || null,
@@ -315,12 +359,31 @@ export function SettingsControlCenterPage() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <Input
-                  label={isAr ? 'شعار خاص بهذا الفرع (رابط صورة)' : 'Branch Logo Image URL'}
-                  value={branchForm.logo_url || ''}
-                  onChange={(e) => setBranchForm({ ...branchForm, logo_url: e.target.value })}
-                  placeholder="https://..."
-                />
+                <div className="space-y-2 sm:col-span-2">
+                  <Input
+                    key={targetBranchId}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    label={isAr ? 'رفع صورة شعار الإيصال' : 'Upload receipt logo'}
+                    disabled={saving || convertingLogo}
+                    onChange={(e) => {
+                      const file = e.currentTarget.files?.[0];
+                      e.currentTarget.value = '';
+                      void selectReceiptLogo(file);
+                    }}
+                  />
+                  <p className="text-xs text-ui-subtle">{isAr ? 'الصورة تخص هذا الفرع فقط. لو مفيش شعار، يظهر اسم الفرع.' : 'Only this branch will use the image. Without a logo, the receipt shows the branch name.'}</p>
+                  {safeThermalLogoSrc(branchForm.logo_url) && (
+                    <img className="h-16 max-w-full rounded bg-white object-contain p-1"
+                      src={safeThermalLogoSrc(branchForm.logo_url)} alt={isAr ? 'معاينة شعار الإيصال' : 'Receipt logo preview'} />
+                  )}
+                  {branchForm.logo_url && (
+                    <Button type="button" variant="ghost" disabled={saving || convertingLogo}
+                      onClick={() => setBranchForm((previous) => ({ ...previous, logo_url: '' }))}>
+                      {isAr ? 'إزالة الشعار' : 'Remove logo'}
+                    </Button>
+                  )}
+                </div>
                 <div className="sm:col-span-2">
                   <Textarea
                     label={isAr ? 'ترويسة إيصال الفرع (Header)' : 'Branch Receipt Header'}
@@ -340,7 +403,7 @@ export function SettingsControlCenterPage() {
               </div>
 
               <div className="pt-4 border-t border-ui-border flex justify-end">
-                <Button onClick={saveBranchSpecific} disabled={saving}>
+                <Button onClick={saveBranchSpecific} disabled={saving || convertingLogo}>
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   <span>{isAr ? 'حفظ إعدادات الفرع' : 'Save Branch Profile'}</span>
                 </Button>
