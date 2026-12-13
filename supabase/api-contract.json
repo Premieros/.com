@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T05:50:23.765Z",
+  "generated_at": "2026-12-13T11:42:22.549Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -903,6 +903,22 @@
         "from",
         "order_type",
         "payment_method",
+        "status",
+        "to",
+        "warehouse_id"
+      ]
+    },
+    {
+      "name": "get_sales_by_product_report",
+      "params": [
+        "branch_ids",
+        "cashier_id",
+        "category_id",
+        "customer_id",
+        "from",
+        "order_type",
+        "payment_method",
+        "product_id",
         "status",
         "to",
         "warehouse_id"

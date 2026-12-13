@@ -1,4 +1,6 @@
 import { supabase } from '@/api';
+import { reporting, type ProductSalesReportRow } from '@/api/domains/reporting';
+import { requireFinancialReport } from './requireFinancialReport';
 import { fetchAllReportRows, type RangePageQuery } from '../fetchAllReportRows';
 import {
   applyProductScopedFilters,
@@ -45,6 +47,38 @@ async function loadProductPeriodRows(args: ProductPeriod, salesRevenue: boolean)
 
 export function loadSalesByProductItems(args: ProductPeriod) {
   return loadProductPeriodRows(args, true);
+}
+
+/** Return null only when the additive RPC has not reached this database yet. */
+export async function loadSalesByProductSummary(args: ProductPeriod): Promise<ProductSalesReportRow[] | null> {
+  const branches = args.branchIds?.length ? args.branchIds : args.branchId ? [args.branchId] : [];
+  if (!branches.length) return [];
+  const result = await reporting.getSalesByProductReport({
+    p_branch_ids: branches,
+    p_from: args.fromTs,
+    p_to: args.toExclusiveTs,
+    p_warehouse_id: args.filters.warehouse || null,
+    p_cashier_id: args.filters.cashier || null,
+    p_customer_id: args.filters.customer || null,
+    p_order_type: args.filters.order_type || null,
+    p_payment_method: args.filters.payment_method || null,
+    p_status: args.filters.status || null,
+    p_product_id: args.filters.product || null,
+    p_category_id: args.filters.category || null,
+  });
+  if (result.error?.code === 'PGRST202') return null;
+  const rows = requireFinancialReport(result, 'sales_by_product', branches[0]);
+  const valid = Array.isArray(rows) && rows.every(row =>
+    row && branches.includes(row.branch_id)
+    && (row.product_id === null || typeof row.product_id === 'string')
+    && (row.product_name === null || typeof row.product_name === 'string')
+    && Number.isFinite(row.quantity) && row.quantity >= 0
+    && Number.isSafeInteger(row.net_cents) && row.net_cents >= 0
+  );
+  if (!valid || !Number.isSafeInteger(rows.reduce((sum, row) => sum + row.net_cents, 0))) {
+    throw new Error(`FINANCIAL_REPORT_INCOMPLETE:sales_by_product:${branches[0]}:INVALID_PAYLOAD`);
+  }
+  return rows;
 }
 
 export function loadTopConsumedProductItems(args: ProductPeriod) {
