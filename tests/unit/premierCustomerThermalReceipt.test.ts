@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BranchSettings, Settings } from '@/lib/types';
 import { mergeEffectiveSettings } from '@/context/SettingsContext';
-import { buildReceiptHtml, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
+import { buildReceiptHtml, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
 import { safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
+
+const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+vi.mock('@/api', () => ({ supabase: db }));
 
 const name = 'La Grill';
 const branchLogo = 'data:image/png;base64,aGVsbG8=';
@@ -18,6 +21,8 @@ afterEach(() => {
   window.localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  db.from.mockReset();
+  db.rpc.mockReset();
 });
 describe('customer thermal receipts', () => {
   it.each([[58, 48], [80, 72]])('renders the issued receipt at %i mm with a %i mm safe content area', async (width, contentWidth) => {
@@ -54,5 +59,52 @@ describe('customer thermal receipts', () => {
     }));
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(openSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('paid receipt authorization through native F2', () => {
+  async function prepare(printSilent: ReturnType<typeof vi.fn>, withPrinter: boolean) {
+    const query = {
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'sale-1', branch_id: 'branch-1' }, error: null }),
+    };
+    db.from.mockReturnValue(query);
+    db.rpc.mockResolvedValue({ data: {success:true}, error:null });
+    window.electronAPI = { isElectron: true, supportsReceiptHtml: true, printSilent } as unknown as NonNullable<Window['electronAPI']>;
+    if (withPrinter) window.localStorage.setItem('johns_pos_printer_routes', JSON.stringify({cashier:'Xprinter XP-80'}));
+    return buildReceiptHtml({
+      ...receipt, saleId:'sale-1', isOpenOrder:false, invoice:'#101', paid:receipt.total,
+    }, settings(80), 'ar', true);
+  }
+  it('authorizes the sale, sends the receipt once, records once only when IPC confirms, and rejects reused tokens', async () => {
+    const printSilent = vi.fn().mockResolvedValue({success:true});
+    const open = vi.spyOn(window, 'open');
+    const html = await prepare(printSilent, true);
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('authorize_sale_print', expect.objectContaining({p_sale_id:'sale-1'}));
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:true});
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:false,error:'PRINT_AUTHORIZATION_EXPIRED'});
+    await vi.waitFor(() => expect(db.rpc.mock.calls.map(([name])=>name)).toEqual(['authorize_sale_print','record_sale_print']));
+    expect(printSilent).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+  it('does not send or record a paid receipt without the named cashier mapping', async () => {
+    const printSilent = vi.fn();
+    const open = vi.spyOn(window, 'open');
+    const html = await prepare(printSilent, false);
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:false,error:'CASHIER_PRINTER_NOT_CONFIGURED'});
+    expect(printSilent).not.toHaveBeenCalled();
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+  it('does not repeat, record success or open a fallback dialog when native acknowledgement is uncertain', async () => {
+    const printSilent = vi.fn().mockRejectedValue(new Error('timeout after submit'));
+    const open = vi.spyOn(window, 'open');
+    const html = await prepare(printSilent, true);
+    expect(openPrintWindow(html, 80)).toBe(true);
+    await vi.waitFor(() => expect(logger).toHaveBeenCalled());
+    expect(openPrintWindow(html, 80)).toBe(false);
+    expect(printSilent).toHaveBeenCalledTimes(1);
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
   });
 });
