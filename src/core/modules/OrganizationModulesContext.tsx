@@ -117,6 +117,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
   const [businessProfile, setBusinessProfile] = useState<OrganizationBusinessProfile | null>(null);
   const [access, setAccess] = useState<ModuleAccessMap>(ALL_ENABLED);
   const [loading, setLoading] = useState(false);
+  const [resolvedScope, setResolvedScope] = useState<string | null>(null);
   const [compatibilityFallback, setCompatibilityFallback] = useState(false);
   // Keep the subscription fact separate from the current user's navigation policy.
   // A platform super admin must retain administrative navigation for expired tenants.
@@ -124,12 +125,25 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
   const posOnlyMode = subscriptionExpired && user?.role !== 'super_admin';
 
   const userId = user?.id ?? null;
+  const branch = branches.find((candidate) => candidate.id === branchId)
+    ?? branches.find((candidate) => candidate.id === user?.branch_id)
+    ?? branches[0]
+    ?? null;
+  const nextOrganizationId = branch?.organization_id ?? null;
+  const selectedBranchId = branch?.id ?? null;
+  const scopeKey = userId ? JSON.stringify([userId, selectedBranchId, nextOrganizationId]) : null;
+  // Auth can expose the signed-in profile before this provider's first effect.
+  // Treat an unresolved scope as loading, not as a denied module; route guards
+  // must wait rather than redirect a permitted deep link to the landing page.
+  const runtimeLoading = loading || Boolean(userId && (branchesLoading || resolvedScope !== scopeKey));
+
 
   const refresh = useCallback(async () => {
     const requestId = ++requestSequence.current;
 
     if (!userId) {
       setOrganizationId(null);
+      setResolvedScope(null);
       setBusinessType(null);
       setBusinessProfile(null);
       setAccess(ALL_DISABLED);
@@ -144,12 +158,6 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
       return;
     }
 
-    const branch = branches.find((candidate) => candidate.id === branchId)
-      ?? branches.find((candidate) => candidate.id === user?.branch_id)
-      ?? branches[0]
-      ?? null;
-
-    const nextOrganizationId = branch?.organization_id ?? null;
     setOrganizationId(nextOrganizationId);
 
     if (!nextOrganizationId) {
@@ -160,6 +168,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
       setAccess(ALL_ENABLED);
       setCompatibilityFallback(true);
       setSubscriptionExpired(false);
+      setResolvedScope(scopeKey);
       setLoading(false);
       return;
     }
@@ -189,8 +198,8 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
         .select('business_type,business_profile')
         .eq('id', nextOrganizationId)
         .maybeSingle(),
-      branch?.id
-        ? supabase.rpc('subscription_status', { p_branch_id: branch.id })
+      selectedBranchId
+        ? supabase.rpc('subscription_status', { p_branch_id: selectedBranchId })
         : Promise.resolve({ data: null, error: null }),
     ]);
 
@@ -205,6 +214,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
         setAccess(ALL_DISABLED);
         setCompatibilityFallback(false);
       }
+      setResolvedScope(scopeKey);
       setLoading(false);
       return;
     }
@@ -235,6 +245,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     setBusinessProfile(nextBusinessProfile);
     setCompatibilityFallback(false);
     setSubscriptionExpired(nextSubscriptionExpired);
+    setResolvedScope(scopeKey);
     setLoading(false);
 
     writeRuntimeCache(nextOrganizationId, {
@@ -244,10 +255,10 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
       posOnlyMode: nextSubscriptionExpired,
     });
   }, [
-    branchId,
-    branches,
     branchesLoading,
-    user?.branch_id,
+    nextOrganizationId,
+    selectedBranchId,
+    scopeKey,
     userId,
   ]);
 
@@ -309,7 +320,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     businessType,
     businessProfile,
     runtime,
-    loading,
+    loading: runtimeLoading,
     compatibilityFallback,
     posOnlyMode,
     access: effectiveAccess,
@@ -322,7 +333,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     businessType,
     businessProfile,
     runtime,
-    loading,
+    runtimeLoading,
     compatibilityFallback,
     posOnlyMode,
     effectiveAccess,
