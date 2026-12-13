@@ -57,12 +57,14 @@ export function PurchasesPage() {
   const can = useCan();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
+  const [showAuditRevisions, setShowAuditRevisions] = useState(false);
   const searchTerm = useDebouncedValue(search, 250);
   const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadPurchases, fetchAll: fetchAllPurchases } = usePaginatedRows<Purchase>({
     table: 'purchases',
     select: '*, supplier:suppliers(*), search_supplier:suppliers()',
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
+    filters: [{ column: 'is_superseded_purchase_revision', value: showAuditRevisions }],
     or: history.minIso ? `created_at.gte.${history.minIso},status.in.(draft,submitted,approved,partial)` : undefined,
     search: { term: searchTerm, columns: ["invoice_number"], relations: {"search_supplier":["name"]} },
     pageSize: 100,
@@ -541,7 +543,7 @@ export function PurchasesPage() {
       Returned: Number(p.returned_amount || 0),
       SupplierOutstanding: supplierOutstanding(p.total, p.paid_amount, p.returned_amount),
       Status: purchaseStatusLabel(p.status),
-    })), 'purchases');
+    })), showAuditRevisions ? 'purchase-audit-revisions' : 'purchases');
   };
 
   const changeOrderStatus = async (p: Purchase, status: string) => {
@@ -663,7 +665,7 @@ export function PurchasesPage() {
             <Edit2 className="w-4 h-4" />
           </button>
         )}
-        {['draft', 'submitted', 'cancelled', 'returned'].includes(p.status) && can('purchases.delete') && (
+        {!showAuditRevisions && ['draft', 'submitted', 'cancelled', 'returned'].includes(p.status) && can('purchases.delete') && (
           <button
             title={lang === 'ar' ? (p.status === 'returned' ? 'حذف الفاتورة المرتجعة' : 'حذف فاتورة الشراء') : (p.status === 'returned' ? 'Delete returned purchase invoice' : 'Delete purchase invoice')}
             onClick={(e) => { e.stopPropagation(); void deletePurchase(p); }}
@@ -744,8 +746,12 @@ export function PurchasesPage() {
         <div data-testid="purchases-search-panel" className="mb-3">
           <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="purchases-search" />
         </div>
+        <label className="mb-3 flex items-center gap-2 text-sm text-ui-muted">
+          <input type="checkbox" checked={showAuditRevisions} onChange={(event) => setShowAuditRevisions(event.target.checked)} />
+          {lang === 'ar' ? 'نسخ الفواتير السابقة للمراجعة فقط' : 'Audit revisions only'}
+        </label>
         <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} onRowClick={viewPurchase}
-          columnTotals={branchScope.selectedBranchIds.length === 1 ? [
+          columnTotals={!showAuditRevisions && branchScope.selectedBranchIds.length === 1 ? [
             { key: 'total', label: lang === 'ar' ? 'إجمالي المشتريات المعروضة' : 'Visible purchases total', value: (row) => Number(row.total), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
             { key: 'supplier_outstanding', label: lang === 'ar' ? 'إجمالي المستحق للموردين' : 'Visible supplier outstanding', value: (row) => supplierOutstanding(row.total, row.paid_amount, row.returned_amount), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
           ] : undefined} />
