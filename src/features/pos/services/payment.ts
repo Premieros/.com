@@ -447,7 +447,7 @@ export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ resu
         branchId: p.p_branch_id,
         warehouseId: p.p_warehouse_id,
         saleId: (result as { sale_id?: string }).sale_id,
-        invoiceNumber: p.p_invoice_number,
+        invoiceNumber: (result as RpcResult).invoice_number || p.p_invoice_number,
         record: (movement) => InventoryRepository.recordLocalMovement(movement),
         onFailure: (count) => console.warn('POS_CONFIRMED_SALE_CACHE_WRITE_FAILED', { count }),
       });
@@ -495,7 +495,7 @@ export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ resu
         branchId: p.p_branch_id,
         warehouseId: p.p_warehouse_id,
         saleId: (data as { sale_id?: string }).sale_id,
-        invoiceNumber: p.p_invoice_number,
+        invoiceNumber: (data as RpcResult).invoice_number || p.p_invoice_number,
         record: (movement) => InventoryRepository.recordLocalMovement(movement),
         onFailure: (count) => console.warn('POS_CONFIRMED_SALE_CACHE_WRITE_FAILED', { count }),
       });
