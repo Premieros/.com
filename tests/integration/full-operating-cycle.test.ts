@@ -273,7 +273,7 @@ describe('full ERP/POS operating cycle', () => {
         ) as result`,
         [sale1Invoice, branchId, warehouseId, userId, productId],
       );
-      expect(sale1?.success).toBe(true);
+      expect(sale1).toMatchObject({ success: true, invoice_number: '#101' });
       expect(Number(sale1?.cogs)).toBe(8);
       // Inventory ledger, RPC COGS and the production batch must agree.
       const saleCostLedger = await client.query<{ ledger_cost: string; quantity: string }>(
@@ -282,7 +282,7 @@ describe('full ERP/POS operating cycle', () => {
          from public.inventory_ledger
          where branch_id=$1 and product_id=$2
            and reference_number=$3 and entry_type='sale'`,
-        [branchId, productId, sale1Invoice],
+        [branchId, productId, '#101'],
       );
       expect(Number(saleCostLedger.rows[0].quantity)).toBe(-2);
       expect(Number(saleCostLedger.rows[0].ledger_cost)).toBe(-8);
@@ -299,7 +299,7 @@ describe('full ERP/POS operating cycle', () => {
         ) as result`,
         [offlineInvoice, branchId, warehouseId, userId, productId],
       );
-      expect(offlineSale?.success).toBe(true);
+      expect(offlineSale).toMatchObject({ success: true, invoice_number: '#102' });
 
       const retrySale = await json(
         `select public.process_sale(
@@ -318,10 +318,12 @@ describe('full ERP/POS operating cycle', () => {
         [offlineInvoice, branchId],
       );
       expect(reconcile?.success).toBe(true);
+      expect(reconcile?.invoice_number).toBe('#102');
+      expect((await client.query('select last_number::int as n from private.branch_sale_invoice_counters where branch_id=$1', [branchId])).rows[0].n).toBe(102);
 
       const offlineCount = await client.query<{ count: string }>(
         'select count(*)::text as count from public.sales where branch_id=$1 and invoice_number=$2',
-        [branchId, offlineInvoice],
+        [branchId, offlineSale?.invoice_number],
       );
       expect(Number(offlineCount.rows[0].count)).toBe(1);
 
