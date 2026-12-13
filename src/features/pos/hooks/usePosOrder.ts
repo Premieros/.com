@@ -108,8 +108,10 @@ export function usePosOrder(input: UsePosOrderInput) {
     invoice: string,
     paid: number,
     payments: Array<{ payment_method: string; amount: number }> = [],
+    saleId?: string,
   ): ReceiptData => ({
     invoice,
+    saleId,
     branchName: input.branchName,
     items: settlementItems(preview),
     subtotal: preview.subtotal,
@@ -392,7 +394,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         sale_id?: string;
         payments?: Array<{ payment_method: string; amount: number }>;
       };
-      const receipt = buildSettlementReceipt(preview, invoiceNumber, paidAmountToUse, extended.payments || []);
+      const receipt = buildSettlementReceipt(preview, result.invoice_number || invoiceNumber, paidAmountToUse, extended.payments || [], extended.sale_id);
       setSettlementReceipt(receipt);
       setSettlementReceiptSaleId(extended.sale_id || null);
       clearSettlementPreview();
