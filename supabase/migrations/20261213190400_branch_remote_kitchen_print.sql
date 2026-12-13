@@ -49,7 +49,8 @@ BEGIN
 
   FOR v_entry IN
     SELECT k.station,
-      string_agg(k.send_id || ':' || trim_scale(k.current_qty)::text, ',' ORDER BY k.send_id) AS key_seed,
+      string_agg(k.send_id || ':' || trim_scale(k.current_qty)::text || ':' || k.event_identity, ',' ORDER BY k.send_id) AS key_seed,
+      count(*) FILTER (WHERE k.send_id IS NULL OR k.event_identity IS NULL OR k.current_qty IS NULL) AS missing_identities,
       jsonb_agg(jsonb_strip_nulls(jsonb_build_object('qty',trim_scale(k.qty)::text,'name',k.name,
         'notes',nullif(k.notes,''),'modifiers',k.modifiers)) ORDER BY k.ordinality) AS rows,
       string_agg(trim_scale(k.qty)::text || ' × ' || k.name ||
@@ -60,7 +61,7 @@ BEGIN
       SELECT lower(btrim(x.item->>'station_code')) AS station,
         coalesce(nullif(x.item->>'send_id',''),x.item->>'order_item_id') AS send_id,
         coalesce(x.item->>'product_name','—') AS name,
-        x.item->>'notes' AS notes, x.ordinality,
+        x.item->>'notes' AS notes, x.ordinality, events.identity AS event_identity,
         (x.item->>'quantity')::numeric AS qty,
         (x.item->>'current_quantity')::numeric AS current_qty,
         (SELECT coalesce(jsonb_agg(m.label ORDER BY m.seq),'[]'::jsonb)
@@ -76,11 +77,16 @@ BEGIN
       JOIN public.categories c ON c.id=p.category_id AND c.branch_id=v_branch
       JOIN public.kitchen_stations s ON s.id=c.kitchen_station_id AND s.branch_id=v_branch
         AND s.is_active AND lower(btrim(s.code))=lower(btrim(x.item->>'station_code'))
+      LEFT JOIN LATERAL (
+        SELECT string_agg(e.id::text, ',' ORDER BY e.id) AS identity
+        FROM public.order_kitchen_inventory_events e
+        WHERE e.branch_id=v_branch AND e.order_id=p_order_id AND e.order_item_id=oi.id
+      ) events ON true
       WHERE lower(btrim(s.code))<>'cashier' AND (x.item->>'quantity')::numeric > 0
     ) k
     GROUP BY k.station ORDER BY k.station
   LOOP
-    IF v_entry.key_seed IS NULL THEN RAISE EXCEPTION 'KITCHEN_PRINT_DELTA_IDENTITY_MISSING'; END IF;
+    IF v_entry.key_seed IS NULL OR v_entry.missing_identities > 0 THEN RAISE EXCEPTION 'KITCHEN_PRINT_DELTA_IDENTITY_MISSING'; END IF;
     v_reply := public.enqueue_cloud_kitchen_print(
       v_branch, v_entry.station,
       jsonb_build_object(
@@ -97,7 +103,10 @@ BEGIN
           'footerLines',jsonb_build_array(CASE WHEN v_ar THEN 'نهاية الطلب' ELSE 'END OF ORDER' END)
         )
       ),
-      'kitchen:' || v_entry.station || ':' || v_entry.key_seed
+      -- Include persisted event identities: after a void and new send the
+      -- same cumulative quantity must still get a fresh ticket. Bound the
+      -- unique-index key even when a single send has many lines.
+      'kitchen:' || encode(sha256(convert_to(v_entry.station || ':' || v_entry.key_seed,'UTF8')),'hex')
     );
     IF NOT coalesce((v_reply->>'success')::boolean,false) THEN
       RAISE EXCEPTION 'KITCHEN_PRINT_ENQUEUE_FAILED: %', coalesce(v_reply->>'error','UNKNOWN');
@@ -114,3 +123,5 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.send_to_kitchen_with_branch_print(uuid,uuid,boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.send_to_kitchen_with_branch_print(uuid,uuid,boolean) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
