@@ -48,7 +48,7 @@ it('allows writes only to the actor’s own active, registered website; public r
     const contact = migration('20261122120000_branch_customer_support');
     await db.exec(contact.slice(contact.indexOf('-- Reuse the existing social settings')).replace(/\n/g, '\r\n'));
     await db.exec(migration('20261130073453_restore_guarded_website_content_rpc_execution'));
-    const publicationMigration = migration('20261213090000_branch_website_publication_scope');
+    const publicationMigration = migration('20261213045326_branch_website_publication_scope');
     // An unrelated tenant with content is not a candidate for the Bunker origin.
     await db.query('insert into public.branch_website_content(branch_id) values ($1)', [otherSite]);
     await db.exec('begin');
