@@ -1,3 +1,4 @@
+import { useMovementActors } from '@/hooks/useMovementActors';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useRef, useState } from 'react';
@@ -322,7 +323,11 @@ export function StockCountsPage() {
   };
   const typePill = (type: string) => <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-ui-page-alt text-ui-muted">{typeOptions.find((x) => x.key === type)?.label || type}</span>;
 
+  const actors = useMovementActors('stock_counts', counts);
   const columns: Column<StockCount>[] = [
+    actors.column('created_by', lang === 'ar' ? 'أنشأ الجرد' : 'Created by', lang === 'ar'),
+    actors.column('submitted_by', lang === 'ar' ? 'أرسل الجرد' : 'Submitted by', lang === 'ar'),
+    actors.column('approved_by', lang === 'ar' ? 'اعتمد الجرد' : 'Approved by', lang === 'ar'),
     { key: 'number', header: t('countNumber'), render: (c) => <div className="text-sm"><p className="font-medium text-ui-text">{c.count_number || '#' + String(c.id).slice(0, 8)}</p><p className="text-xs text-ui-subtle">{formatDateTime(c.created_at, lang)}</p></div> },
     { key: 'branch', header: t('branch'), render: (c) => c.branch?.name || '-' },
     { key: 'warehouse', header: t('warehouse'), render: (c) => c.warehouse?.name || '-' },

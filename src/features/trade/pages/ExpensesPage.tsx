@@ -1,3 +1,4 @@
+import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { useEffect, useState } from 'react';
 import { Download, Pencil, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
@@ -289,6 +290,7 @@ export function ExpensesPage() {
     const exportRows = term
       ? all.filter((e) => [e.category, e.description, e.payment_method].some((value) => String(value || '').toLowerCase().includes(term)))
       : all;
+    const labels = await fetchMovementActors('expenses', exportRows.map(e => e.id)).catch(() => new Map());
     exportToExcel(exportRows.map((e) => {
       const account = expenseAccounts.find((item) => item.id === e.account_id);
       const treasury = treasuryAccounts.find((item) => item.id === e.treasury_account_id);
@@ -306,17 +308,20 @@ export function ExpensesPage() {
         PaymentSource: treasury?.account_name || '',
         Branch: branch?.name || '',
         ShiftId: e.shift_id || '',
-        CreatedBy: e.created_by || '',
+        CreatedBy: movementActorLabel(labels, e.id, 'created_by', isAr),
         Notes: e.notes || '',
         VoidedAt: e.voided_at || '',
-        VoidedBy: e.voided_by || '',
+        VoidedBy: e.voided_by ? movementActorLabel(labels, e.id, 'voided_by', isAr) : '',
         VoidReason: e.void_reason || '',
         ExpenseId: e.id,
       };
     }), 'expenses');
   };
 
+  const actors = useMovementActors('expenses', items);
   const columns: Column<Expense>[] = [
+    actors.column('created_by', lang === 'ar' ? 'سجّل المصروف' : 'Recorded by', lang === 'ar'),
+    actors.column('voided_by', lang === 'ar' ? 'عكس المصروف' : 'Reversed by', lang === 'ar'),
     { key: 'expense_date', header: t('date'), render: (e) => formatDate(e.expense_date, lang) },
     { key: 'status', header: isAr ? 'الحالة' : 'Status', render: (e) => (
       <span className={e.status === 'voided' ? 'font-semibold text-ui-danger' : 'font-semibold text-ui-success'}>
@@ -341,7 +346,7 @@ export function ExpensesPage() {
     } },
     { key: 'branch_id', header: isAr ? 'الفرع' : 'Branch', render: (e) => branches.find((item) => item.id === e.branch_id)?.name || e.branch_id || '-' },
     { key: 'shift_id', header: isAr ? 'الوردية' : 'Shift', render: (e) => <span className="font-mono text-xs">{e.shift_id || '-'}</span> },
-    { key: 'created_by', header: isAr ? 'أنشأ بواسطة' : 'Created by', render: (e) => <span className="font-mono text-xs">{e.created_by || '-'}</span> },
+
     { key: 'created_at', header: isAr ? 'وقت الإنشاء' : 'Created at', render: (e) => e.created_at ? formatDate(e.created_at, lang) : '-' },
     { key: 'notes', header: t('notes'), render: (e) => e.notes || '-' },
     { key: 'void_reason', header: isAr ? 'سبب العكس/الإلغاء' : 'Void/reversal reason', render: (e) => e.void_reason || '-' },
