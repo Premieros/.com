@@ -23,7 +23,21 @@ export type EmployeeSalesReportRow = {
   net_sales: number;
 };
 
+export type ProductSalesReportRow = {
+  branch_id: string;
+  product_id: string | null;
+  product_name: string | null;
+  quantity: number;
+  net_cents: number;
+};
+
 export const reporting = {
+  getSalesByProductReport(p: {
+    p_branch_ids: string[]; p_from: string; p_to: string;
+    p_warehouse_id: string | null; p_cashier_id: string | null; p_customer_id: string | null;
+    p_order_type: string | null; p_payment_method: string | null; p_status: string | null;
+    p_product_id: string | null; p_category_id: string | null;
+  }): ApiResult<ProductSalesReportRow[]> { return rpc('get_sales_by_product_report', p); },
   getSalesByEmployeeReport(p: {
     p_branch_ids: string[]; p_from: string; p_to: string;
     p_warehouse_id: string | null; p_cashier_id: string | null; p_customer_id: string | null;
