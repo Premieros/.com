@@ -12,7 +12,7 @@ import { SettingsRepository } from '@/core/repositories';
 export type EffectiveSettings = Settings;
 
 export function mergeEffectiveSettings(global: Settings, branch?: BranchSettings | null): Settings {
-  if (!branch) return global;
+  if (!branch) return { ...global, receiptLogoSrc: null };
   return {
     ...global,
     currency: branch.currency ?? global.currency,
@@ -21,6 +21,7 @@ export function mergeEffectiveSettings(global: Settings, branch?: BranchSettings
     receipt_header: branch.receipt_header ?? global.receipt_header,
     receipt_footer: branch.receipt_footer ?? global.receipt_footer,
     logo_url: branch.logo_url ?? global.logo_url,
+    receiptLogoSrc: branch.logo_url ?? null,
     low_stock_threshold: branch.low_stock_threshold ?? global.low_stock_threshold,
     allow_negative_stock: branch.allow_negative_stock ?? global.allow_negative_stock ?? false,
     manual_transfer_enabled: branch.manual_transfer_enabled ?? global.manual_transfer_enabled ?? false,
