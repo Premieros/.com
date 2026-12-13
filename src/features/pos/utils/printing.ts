@@ -3,6 +3,7 @@ import type { KitchenSendItem } from '../types';
 import { escapeHtml } from '@/lib/format';
 import { supabase } from '@/api';
 import { enqueueCloudReceiptPrint } from '../services/cloudPrint';
+import { printAuthorizedDesktopReceipt, printDesktopReceipt, snapshotTicketId, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { openBrowserPrintDocument } from '../services/browserPrint';
 import {
@@ -59,6 +60,7 @@ type ReceiptPrintAuthorization = {
   saleId: string;
   branchId: string;
   approvalRequestId: string | null;
+  printNumber?: number;
 };
 
 type PendingReceiptPrint = {
@@ -114,7 +116,7 @@ async function authorizeReceiptPrint(receipt: ReceiptData): Promise<ReceiptPrint
   };
 
   const initial = await tryAuthorize(null);
-  if (initial.success) return { saleId: sale.id, branchId: sale.branch_id, approvalRequestId: null };
+  if (initial.success) return { saleId: sale.id, branchId: sale.branch_id, approvalRequestId: null, printNumber: initial.print_number };
   if (initial.error !== 'MANAGER_APPROVAL_REQUIRED') {
     throw new ReceiptPrintApprovalError(initial.error || 'PRINT_NOT_AUTHORIZED', initial.error || 'Receipt print is not authorized');
   }
@@ -137,7 +139,7 @@ async function authorizeReceiptPrint(receipt: ReceiptData): Promise<ReceiptPrint
 
   if (request?.status === 'approved') {
     const authorized = await tryAuthorize(request.id);
-    if (authorized.success) return { saleId: sale.id, branchId: sale.branch_id, approvalRequestId: request.id };
+    if (authorized.success) return { saleId: sale.id, branchId: sale.branch_id, approvalRequestId: request.id, printNumber: authorized.print_number };
     throw new ReceiptPrintApprovalError(authorized.error || 'INVALID_APPROVAL', authorized.error || 'Reprint approval is invalid');
   }
 
@@ -206,8 +208,17 @@ export async function printOpenReceiptLocally(
   settings: Settings,
   lang: Language,
   isAr: boolean,
+  scope?: { branchId: string; orderId: string },
 ): Promise<{ success: boolean; error?: string }> {
   const width = customerReceiptWidthMm(settings);
+  if (supportsDesktopQueue()) {
+    if (!scope?.branchId || !scope.orderId) return { success: false, error: 'PRINT_CONTEXT_NOT_AUTHORIZED' };
+    const template = buildReceiptFixedTemplate(receipt, settings, lang, isAr);
+    // Date is a preview formatting detail, not an order revision.
+    const digestTemplate = { ...template, meta: template.meta.filter(row => row.label !== 'Date' && row.label !== 'التاريخ') };
+    const ticketId = await snapshotTicketId(scope.orderId, digestTemplate);
+    return printDesktopReceipt({ branchId: scope.branchId, ticketId, html: buildFixedThermalTemplateHtml(template), paperWidthMm: width });
+  }
   if (isRunningInElectron()) {
     if (!supportsNativeReceiptHtml()) return { success: false, error: 'NATIVE_PRINT_UPGRADE_REQUIRED' };
     const routes = getLocalPrinterRoutes();
@@ -455,6 +466,19 @@ export async function sendAuthorizedCustomerReceipt(html: string, widthMm: numbe
   const token = receiptPrintToken(html);
   const pending = token ? pendingReceiptPrints.get(token) : null;
   if (!token || !pending) return { success: false, error: 'PRINT_AUTHORIZATION_EXPIRED' };
+  if (supportsDesktopQueue()) {
+    const authorization = pending.authorization;
+    const printNumber = authorization.printNumber;
+    if (!Number.isSafeInteger(printNumber) || Number(printNumber) < 1) {
+      return { success: false, error: 'PRINT_AUTHORIZATION_NUMBER_REQUIRED' };
+    }
+    pendingReceiptPrints.delete(token);
+    return printAuthorizedDesktopReceipt({
+      branchId: authorization.branchId, saleId: authorization.saleId,
+      printNumber: Number(printNumber), approvalRequestId: authorization.approvalRequestId,
+      html: buildFixedThermalTemplateHtml(pending.template), paperWidthMm: widthMm,
+    });
+  }
   const routes = getLocalPrinterRoutes();
   const printerName = routes.cashier || routes.receipt || '';
   if (!printerName) return { success: false, error: 'CASHIER_PRINTER_NOT_CONFIGURED' };
@@ -563,7 +587,7 @@ export async function enqueueAutomaticReceiptPrint(params: {
   const saleId = params.saleId?.trim();
   if (!saleId) return { accepted: false, error: 'SALE_ID_REQUIRED' };
 
-  if (!isCloudPrintConfiguredForBranch(params.branchId)) {
+  if (supportsDesktopQueue() || !isCloudPrintConfiguredForBranch(params.branchId)) {
     const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);
     const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(params.settings));
     return { accepted: result.success, error: result.error };
