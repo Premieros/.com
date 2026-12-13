@@ -17,6 +17,8 @@ import {
   isSilentPrintEnabled,
 } from '../../services/localPrintAgent';
 
+import { tryNativeKitchenPrint } from '../../services/remoteKitchenPrinter';
+
 const POLL_ACTIVE_INTERVAL_MS = 800;
 const POLL_IDLE_INTERVAL_MS = 3000;
 const TRANSPORT_CHECK_INTERVAL_MS = 5_000;
@@ -61,13 +63,19 @@ async function executeJob(job: CloudPrintJob, agentId: string, printerName: stri
   const legacyText = isThermalDocument && !job.payload?.text && job.payload?.html
     ? legacyThermalHtmlToText(job.payload.html)
     : '';
-  const result = await executeSilentPrintDetailed({
+  const copies = Math.max(1, Math.min(5, Number(job.payload?.copies || 1)));
+  const paperWidthMm = Number(job.payload?.paperWidthMm || 80);
+  const template = job.payload?.template;
+  const nativeResult = job.kind === 'kitchen' && template?.kind === 'kitchen'
+    ? await tryNativeKitchenPrint({ printerName, template, copies, paperWidthMm })
+    : undefined;
+  const result = nativeResult ?? await executeSilentPrintDetailed({
     printerName,
     text: job.payload?.text || legacyText || undefined,
     html: isThermalDocument ? undefined : job.payload?.html,
-    template: job.payload?.template,
-    copies: Math.max(1, Math.min(5, Number(job.payload?.copies || 1))),
-    paperWidthMm: Number(job.payload?.paperWidthMm || 80),
+    template,
+    copies,
+    paperWidthMm,
   });
   await completeCloudPrintJob(job.id, agentId, result.success, result.error);
 }
