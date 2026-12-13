@@ -6,6 +6,7 @@ import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { openBrowserPrintDocument } from '../services/browserPrint';
 import {
   buildFixedThermalTemplateHtml,
+  buildKitchenFixedTemplate,
   executeSilentPrint,
   executeSilentPrintDetailed,
   safeThermalLogoSrc,
@@ -195,7 +196,7 @@ function receiptPrintToken(html: string): string | null {
 }
 
 export function customerReceiptWidthMm(settings: Settings): 58 | 80 {
-  return Number(settings.receipt_width_mm) === 58 ? 58 : 80;
+  return Number(settings.customerReceiptWidthOverride ?? settings.receipt_width_mm) === 58 ? 58 : 80;
 }
 
 export async function printOpenReceiptLocally(
@@ -348,6 +349,7 @@ export function buildReceiptFixedTemplate(
   return {
     version: 1,
     kind: 'customer',
+    customerLayout: s.customerReceiptLayout === 'compact' ? 'compact' : 'standard',
     isAr,
     paperWidthMm: width,
     storeName: safeThermalText(receipt.branchName) || (isAr ? 'إيصال' : 'Receipt'),
@@ -613,6 +615,21 @@ export function buildKitchenTicketHtml(params: {
   s: Settings;
   isAr: boolean;
 }): string {
+  const { kitchenReceiptHeading, kitchenReceiptWidthOverride } = params.s;
+  if (kitchenReceiptHeading || kitchenReceiptWidthOverride) {
+    const ctx = {
+      isAr: params.isAr, orderNumber: params.orderNumber, tableName: params.tableName,
+      guestCount: params.guestCount, orderType: params.orderTypeLabel, orderNote: params.orderNote,
+      kitchenDesign: { width: kitchenReceiptWidthOverride, heading: kitchenReceiptHeading },
+    };
+    const items = params.items.map((item, index) => ({
+      send_id: String(index), order_item_id: String(index), product_id: null, product_name:
+        item.unit_name && item.unit_name !== 'piece' ? `${item.name} (${item.unit_name})` : item.name,
+      unit_name: item.unit_name || null, quantity: item.qty, notes: item.note || null,
+      unit_price: 0, discount_amount: 0, bonus_quantity: 0, total: 0,
+    }));
+    return buildFixedThermalTemplateHtml(buildKitchenFixedTemplate('', items, ctx));
+  }
   const width = receiptWidthMm(params.s.receipt_width_mm || 80);
   const compact = isCompactThermalWidth(width);
   const sidePaddingMm = compact ? 2 : 3;
