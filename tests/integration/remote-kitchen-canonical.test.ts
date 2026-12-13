@@ -83,6 +83,51 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       expect(jobs[0].idempotency_key).toMatch(/^kitchen:[a-f0-9]{64}$/);
       expect((await q("select count(*)::int n from public.order_kitchen_inventory_events where order_id=$1",[order])).rows[0].n).toBe(2);
       expect((await q("select has_function_privilege('anon','public.send_to_kitchen_with_branch_print(uuid,uuid,boolean)','EXECUTE') ok")).rows[0].ok).toBe(false);
+
+      // Real enrolled-native protocol uses the same canonical send/print queue.
+      const device=randomUUID(), wrongDevice=randomUUID();
+      await authenticate(admin);
+      await q('set local role authenticated');
+      expect((await q("select public.bind_desktop_print_station($1,$2,'bar','Xprinter XP-80 (USB)',80,$3) result",
+        [branch,device,station.id])).rows[0].result).toEqual({success:true});
+      expect((await q("select public.desktop_print_context($1,$2) result",[branch,device])).rows[0].result).toEqual({
+        authorized:true,branchId:branch,deviceId:device,printers:{bar:{printerName:'Xprinter XP-80 (USB)',paperWidthMm:80}},
+      });
+      await q('reset role');
+      const nativeOrder=await create('native');
+      await authenticate(staff);
+      await q('set local role authenticated');
+      expect(await send(nativeOrder)).toMatchObject({success:true,branch_print_handled:true});
+      await q('SAVEPOINT foreign_device');
+      await expect(q("select public.desktop_print_claim($1,$2)",[branch,device])).rejects.toThrow('DESKTOP_PRINT_DEVICE_NOT_ENROLLED');
+      await q('ROLLBACK TO SAVEPOINT foreign_device');
+      await q('reset role');
+      await authenticate(admin);
+      await q('set local role authenticated');
+      await q('SAVEPOINT wrong_device');
+      await expect(q("select public.desktop_print_claim($1,$2)",[branch,wrongDevice])).rejects.toThrow('DESKTOP_PRINT_DEVICE_NOT_ENROLLED');
+      await q('ROLLBACK TO SAVEPOINT wrong_device');
+      const readClaim=async()=>(await q("select public.desktop_print_claim($1,$2) result",[branch,device])).rows[0].result.job;
+      const claim=await readClaim();
+      expect(claim).toMatchObject({branchId:branch,deviceId:device,station:'bar',source:'pos',approved:true,items:[
+        {name:'قهوة',quantity:1,station:'bar',requiresPreparation:true,note:'دون سكر'},
+      ]});
+      expect(await readClaim()).toEqual(claim);
+      const oldClaim=(await q("select public.claim_cloud_print_jobs($1,$2,12) result",[branch,wrongDevice])).rows[0].result;
+      expect(oldClaim.jobs.map((job:{id:string})=>job.id)).not.toContain(claim.ticketId);
+      await q('SAVEPOINT pending_rebind');
+      await expect(q("select public.bind_desktop_print_station($1,$2,'bar','Other printer',80,$3)",
+        [branch,wrongDevice,station.id])).rejects.toThrow('DESKTOP_PRINT_OUTSTANDING_JOBS');
+      await q('ROLLBACK TO SAVEPOINT pending_rebind');
+      const ack=()=>q("select public.desktop_print_ack($1,$2,$3,$4,'unknown','IPC_UNCERTAIN') result",
+        [branch,device,claim.ticketId,claim.claimId]);
+      expect((await ack()).rows[0].result).toEqual({});
+      expect((await ack()).rows[0].result).toEqual({});
+      expect(await readClaim()).toBeNull();
+      await q('reset role');
+      expect((await q("select status,last_error from public.cloud_print_jobs where id=$1",[claim.ticketId])).rows[0])
+        .toEqual({status:'failed',last_error:'PRINT_OUTCOME_UNKNOWN'});
+      expect((await q("select has_function_privilege('anon','public.desktop_print_claim(uuid,uuid)','EXECUTE') ok")).rows[0].ok).toBe(false);
     } finally { await q('rollback'); }
   }, 60_000);
 });
