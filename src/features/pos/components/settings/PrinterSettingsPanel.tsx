@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Cloud, Coffee, Copy, Printer, Receipt, RefreshCw, Save, TestTube2, UtensilsCrossed, WalletCards } from 'lucide-react';
 import { supabase } from '@/api';
+import { supportsDesktopQueue } from '../../services/desktopPrint';
+import { DesktopPrintEnrollment } from './DesktopPrintEnrollment';
 import { catalog } from '@/api/domains/catalog';
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
@@ -437,6 +439,8 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
         </div>
       </div>
 
+      <DesktopPrintEnrollment branchId={selectedBranchId} printers={printers} stations={branchStations} />
+
       <div className="rounded-2xl border border-ui-border bg-ui-surface p-4">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500/10 text-brand-600"><Cloud className="h-5 w-5" /></div>
@@ -447,7 +451,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-[auto_minmax(220px,1fr)] sm:items-center">
             <label className="flex items-center gap-2 text-sm font-bold text-ui-text"><input type="checkbox" className="h-4 w-4" checked={cloudAgentEnabled} onChange={(event) => setCloudAgentEnabled(event.target.checked)} /><span>{isAr ? 'تفعيل الطباعة السحابية' : 'Enable cloud printing'}</span></label>
-            <Select value={selectedBranchId} onChange={(event) => setSelectedBranchId(event.target.value)} disabled={!cloudAgentEnabled}>
+            <Select value={selectedBranchId} onChange={(event) => setSelectedBranchId(event.target.value)} disabled={!cloudAgentEnabled && !supportsDesktopQueue()}>
               <option value="">{isAr ? 'اختر الفرع المسموح' : 'Choose an allowed branch'}</option>
               {branches.filter((branch) => branch.is_active !== false).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </Select>
