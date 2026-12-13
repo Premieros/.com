@@ -1,6 +1,7 @@
 import { AppProviders } from './providers';
 import { AppRoutes } from './routes';
 import { SessionProfileGuard } from '@/core/security/SessionProfileGuard';
+import { DesktopPrintLifecycle } from '@/features/pos/components/settings/DesktopPrintLifecycle';
 import { CloudPrintAgent } from '@/features/pos/components/settings/CloudPrintAgent';
 import { WorkAuthorizationAppBoundary } from '@/features/admin/work-authorization/WorkAuthorizationAppBoundary';
 import { PageLoadProgressProvider } from '@/components/PageProgressLoader';
@@ -14,6 +15,7 @@ export default function App() {
         <WorkAuthorizationAppBoundary>
           <AppRoutes />
         </WorkAuthorizationAppBoundary>
+        <DesktopPrintLifecycle />
         <CloudPrintAgent />
         <CustomerSupportLauncher />
       </SessionProfileGuard>

@@ -57,8 +57,14 @@ export async function dispatchKitchenStations(params: {
       };
     }
 
-    if (!cloudMode && branchId) {
-      const opened = openBrowserPrintDocument(buildFixedThermalTemplateHtml(buildKitchenFixedTemplate(station, items, params.context)), 80);
+    const electron = typeof window !== 'undefined' ? window.electronAPI : undefined;
+    if (electron?.isElectron && electron.supportsReceiptHtml !== true && !cloudMode) {
+      return { station_code: station, item_count: items.length, state: 'failed' as const, detail: 'NATIVE_PRINT_UPGRADE_REQUIRED' };
+    }
+
+    if (!cloudMode && branchId && !electron?.isElectron) {
+      const ticket = buildKitchenFixedTemplate(station, items, params.context);
+      const opened = openBrowserPrintDocument(buildFixedThermalTemplateHtml(ticket), ticket.paperWidthMm || 80);
       return { station_code: station, item_count: items.length, state: opened ? 'browser_requested' as const : 'failed' as const, detail: opened ? undefined : 'BROWSER_PRINT_BLOCKED' };
     }
     const localPrinted = await printKitchenStationsLocally(items, params.context);
