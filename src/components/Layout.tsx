@@ -6,7 +6,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, Boxes,
   ChevronDown, ClipboardCheck, Globe, GripVertical, HelpCircle, Keyboard, Landmark,
-  LayoutDashboard, LogOut, Menu, Moon, Package, Plus, Settings,
+  LayoutDashboard, LogOut, Menu, Moon, MoreHorizontal, Package, Plus, Settings,
   ShoppingCart, SlidersHorizontal, Sun, Tags, Truck, Users, X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
@@ -122,15 +122,14 @@ function AccountLayout({ children }: { children: ReactNode }) {
   );
   const [editingSidebar, setEditingSidebar] = useState(false);
   const [draggedSection, setDraggedSection] = useState<NavigationSection | null>(null);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
-    const saved = readSidebarPreference(`${preferenceKey}:collapsed`, {});
-    return Object.fromEntries(NAVIGATION_SECTION_ORDER.map((section) => [
-      section,
-      saved && typeof saved === 'object' && section in saved
-        && typeof saved[section as keyof typeof saved] === 'boolean'
-        ? saved[section as keyof typeof saved]
-        : section !== 'main',
-    ]));
+  const [expandedSection, setExpandedSection] = useState<NavigationSection | null>(() => {
+    const saved = readSidebarPreference(`${preferenceKey}:expanded-section`, undefined);
+    if (saved === 'none') return null;
+    const savedSection = NAVIGATION_SECTION_ORDER.find((section) => section === saved);
+    if (savedSection) return savedSection;
+    // Keep one previously open section when upgrading the old multi-open preference.
+    const previous = readSidebarPreference(`${preferenceKey}:collapsed`, {}) as Partial<Record<NavigationSection, boolean>> | null;
+    return sectionOrder.find((section) => section !== 'main' && previous?.[section] === false) ?? null;
   });
   const ar = lang === 'ar';
   const branchFilter = useBranchFilter();
@@ -215,17 +214,14 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const sidebarSectionLabel = (section: NavigationSection) => sidebarSectionLabels[section][ar ? 0 : 1];
 
   useEffect(() => {
-    if (!activeMenuGroup) return;
-    setCollapsed((current) => current[activeMenuGroup]
-      ? { ...current, [activeMenuGroup]: false }
-      : current);
-  }, [activeMenuGroup]);
+    if (activeMenuGroup && activeMenuGroup !== 'main') setExpandedSection(activeMenuGroup);
+  }, [activeMenuGroup, location.pathname]);
 
   useEffect(() => {
-    saveSidebarPreference(`${preferenceKey}:collapsed`, collapsed);
+    saveSidebarPreference(`${preferenceKey}:expanded-section`, expandedSection ?? 'none');
     if (desktopSidebarPreference !== null) saveSidebarPreference(`${preferenceKey}:hidden`, desktopSidebarPreference);
     saveSidebarPreference(`${preferenceKey}:order`, sectionOrder);
-  }, [preferenceKey, collapsed, desktopSidebarPreference, sectionOrder]);
+  }, [preferenceKey, expandedSection, desktopSidebarPreference, sectionOrder]);
 
   const visibleSections = sectionOrder.filter((section) => grouped[section]);
 
@@ -514,7 +510,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 </section>
               );
             }
-            const groupClosed = compactSidebar || collapsed[group];
+            const groupClosed = compactSidebar || expandedSection !== group;
             const label = sidebarSectionLabel(group);
             return (
               <section key={group} data-testid={`nav-group-${group}`} className="mb-1">
@@ -524,10 +520,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   onClick={() => {
                     if (compactSidebar) {
                       setDesktopSidebarHidden(false);
-                      setCollapsed(v => ({ ...v, [group]: false }));
+                      setExpandedSection(group);
                       return;
                     }
-                    setCollapsed((v) => ({ ...v, [group]: !v[group] }));
+                    setExpandedSection((current) => current === group ? null : group);
                   }}
                   aria-label={label}
                   title={compactSidebar ? label : undefined}
@@ -556,8 +552,14 @@ function AccountLayout({ children }: { children: ReactNode }) {
                       <details key={more.some(item => item.id === activeSidebarItem?.id) ? 'active' : 'idle'}
                         open={!groupClosed && more.some(item => item.id === activeSidebarItem?.id) || undefined}
                         className="premier-sidebar-more">
-                        <summary tabIndex={groupClosed ? -1 : undefined} className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-xl px-3 text-[13px] font-semibold text-ui-muted hover:bg-ui-page-alt [&::-webkit-details-marker]:hidden">
-                          {ar ? 'المزيد' : 'More'}<ChevronDown className="h-4 w-4" aria-hidden="true" />
+                        <summary
+                          data-testid={`nav-group-more-${group}`}
+                          aria-label={ar ? `المزيد في ${label}` : `More in ${label}`}
+                          tabIndex={groupClosed ? -1 : undefined}
+                          className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-3 text-[13px] font-semibold text-ui-muted hover:bg-ui-page-alt [&::-webkit-details-marker]:hidden"
+                        >
+                          <MoreHorizontal className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                          <span className="premier-sidebar-more-label">{ar ? 'المزيد' : 'More'}</span>
                         </summary>
                         <div className="space-y-0.5">{more.map((item) => renderSidebarLink(item, groupClosed))}</div>
                       </details>
