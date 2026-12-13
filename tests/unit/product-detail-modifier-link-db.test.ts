@@ -45,7 +45,7 @@ it('changes only one same-branch join, rejects unauthorized and open-order chang
       insert into public.orders values ('${z.openOrder}', '${z.branch}', 'held');
       insert into public.order_items values ('${z.neighbor}', '${z.openOrder}');
     `);
-    const sql = readFileSync(new URL('../../supabase/migrations/20261213060100_set_modifier_group_product_link.sql', import.meta.url), 'utf8');
+    const sql = readFileSync(new URL('../../supabase/migrations/20261213063923_set_modifier_group_product_link.sql', import.meta.url), 'utf8');
     await db.exec(sql);
     const change = async (linked: boolean, product = z.target, branch = z.branch, group = z.group) => {
       const res = await db.query<{ result: { success: boolean; error?: string; linked?: boolean } }>(

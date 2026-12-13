@@ -75,7 +75,7 @@ describe('product composition copy transaction as authenticated', () => {
         ('${gSource}','${source}','${prep}',3),('${gTarget}','${destination}','${prep}',1),(gen_random_uuid(),'${destination}','${spare}',6);
       INSERT INTO public.product_components(product_id,component_product_id,quantity) VALUES ('${legacySource}','${stockPart}',7);
     `);
-    await db.exec(readFileSync('supabase/migrations/20261213114000_product_component_copy.sql','utf8'));
+    await db.exec(readFileSync('supabase/migrations/20261213063929_product_component_copy.sql','utf8'));
   }, 30000);
   afterAll(async () => { await db?.close(); });
 
