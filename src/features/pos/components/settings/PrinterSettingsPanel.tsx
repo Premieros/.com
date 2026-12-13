@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Cloud, Coffee, Copy, Printer, Receipt, RefreshCw, Save, TestTube2, UtensilsCrossed, WalletCards } from 'lucide-react';
+import { supabase } from '@/api';
 import { catalog } from '@/api/domains/catalog';
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
@@ -106,6 +107,8 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
   const [autoDrawer, setAutoDrawer] = useState(true);
   const [cloudAgentEnabled, setCloudAgentEnabled] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState('');
+  const [remoteBranchPrint, setRemoteBranchPrint] = useState<{ id: string; enabled: boolean } | null>(null);
+  const [savingRemoteBranchPrint, setSavingRemoteBranchPrint] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [testingStation, setTestingStation] = useState<string | null>(null);
@@ -136,6 +139,51 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
     () => branches.find((branch) => branch.id === selectedBranchId) ?? null,
     [branches, selectedBranchId],
   );
+
+  useEffect(() => {
+    let current = true;
+    setRemoteBranchPrint(null);
+    if (canManagePrinters && selectedBranchId) {
+      void supabase.from('branch_settings').select('remote_kitchen_print_enabled')
+        .eq('branch_id', selectedBranchId).maybeSingle().then(({ data, error }) => {
+          if (current && !error) setRemoteBranchPrint({
+            id: selectedBranchId,
+            enabled: (data as { remote_kitchen_print_enabled?: boolean } | null)?.remote_kitchen_print_enabled === true,
+          });
+        });
+    }
+    return () => { current = false; };
+  }, [canManagePrinters, selectedBranchId]);
+
+  const toggleRemoteBranchKitchen = async () => {
+    if (!canManagePrinters || !selectedBranch?.is_active || !remoteBranchPrint
+      || remoteBranchPrint.id !== selectedBranchId || savingRemoteBranchPrint) return;
+    const enable = !remoteBranchPrint.enabled;
+    if (enable) {
+      const enabledHere = getCloudPrintAgentBranchId() === selectedBranchId
+        && isCloudPrintAgentEnabled() && isSilentPrintEnabled();
+      const savedRoutes = getLocalPrinterRoutes();
+      if (!enabledHere || !branchStations.some((station) => station.is_active && station.code !== 'cashier'
+          && printers.some((printer) => printer.name === savedRoutes[station.code]))) {
+        show(isAr
+          ? 'اربط جهاز ويندوز بالفرع واحفظ طابعة مطبخ متاحة أولاً.'
+          : 'Bind the Windows station to the branch and save an available kitchen printer first.', 'error');
+        return;
+      }
+    }
+    setSavingRemoteBranchPrint(true);
+    try {
+      const { error } = await supabase.from('branch_settings')
+        .upsert({ branch_id: selectedBranchId, remote_kitchen_print_enabled: enable }, { onConflict: 'branch_id' });
+      if (error) throw error;
+      setRemoteBranchPrint((current) => current?.id === selectedBranchId ? { id: selectedBranchId, enabled: enable } : current);
+      show(isAr ? 'تم تحديث الطباعة من أجهزة الفرع.' : 'Branch kitchen printing updated.', 'success');
+    } catch {
+      show(isAr ? 'تعذر حفظ طباعة المطبخ لهذا الفرع.' : 'Could not save kitchen printing for this branch.', 'error');
+    } finally {
+      setSavingRemoteBranchPrint(false);
+    }
+  };
 
   const stationOptions = useMemo<StationOption[]>(() => {
     if (!selectedBranchId || stationLoadFailed) return [CASHIER_STATION, ...LEGACY_FALLBACK_STATIONS];
@@ -406,6 +454,18 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
           </div>
           <p className="mt-3 text-xs text-ui-subtle">{isAr ? 'يعمل الوكيل عبر تطبيق Windows أو خدمة Local Print Agent من المتصفح. يجب أن تبقى خدمة الطباعة والجلسة متصلتين؛ لن يستلم الوكيل مهامًا دون اكتشاف طابعة.' : 'The agent supports Windows desktop or browser with the Local Print Agent. Keep the session and print service available; no jobs are claimed without a detected printer.'}</p>
           {cloudAgentEnabled && <p role="status" className="mt-2 text-xs text-ui-warning">{isAr ? 'قبل الحفظ، راجع التذاكر المعلقة لهذا الفرع. عند اتصال الوكيل يمكن إرسال التذاكر القديمة الموجودة في الطابور؛ لا تفعّل الجهاز قبل مراجعتها.' : 'Before saving, review this branch’s pending tickets. Connecting the agent may submit old queued tickets; do not enable until they have been reviewed.'}</p>}
+          {remoteBranchPrint?.id === selectedBranchId && <div className="mt-3 border-t border-ui-border pt-3">
+            <p className="text-sm font-bold">{isAr ? 'طباعة طلبات المطبخ من هاتف الموظف' : 'Kitchen tickets from staff phones'}</p>
+            <p className="mt-1 text-xs text-ui-subtle">{isAr
+              ? 'بعد «إرسال للمطبخ»، يطبع جهاز الفرع المتصل تلقائيًا. طلب QR ينتظر قبول الموظف وإرساله للمطبخ.'
+              : 'After Send to kitchen, the connected branch station prints automatically. QR orders still require staff acceptance and send.'}</p>
+            <Button type="button" className="mt-2" disabled={savingRemoteBranchPrint} onClick={() => void toggleRemoteBranchKitchen()}>
+              {remoteBranchPrint.enabled
+                ? (isAr ? 'إيقاف الطباعة من أجهزة الفرع' : 'Turn off printing from branch devices')
+                : (isAr ? 'تفعيل الطباعة من أجهزة الفرع' : 'Enable printing from branch devices')}
+            </Button>
+          </div>}
+
         </div>
 
       <div className="rounded-2xl border border-ui-border bg-ui-surface p-4">
