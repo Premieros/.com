@@ -29,7 +29,7 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
         await q("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,'CI operator',$4,$3,true)",[id,email,home,role]);
       }
       await q("select set_config('app.register_branch','off',true)");
-      await q("update public.roles set permissions=coalesce(permissions,'[]'::jsonb)||'[\"pos.send_kitchen\"]'::jsonb where role='cashier'");
+      await q("update public.roles set permissions=coalesce(permissions,'[]'::jsonb)||'[\"pos.send_kitchen\",\"pos.view\",\"pos.receipt.print\"]'::jsonb where role='cashier'");
       await q("update public.roles set permissions=coalesce(permissions,'[]'::jsonb)||'[\"settings.manage\"]'::jsonb where role='branch_manager'");
       await q("insert into public.warehouses(id,name,branch_id,is_active,is_default) values($1,'Print WH',$2,true,true)",[warehouse,branch]);
       await q("insert into public.branch_settings(branch_id,tax_enabled,tax_rate,allow_negative_stock) values($1,false,0,false),($2,false,0,false) on conflict(branch_id) do nothing",[branch,second]);
@@ -96,7 +96,20 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       expect((await q("select public.desktop_print_context($1,$2) result",[branch,device])).rows[0].result).toEqual({
         authorized:true,branchId:branch,deviceId:device,printers:{bar:{printerName:'Xprinter XP-80 (USB)',paperWidthMm:80}},
       });
+      const cashierDevice=randomUUID();
+      await q('SAVEPOINT foreign_enrollment');
+      await expect(q("select public.bind_desktop_print_station($1,$2,'cashier','Receipt printer',80,null,$3)",
+        [branch,cashierDevice,foreignStaff])).rejects.toThrow('DESKTOP_PRINT_FORBIDDEN');
+      await q('ROLLBACK TO SAVEPOINT foreign_enrollment');
+      expect((await q("select public.bind_desktop_print_station($1,$2,'cashier','Receipt printer',80,null,$3) result",
+        [branch,cashierDevice,staff])).rows[0].result).toEqual({success:true});
       await q('reset role');
+      await authenticate(staff);
+      await q('set local role authenticated');
+      expect((await q("select public.desktop_print_context($1,$2) result",[branch,cashierDevice])).rows[0].result)
+        .toMatchObject({printers:{cashier:{printerName:'Receipt printer',paperWidthMm:80}}});
+      await q('reset role');
+      await authenticate(admin);
       const nativeOrder=await create('native');
       await authenticate(staff);
       await q('set local role authenticated');
