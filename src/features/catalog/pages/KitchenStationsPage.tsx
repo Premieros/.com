@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Edit2, GripVertical, Plus, Tags, Trash2, UsersRound } from 'lucide-react';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -60,6 +60,8 @@ export function KitchenStationsPage() {
   const ar = lang === 'ar';
 
   const [selectedBranchId, setSelectedBranchId] = useState('');
+  const assignmentScope = useRef(selectedBranchId);
+  assignmentScope.current = selectedBranchId;
   const [stations, setStations] = useState<KitchenStation[]>([]);
   const [assignments, setAssignments] = useState<Record<string, AssignmentStation>>({});
   const [loading, setLoading] = useState(true);
@@ -67,7 +69,7 @@ export function KitchenStationsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<StationForm>(EMPTY_FORM);
   const [deleteTarget, setDeleteTarget] = useState<KitchenStation | null>(null);
-  const [assignmentTarget, setAssignmentTarget] = useState<KitchenStation | null>(null);
+  const [assignmentTarget, setAssignmentTarget] = useState<(KitchenStation & { assignmentBranchId: string }) | null>(null);
   const [branchUsers, setBranchUsers] = useState<BranchUser[]>([]);
   const [branchCategories, setBranchCategories] = useState<BranchCategory[]>([]);
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
@@ -107,6 +109,7 @@ export function KitchenStationsPage() {
     if (error) throw error;
     const res = data as { success?: boolean; error?: string; stations?: AssignmentStation[] } | null;
     if (!res?.success) throw new Error(res?.error || 'ASSIGNMENTS_LOAD_FAILED');
+    if (assignmentScope.current !== selectedBranchId) return;
     const branchStations = res.stations || [];
     setStations(branchStations);
     setAssignments(Object.fromEntries(branchStations.map((s) => [s.id, s])));
@@ -124,6 +127,7 @@ export function KitchenStationsPage() {
   }, [loadAssignments, show]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setAssignmentTarget(null); }, [selectedBranchId]);
 
   const handleSave = async () => {
     if (!selectedBranchId) {
@@ -203,19 +207,24 @@ export function KitchenStationsPage() {
       return;
     }
 
+    const branchId = selectedBranchId;
     setLoadingAssignmentContext(true);
     try {
-      const { data, error } = await catalog.getKitchenStationEditorContext(selectedBranchId);
+      const { data, error } = await catalog.getKitchenStationEditorContext(branchId);
+      if (assignmentScope.current !== branchId) return;
       if (error) throw error;
       const context = data as EditorContext | null;
-      if (!context?.success) throw new Error(context?.error || 'EDITOR_CONTEXT_LOAD_FAILED');
+      if (!context?.success || (context.branch?.id && context.branch.id !== branchId)) {
+        throw new Error(context?.error || 'EDITOR_CONTEXT_LOAD_FAILED');
+      }
 
       setBranchUsers(context.users || []);
       setBranchCategories(context.categories || []);
       const current = assignments[station.id];
-      setSelectedUsers(current?.user_ids || []);
-      setSelectedCategories(current?.category_ids || []);
-      setAssignmentTarget(station);
+      if (current?.branch_id && current.branch_id !== branchId) return;
+      setSelectedUsers((current?.user_ids || []).filter((id) => (context.users || []).some((user) => user.id === id)));
+      setSelectedCategories((current?.category_ids || []).filter((id) => (context.categories || []).some((category) => category.id === id)));
+      setAssignmentTarget({ ...station, assignmentBranchId: branchId });
     } catch (err) {
       show(String((err as Error).message ?? err), 'error');
     } finally {
@@ -224,18 +233,24 @@ export function KitchenStationsPage() {
   };
 
   const saveAssignments = async () => {
-    if (!selectedBranchId || !assignmentTarget) return;
+    if (!selectedBranchId || !assignmentTarget || assignmentTarget.assignmentBranchId !== selectedBranchId || savingAssignment) return;
     setSavingAssignment(true);
     try {
       const { data, error } = await catalog.saveKitchenStationAssignments({
         p_branch_id: selectedBranchId,
         p_station_id: assignmentTarget.id,
-        p_user_ids: selectedUsers,
-        p_category_ids: selectedCategories,
+        p_user_ids: selectedUsers.filter((id) => branchUsers.some((user) => user.id === id)),
+        p_category_ids: selectedCategories.filter((id) => branchCategories.some((category) => category.id === id)),
       });
       if (error) throw error;
       const res = data as { success?: boolean; error?: string } | null;
-      if (!res?.success) throw new Error(res?.error || 'ASSIGNMENT_SAVE_FAILED');
+      if (!res?.success) {
+        if (res?.error === 'USER_BRANCH_MISMATCH' || res?.error === 'CATEGORY_BRANCH_MISMATCH' || res?.error === 'STATION_BRANCH_MISMATCH') {
+          show(ar ? 'تغيرت صلاحية أحد المستخدمين أو الفئات أو المحطة. أعد فتح التعيينات ثم حاول الحفظ.' : 'A user, category or station is no longer eligible. Reopen assignments and try again.', 'warning');
+          return;
+        }
+        throw new Error(res?.error || 'ASSIGNMENT_SAVE_FAILED');
+      }
       show(ar ? 'تم حفظ تعيينات المحطة للفرع المحدد' : 'Station assignments saved for the selected branch', 'success');
       setAssignmentTarget(null);
       await loadAssignments();
@@ -396,7 +411,7 @@ export function KitchenStationsPage() {
       </Modal>
 
       <Modal
-        open={!!assignmentTarget}
+        open={assignmentTarget?.assignmentBranchId === selectedBranchId}
         onClose={() => setAssignmentTarget(null)}
         title={`${ar ? 'تعيينات محطة' : 'Station Assignments'}: ${assignmentTarget ? (ar ? assignmentTarget.name_ar : (assignmentTarget.name_en || assignmentTarget.name_ar)) : ''}`}
       >
