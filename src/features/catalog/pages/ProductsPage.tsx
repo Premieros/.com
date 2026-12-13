@@ -46,6 +46,14 @@ const detailPath = (productId: string) => `${APP_ROUTES.products}/${encodeURICom
 
 const UNIT_NAMES = ['piece', 'carton', 'box', 'pack', 'kg', 'liter', 'meter', 'gram'];
 
+function productUnitsPayload(units: ProductUnit[]) {
+  return units.filter(unit => unit.unit_name).map(unit => ({
+    unit_name: unit.unit_name, unit_name_en: unit.unit_name_en || unit.unit_name,
+    conversion_factor: unit.conversion_factor, sale_price: unit.sale_price, cost_price: unit.cost_price,
+    barcode: unit.barcode || null, is_base: unit.is_base,
+  }));
+}
+
 function parseBusinessAttributes(value: unknown, allowedKeys: ReadonlySet<string>): Record<string, unknown> {
   let parsed = value;
   if (typeof parsed === 'string') {
@@ -96,7 +104,7 @@ export function ProductsPage() {
   );
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 250);
-  const { rows: products, loading, total, hasMore, loadMore, loadingMore, refresh: reloadProducts, fetchAll: fetchAllProducts } = usePaginatedRows<Product>({
+  const { rows: products, loading, total, hasMore, loadMore, loadingMore, error: productListError, refresh: reloadProducts, fetchAll: fetchAllProducts } = usePaginatedRows<Product>({
     table: 'products',
     filters: record.id ? [{ column: 'id', value: record.id }] : undefined,
     select: '*',
@@ -231,6 +239,7 @@ export function ProductsPage() {
   const initialRecipeVersion = useRef<number | null>(null);
   const initialLinks = useRef<{ unit_id: string; quantity: number }[]>([]);
   const initialLegacy = useRef<ProductComponentInput[]>([]);
+  const initialUnitPayload = useRef('[]');
   const canManageRecipes = can('recipes.manage');
 
   useEffect(() => {
@@ -266,16 +275,17 @@ export function ProductsPage() {
   const availableManufacturedToAdd = manufacturedInventoryUnits.filter((unit) => unit.branch_id === form.branch_id && !linkedInventoryUnits.some((row) => row.unit_id === unit.id));
   const availableRawMaterialsToAdd = rawMaterialOptions.filter((material) => !recipeIngredients.some((row) => row.raw_material_id === material.id));
 
-  const resetNewProduct = (branchId: string) => {
+  const resetNewProduct = (branchId: string, keepBranchOptions = false) => {
     setEditing(null);
     initialRecipeVersion.current = null;
     initialLinks.current = [];
     initialLegacy.current = [];
-    setRawMaterialOptions([]);
+    initialUnitPayload.current = '[]';
+    if (!keepBranchOptions) setRawMaterialOptions([]);
     setRawMaterialWaste(0);
     setComponentSel('');
     setComponentQty(1);
-    setManufacturedInventoryUnits([]);
+    if (!keepBranchOptions) setManufacturedInventoryUnits([]);
     setLinkedUnitSel('');
     setLinkedUnitQty(1);
     setEditSection('basic');
@@ -319,7 +329,9 @@ export function ProductsPage() {
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (u.error || comps.error) { show((u.error || comps.error)?.message || t('error'), 'error'); return; }
-    setUnits((u.data as ProductUnit[]) || [{ id: '', product_id: p.id, unit_name: 'piece', unit_name_en: 'piece', conversion_factor: 1, sale_price: p.sale_price, cost_price: p.cost_price, barcode: p.barcode || '', is_base: true, created_at: '' }]);
+    const loadedUnits = (u.data || []) as ProductUnit[];
+    setUnits(loadedUnits);
+    initialUnitPayload.current = JSON.stringify(productUnitsPayload(loadedUnits));
     initialLegacy.current = ((comps.data || []) as ProductComponentInput[]).map(c => ({ component_product_id: c.component_product_id, quantity: Number(c.quantity) })).sort((a,b) => a.component_product_id < b.component_product_id ? -1 : a.component_product_id > b.component_product_id ? 1 : 0);
     initialRecipeVersion.current = null;
     setProductComponents(((comps.data as { component_product_id: string; quantity: number }[] | null) || []).map((c) => ({ component_product_id: c.component_product_id, quantity: Number(c.quantity) || 1 })));
@@ -467,13 +479,14 @@ export function ProductsPage() {
     if (supportsComponentGroups && unitRows.some((row) => row.quantity <= 0 || !manufacturedInventoryUnits.some((unit) => unit.id === row.unit_id && unit.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من مجموعات المكونات وكمياتها للفرع الحالي' : 'Check component groups and quantities for the current branch', 'error'); return; }
     if (supportsRawComposition && canManageRecipes && rawRows.some((row) => row.quantity <= 0 || row.wastage_percent < 0 || !rawMaterialOptions.some((material) => material.id === row.raw_material_id && material.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من الخامات المباشرة وكمياتها للفرع الحالي' : 'Check direct raw materials and quantities for the current branch', 'error'); return; }
     if (!editing && supportsRawComposition && rawRows.length > 0 && !can('recipes.manage')) { show(lang === 'ar' ? 'لا تملك صلاحية إدارة الخامات المباشرة للمنتج.' : 'You do not have permission to manage direct product raw materials.', 'error'); return; }
-    const payload = { ...form, product_type: productType, category_id: form.category_id || null, branch_id: effectiveBranch, business_attributes: businessAttributes };
-    const unitPayload = units.filter(u => u.unit_name).map((u) => ({ unit_name: u.unit_name, unit_name_en: u.unit_name_en || u.unit_name, conversion_factor: u.conversion_factor, sale_price: u.sale_price, cost_price: u.cost_price, barcode: u.barcode || null, is_base: u.is_base }));
+    const payload = { ...form, barcode: form.barcode.trim() || null, sku: form.sku.trim() || null, product_type: productType, category_id: form.category_id || null, branch_id: effectiveBranch, business_attributes: businessAttributes };
+    const unitPayload = productUnitsPayload(units);
     if (editing) {
       const { data, error } = await api.catalog.editProductOperational({
         p_product_id: editing.id, p_branch_id: effectiveBranch,
         p_expected_version: initialRecipeVersion.current, p_expected_links: initialLinks.current,
-        p_product: payload, p_units: unitPayload.length > 0 ? unitPayload : null,
+        // Do not revalidate or replace unchanged sales units during a barcode-only edit.
+        p_product: payload, p_units: unitPayload.length > 0 && JSON.stringify(unitPayload) !== initialUnitPayload.current ? unitPayload : null,
         p_items: supportsRawComposition && canManageRecipes ? rawRows.map(({raw_material_id,quantity,wastage_percent}) => ({raw_material_id,quantity,wastage_percent})) : null,
         p_links: supportsComponentGroups ? unitRows.map(({unit_id,quantity}) => ({unit_id,quantity})) : null,
         p_expected_legacy: supportsComposition ? initialLegacy.current : null,
@@ -485,8 +498,8 @@ export function ProductsPage() {
       const createInput: CreateProductInput = {
         p_name: payload.name,
         p_name_en: payload.name_en || null,
-        p_barcode: payload.barcode.trim() || null,
-        p_sku: payload.sku || null,
+        p_barcode: payload.barcode,
+        p_sku: payload.sku,
         p_category_id: payload.category_id || null,
         p_branch_id: effectiveBranch,
         p_description: payload.description || null,
@@ -513,14 +526,15 @@ export function ProductsPage() {
     setModalOpen(false);
     setIngredientsModalOpen(false);
     if (addAnother && !editing) {
-      resetNewProduct(effectiveBranch);
+      // Same editor and branch: the options hooks do not run again.
+      resetNewProduct(effectiveBranch, true);
       focusNextBarcode.current = true;
     } else {
       setQuickModalOpen(false);
     }
-    await invalidatePosCatalogCache();
-    await loadLiveProductCosts();
     reloadProducts();
+    await invalidatePosCatalogCache(effectiveBranch);
+    await loadLiveProductCosts();
   };
 
   const save = async (addAnother = false) => {
@@ -581,29 +595,39 @@ export function ProductsPage() {
 
   const remove = async () => {
     if (!deleteId || !can('products.delete')) return;
-    const id = deleteId;
-    const { error } = await supabase.from('products').delete().eq('id', id);
+    const product = products.find(row => row.id === deleteId);
+    if (!product?.branch_id) {
+      show(lang === 'ar' ? 'الصنف لم يعد متاحًا في القائمة. حدّث القائمة وحاول مرة أخرى.' : 'This product is no longer in the list. Refresh and try again.', 'warning');
+      return;
+    }
+    const { id, branch_id: branchId } = product;
+    const unchanged = lang === 'ar'
+      ? 'لم يتم تغيير الصنف. راجع صلاحيات الفرع وحالة الصنف ثم أعد المحاولة.'
+      : 'The product was not changed. Check your branch permissions and the product status.';
+    const { data: deleted, error } = await supabase.from('products').delete()
+      .eq('id', id).eq('branch_id', branchId).select('id').maybeSingle();
     if (error?.code === '23503') {
-      // Referenced records cannot be erased: archive from operational selection
-      // while retaining historical orders, stock movements and audit trails.
-      const { error: archiveError } = await supabase.from('products')
-        .update({ is_active: false }).eq('id', id);
-      if (archiveError) {
-        show(archiveError.message, 'error');
-      } else {
-        show(lang === 'ar' ? 'الصنف مرتبط بعمليات سابقة؛ تم تعطيله مع الاحتفاظ بسجلاته.' : 'Used in historical records; deactivated instead of deleting.', 'success');
-        await logAudit('update', 'products', id, { is_active: false, reason: 'referenced_record_archived' });
+      // Preserve business history on a referenced product, without pretending a blocked update worked.
+      const { data: archived, error: archiveError } = await supabase.from('products')
+        .update({ is_active: false }).eq('id', id).eq('branch_id', branchId).select('id,is_active').maybeSingle();
+      if (archiveError || archived?.id !== id || archived.is_active !== false) {
+        show(archiveError?.message || unchanged, 'error');
+        return;
       }
-    } else if (error) {
-      show(error.message, 'error');
+      show(lang === 'ar' ? 'الصنف مرتبط بعمليات سابقة؛ تم تعطيله مع الاحتفاظ بسجلاته.' : 'Used in historical records; deactivated instead of deleting.', 'success');
+      await logAudit('update', 'products', id, { is_active: false, reason: 'referenced_record_archived' });
     } else {
+      if (error || deleted?.id !== id) {
+        show(error?.message || unchanged, 'error');
+        return;
+      }
       show(t('deleteSuccess'), 'success');
       await logAudit('delete', 'products', id);
     }
     setDeleteId(null);
-    await invalidatePosCatalogCache();
+    await invalidatePosCatalogCache(branchId);
     reloadProducts();
-  }
+  };
 
   const handleExport = async () => {
     const all = await fetchAllProducts();
@@ -618,7 +642,7 @@ export function ProductsPage() {
       const payload = rows.map((r) => ({ name: String(r.Name || r.name || ''), name_en: String(r.NameEn || r.name_en || ''), barcode: String(r.Barcode || r.barcode || ''), sku: String(r.SKU || r.sku || ''), product_type: String(r.ProductType || r.product_type || 'ready') === 'manufactured' ? 'manufactured' as const : 'ready' as const, cost_price: Number(r.CostPrice || r.cost_price || 0), sale_price: Number(r.SalePrice || r.sale_price || 0), wholesale_price: Number(r.WholesalePrice || r.wholesale_price || 0), is_active: true, low_stock_threshold: Number(r.LowStockThreshold || 5), min_stock: Number(r.MinStock || r.min_stock || 0), max_stock: Number(r.MaxStock || r.max_stock || 0), reorder_point: Number(r.ReorderPoint || r.reorder_point || 0), business_attributes: parseBusinessAttributes(r.BusinessAttributes ?? r.business_attributes, productBusinessFieldKeys), branch_id: branchFilter })).filter(r => r.name);
       if (payload.length === 0) { show('No valid rows', 'error'); return; }
       const { error } = await supabase.from('products').insert(payload);
-      if (error) show(error.message, 'error'); else { show(`${payload.length} ${t('import')} OK`, 'success'); await invalidatePosCatalogCache(); reloadProducts(); }
+      if (error) show(error.message, 'error'); else { show(`${payload.length} ${t('import')} OK`, 'success'); await invalidatePosCatalogCache(branchFilter); reloadProducts(); }
     } catch (err) { show(String(err), 'error'); }
   };
 
@@ -826,6 +850,7 @@ export function ProductsPage() {
         />
       </section>
       <DesignPanel testId="products-table-panel" bodyClassName="p-4 sm:p-5">
+        {productListError && <p role="alert" className="mb-3 text-sm text-ui-danger">{lang === 'ar' ? 'تعذّر تحديث قائمة الأصناف:' : 'Could not refresh the product list:'} {productListError}</p>}
         {viewMode === 'grid' ? (
           loading ? (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -880,7 +905,8 @@ export function ProductsPage() {
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <h3 className="truncate text-[15px] font-semibold text-ui-text group-hover:text-ui-primary"><Link to={detailPath(p.id)} onClick={event => event.stopPropagation()}>{p.name}</Link></h3>
-                          <p className="mt-0.5 truncate text-xs text-ui-muted">{[p.sku || p.barcode, branchLabel(p.branch_id)].filter(Boolean).join(' · ') || '—'}</p>
+                          <p className="mt-0.5 truncate text-xs text-ui-muted">{[p.sku, branchLabel(p.branch_id)].filter(Boolean).join(' · ') || '—'}</p>
+                          {p.barcode && <p className="mt-0.5 break-all text-xs text-ui-muted">{t('barcode')}: <bdi>{p.barcode}</bdi></p>}
                         </div>
                         {catName && <Badge variant="info" size="sm" className="shrink-0">{catName}</Badge>}
                       </div>

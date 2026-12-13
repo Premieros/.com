@@ -26,9 +26,9 @@ it('tracks updates, deletes, deactivation and branch changes without transferrin
         $$ SELECT $1 = '${branch}'::uuid $$;
       CREATE FUNCTION public.can_permission(text) RETURNS boolean LANGUAGE sql AS
         $$ SELECT current_setting('fixture.pos',true) = 'allowed' $$;
-      CREATE TABLE public.products(id uuid PRIMARY KEY, branch_id uuid, name text, is_active boolean, sale_price numeric);
+      CREATE TABLE public.products(id uuid PRIMARY KEY, branch_id uuid, name text, is_active boolean, sale_price numeric, barcode text);
       CREATE TABLE public.categories(id uuid PRIMARY KEY, branch_id uuid, name text);
-      INSERT INTO public.products VALUES ('${product}','${branch}','Water',true,10), ('${moved}','${branch}','Soda',true,15);
+      INSERT INTO public.products VALUES ('${product}','${branch}','Water',true,10,'OLD1'), ('${moved}','${branch}','Soda',true,15,'MOVE2');
       INSERT INTO public.categories VALUES ('${category}','${branch}','Market');
     `);
     await db.exec(readFileSync(new URL('../../supabase/migrations/20261209103500_pos_catalog_changes.sql', import.meta.url), 'utf8'));
@@ -43,25 +43,25 @@ it('tracks updates, deletes, deactivation and branch changes without transferrin
 
     await db.exec(`
       RESET ROLE;
-      UPDATE public.products SET sale_price = 14 WHERE id = '${product}';
+      UPDATE public.products SET sale_price = 14, barcode = 'NEW3' WHERE id = '${product}';
       UPDATE public.products SET branch_id = '${other}' WHERE id = '${moved}';
       DELETE FROM public.categories WHERE id = '${category}';
       SET ROLE authenticated;
     `);
     const delta = await read(branch, '0');
     expect(delta?.changes).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: product, record: expect.objectContaining({ sale_price: 14 }) }),
+      expect.objectContaining({ id: product, record: expect.objectContaining({ sale_price: 14, barcode: 'NEW3' }) }),
       { id: moved, entity: 'products', record: null },
       { id: category, entity: 'categories', record: null },
     ]));
     expect(delta?.changes).toHaveLength(3);
     const original = {
       revision: '0',
-      products: [{ id: product, name: 'Water', sale_price: 10 }, { id: moved, name: 'Soda' }] as Product[],
+      products: [{ id: product, name: 'Water', barcode: 'OLD1', sale_price: 10 }, { id: moved, name: 'Soda' }] as Product[],
       categories: [{ id: category, name: 'Market' }] as Category[],
     };
     const updated = applyPosCatalogChanges(original, delta!);
-    expect(updated.products).toEqual([expect.objectContaining({ id: product, sale_price: 14 })]);
+    expect(updated.products).toEqual([expect.objectContaining({ id: product, sale_price: 14, barcode: 'NEW3' })]);
     expect(updated.categories).toEqual([]);
     expect(await read(branch, updated.revision)).toEqual({ revision: updated.revision, full_snapshot: false, changes: [] });
     savePosCatalogSnapshot('cashier-1', branch, updated);

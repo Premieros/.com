@@ -131,30 +131,38 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
 
     const session = scanner.current;
     if (session.scope !== barcodeScope) return;
-    const existing = session.pending.get(product.id);
+    const jobKey = JSON.stringify([product.id, code]);
+    const existing = session.pending.get(jobKey);
     if (existing) {
       existing.quantity += 1;
       return;
     }
     const job = { quantity: 1 };
-    session.pending.set(product.id, job);
+    session.pending.set(jobKey, job);
     try {
       const { data, error } = await catalog.getProductModifiers(product.id);
-      if (scanner.current !== session || !session.pending.has(product.id)) return;
+      if (scanner.current !== session || !session.pending.has(jobKey)) return;
       const modifiers = data as { success?: boolean; groups?: ProductModifierGroup[] } | null;
       if (error || !modifiers?.success || !Array.isArray(modifiers.groups)) throw new Error('MODIFIER_LOOKUP_FAILED');
-      if (modifiers.groups.some(group => group.min_selections > 0 || group.options.some(option => option.is_default))) {
-        // Do not bypass required choices or silently drop defaults with a price.
-        latestScannerActions.current.onConfigureProduct?.(product);
+      // A branch refresh may have replaced or removed this barcode while
+      // its modifier lookup was pending. Do not add the now-stale item.
+      const current = findPosBarcodeProduct(scannerCatalog.current, code);
+      if (current.kind !== 'found' || current.field !== 'barcode' || current.product.id !== product.id) {
+        show(isAr ? 'الباركود اتغيّر أثناء تحديث الأصناف. امسح الكود الحالي مرة تانية.' : 'The barcode changed during a catalog refresh. Scan its current code again.', 'warning');
         return;
       }
-      latestScannerActions.current.onAddToCart(product, job.quantity);
+      if (modifiers.groups.some(group => group.min_selections > 0 || group.options.some(option => option.is_default))) {
+        // Do not bypass required choices or silently drop defaults with a price.
+        latestScannerActions.current.onConfigureProduct?.(current.product);
+        return;
+      }
+      latestScannerActions.current.onAddToCart(current.product, job.quantity);
     } catch {
-      if (scanner.current === session && session.pending.has(product.id)) {
+      if (scanner.current === session && session.pending.has(jobKey)) {
         show(isAr ? 'تعذر تحميل خيارات الصنف. افتحه من القائمة أو أعد المسح.' : 'Could not load item options. Open it from the catalog or scan again.', 'error');
       }
     } finally {
-      session.pending.delete(product.id);
+      session.pending.delete(jobKey);
     }
   }
 
