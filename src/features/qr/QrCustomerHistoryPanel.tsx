@@ -116,7 +116,7 @@ export function QrCustomerHistoryPanel() {
             <h3 className="mb-2 text-sm font-bold">{ar ? 'فواتير الشراء المكتملة' : 'Completed purchase invoices'}</h3>
             {!customer.purchases.length && <p className="text-xs text-ui-muted">{ar ? 'لا توجد فواتير مكتملة منسوبة لهذا العميل.' : 'No settled invoices attributable to this guest.'}</p>}
             {customer.purchases.map(purchase => <div key={purchase.id} className="mb-2 rounded-lg border border-ui-border bg-ui-surface p-3 text-xs">
-              <p className="font-semibold">#{purchase.invoice_number || purchase.id.slice(0, 8)}</p>
+              <p className="font-semibold">{purchase.invoice_number?.startsWith('#') ? purchase.invoice_number : '#' + (purchase.invoice_number || purchase.id.slice(0, 8))}</p>
               <p className="text-ui-muted">{new Date(purchase.created_at).toLocaleString(ar ? 'ar-EG' : 'en-GB')}</p>
               <p className="mt-1 font-bold">{formatCurrency(purchase.net_paid, currency, lang)}</p>
             </div>)}
