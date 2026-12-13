@@ -85,11 +85,14 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       expect((await q("select has_function_privilege('anon','public.send_to_kitchen_with_branch_print(uuid,uuid,boolean)','EXECUTE') ok")).rows[0].ok).toBe(false);
 
       // Real enrolled-native protocol uses the same canonical send/print queue.
-      const device=randomUUID(), wrongDevice=randomUUID();
+      const device=randomUUID(), wrongDevice=randomUUID(), alternateDevice=randomUUID();
       await authenticate(admin);
       await q('set local role authenticated');
       expect((await q("select public.bind_desktop_print_station($1,$2,'bar','Xprinter XP-80 (USB)',80,$3) result",
         [branch,device,station.id])).rows[0].result).toEqual({success:true});
+      const otherStation=(await q("select id from public.kitchen_stations where branch_id=$1 and code='main' and is_active",[branch])).rows[0].id;
+      expect((await q("select public.bind_desktop_print_station($1,$2,'kitchen','Alternate station printer',58,$3) result",
+        [branch,alternateDevice,otherStation])).rows[0].result).toEqual({success:true});
       expect((await q("select public.desktop_print_context($1,$2) result",[branch,device])).rows[0].result).toEqual({
         authorized:true,branchId:branch,deviceId:device,printers:{bar:{printerName:'Xprinter XP-80 (USB)',paperWidthMm:80}},
       });
@@ -113,6 +116,7 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
         {name:'قهوة',quantity:1,station:'bar',requiresPreparation:true,note:'دون سكر'},
       ]});
       expect(await readClaim()).toEqual(claim);
+      expect((await q("select public.desktop_print_claim($1,$2) result",[branch,alternateDevice])).rows[0].result).toEqual({job:null});
       const oldClaim=(await q("select public.claim_cloud_print_jobs($1,$2,12) result",[branch,wrongDevice])).rows[0].result;
       expect(oldClaim.jobs.map((job:{id:string})=>job.id)).not.toContain(claim.ticketId);
       await q('SAVEPOINT pending_rebind');
