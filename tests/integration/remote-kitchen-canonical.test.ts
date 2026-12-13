@@ -30,7 +30,7 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       }
       await q("select set_config('app.register_branch','off',true)");
       await q("update public.roles set permissions=coalesce(permissions,'[]'::jsonb)||'[\"pos.send_kitchen\",\"pos.view\",\"pos.receipt.print\"]'::jsonb where role='cashier'");
-      await q("update public.roles set permissions=coalesce(permissions,'[]'::jsonb)||'[\"settings.manage\"]'::jsonb where role='branch_manager'");
+      await q("update public.roles set permissions=coalesce(permissions,'[]'::jsonb)||'[\"settings.manage\",\"pos.view\",\"pos.print_kitchen\"]'::jsonb where role='branch_manager'");
       await q("insert into public.warehouses(id,name,branch_id,is_active,is_default) values($1,'Print WH',$2,true,true)",[warehouse,branch]);
       await q("insert into public.branch_settings(branch_id,tax_enabled,tax_rate,allow_negative_stock) values($1,false,0,false),($2,false,0,false) on conflict(branch_id) do nothing",[branch,second]);
       const settings = await q("select branch_id,remote_kitchen_print_enabled from public.branch_settings where branch_id=any($1::uuid[])",[[branch,second]]);
@@ -86,7 +86,7 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
 
       // Real enrolled-native protocol uses the same canonical send/print queue.
       const device=randomUUID(), wrongDevice=randomUUID(), alternateDevice=randomUUID();
-      await authenticate(admin);
+      await authenticate(manager);
       await q('set local role authenticated');
       expect((await q("select public.bind_desktop_print_station($1,$2,'bar','Xprinter XP-80 (USB)',80,$3) result",
         [branch,device,station.id])).rows[0].result).toEqual({success:true});
@@ -118,7 +118,7 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       await expect(q("select public.desktop_print_claim($1,$2)",[branch,device])).rejects.toThrow('DESKTOP_PRINT_DEVICE_NOT_ENROLLED');
       await q('ROLLBACK TO SAVEPOINT foreign_device');
       await q('reset role');
-      await authenticate(admin);
+      await authenticate(manager);
       await q('set local role authenticated');
       await q('SAVEPOINT wrong_device');
       await expect(q("select public.desktop_print_claim($1,$2)",[branch,wrongDevice])).rejects.toThrow('DESKTOP_PRINT_DEVICE_NOT_ENROLLED');
