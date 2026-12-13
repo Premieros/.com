@@ -11,7 +11,7 @@ import { ORDER_TYPE_KEY } from '../utils/orderTypes';
 import { resolveOrderBindingForSave } from '../utils/orderBinding';
 import { cartLineKey, cartToItems, orderItemLineKey, orderItemsToCart } from '../utils/cart';
 import { applyItemTransferToCart } from '../utils/itemTransfer';
-import { APPROVED_FIXED_THERMAL_WIDTH_MM, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, buildKitchenTicketHtml, openPrintWindow, ReceiptPrintApprovalError, type ReceiptData } from '../utils/printing';
+import { APPROVED_FIXED_THERMAL_WIDTH_MM, customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, buildKitchenTicketHtml, openPrintWindow, sendAuthorizedCustomerReceipt, ReceiptPrintApprovalError, type ReceiptData } from '../utils/printing';
 import { fetchOrderForWorkspace } from '../services/posOrders';
 import { qrError } from '@/features/qr/service';
 import { sendOrderToKitchen } from '../services/kitchen';
@@ -988,9 +988,9 @@ export function usePosOrder(input: UsePosOrderInput) {
           isOpenOrder: true,
         };
         if (!isCloudPrintConfiguredForBranch(branchId)) {
-          const html = await buildReceiptHtml(openOrderReceipt, effSettings, lang, isAr, { authorize: false });
-          if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
-            show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وأعد المحاولة.' : 'Print popup blocked. Allow popups and try again.', 'warning');
+          const result = await printOpenReceiptLocally(openOrderReceipt, effSettings, lang, isAr);
+          if (!result.success) {
+            show(isAr ? `تعذرت طباعة الحساب: ${result.error}` : `Could not print open check: ${result.error}`, 'warning');
           }
           return;
         }
@@ -1001,7 +1001,7 @@ export function usePosOrder(input: UsePosOrderInput) {
           payload: {
             text,
             template,
-            paperWidthMm: APPROVED_FIXED_THERMAL_WIDTH_MM,
+            paperWidthMm: template.paperWidthMm,
             copies: 1,
           },
           idempotencyKey: `open-check:${persisted.orderId}:${Date.now()}`,
@@ -1020,9 +1020,8 @@ export function usePosOrder(input: UsePosOrderInput) {
       }
       if (!lastReceipt) return;
       const html = await buildReceiptHtml(lastReceipt, effSettings, lang, isAr);
-      if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
-        show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
-      }
+      const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(effSettings));
+      if (!result.success) show(isAr ? `لم تتأكد طباعة الإيصال: ${result.error}` : `Receipt printing not confirmed: ${result.error}`, 'warning');
     } catch (error) {
       showReceiptPrintError(error);
     }

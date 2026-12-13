@@ -7,6 +7,9 @@ import { openBrowserPrintDocument } from '../services/browserPrint';
 import {
   buildFixedThermalTemplateHtml,
   executeSilentPrint,
+  executeSilentPrintDetailed,
+  safeThermalLogoSrc,
+  supportsNativeReceiptHtml,
   getLocalPrinterRoutes,
   isRunningInElectron,
   isSilentPrintEnabled,
@@ -191,6 +194,33 @@ function receiptPrintToken(html: string): string | null {
   return html.match(/<meta name="johns-print-auth" content="([^"]+)">/)?.[1] || null;
 }
 
+export function customerReceiptWidthMm(settings: Settings): 58 | 80 {
+  return Number(settings.receipt_width_mm) === 58 ? 58 : 80;
+}
+
+export async function printOpenReceiptLocally(
+  receipt: ReceiptData,
+  settings: Settings,
+  lang: Language,
+  isAr: boolean,
+): Promise<{ success: boolean; error?: string }> {
+  const width = customerReceiptWidthMm(settings);
+  if (supportsNativeReceiptHtml()) {
+    const routes = getLocalPrinterRoutes();
+    const printerName = routes.cashier || routes.receipt || routes.main || '';
+    if (!printerName) return { success: false, error: 'CASHIER_PRINTER_NOT_CONFIGURED' };
+    return executeSilentPrintDetailed({
+      printerName,
+      template: buildReceiptFixedTemplate(receipt, settings, lang, isAr),
+      paperWidthMm: width,
+    });
+  }
+  const html = await buildReceiptHtml(receipt, settings, lang, isAr, { authorize: false });
+  return openPrintWindow(html, width)
+    ? { success: true }
+    : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
+}
+
 function receiptWidthMm(value: unknown): number {
   const configured = Number(value);
   if (!Number.isFinite(configured)) return 80;
@@ -274,7 +304,7 @@ export function buildReceiptFixedTemplate(
   isAr: boolean,
 ): FixedThermalTemplate {
   const currency = safeThermalText(s.currency || 'EGP');
-  const width = APPROVED_FIXED_THERMAL_WIDTH_MM;
+  const width = customerReceiptWidthMm(s);
   const meta: Array<{ label: string; value: string; emphasis?: boolean }> = [];
 
   meta.push({
@@ -320,16 +350,16 @@ export function buildReceiptFixedTemplate(
     kind: 'customer',
     isAr,
     paperWidthMm: width,
-    storeName: safeThermalText(s.store_name || "JOHNA'S").toUpperCase(),
-    storeSubtitle: 'RESTAURANT',
+    storeName: safeThermalText(receipt.branchName) || (isAr ? 'إيصال' : 'Receipt'),
+    storeSubtitle: '',
+    storeLogoSrc: safeThermalLogoSrc(s.receiptLogoSrc),
     title: safeThermalText(receipt.documentTitle) || (receipt.isOpenOrder
       ? (isAr ? 'الحساب المفتوح' : 'OPEN CHECK')
       : (isAr ? 'إيصال العميل' : 'CUSTOMER RECEIPT')),
     subtitle: receipt.isOpenOrder
       ? (isAr ? 'غير مدفوع' : 'NOT PAID')
       : (isAr ? 'نسخة العميل' : 'CUSTOMER COPY'),
-    slogan: safeThermalText(s.receipt_header) || (isAr ? 'الأكل الجيد يجمع الناس' : 'Good Food Brings People Together'),
-    branchName: safeThermalText(receipt.branchName),
+    slogan: safeThermalText(s.receipt_header),
     meta,
     itemsHeading: isAr ? 'الأصناف' : 'ITEMS',
     items: receipt.items.map((item) => ({
@@ -345,7 +375,7 @@ export function buildReceiptFixedTemplate(
 
 export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang: Language, isAr: boolean): string {
   const currency = safeThermalText(s.currency || 'EGP');
-  const width = APPROVED_FIXED_THERMAL_WIDTH_MM;
+  const width = customerReceiptWidthMm(s);
   const columns = isCompactThermalWidth(width) ? 32 : 42;
   const divider = '-'.repeat(isCompactThermalWidth(width) ? 32 : 42);
   const lines: string[] = [];
@@ -356,14 +386,12 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
     lines.push(isAr ? `${label}: ${amount}` : thermalColumns(label, amount, columns));
   };
 
-  const storeName = safeThermalText(s.store_name);
+  const storeName = safeThermalText(receipt.branchName);
   if (storeName) lines.push(heading(storeName.toUpperCase()));
   lines.push(heading(safeThermalText(receipt.documentTitle) || (receipt.isOpenOrder
     ? (isAr ? 'حساب مبدئي' : 'OPEN CHECK')
     : (isAr ? 'إيصال العميل' : 'CUSTOMER RECEIPT'))));
 
-  const branchName = safeThermalText(receipt.branchName);
-  if (branchName) lines.push(heading(branchName));
   lines.push(divider);
 
   row(receipt.isOpenOrder ? (isAr ? 'الطلب' : 'Order') : (isAr ? 'الفاتورة' : 'Invoice'), receipt.invoice);
@@ -411,6 +439,29 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
   const one = `${lines.join('\r\n')}\r\n\r\n`;
   const copies = Math.max(1, Math.min(5, s.receipt_copies || 1));
   return Array.from({ length: copies }, () => one).join('\r\n\f\r\n');
+}
+
+export async function sendAuthorizedCustomerReceipt(html: string, widthMm: number): Promise<{ success: boolean; error?: string }> {
+  if (!supportsNativeReceiptHtml()) {
+    return openPrintWindow(html, widthMm) ? { success: true } : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
+  }
+  const token = receiptPrintToken(html);
+  const pending = token ? pendingReceiptPrints.get(token) : null;
+  if (!token || !pending) return { success: false, error: 'PRINT_AUTHORIZATION_EXPIRED' };
+  const routes = getLocalPrinterRoutes();
+  const printerName = routes.cashier || routes.receipt || routes.main || '';
+  if (!printerName) return { success: false, error: 'CASHIER_PRINTER_NOT_CONFIGURED' };
+  // Consume once before submitting; refusal or uncertainty must not retry or open a dialog.
+  pendingReceiptPrints.delete(token);
+  const result = await executeSilentPrintDetailed({ printerName, template: pending.template });
+  if (!result.success) return result;
+  try {
+    await recordReceiptPrint(pending.authorization);
+    return { success: true };
+  } catch (error) {
+    console.error('[receipt-print] print submitted but audit record failed', error);
+    return { success: false, error: 'PRINT_SUBMITTED_RECORD_FAILED' };
+  }
 }
 
 export function openPrintWindow(html: string, widthMm: number): boolean {
@@ -507,9 +558,8 @@ export async function enqueueAutomaticReceiptPrint(params: {
 
   if (!isCloudPrintConfiguredForBranch(params.branchId)) {
     const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);
-    return openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)
-      ? { accepted: true }
-      : { accepted: false, error: 'BROWSER_PRINT_BLOCKED' };
+    const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(params.settings));
+    return { accepted: result.success, error: result.error };
   }
   return enqueueCloudReceiptPrint({
     saleId,
@@ -517,7 +567,7 @@ export async function enqueueAutomaticReceiptPrint(params: {
     payload: {
       text: buildReceiptThermalText(params.receipt, params.settings, params.lang, params.isAr),
       template: buildReceiptFixedTemplate(params.receipt, params.settings, params.lang, params.isAr),
-      paperWidthMm: APPROVED_FIXED_THERMAL_WIDTH_MM,
+      paperWidthMm: customerReceiptWidthMm(params.settings),
       copies: 1,
     },
     idempotencyKey: `receipt:auto:${saleId}:1`,
