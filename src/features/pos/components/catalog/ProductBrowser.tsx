@@ -15,7 +15,7 @@ import { invalidatePosCatalogCache } from '@/core/offline/invalidatePosCatalogCa
 import type { Category, Product, ProductModifierGroup } from '@/lib/types';
 import { MobileStationCategories } from './MobileStationCategories';
 import { ScrollableCardStrip } from '@/components/ScrollableCardStrip';
-import { createPosBarcodeBurst, findPosBarcodeProduct, normalizePosBarcode } from '../../utils/posBarcode';
+import { createPosBarcodeBurst, findPosBarcodeProduct, isUniqueCompletePosBarcode, normalizePosBarcode } from '../../utils/posBarcode';
 
 interface ProductBrowserProps {
   branchId?: string | null;
@@ -84,7 +84,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
     onAddToCart(product);
   };
 
-  // A physical scanner acts as a keyboard and terminates each scan with Enter.
+  // A physical scanner acts as a keyboard, with or without a suffix.
   // Batch repeated reads only while the same product's modifier lookup is pending.
   // A scope change or checkout must cancel unfinished reads rather than modify another order.
   const scanner = useRef({ scope: barcodeScope, pending: new Map<string, { quantity: number }>() });
@@ -96,9 +96,10 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
   useLayoutEffect(() => {
     const session = { scope: barcodeScope, pending: new Map<string, { quantity: number }>() };
     scanner.current = session;
-    searchBarcodeBurst.current.reset();
-    return () => { session.pending.clear(); };
-  }, [barcodeScope, canAddToCart]);
+    const searchBurst = searchBarcodeBurst.current;
+    searchBurst.reset();
+    return () => { session.pending.clear(); searchBurst.reset(); };
+  }, [barcodeScope, canAddToCart, barcodeCaptureEnabled]);
 
   async function submitBarcode(value: string, fromScanner = false) {
     const code = normalizePosBarcode(value);
@@ -167,15 +168,30 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
   useLayoutEffect(() => {
     if (!barcodeScope || !canAddToCart || !barcodeCaptureEnabled) return;
     const burst = createPosBarcodeBurst();
+    let lastTarget: EventTarget | null = null;
     const receiveScannerKeys = (event: KeyboardEvent) => {
       const target = event.target;
+      if (target !== lastTarget) burst.reset();
+      lastTarget = target;
       if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
         (event.key === 'Tab' && event.shiftKey) ||
         (target instanceof Element && target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="dialog"]'))) {
         burst.reset();
         return;
       }
-      const code = burst.read(event.key, performance.now());
+      const now = performance.now();
+      if (burst.consumeDelayedSuffix(event.key, now)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      const code = burst.read(event.key, now, candidate => {
+        // A focus change without a key event (e.g. a click into an input)
+        // must not submit a pending document-level scan.
+        if (document.activeElement !== target || !isUniqueCompletePosBarcode(scannerCatalog.current, candidate)) return false;
+        void scannerSubmit.current(candidate, true);
+        return true;
+      });
       if (!code) return;
       const match = findPosBarcodeProduct(scannerCatalog.current, code);
       const isCatalogBarcode = match.kind === 'ambiguous' || (match.kind === 'found' && match.field === 'barcode');
@@ -187,7 +203,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
       void scannerSubmit.current(code, true);
     };
     document.addEventListener('keydown', receiveScannerKeys, true);
-    return () => document.removeEventListener('keydown', receiveScannerKeys, true);
+    return () => { document.removeEventListener('keydown', receiveScannerKeys, true); burst.reset(); };
   }, [barcodeScope, canAddToCart, barcodeCaptureEnabled]);
 
   const handleImageUpload = async (product: Product, file?: File) => {
@@ -267,13 +283,24 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
             burst.reset();
             return;
           }
+          const now = performance.now();
+          if (burst.consumeDelayedSuffix(event.key, now)) {
+            event.preventDefault();
+            return;
+          }
           if (event.key === 'Enter') {
             burst.reset();
             event.preventDefault();
             if (!event.repeat) void submitBarcode(event.currentTarget.value);
             return;
           }
-          const code = !event.repeat ? burst.read(event.key, performance.now()) : null;
+          const input = event.currentTarget;
+          const code = !event.repeat ? burst.read(event.key, now, barcodeCaptureEnabled && barcodeScope && canAddToCart ? candidate => {
+            if (document.activeElement !== input || normalizePosBarcode(input.value) !== candidate ||
+              !isUniqueCompletePosBarcode(scannerCatalog.current, candidate)) return false;
+            void scannerSubmit.current(candidate, true);
+            return true;
+          } : undefined) : null;
           if (event.key !== 'Tab' || !code || normalizePosBarcode(event.currentTarget.value) !== code || !barcodeScope || !canAddToCart) return;
           const match = findPosBarcodeProduct(products, code);
           if (match.kind === 'ambiguous' || (match.kind === 'found' && match.field === 'barcode')) {
