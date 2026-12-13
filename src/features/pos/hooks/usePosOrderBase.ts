@@ -16,6 +16,7 @@ import { fetchOrderForWorkspace } from '../services/posOrders';
 import { qrError } from '@/features/qr/service';
 import { sendOrderToKitchen } from '../services/kitchen';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
+import { receiptPrintFailureMessage, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { processSaleForOrder, nextInvoiceNumber, fetchBranchWarehouseId, createSaleOperationKey, type ProcessSalePayload } from '../services/payment';
 import type { KitchenSendItem, KitchenStationDispatchSummary, PosItemTransferResult } from '../types';
@@ -1013,10 +1014,10 @@ export function usePosOrder(input: UsePosOrderInput) {
           operatorName: user?.full_name || user?.username || user?.email || null,
           isOpenOrder: true,
         };
-        if (!isCloudPrintConfiguredForBranch(branchId)) {
-          const result = await printOpenReceiptLocally(openOrderReceipt, effSettings, lang, isAr);
+        if (supportsDesktopQueue() || !isCloudPrintConfiguredForBranch(branchId)) {
+          const result = await printOpenReceiptLocally(openOrderReceipt, effSettings, lang, isAr, { branchId: branchId || '', orderId: activeOrderId || '' });
           if (!result.success) {
-            show(isAr ? `تعذرت طباعة الحساب: ${result.error}` : `Could not print open check: ${result.error}`, 'warning');
+            show(receiptPrintFailureMessage(result.error, isAr), 'warning');
           }
           return;
         }
@@ -1047,7 +1048,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       if (!lastReceipt) return;
       const html = await buildReceiptHtml(lastReceipt, effSettings, lang, isAr);
       const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(effSettings));
-      if (!result.success) show(isAr ? `لم تتأكد طباعة الإيصال: ${result.error}` : `Receipt printing not confirmed: ${result.error}`, 'warning');
+      if (!result.success) show(receiptPrintFailureMessage(result.error, isAr), 'warning');
     } catch (error) {
       showReceiptPrintError(error);
     }
