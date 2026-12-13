@@ -50,9 +50,16 @@ function legacyThermalHtmlToText(html: string): string {
   }
 }
 
-async function executeJob(job: CloudPrintJob, agentId: string, printerName: string): Promise<void> {
+async function executeJob(job: CloudPrintJob, agentId: string, printerName: string, isCurrent: () => boolean): Promise<void> {
+  if (!isCurrent()) return;
   const started = await startCloudPrintJob(job.id, agentId);
   if (!started) return;
+  // Reconfiguration after claim must never send a prior branch job to a
+  // newly mapped physical printer. No local submission has occurred yet.
+  if (!isCurrent()) {
+    await completeCloudPrintJob(job.id, agentId, false, 'PRINT_STATION_CONFIGURATION_CHANGED');
+    return;
+  }
 
   if (!printerName) {
     await completeCloudPrintJob(job.id, agentId, false, `PRINTER_ROUTE_MISSING:${job.station_code}`);
@@ -80,8 +87,9 @@ async function executeJob(job: CloudPrintJob, agentId: string, printerName: stri
   await completeCloudPrintJob(job.id, agentId, result.success, result.error);
 }
 
-async function executeClaimedBatch(jobs: CloudPrintJob[], agentId: string): Promise<void> {
-  const routes = getLocalPrinterRoutes();
+async function executeClaimedBatch(
+  jobs: CloudPrintJob[], agentId: string, routes: Record<string, string>, isCurrent: () => boolean,
+): Promise<void> {
   const lanes = new Map<string, Array<{ job: CloudPrintJob; printerName: string }>>();
 
   for (const job of jobs) {
@@ -93,7 +101,7 @@ async function executeClaimedBatch(jobs: CloudPrintJob[], agentId: string): Prom
   }
 
   await Promise.allSettled(Array.from(lanes.values()).map(async (lane) => {
-    for (const entry of lane) await executeJob(entry.job, agentId, entry.printerName);
+    for (const entry of lane) await executeJob(entry.job, agentId, entry.printerName, isCurrent);
   }));
 }
 
@@ -154,10 +162,14 @@ export function CloudPrintAgent() {
         // service can actually see a Windows printer. This leaves jobs pending
         // instead of burning retry attempts while the local service is offline.
         if (!(await ensurePrintTransport())) return;
+        const isCurrent = () => !cancelled && isCloudPrintAgentEnabled()
+          && isSilentPrintEnabled() && getCloudPrintAgentBranchId() === branchId;
+        if (!isCurrent()) return;
+        const routes = getLocalPrinterRoutes();
         const jobs = await claimCloudPrintJobs(branchId, agentId, 12);
         if (jobs.length > 0) {
           hasActiveJobs = true;
-          await executeClaimedBatch(jobs, agentId);
+          await executeClaimedBatch(jobs, agentId, routes, isCurrent);
         }
       } catch (error) {
         console.warn('[cloud-print-agent] poll failed', error);
