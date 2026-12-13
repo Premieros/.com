@@ -15,7 +15,7 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
   it('queues only the branch prep delta once, never bypasses scope, and keeps opt-out safe', async () => {
     const q = (sql: string, values: unknown[] = []) => db.query(sql,values);
     const [org, branch, second, warehouse, staff, foreignStaff, coffee, water, category, admin, manager] = Array.from({length:11}, () => randomUUID());
-    const tag = org.replaceAll('-','').slice(0,10);
+    const tag = org.replace(/-/g,'').slice(0,10);
     const authenticate = (id:string) => q("select set_config('app.user_id',$1,true), set_config('app.jwt',$2,true)",[id,JSON.stringify({sub:id, role:'authenticated'})]);
     const send = async (order: string) => (await q("select public.send_to_kitchen_with_branch_print($1,null,true) result",[order])).rows[0].result;
     await q('begin');
