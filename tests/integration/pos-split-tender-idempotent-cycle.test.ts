@@ -9,7 +9,7 @@ const isLocal=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url);
  const db=new Client({connectionString:url});
  beforeAll(async()=>{await db.connect();});
  afterAll(async()=>{await db.end();});
- it('posts cash+card once, balances the sale journal, rejects mismatched tender and idempotency collisions',async()=>{
+ it.each(['new','legacy'])('posts cash+card once and preserves the %s branch numbering policy',async(branchKind)=>{
   const org=randomUUID(),branch=randomUUID(),warehouse=randomUUID(),user=randomUUID(),product=randomUUID();
   const tag=randomUUID().replace(/-/g,'').slice(0,12),key='sale:'+randomUUID();
   const email=`ci-split-${tag}@ci.invalid`;
@@ -31,6 +31,9 @@ const isLocal=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url);
      [`PUR-SPLIT-${tag}`,branch,warehouse,product,`B-${tag}`]);
    expect(purchase.rows[0].result?.success,JSON.stringify(purchase.rows[0].result)).toBe(true);
    const invoice=`SPLIT-${tag}`;
+   // Existing branches have no enrollment row; emulate a branch predating the migration.
+   if(branchKind==='legacy') await db.query('delete from private.branch_sale_invoice_counters where branch_id=$1',[branch]);
+   const issuedInvoice=branchKind==='new'?'#101':invoice;
    const items=JSON.stringify([{product_id:product,quantity:1,unit_name:'piece',discount_amount:0,modifier_option_ids:[]}]);
    const payments=JSON.stringify([{payment_method:'cash',amount:8},{payment_method:'card',amount:12}]);
    const sql=`select public.process_sale_split_idempotent(
@@ -43,12 +46,13 @@ const isLocal=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url);
      JSON.stringify([{payment_method:'cash',amount:8},{payment_method:'card',amount:11}]),items]);
    expect(invalid.rows[0].result?.success).not.toBe(true);
    expect(invalid.rows[0].result?.error).toBe('SPLIT_PAYMENT_TOTAL_MISMATCH');
-   const initial=await db.query<{result:{success?:boolean,error?:string,sale_id?:string}}>(sql,params);
+   const initial=await db.query<{result:{success?:boolean,error?:string,sale_id?:string,invoice_number?:string}}>(sql,params);
    expect(initial.rows[0].result?.success,JSON.stringify(initial.rows[0].result)).toBe(true);
    const saleId=initial.rows[0].result.sale_id;
    expect(saleId).toBeTruthy();
+   expect(initial.rows[0].result.invoice_number).toBe(issuedInvoice);
    const retry=await db.query<{result:{success?:boolean,idempotent_replay?:boolean,sale_id?:string}}>(sql,params);
-   expect(retry.rows[0].result).toMatchObject({success:true,idempotent_replay:true,sale_id:saleId});
+   expect(retry.rows[0].result).toMatchObject({success:true,idempotent_replay:true,sale_id:saleId,invoice_number:issuedInvoice});
    const changed=await db.query<{result:{success?:boolean,error?:string}}>(sql,
     [key,invoice,branch,warehouse,user,JSON.stringify([{payment_method:'cash',amount:9},{payment_method:'card',amount:11}]),items]);
    expect(changed.rows[0].result).toMatchObject({success:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD'});
@@ -61,7 +65,7 @@ const isLocal=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url);
       (select coalesce(sum(l.debit-l.credit),0)::text from public.journal_entry_lines l
        join public.journal_entries j on j.id=l.journal_entry_id
        where j.reference_type='sale' and j.reference_id=$3) journal_delta
-   `,[branch,invoice,saleId,warehouse,product]);
+   `,[branch,issuedInvoice,saleId,warehouse,product]);
    expect(rows.rows[0]).toMatchObject({sale_count:'1',tender_count:'2'});
    expect(Number(rows.rows[0].tender_sum)).toBe(20);
    expect(Number(rows.rows[0].stock_qty)).toBe(4);
