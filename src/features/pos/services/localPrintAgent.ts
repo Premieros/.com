@@ -79,8 +79,12 @@ declare global {
     electronAPI?: {
       isElectron: boolean;
       supportsReceiptHtml?: boolean;
+      supportsPrintQueue?: boolean;
+      startPrintQueue?: (input: { branchId: string; accessToken: string }) => Promise<{ success: boolean; error?: string }>;
+      stopPrintQueue?: () => Promise<{ success: boolean; error?: string }>;
+      getPrintQueueStatus?: () => Promise<{ active: boolean; branchId: string | null; deviceId: string; lastError?: string } | null>;
       getPrinters: () => Promise<Array<{ name: string; displayName?: string; isDefault?: boolean; status?: number }>>;
-      printSilent: (options: { html?: string; text?: string; printerName: string; copies?: number; paperWidthMm?: number }) => Promise<{ success: boolean; error?: string }>;
+      printSilent: (options: { html?: string; text?: string; printerName?: string; copies?: number; paperWidthMm?: number; branchId?: string; station?: 'cashier' | 'kitchen' | 'bar'; ticketId?: string }) => Promise<{ success: boolean; error?: string; state?: 'accepted' | 'failed' | 'unknown'; duplicate?: boolean }>;
       kickDrawer: (printerName?: string) => Promise<{ success: boolean; error?: string }>;
       getSystemInfo: () => Promise<{ isElectron: boolean; platform: string; hostname: string }>;
     };
