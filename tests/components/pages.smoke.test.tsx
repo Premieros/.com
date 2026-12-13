@@ -1,6 +1,7 @@
 ﻿import { describe, expect, it, vi } from 'vitest';
-import { render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import * as branchFilterModule from '@/lib/useBranchFilter';
 
 // ---------------------------------------------------------------------------
 // Full-app mock environment: every page in the app is rendered against a
@@ -30,9 +31,10 @@ const appMocks = vi.hoisted(() => {
 
   const empty = chain({ data: [], error: null });
 
+  const rpc: (name?: string, args?: object) => unknown = () => chain<RpcResult>({ success: true, data: null });
   const supabase = {
     from: () => empty,
-    rpc: () => chain<RpcResult>({ success: true, data: null }) as unknown,
+    rpc,
     auth: {
       getSession: async () => ({ data: { session: null }, error: null }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
@@ -241,4 +243,64 @@ describe('page smoke tests (locked baseline behaviour)', () => {
       expect(container.firstChild).not.toBeNull();
     });
   }
+});
+
+describe('quick product entry', () => {
+  const branch = '00000000-0000-0000-0000-000000000042';
+
+  async function exercise(rejectFirst: boolean) {
+    const scoped = vi.spyOn(branchFilterModule, 'useBranchFilter').mockReturnValue(branch);
+    appMocks.roles.rolePermissionsMap.cashier = ['products.view', 'products.create'];
+    let attempts = 0;
+    const rpc = vi.spyOn(appMocks.supabase, 'rpc').mockImplementation((name) => {
+      if (name !== 'create_product_operational') return appMocks.chain({ data: null, error: null });
+      attempts++;
+      return appMocks.chain(rejectFirst && attempts === 1
+        ? { data: null, error: { message: 'DUPLICATE_BARCODE' } }
+        : { data: { success: true, product_id: `product-${attempts}` }, error: null });
+    });
+    const creations = () => rpc.mock.calls.filter(([name]) => name === 'create_product_operational');
+    try {
+      render(<MemoryRouter><ProductsPage /></MemoryRouter>);
+      fireEvent.click(screen.getByTestId('products-add'));
+      const dialog = within(await screen.findByRole('dialog'));
+      const barcode = dialog.getByTestId('quick-product-barcode') as HTMLInputElement;
+      const name = dialog.getByTestId('quick-product-name') as HTMLInputElement;
+      const next = dialog.getByRole('button', { name: 'حفظ وإضافة صنف آخر' }) as HTMLButtonElement;
+      expect(document.activeElement).toBe(barcode);
+      fireEvent.change(barcode, { target: { value: '001234567890' } });
+      fireEvent.keyDown(barcode, { key: 'Enter' });
+      expect(document.activeElement).toBe(name);
+      expect(creations()).toHaveLength(0);
+      fireEvent.change(name, { target: { value: 'صنف أول' } });
+      fireEvent.click(next);
+      await waitFor(() => expect(creations()).toHaveLength(1));
+      expect(creations()[0]?.[1]).toMatchObject({ p_product: { p_barcode: '001234567890', p_branch_id: branch } });
+
+      if (rejectFirst) {
+        await waitFor(() => expect(next.disabled).toBe(false));
+        expect(barcode.value).toBe('001234567890');
+        expect(name.value).toBe('صنف أول');
+        expect(screen.getByRole('dialog')).toBeTruthy();
+        return;
+      }
+      await waitFor(() => expect(document.activeElement).toBe(barcode));
+      expect(barcode.value).toBe('');
+      expect(name.value).toBe('');
+      fireEvent.change(barcode, { target: { value: '000234567891' } });
+      fireEvent.change(name, { target: { value: 'صنف تاني' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'save' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(creations()).toHaveLength(2);
+      expect(creations()[1]?.[1]).toMatchObject({ p_product: { p_barcode: '000234567891', p_branch_id: branch } });
+    } finally {
+      cleanup();
+      rpc.mockRestore();
+      scoped.mockRestore();
+      delete appMocks.roles.rolePermissionsMap.cashier;
+    }
+  }
+
+  it('takes scanner input, preserves leading zeroes, and creates successive products in the same branch', () => exercise(false));
+  it('keeps the current draft when a save fails', () => exercise(true));
 });
