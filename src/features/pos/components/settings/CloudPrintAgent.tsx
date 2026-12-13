@@ -21,6 +21,8 @@ import {
   isSilentPrintEnabled,
 } from '../../services/localPrintAgent';
 
+import { tryNativeKitchenPrint } from '../../services/remoteKitchenPrinter';
+
 const POLL_ACTIVE_INTERVAL_MS = 800;
 const POLL_IDLE_INTERVAL_MS = 3000;
 const TRANSPORT_CHECK_INTERVAL_MS = 5_000;
@@ -52,9 +54,18 @@ function legacyThermalHtmlToText(html: string): string {
   }
 }
 
-async function executeJob(job: CloudPrintJob, agentId: string, printerName: string, printDesign?: BranchSettings): Promise<void> {
+async function executeJob(
+  job: CloudPrintJob, agentId: string, printerName: string, isCurrent: () => boolean, printDesign?: BranchSettings,
+): Promise<void> {
+  if (!isCurrent()) return;
   const started = await startCloudPrintJob(job.id, agentId);
   if (!started) return;
+  // Reconfiguration after claim must never send a prior branch job to a
+  // newly mapped physical printer. No local submission has occurred yet.
+  if (!isCurrent()) {
+    await completeCloudPrintJob(job.id, agentId, false, 'PRINT_STATION_CONFIGURATION_CHANGED');
+    return;
+  }
 
   if (!printerName) {
     await completeCloudPrintJob(job.id, agentId, false, `PRINTER_ROUTE_MISSING:${job.station_code}`);
@@ -65,29 +76,37 @@ async function executeJob(job: CloudPrintJob, agentId: string, printerName: stri
   const legacyText = isThermalDocument && !job.payload?.text && job.payload?.html
     ? legacyThermalHtmlToText(job.payload.html)
     : '';
+  const copies = Math.max(1, Math.min(5, Number(job.payload?.copies || 1)));
   const baseTemplate = job.payload?.template;
   const kitchenDesign = job.kind === 'kitchen' && baseTemplate?.kind === 'kitchen' && printDesign
     && (printDesign.kitchen_receipt_width_mm || printDesign.kitchen_receipt_heading)
     ? { width: printDesign.kitchen_receipt_width_mm, heading: printDesign.kitchen_receipt_heading }
     : undefined;
   const template = baseTemplate && kitchenDesign ? applyKitchenPrintDesign(baseTemplate, kitchenDesign) : baseTemplate;
+  const paperWidthMm = kitchenDesign && template ? template.paperWidthMm : Number(job.payload?.paperWidthMm || 80);
   const customizedKitchen = template && kitchenDesign ? legacyThermalHtmlToText(buildFixedThermalTemplateHtml(template)) : '';
-  const result = await executeSilentPrintDetailed({
+  const nativeResult = job.kind === 'kitchen' && template?.kind === 'kitchen'
+    ? await tryNativeKitchenPrint({ printerName, template, copies, paperWidthMm })
+    : undefined;
+  const result = nativeResult ?? await executeSilentPrintDetailed({
     printerName,
     text: customizedKitchen || job.payload?.text || legacyText || undefined,
     html: isThermalDocument ? undefined : job.payload?.html,
     template,
-    copies: Math.max(1, Math.min(5, Number(job.payload?.copies || 1))),
-    paperWidthMm: kitchenDesign ? template?.paperWidthMm : Number(job.payload?.paperWidthMm || 80),
+    copies,
+    paperWidthMm,
   });
   await completeCloudPrintJob(job.id, agentId, result.success, result.error);
 }
 
-async function executeClaimedBatch(jobs: CloudPrintJob[], agentId: string, branchId: string, settingsByBranch: Record<string, BranchSettings>): Promise<void> {
-  const routes = getLocalPrinterRoutes();
+async function executeClaimedBatch(
+  jobs: CloudPrintJob[], agentId: string, routes: Record<string, string>, isCurrent: () => boolean,
+  branchId: string, settingsByBranch: Record<string, BranchSettings>,
+): Promise<void> {
   const lanes = new Map<string, Array<{ job: CloudPrintJob; printerName: string }>>();
 
   for (const job of jobs) {
+    if (job.branch_id !== branchId) continue;
     const printerName = printRouteForStation(job.station_code, routes).trim();
     const key = printerName ? `printer:${physicalPrinterKey(printerName)}` : `missing:${job.id}`;
     const lane = lanes.get(key) || [];
@@ -96,10 +115,9 @@ async function executeClaimedBatch(jobs: CloudPrintJob[], agentId: string, branc
   }
 
   await Promise.allSettled(Array.from(lanes.values()).map(async (lane) => {
-    for (const entry of lane) {
-      const exactBranch = entry.job.branch_id === branchId ? settingsByBranch[branchId] : undefined;
-      await executeJob(entry.job, agentId, entry.printerName, exactBranch?.branch_id === branchId ? exactBranch : undefined);
-    }
+    const settings = settingsByBranch[branchId];
+    const exactBranch = settings?.branch_id === branchId ? settings : undefined;
+    for (const entry of lane) await executeJob(entry.job, agentId, entry.printerName, isCurrent, exactBranch);
   }));
 }
 
@@ -163,10 +181,14 @@ export function CloudPrintAgent() {
         // service can actually see a Windows printer. This leaves jobs pending
         // instead of burning retry attempts while the local service is offline.
         if (!(await ensurePrintTransport())) return;
+        const isCurrent = () => !cancelled && isCloudPrintAgentEnabled()
+          && isSilentPrintEnabled() && getCloudPrintAgentBranchId() === branchId;
+        if (!isCurrent()) return;
+        const routes = getLocalPrinterRoutes();
         const jobs = await claimCloudPrintJobs(branchId, agentId, 12);
         if (jobs.length > 0) {
           hasActiveJobs = true;
-          await executeClaimedBatch(jobs, agentId, branchId, printDesignRef.current);
+          await executeClaimedBatch(jobs, agentId, routes, isCurrent, branchId, printDesignRef.current);
         }
       } catch (error) {
         console.warn('[cloud-print-agent] poll failed', error);
