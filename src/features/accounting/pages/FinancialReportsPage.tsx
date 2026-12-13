@@ -1,7 +1,7 @@
 import { WorkspaceControls, WorkspaceFilterTarget } from '@/components/WorkspaceToolbar';
 import { classifyReportFailure, describeReportFailure, type ReportFailure } from '@/features/reporting/reportFailure';
 import { useEffect, useState, useCallback, useRef, useContext } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Scale, BookOpen, TrendingUp, PieChart, Clock, Download, BadgeCheck, BadgeAlert, Landmark, ArrowLeftRight, Receipt, WalletCards, PackageSearch } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -12,6 +12,10 @@ import { Button } from '@/components/Button';
 import { Input, Select } from '@/components/Input';
 import { formatCurrency, todayISO, formatDate } from '@/lib/format';
 import { exportToExcelAdvanced } from '@/lib/excel';
+import { APP_ROUTES } from '@/core/navigation/routes';
+import { openPrintWindow } from '@/lib/reportExport';
+import { useCan } from '@/lib/permissions';
+import { dailyCustomerStatement, isStatementInvoiceRow, resolveCustomerInvoice } from '@/features/accounting/customerStatement';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
 import { useBranches } from '@/hooks/useBranches';
@@ -48,6 +52,9 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const accountingCreditLabel = isAr ? 'دائن' : 'Credit';
   const [searchParams, setSearchParams] = useSearchParams();
   const history = useHistoryAccess();
+  const navigate = useNavigate();
+  const canViewSales = useCan()('sales.view');
+  const [invoiceLookup, setInvoiceLookup] = useState<{ key: string; id: string; pending: boolean } | null>(null);
 
   const requestedView = searchParams.get('view');
   const customerPreset = requestedView === 'party_statement' ? searchParams.get('customer') : null;
@@ -125,6 +132,28 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     && partySide === 'ar' && partyId === customerPresetId
   );
   const partyStmt = presetSelectionIsCurrent && partyResult?.key === partyStatementKey ? partyResult.data : null;
+  const statementScope = JSON.stringify([partyStatementKey, branchScope.scopeKey, view, canViewSales, !!partyStmt, loading, reportError]);
+  const currentStatementScope = useRef(statementScope);
+  currentStatementScope.current = statementScope;
+  const canOpenCustomerInvoices = canViewSales && partySide === 'ar' && !!partyId
+    && !!effectiveBranchFilter && !branchScope.loading && summaryBranchIds.length === 1
+    && summaryBranchIds[0] === effectiveBranchFilter && !loading && !reportError
+    && partyStmt?.party_id === partyId && partyStmt.side === 'ar';
+  const dailyStatement = partyStmt && partySide === 'ar'
+    ? dailyCustomerStatement(partyStmt.rows, partyStmt.opening) : [];
+  const openCustomerInvoice = async (row: PartyStatementResult['rows'][number]) => {
+    if (!canOpenCustomerInvoices || !effectiveBranchFilter || !isStatementInvoiceRow(row)) return;
+    setInvoiceLookup({ key: statementScope, id: row.line_id, pending: true });
+    let id: string | null = null;
+    try {
+      id = await resolveCustomerInvoice({ row, branchId: effectiveBranchFilter, customerId: partyId });
+    } catch {
+      // Missing, denied, or archived invoices all fail closed.
+    }
+    if (currentStatementScope.current !== statementScope) return;
+    setInvoiceLookup(id ? null : { key: statementScope, id: row.line_id, pending: false });
+    if (id) navigate(APP_ROUTES.sales + '?' + new URLSearchParams({ saleId: id }).toString());
+  };
   const [treasuryStmt, setTreasuryStmt] = useState<TreasuryStatementResult | null>(null);
   const [inventoryStmt, setInventoryStmt] = useState<InventoryItemStatementResult | null>(null);
 
@@ -647,6 +676,26 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     return pair ? pair[isAr ? 0 : 1] : (type || '-');
   };
 
+  const printCustomerStatement = () => {
+    if (view !== 'party_statement' || partySide !== 'ar' || !partyStmt || !effectiveBranchFilter || loading || reportError) return;
+    const money = (value: number) => formatCurrency(value, currency, lang);
+    const party = customers.find((customer) => customer.id === partyId)?.name || '';
+    const rows = partyStmt.rows.map((row) => [
+      row.entry_date, row.entry_number, row.description || '', row.reference_number || '',
+      money(row.debit), money(row.credit), money(row.balance),
+    ]);
+    for (const day of dailyStatement) {
+      rows.push([day.date, '', isAr ? 'إجمالي اليوم المحاسبي' : 'Accounting day total', '',
+        money(day.debit), money(day.credit), money(day.balance)]);
+    }
+    openPrintWindow({
+      title: t('partyStatement'),
+      subtitle: [party, branchName(effectiveBranchFilter), from + ' — ' + to,
+        (isAr ? 'الرصيد الافتتاحي: ' : 'Opening balance: ') + money(partyStmt.opening)].filter(Boolean).join(' | '),
+      headers: [t('date'), t('entryNumber'), t('description'), isAr ? 'المرجع' : 'Reference', accountingDebitLabel, accountingCreditLabel, t('balance')],
+      rows, lang: isAr ? 'ar' : 'en', paperSize: 'A4',
+    });
+  };
   const exportAction = <Button variant="outline" size="sm" disabled={loading || reportError || !effectiveBranchFilter || (hasCustomerPreset && !partyStmt)} onClick={exportData}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>;
 
   return (
@@ -1160,7 +1209,21 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
                       <tr key={r.line_id} className="border-b border-ui-border hover:bg-ui-page-alt/50">
                         <td className="px-4 py-3 text-ui-muted">{formatDate(r.entry_date, lang)}</td>
                         <td className="px-4 py-3 font-mono text-ui-text">{r.entry_number}</td>
-                        <td className="px-4 py-3 text-ui-text">{r.description || '-'}</td>
+                        <td className="px-4 py-3 text-ui-text">
+                          {r.description || '-'}
+                          {canOpenCustomerInvoices && isStatementInvoiceRow(r) && (
+                            <div className="mt-1">
+                              <button type="button" className="text-ui-primary underline" disabled={invoiceLookup?.key === statementScope && invoiceLookup.pending} onClick={() => void openCustomerInvoice(r)}>
+                                {isAr ? 'فتح الفاتورة' : 'Open invoice'} {r.reference_number || ''}
+                              </button>
+                              {invoiceLookup?.key === statementScope && invoiceLookup.id === r.line_id && (
+                                <p role="status">{invoiceLookup.pending
+                                  ? (isAr ? 'جاري التحقق…' : 'Checking…')
+                                  : (isAr ? 'الفاتورة غير متاحة لهذه الحركة.' : 'Invoice unavailable for this movement.')}</p>
+                              )}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-end text-ui-text">{r.debit > 0 ? formatCurrency(r.debit, currency, lang) : '-'}</td>
                         <td className="px-4 py-3 text-end text-ui-text">{r.credit > 0 ? formatCurrency(r.credit, currency, lang) : '-'}</td>
                         <td className="px-4 py-3 text-end font-semibold text-ui-text">{formatCurrency(r.balance, currency, lang)}</td>
@@ -1169,6 +1232,31 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
                   </tbody>
                 </table>
               </div>
+              {partySide === 'ar' && (
+                <div className="mt-5 space-y-3">
+                  <Button variant="outline" size="sm" disabled={loading || reportError} onClick={printCustomerStatement}>
+                    {isAr ? 'طباعة A4' : 'Print A4'}
+                  </Button>
+                  {dailyStatement.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <caption className="py-2 text-start font-semibold">{isAr ? 'إجماليات الأيام المحاسبية' : 'Accounting day totals'}</caption>
+                        <thead><tr className="border-b border-ui-border">
+                          {[t('date'), accountingDebitLabel, accountingCreditLabel, t('balance')].map((label) => <th key={label} scope="col" className="p-3 text-start">{label}</th>)}
+                        </tr></thead>
+                        <tbody>{dailyStatement.map((day) => (
+                          <tr key={day.date} className="border-b border-ui-border">
+                            <th scope="row" className="p-3 text-start">{formatDate(day.date, lang)}</th>
+                            <td className="p-3">{formatCurrency(day.debit, currency, lang)}</td>
+                            <td className="p-3">{formatCurrency(day.credit, currency, lang)}</td>
+                            <td className="p-3 font-semibold">{formatCurrency(day.balance, currency, lang)}</td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
         </Card>
