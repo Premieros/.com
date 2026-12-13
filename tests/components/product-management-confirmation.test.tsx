@@ -5,11 +5,12 @@ import { ProductsPage } from '@/features/catalog/pages/ProductsPage';
 
 const mock = vi.hoisted(() => ({
   notice: vi.fn(), log: vi.fn(), deleteResult: vi.fn(), archiveResult: vi.fn(),
-  deleteFilter: vi.fn(), archiveFilter: vi.fn(), invalidate: vi.fn(), refresh: vi.fn(), create: vi.fn(),
+  deleteFilter: vi.fn(), archiveFilter: vi.fn(), invalidate: vi.fn(), refresh: vi.fn(), create: vi.fn(), edit: vi.fn(),
 }));
 vi.mock('@/api', () => ({
   supabase: { from: (table: string) => {
     const read = {
+      then: (resolve: (value: unknown) => void) => Promise.resolve(resolve({ data: table === 'product_units' ? [{ unit_name: 'box', unit_name_en: 'Box', conversion_factor: 1, sale_price: 5, cost_price: 3, is_base: false }] : [], error: null })),
       select: () => read, eq: () => read, not: () => read,
       order: async () => ({ data: table === 'raw_materials'
         ? [{ id: 'raw', name: 'Demo flour', branch_id: 'branch' }]
@@ -21,7 +22,9 @@ vi.mock('@/api', () => ({
     };
     return read;
   } },
-  catalog: { createProductOperational: mock.create, getProductLiveCosts: async () => ({ data: [], error: null }) },
+  catalog: { createProductOperational: mock.create, editProductOperational: mock.edit, getProductLiveCosts: async () => ({ data: [], error: null }),
+    getProductOperationalComposition: async () => ({ data: null, error: null }),
+    getProductDirectRawComponents: async () => ({ items: [], yield_quantity: 1, recipe_version: null }), },
 }));
 function write(result: () => unknown, filter: (key: string, value: string) => void) {
   const chain = { eq: (key: string, value: string) => { filter(key, value); return chain; }, select: () => chain, maybeSingle: async () => result() };
@@ -42,7 +45,7 @@ vi.mock('@/core/modules/OrganizationModulesContext', () => ({ useOrganizationMod
   canAccessPath: () => true,
 }) }));
 vi.mock('@/hooks/usePaginatedRows', () => ({ usePaginatedRows: () => ({
-  rows: [{ id: 'p', name: 'Existing demo', branch_id: 'branch', sale_price: 5, cost_price: 3, is_active: true, product_type: 'ready' }],
+  rows: [{ id: 'p', name: 'Existing demo', barcode: 'OLD001', sku: 'SKU-001', branch_id: 'branch', sale_price: 5, cost_price: 3, is_active: true, product_type: 'ready' }],
   total: 1, loading: false, hasMore: false, refresh: mock.refresh,
 }) }));
 vi.mock('@/features/catalog/components/BarcodeProductImportDialog', () => ({ BarcodeProductImportDialog: () => null }));
@@ -104,4 +107,21 @@ it('keeps the product entry open and does not claim success after a rejected cre
   expect(form.getByTestId('quick-product-barcode')).toHaveValue('000222');
   expect(mock.invalidate).not.toHaveBeenCalled();
   expect(mock.refresh).not.toHaveBeenCalled();
+});
+
+it('shows the barcode alongside SKU and sends a barcode-only edit without replacing unchanged units', async () => {
+  mock.edit.mockResolvedValue({ data: { success: true, product_id: 'p' } });
+  open();
+  expect(screen.getByText('OLD001', { selector: 'bdi' })).toBeInTheDocument();
+  expect(screen.getByText(/SKU-001/)).toBeInTheDocument();
+  fireEvent.click(screen.getAllByTitle('edit')[0]);
+  const form = within(await screen.findByTestId('product-quick-editor'));
+  fireEvent.change(form.getByTestId('quick-product-barcode'), { target: { value: '  000NEW02  ' } });
+  fireEvent.click(form.getByRole('button', { name: 'save' }));
+  await waitFor(() => expect(mock.edit).toHaveBeenCalledOnce());
+  expect(mock.edit).toHaveBeenCalledWith(expect.objectContaining({
+    p_product_id: 'p', p_branch_id: 'branch', p_units: null,
+    p_product: expect.objectContaining({ barcode: '000NEW02', sku: 'SKU-001' }),
+  }));
+  await waitFor(() => expect(mock.refresh).toHaveBeenCalledOnce());
 });
