@@ -4,6 +4,8 @@ import type { ApiResult } from '../types';
 import { rpc } from '../rpc';
 import { supabase } from '../client';
 
+type ModifierLinkResult = { success: boolean; linked?: boolean; error?: string };
+
 export type CreateRawMaterialInput = {
   p_code: string;
   p_name: string;
@@ -186,6 +188,9 @@ export const catalog = {
     return supabase.rpc('get_product_modifiers_admin', { p_product_id });
   },
   saveProductModifiers(p_product_id: string, p_groups: unknown): ApiResult<unknown> { return rpc('save_product_modifiers', { p_product_id, p_groups }); },
+  setModifierGroupProductLink(p: { p_product_id: string; p_branch_id: string; p_group_id: string; p_linked: boolean }) {
+    return rpc<ModifierLinkResult>('set_modifier_group_product_link', p);
+  },
   listModifierGroupsAdmin(p_branch_id: string) {
     return supabase.rpc('list_modifier_groups_admin', { p_branch_id });
   },

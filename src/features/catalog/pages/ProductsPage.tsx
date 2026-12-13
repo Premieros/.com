@@ -3,8 +3,8 @@ import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import type { CreateProductInput } from '@/api/domains/catalog';
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Edit2, Trash2, Download, Upload, Barcode as BarcodeIcon, QrCode, Move, SlidersHorizontal, Package, CheckCircle2, Layers, Tag, LayoutGrid, List, Eye, X } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus, Edit2, Trash2, Download, Upload, Barcode as BarcodeIcon, QrCode, Move, SlidersHorizontal, Package, CheckCircle2, Layers, Tag, LayoutGrid, List, Eye } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -41,6 +41,8 @@ import { APP_ROUTES } from '@/core/navigation/routes';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 
 import { includePendingComponent, positiveRecipeYield, validComponentRows } from '@/features/catalog/productCompositionDraft';
+
+const detailPath = (productId: string) => `${APP_ROUTES.products}/${encodeURIComponent(productId)}`;
 
 const UNIT_NAMES = ['piece', 'carton', 'box', 'pack', 'kg', 'liter', 'meter', 'gram'];
 
@@ -95,7 +97,6 @@ export function ProductsPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [composedOnly, setComposedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'price-desc' | 'price-asc'>('newest');
-  const [inspectProduct, setInspectProduct] = useState<Product | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [editing, setEditing] = useState<Product | null>(null);
@@ -550,7 +551,6 @@ export function ProductsPage() {
       await logAudit('delete', 'products', id);
     }
     setDeleteId(null);
-    if (inspectProduct?.id === id) setInspectProduct(null);
     await invalidatePosCatalogCache();
     reloadProducts();
   }
@@ -579,7 +579,7 @@ export function ProductsPage() {
   const removeUnit = (i: number) => setUnits(units.filter((_, idx) => idx !== i));
 
   const columns: Column<Product>[] = [
-    { key: 'name', header: t('productName'), render: (p) => <div className="flex items-center gap-2"><div className="w-9 h-9 rounded-lg bg-ui-page-alt flex items-center justify-center flex-shrink-0">{p.image_url ? <ProductImage src={p.image_url} name={p.name} category={productCategoryName(p)} className="h-full w-full rounded-lg bg-white" imgClassName="h-full w-full rounded-lg bg-white object-contain p-0.5" positionX={p.image_position_x} positionY={p.image_position_y} zoom={p.image_zoom} /> : <BarcodeIcon className="w-4 h-4 text-ui-subtle" />}</div><div><p className="font-medium text-ui-text">{p.name}</p><p className="text-xs text-ui-subtle">{p.barcode || '-'}</p></div>{p.product_type === 'manufactured' && <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">{lang === 'ar' ? 'بمكونات' : 'With components'}</span>}</div> },
+    { key: 'name', header: t('productName'), render: (p) => <div className="flex items-center gap-2"><div className="w-9 h-9 rounded-lg bg-ui-page-alt flex items-center justify-center flex-shrink-0">{p.image_url ? <ProductImage src={p.image_url} name={p.name} category={productCategoryName(p)} className="h-full w-full rounded-lg bg-white" imgClassName="h-full w-full rounded-lg bg-white object-contain p-0.5" positionX={p.image_position_x} positionY={p.image_position_y} zoom={p.image_zoom} /> : <BarcodeIcon className="w-4 h-4 text-ui-subtle" />}</div><div><p className="font-medium text-ui-text"><Link to={detailPath(p.id)} onClick={event => event.stopPropagation()}>{p.name}</Link></p><p className="text-xs text-ui-subtle">{p.barcode || '-'}</p></div>{p.product_type === 'manufactured' && <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">{lang === 'ar' ? 'بمكونات' : 'With components'}</span>}</div> },
     { key: 'category', header: t('category'), render: (p) => productCategoryName(p) || '-' },
     { key: 'branch', header: t('branch'), render: (p) => <BranchBadge name={branchLabel(p.branch_id)} /> },
     { key: 'cost_price', header: t('costPrice'), render: (p) => {
@@ -648,12 +648,18 @@ export function ProductsPage() {
   const activeCount = useMemo(() => filtered.filter((p) => p.is_active).length, [filtered]);
   const manufacturedCount = useMemo(() => filtered.filter((p) => p.product_type === 'manufactured').length, [filtered]);
 
+  const editLinkedProduct = searchParams.get('editProduct') === '1';
   useEffect(() => {
-    if (!inspectProduct) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setInspectProduct(null); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [inspectProduct]);
+    if (!editLinkedProduct || !record.id || !branchFilter || !can('products.edit')) return;
+    const target = products.find(p => p.id === record.id && p.branch_id === branchFilter);
+    if (!target) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('editProduct');
+    setSearchParams(next, { replace: true });
+    void openEdit(target);
+    // Open once, only when the filtered row for this branch has loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchFilter, can, editLinkedProduct, products, record.id, searchParams]);
 
   useEffect(() => {
     if (searchParams.get('new') !== '1') return;
@@ -781,8 +787,8 @@ export function ProductsPage() {
                 return (
                   <article
                     key={p.id}
-                    onClick={can('products.edit') ? () => openEdit(p) : undefined}
-                    className={`premier-refresh-subcard group flex h-full min-w-0 flex-col justify-between overflow-hidden p-4 ${can('products.edit') ? 'cursor-pointer' : ''}`}
+                    onClick={() => navigate(detailPath(p.id))}
+                    className="premier-refresh-subcard group flex h-full min-w-0 cursor-pointer flex-col justify-between overflow-hidden p-4"
                   >
                     <div>
                       <div className="relative mb-3.5 flex h-44 w-full items-center justify-center overflow-hidden rounded-[16px] bg-[#e9ede8] dark:bg-ui-surface">
@@ -814,7 +820,7 @@ export function ProductsPage() {
 
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className="truncate text-[15px] font-semibold text-ui-text group-hover:text-ui-primary">{p.name}</h3>
+                          <h3 className="truncate text-[15px] font-semibold text-ui-text group-hover:text-ui-primary"><Link to={detailPath(p.id)} onClick={event => event.stopPropagation()}>{p.name}</Link></h3>
                           <p className="mt-0.5 truncate text-xs text-ui-muted">{[p.sku || p.barcode, branchLabel(p.branch_id)].filter(Boolean).join(' · ') || '—'}</p>
                         </div>
                         {catName && <Badge variant="info" size="sm" className="shrink-0">{catName}</Badge>}
@@ -842,7 +848,7 @@ export function ProductsPage() {
                       </div>
 
                       <div className="mt-3 flex items-center justify-end gap-1 border-t border-ui-border pt-2.5" onClick={(e) => e.stopPropagation()}>
-                        <button type="button" onClick={() => setInspectProduct(p)} className="ui-icon-action" title={lang === 'ar' ? 'معاينة الصنف' : 'Inspect item'}><Eye className="h-4 w-4" /></button>
+                        <button type="button" onClick={() => navigate(detailPath(p.id))} className="ui-icon-action" title={lang === 'ar' ? 'صفحة الصنف' : 'Product details'}><Eye className="h-4 w-4" /></button>
                         <button type="button" onClick={() => showBarcode(p)} className="ui-icon-action" title={t('barcode')}><BarcodeIcon className="h-4 w-4" /></button>
                         <button type="button" onClick={() => showQR(p)} className="ui-icon-action" title={t('generateQR')}><QrCode className="h-4 w-4" /></button>
                         {can('products.edit') && <button type="button" onClick={() => openEdit(p)} className="ui-icon-action ui-icon-action-info" title={t('edit')}><Edit2 className="h-4 w-4" /></button>}
@@ -855,7 +861,7 @@ export function ProductsPage() {
             </div>
           )
         ) : (
-          <DataTable columns={columns} data={displayedProducts} loading={loading} emptyMessage={t('noData')} onRowClick={can('products.edit') ? openEdit : undefined} />
+          <DataTable columns={columns} data={displayedProducts} loading={loading} emptyMessage={t('noData')} onRowClick={p => navigate(detailPath(p.id))} />
         )}
         <DesignPagination loaded={products.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>
@@ -1027,71 +1033,6 @@ export function ProductsPage() {
         }}
       />
       <ConfirmDialog open={!!deleteId} onClose={() => setDeleteId(null)} onConfirm={remove} title={t('delete')} message={t('confirmDelete')} confirmLabel={t('delete')} cancelLabel={t('cancel')} />
-      {inspectProduct && (() => {
-        const cost = liveProductCosts[inspectProduct.id] ?? inspectProduct.cost_price;
-        const margin = inspectProduct.sale_price > 0 ? ((inspectProduct.sale_price - cost) / inspectProduct.sale_price) * 100 : 0;
-        const catName = productCategoryName(inspectProduct);
-        return (
-          <div className="fixed inset-0 z-[75] flex justify-end p-2.5 sm:p-3.5" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-            <div className="absolute inset-0 bg-ui-text/30 backdrop-blur-sm" onClick={() => setInspectProduct(null)} aria-hidden="true" />
-            <aside role="dialog" aria-modal="true" aria-label={inspectProduct.name} className="premier-refresh-drawer relative z-10 flex h-full w-full max-w-[460px] flex-col overflow-hidden">
-              <div className="flex items-start justify-between gap-3 border-b border-ui-border px-6 py-5">
-                <div className="min-w-0">
-                  <h2 className="truncate text-lg font-bold text-ui-text">{inspectProduct.name}</h2>
-                  <p className="truncate text-xs text-ui-muted">{[inspectProduct.sku || inspectProduct.barcode, branchLabel(inspectProduct.branch_id)].filter(Boolean).join(' · ') || '—'}</p>
-                </div>
-                <button type="button" onClick={() => setInspectProduct(null)} aria-label={lang === 'ar' ? 'إغلاق' : 'Close'} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted hover:text-ui-text">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
-                <div className="flex h-52 w-full items-center justify-center overflow-hidden rounded-[20px] bg-[#e9ede8] dark:bg-ui-page-alt">
-                  {inspectProduct.image_url ? (
-                    <ProductImage src={inspectProduct.image_url} name={inspectProduct.name} category={catName} className="h-full w-full" imgClassName="h-full w-full object-cover" positionX={inspectProduct.image_position_x} positionY={inspectProduct.image_position_y} zoom={inspectProduct.image_zoom} />
-                  ) : (
-                    <Package className="h-12 w-12 text-ui-subtle/60" />
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Badge variant={inspectProduct.is_active ? 'success' : 'default'}>{inspectProduct.is_active ? t('active') : t('inactive')}</Badge>
-                  {catName && <Badge variant="info">{catName}</Badge>}
-                  {inspectProduct.product_type === 'manufactured' && <Badge variant="primary">{lang === 'ar' ? 'بمكونات' : 'Composed'}</Badge>}
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">
-                    <p className="text-xs text-ui-muted">{t('salePrice')}</p>
-                    <p className="mt-1 text-xl font-bold text-ui-primary tabular-nums">{formatCurrency(inspectProduct.sale_price, currency, lang)}</p>
-                  </div>
-                  <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">
-                    <p className="text-xs text-ui-muted">{t('costPrice')}</p>
-                    <p className="mt-1 text-xl font-bold text-ui-text tabular-nums">{formatFinancialCurrency(cost, currency, lang)}</p>
-                  </div>
-                  <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">
-                    <p className="text-xs text-ui-muted">{t('wholesalePrice')}</p>
-                    <p className="mt-1 text-lg font-bold text-ui-text tabular-nums">{formatCurrency(inspectProduct.wholesale_price, currency, lang)}</p>
-                  </div>
-                  <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">
-                    <p className="text-xs text-ui-muted">{lang === 'ar' ? 'هامش الربح' : 'Gross margin'}</p>
-                    <p className="mt-1 text-lg font-bold text-ui-success tabular-nums">{margin.toFixed(1)}%</p>
-                  </div>
-                </div>
-                {inspectProduct.description && (
-                  <div className="rounded-[16px] border border-ui-border bg-ui-page-alt p-3.5 text-sm text-ui-muted">{inspectProduct.description}</div>
-                )}
-              </div>
-              <div className="flex items-center gap-2 border-t border-ui-border bg-ui-surface px-6 py-4">
-                {can('products.edit') && (
-                  <Button className="flex-1" onClick={() => { const target = inspectProduct; setInspectProduct(null); openEdit(target); }}>
-                    <Edit2 className="h-4 w-4" /><span>{t('edit')}</span>
-                  </Button>
-                )}
-                <Button variant="outline" onClick={() => showBarcode(inspectProduct)}><BarcodeIcon className="h-4 w-4" /></Button>
-                <Button variant="outline" onClick={() => showQR(inspectProduct)}><QrCode className="h-4 w-4" /></Button>
-              </div>
-            </aside>
-          </div>
-        );
-      })()}
     </DesignSurface>
   );
 }

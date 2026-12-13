@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T23:34:27.606Z",
+  "generated_at": "2026-12-13T05:50:23.765Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -117,6 +117,16 @@
       "name": "complete_bank_reconciliation",
       "params": [
         "reconciliation_id"
+      ]
+    },
+    {
+      "name": "copy_product_components",
+      "params": [
+        "branch_id",
+        "expected_preview",
+        "selection",
+        "source_id",
+        "target_id"
       ]
     },
     {
@@ -1745,6 +1755,15 @@
         "period_id",
         "reason",
         "status"
+      ]
+    },
+    {
+      "name": "set_modifier_group_product_link",
+      "params": [
+        "branch_id",
+        "group_id",
+        "linked",
+        "product_id"
       ]
     },
     {
