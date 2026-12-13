@@ -9,10 +9,19 @@ create table qr_private.branch_site_publications (
 alter table qr_private.branch_site_publications enable row level security;
 revoke all on qr_private.branch_site_publications from public, anon, authenticated, service_role;
 
--- Existing publication; use its immutable branch ID, never name or social link.
+-- Bootstrap this one existing publication using its tenant's stable public slug
+-- and existing website content. If no branch or multiple branches qualify,
+-- leave it unregistered rather than picking an arbitrary branch.
+with candidates as (
+  select b.id, count(*) over () as candidate_count
+  from public.organizations o
+  join public.branches b on b.organization_id = o.id and b.is_active
+  join public.branch_website_content c on c.branch_id = b.id
+  where o.slug = 'bunker' and o.is_active
+)
 insert into qr_private.branch_site_publications(branch_id, origin)
 select id, 'https://bunker-egy.com'
-from public.branches where id = 'd56aae83-f1b3-4153-9224-87594500368d';
+from candidates where candidate_count = 1;
 
 create function qr_private.branch_website_editor_origin(p_branch uuid) returns text
 language plpgsql stable security definer set search_path = '' as $f$

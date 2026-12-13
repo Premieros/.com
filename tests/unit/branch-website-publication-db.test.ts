@@ -7,7 +7,7 @@ const migration = (name: string) => readFileSync(new URL(`../../supabase/migrati
 
 it('allows writes only to the actor’s own active, registered website; public reads stay available', async () => {
   const db = new PGlite();
-  const bunker = 'd56aae83-f1b3-4153-9224-87594500368d';
+  const bunker = '20000000-0000-4000-8000-000000000001';
   const noSite = '20000000-0000-4000-8000-000000000002';
   const otherSite = '20000000-0000-4000-8000-000000000003';
   const actorId = '30000000-0000-4000-8000-000000000001';
@@ -48,7 +48,27 @@ it('allows writes only to the actor’s own active, registered website; public r
     const contact = migration('20261122120000_branch_customer_support');
     await db.exec(contact.slice(contact.indexOf('-- Reuse the existing social settings')).replace(/\n/g, '\r\n'));
     await db.exec(migration('20261130073453_restore_guarded_website_content_rpc_execution'));
-    await db.exec(migration('20261213090000_branch_website_publication_scope'));
+    const publicationMigration = migration('20261213090000_branch_website_publication_scope');
+    // An unrelated tenant with content is not a candidate for the Bunker origin.
+    await db.query('insert into public.branch_website_content(branch_id) values ($1)', [otherSite]);
+    await db.exec('begin');
+    await db.exec(publicationMigration);
+    expect((await db.query('select branch_id from qr_private.branch_site_publications')).rows).toEqual([]);
+    await db.exec('rollback');
+
+    // Two active branches with existing content in the same tenant are ambiguous.
+    await db.exec('begin');
+    await db.query('insert into public.branch_website_content(branch_id) values ($1),($2)', [bunker, noSite]);
+    await db.exec(publicationMigration);
+    expect((await db.query('select branch_id from qr_private.branch_site_publications')).rows).toEqual([]);
+    await db.exec('rollback');
+
+    // A single content-bearing Bunker branch must be selected by its relationship,
+    // with a synthetic ID unrelated to production and an active site-less decoy.
+    await db.query('insert into public.branch_website_content(branch_id) values ($1)', [bunker]);
+    await db.exec(publicationMigration);
+    expect((await db.query('select branch_id, origin from qr_private.branch_site_publications')).rows)
+      .toEqual([{ branch_id: bunker, origin: 'https://bunker-egy.com' }]);
     await db.query('insert into qr_private.branch_site_publications(branch_id, origin) values ($1,$2)', [otherSite, 'https://other.example']);
     await db.exec('set role authenticated');
     await db.query("select set_config('test.actor',$1,false), set_config('test.branches',$2,false), set_config('test.permission','website.edit',false)", [actorId, `${bunker},${noSite}`]);
