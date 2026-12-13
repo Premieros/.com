@@ -53,17 +53,39 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $f$
              ELSE false END;
 $f$;
 
--- Manager binds this very signed-in user/device on the F2 settings page. Changing
--- ownership with outstanding tickets is intentionally denied; reconcile manually.
-CREATE FUNCTION public.bind_desktop_print_station(
-  p_branch_id uuid, p_device_id uuid, p_station text, p_printer_name text,
-  p_paper_width_mm integer, p_kitchen_station_id uuid DEFAULT NULL
-) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
-DECLARE v_old premier_native_print.routes%ROWTYPE;
+-- Only active users attached to this organization and explicitly in this
+-- branch (home or branch grant) are eligible. JWT permission is still checked
+-- as that exact staff user every time context/claim/ack is called.
+CREATE FUNCTION premier_native_print.staff_can_bind(p_branch uuid,p_staff uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $f$
+ SELECT EXISTS (SELECT 1 FROM public.users u JOIN public.branches home ON home.id=u.branch_id
+   JOIN public.branches requested ON requested.id=p_branch
+   WHERE u.id=p_staff AND u.is_active AND home.organization_id=requested.organization_id
+     AND (u.branch_id=p_branch OR EXISTS (SELECT FROM public.user_branch_access a
+       WHERE a.branch_id=p_branch AND a.user_id=u.id)));
+$f$;
+CREATE FUNCTION public.desktop_print_enrollable_staff(p_branch_id uuid)
+RETURNS TABLE(id uuid,display_name text) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $f$
 BEGIN
  IF NOT COALESCE(premier_native_print.may_use_branch(p_branch_id),false)
     OR NOT COALESCE(public.can_permission('settings.manage'),false)
-    OR NOT COALESCE(premier_native_print.station_permission(p_station),false)
+ THEN RAISE EXCEPTION 'DESKTOP_PRINT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ RETURN QUERY SELECT u.id,u.full_name::text FROM public.users u
+ WHERE premier_native_print.staff_can_bind(p_branch_id,u.id)
+ ORDER BY u.full_name,u.id;
+END $f$;
+
+-- Manager explicitly enrolls a named active staff operator and a physical device. Changing
+-- ownership with outstanding tickets is intentionally denied; reconcile manually.
+CREATE FUNCTION public.bind_desktop_print_station(
+  p_branch_id uuid, p_device_id uuid, p_station text, p_printer_name text,
+  p_paper_width_mm integer, p_kitchen_station_id uuid DEFAULT NULL, p_staff_id uuid DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
+DECLARE v_old premier_native_print.routes%ROWTYPE; v_staff uuid:=coalesce(p_staff_id,auth.uid());
+BEGIN
+ IF NOT COALESCE(premier_native_print.may_use_branch(p_branch_id),false)
+    OR NOT COALESCE(public.can_permission('settings.manage'),false)
+    OR NOT COALESCE(premier_native_print.staff_can_bind(p_branch_id,v_staff),false)
  THEN RAISE EXCEPTION 'DESKTOP_PRINT_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF p_device_id IS NULL OR p_station IS NULL OR p_station NOT IN ('cashier','kitchen','bar')
     OR p_printer_name IS NULL OR length(btrim(p_printer_name))=0 OR length(p_printer_name)>500 OR p_printer_name~'[[:cntrl:]]'
@@ -78,7 +100,7 @@ BEGIN
  PERFORM 1 FROM public.branches WHERE id=p_branch_id FOR UPDATE;
  SELECT * INTO v_old FROM premier_native_print.routes WHERE branch_id=p_branch_id AND station=p_station FOR UPDATE;
  IF v_old.device_id IS NOT NULL AND (
-    v_old.device_id<>p_device_id OR v_old.staff_id<>auth.uid()
+    v_old.device_id<>p_device_id OR v_old.staff_id<>v_staff
     OR v_old.kitchen_station_id IS DISTINCT FROM p_kitchen_station_id OR v_old.printer_name<>p_printer_name
     OR v_old.paper_width_mm<>p_paper_width_mm
  ) AND EXISTS (
@@ -86,7 +108,7 @@ BEGIN
        AND t.station=p_station AND t.outcome IS NULL
  ) THEN RAISE EXCEPTION 'DESKTOP_PRINT_OUTSTANDING_JOBS' USING ERRCODE='55000'; END IF;
  INSERT INTO premier_native_print.routes(branch_id,station,device_id,staff_id,printer_name,paper_width_mm,kitchen_station_id)
- VALUES(p_branch_id,p_station,p_device_id,auth.uid(),p_printer_name,p_paper_width_mm,p_kitchen_station_id)
+ VALUES(p_branch_id,p_station,p_device_id,v_staff,p_printer_name,p_paper_width_mm,p_kitchen_station_id)
  ON CONFLICT(branch_id,station) DO UPDATE SET device_id=excluded.device_id,staff_id=excluded.staff_id,
    printer_name=excluded.printer_name,paper_width_mm=excluded.paper_width_mm,kitchen_station_id=excluded.kitchen_station_id;
  RETURN jsonb_build_object('success',true);
@@ -252,10 +274,10 @@ BEGIN
 END $m$;
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA premier_native_print FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.bind_desktop_print_station(uuid,uuid,text,text,integer,uuid),
+REVOKE ALL ON FUNCTION public.bind_desktop_print_station(uuid,uuid,text,text,integer,uuid,uuid), public.desktop_print_enrollable_staff(uuid),
  public.desktop_print_context(uuid,uuid), public.desktop_print_claim(uuid,uuid),
  public.desktop_print_ack(uuid,uuid,uuid,uuid,text,text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.bind_desktop_print_station(uuid,uuid,text,text,integer,uuid),
+GRANT EXECUTE ON FUNCTION public.bind_desktop_print_station(uuid,uuid,text,text,integer,uuid,uuid), public.desktop_print_enrollable_staff(uuid),
  public.desktop_print_context(uuid,uuid), public.desktop_print_claim(uuid,uuid),
  public.desktop_print_ack(uuid,uuid,uuid,uuid,text,text) TO authenticated;
 NOTIFY pgrst, 'reload schema';
