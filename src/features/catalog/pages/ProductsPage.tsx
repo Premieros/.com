@@ -266,16 +266,16 @@ export function ProductsPage() {
   const availableManufacturedToAdd = manufacturedInventoryUnits.filter((unit) => unit.branch_id === form.branch_id && !linkedInventoryUnits.some((row) => row.unit_id === unit.id));
   const availableRawMaterialsToAdd = rawMaterialOptions.filter((material) => !recipeIngredients.some((row) => row.raw_material_id === material.id));
 
-  const resetNewProduct = (branchId: string) => {
+  const resetNewProduct = (branchId: string, keepBranchOptions = false) => {
     setEditing(null);
     initialRecipeVersion.current = null;
     initialLinks.current = [];
     initialLegacy.current = [];
-    setRawMaterialOptions([]);
+    if (!keepBranchOptions) setRawMaterialOptions([]);
     setRawMaterialWaste(0);
     setComponentSel('');
     setComponentQty(1);
-    setManufacturedInventoryUnits([]);
+    if (!keepBranchOptions) setManufacturedInventoryUnits([]);
     setLinkedUnitSel('');
     setLinkedUnitQty(1);
     setEditSection('basic');
@@ -513,14 +513,15 @@ export function ProductsPage() {
     setModalOpen(false);
     setIngredientsModalOpen(false);
     if (addAnother && !editing) {
-      resetNewProduct(effectiveBranch);
+      // Same editor and branch: the options hooks do not run again.
+      resetNewProduct(effectiveBranch, true);
       focusNextBarcode.current = true;
     } else {
       setQuickModalOpen(false);
     }
-    await invalidatePosCatalogCache();
-    await loadLiveProductCosts();
     reloadProducts();
+    await invalidatePosCatalogCache(effectiveBranch);
+    await loadLiveProductCosts();
   };
 
   const save = async (addAnother = false) => {
@@ -581,29 +582,39 @@ export function ProductsPage() {
 
   const remove = async () => {
     if (!deleteId || !can('products.delete')) return;
-    const id = deleteId;
-    const { error } = await supabase.from('products').delete().eq('id', id);
+    const product = products.find(row => row.id === deleteId);
+    if (!product?.branch_id) {
+      show(lang === 'ar' ? 'الصنف لم يعد متاحًا في القائمة. حدّث القائمة وحاول مرة أخرى.' : 'This product is no longer in the list. Refresh and try again.', 'warning');
+      return;
+    }
+    const { id, branch_id: branchId } = product;
+    const unchanged = lang === 'ar'
+      ? 'لم يتم تغيير الصنف. راجع صلاحيات الفرع وحالة الصنف ثم أعد المحاولة.'
+      : 'The product was not changed. Check your branch permissions and the product status.';
+    const { data: deleted, error } = await supabase.from('products').delete()
+      .eq('id', id).eq('branch_id', branchId).select('id').maybeSingle();
     if (error?.code === '23503') {
-      // Referenced records cannot be erased: archive from operational selection
-      // while retaining historical orders, stock movements and audit trails.
-      const { error: archiveError } = await supabase.from('products')
-        .update({ is_active: false }).eq('id', id);
-      if (archiveError) {
-        show(archiveError.message, 'error');
-      } else {
-        show(lang === 'ar' ? 'الصنف مرتبط بعمليات سابقة؛ تم تعطيله مع الاحتفاظ بسجلاته.' : 'Used in historical records; deactivated instead of deleting.', 'success');
-        await logAudit('update', 'products', id, { is_active: false, reason: 'referenced_record_archived' });
+      // Preserve business history on a referenced product, without pretending a blocked update worked.
+      const { data: archived, error: archiveError } = await supabase.from('products')
+        .update({ is_active: false }).eq('id', id).eq('branch_id', branchId).select('id,is_active').maybeSingle();
+      if (archiveError || archived?.id !== id || archived.is_active !== false) {
+        show(archiveError?.message || unchanged, 'error');
+        return;
       }
-    } else if (error) {
-      show(error.message, 'error');
+      show(lang === 'ar' ? 'الصنف مرتبط بعمليات سابقة؛ تم تعطيله مع الاحتفاظ بسجلاته.' : 'Used in historical records; deactivated instead of deleting.', 'success');
+      await logAudit('update', 'products', id, { is_active: false, reason: 'referenced_record_archived' });
     } else {
+      if (error || deleted?.id !== id) {
+        show(error?.message || unchanged, 'error');
+        return;
+      }
       show(t('deleteSuccess'), 'success');
       await logAudit('delete', 'products', id);
     }
     setDeleteId(null);
-    await invalidatePosCatalogCache();
+    await invalidatePosCatalogCache(branchId);
     reloadProducts();
-  }
+  };
 
   const handleExport = async () => {
     const all = await fetchAllProducts();
@@ -618,7 +629,7 @@ export function ProductsPage() {
       const payload = rows.map((r) => ({ name: String(r.Name || r.name || ''), name_en: String(r.NameEn || r.name_en || ''), barcode: String(r.Barcode || r.barcode || ''), sku: String(r.SKU || r.sku || ''), product_type: String(r.ProductType || r.product_type || 'ready') === 'manufactured' ? 'manufactured' as const : 'ready' as const, cost_price: Number(r.CostPrice || r.cost_price || 0), sale_price: Number(r.SalePrice || r.sale_price || 0), wholesale_price: Number(r.WholesalePrice || r.wholesale_price || 0), is_active: true, low_stock_threshold: Number(r.LowStockThreshold || 5), min_stock: Number(r.MinStock || r.min_stock || 0), max_stock: Number(r.MaxStock || r.max_stock || 0), reorder_point: Number(r.ReorderPoint || r.reorder_point || 0), business_attributes: parseBusinessAttributes(r.BusinessAttributes ?? r.business_attributes, productBusinessFieldKeys), branch_id: branchFilter })).filter(r => r.name);
       if (payload.length === 0) { show('No valid rows', 'error'); return; }
       const { error } = await supabase.from('products').insert(payload);
-      if (error) show(error.message, 'error'); else { show(`${payload.length} ${t('import')} OK`, 'success'); await invalidatePosCatalogCache(); reloadProducts(); }
+      if (error) show(error.message, 'error'); else { show(`${payload.length} ${t('import')} OK`, 'success'); await invalidatePosCatalogCache(branchFilter); reloadProducts(); }
     } catch (err) { show(String(err), 'error'); }
   };
 

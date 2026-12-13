@@ -269,3 +269,18 @@ it('consumes a suffix near the quiet boundary only once and preserves required o
     expect(add).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); }
 });
+
+it('drops the old barcode when the catalog changes during its pending lookup but accepts the new barcode', async () => {
+  let finishPrevious!: (value: typeof plainOptions) => void;
+  mocks.readModifiers.mockImplementationOnce(() => new Promise(r => { finishPrevious = r; })).mockResolvedValue(plainOptions);
+  const view = render(<Cashier/>);
+  submit(product.barcode!);
+  const updated = { ...product, barcode: 'NEWBARCODE1234' };
+  view.rerender(<Cashier products={[updated]}/>);
+  submit(updated.barcode);
+  await act(async () => {});
+  expect(add.mock.calls).toEqual([[updated, 1]]);
+  await act(async () => finishPrevious(plainOptions));
+  expect(add).toHaveBeenCalledOnce();
+  expect(mocks.show).toHaveBeenCalledWith(expect.stringContaining('barcode changed'), 'warning');
+});

@@ -17,7 +17,8 @@ import { mergeEffectiveSettings, useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
 import { useToast } from '@/components/Toast';
 import { useOperationalGuard, PrerequisiteAlertBanner, PREREQUISITE_STEPS } from '@/core/guard';
-import { applyPosCatalogChanges, getPosCatalogSnapshot, savePosCatalogSnapshot } from '../services/posCatalogChanges';
+import { applyPosCatalogChanges, clearPosCatalogSnapshot, getPosCatalogSnapshot, savePosCatalogSnapshot } from '../services/posCatalogChanges';
+import { installPosCatalogRefresh, resolvePosCatalogRefresh } from '../services/posCatalogRefresh';
 import type { Product, Customer, Settings, Branch, Category, RpcResult, Order, CartItem, DiningArea, DiningTable } from '@/lib/types';
 import { usePosOrder } from '../hooks/usePosOrder';
 import { fetchBranchWarehouseId } from '../services/payment';
@@ -612,9 +613,51 @@ export function PosWorkspacePage() {
         if (!cancelled) setLoading(false);
       }
     }
-    loadData();
+    const initialLoad = loadData();
+    const actor = user?.id;
+    const branch = effectiveBranch;
+    const stopCatalogRefresh = actor && branch ? installPosCatalogRefresh(branch, async force => {
+      await initialLoad;
+      if (cancelled || !navigator.onLine) return;
+      const next = await resolvePosCatalogRefresh({
+        previous: getPosCatalogSnapshot(actor, branch),
+        forceWhenUnavailable: force,
+        async readDelta(revision) {
+          if (cancelled) return null;
+          const result = await api.catalog.getPosCatalogChanges({ p_branch_id: branch, p_after_revision: revision });
+          return !result.error && typeof result.data?.revision === 'string' ? result.data : null;
+        },
+        async readFull() {
+          const products: Product[] = [];
+          const pageSize = 500;
+          const categoriesRequest = supabase.from('categories').select('*').eq('branch_id', branch).order('name');
+          const readProducts = async () => {
+            while (!cancelled) {
+              const result = await supabase.from('products').select('*').eq('branch_id', branch).eq('is_active', true)
+                .order('name').order('id').range(products.length, products.length + pageSize - 1);
+              if (result.error) return null;
+              const page = (result.data || []) as Product[];
+              products.push(...page);
+              if (page.length < pageSize) return products;
+            }
+            return null;
+          };
+          const [rows, categoriesResult] = await Promise.all([readProducts(), categoriesRequest]);
+          return rows && !categoriesResult.error ? { products: rows, categories: (categoriesResult.data || []) as Category[] } : null;
+        },
+      });
+      if (cancelled || !next) return;
+      // An already-open order/cart must not be reset to refresh its catalog.
+      setProducts(next.products);
+      setCategories(next.categories);
+      if (next.revision !== null) savePosCatalogSnapshot(actor, branch, { ...next, revision: next.revision });
+      else clearPosCatalogSnapshot(actor, branch);
+      offlinePosManager.saveCatalogCache(branch, next.products, next.categories);
+      await cachePosData({ branchId: branch, products: next.products, categories: next.categories });
+    }) : undefined;
     return () => {
       cancelled = true;
+      stopCatalogRefresh?.();
     };
   }, [effectiveBranch, user?.id, reloadKey, cachePosData, loadCachedPosData, sharedSettings, sharedBranches, isAr]);
 

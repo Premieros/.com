@@ -22,6 +22,10 @@ export function savePosCatalogSnapshot(userId: string, branchId: string, data: P
   recent = { userId, branchId, data };
 }
 
+export function clearPosCatalogSnapshot(userId: string, branchId: string) {
+  if (recent?.userId === userId && recent.branchId === branchId) recent = null;
+}
+
 export function applyPosCatalogChanges(snapshot: PosCatalogSnapshot, result: PosCatalogChanges): PosCatalogSnapshot {
   if (result.changes.length === 0) return { ...snapshot, revision: result.revision };
   const products = new Map(snapshot.products.map(row => [row.id, row]));
