@@ -13,8 +13,10 @@ describe('Premier motion phase one', () => {
     expect(layout).toContain('data-testid={`nav-group-panel-${group}`}');
     expect(layout).toContain('aria-hidden={groupClosed}');
     expect(layout).toContain('tabIndex={groupClosed ? -1 : undefined}');
-    expect(layout).not.toContain('{!collapsed[group] && (');
-    expect(layout).toContain('setCollapsed((v) => ({ ...v, [group]: !v[group] }));');
+    expect(layout).not.toContain('{!groupClosed && (');
+    expect(layout).toContain('groupClosed ? \'premier-motion-nav-panel--closed\'');
+    expect(layout).toContain('aria-expanded={!groupClosed}');
+    expect(layout).toContain('toggleAttribute("inert", groupClosed)');
     expect(layout).not.toContain('data-testid="app-sidebar-rail"');
     expect(layout).toContain('data-desktop-collapsed={compactSidebar}');
     expect(layout).toContain("if (event.pointerType === 'mouse') prefetchAppRoute(item.route)");
