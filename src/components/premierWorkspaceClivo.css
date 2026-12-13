@@ -98,7 +98,7 @@
 .premier-clivo-workspace [data-testid="dashboard-permission-kpis"] > [aria-pressed="true"] {
   outline:2px solid rgb(var(--ui-primary)); outline-offset:-3px;
 }
-.premier-sidebar-more[open] > summary svg { transform:rotate(180deg); }
+.premier-sidebar-more[open] > summary .premier-sidebar-more-label { display:none; }
 .premier-page-tools [data-testid="page-branch-wrapper"] button:first-child { min-height:2.5rem; }
 .premier-page-tools [data-testid="page-branch-wrapper"] [data-testid="branch-scope-menu"] {
   inset-inline:0 auto;
