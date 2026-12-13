@@ -372,7 +372,15 @@ export function SettingsControlCenterPage() {
                       void selectReceiptLogo(file);
                     }}
                   />
-                  <p className="text-xs text-ui-subtle">{isAr ? 'الصورة تخص هذا الفرع فقط. لو مفيش شعار، يظهر اسم الفرع.' : 'Only this branch will use the image. Without a logo, the receipt shows the branch name.'}</p>
+                  {!safeThermalLogoSrc(branchForm.logo_url) && (
+                    <Input
+                      label={isAr ? 'رابط شعار الفرع (إعداد سابق)' : 'Branch logo URL (legacy setting)'}
+                      value={branchForm.logo_url || ''}
+                      onChange={(e) => setBranchForm((previous) => ({ ...previous, logo_url: e.target.value }))}
+                      placeholder="https://..."
+                    />
+                  )}
+                  <p className="text-xs text-ui-subtle">{isAr ? 'ارفع صورة لاستخدامها على الإيصال الحراري لهذا الفرع. من غير صورة مرفوعة، يظهر اسم الفرع.' : 'Upload an image for this branch’s thermal receipts. Without an uploaded image, the receipt shows the branch name.'}</p>
                   {safeThermalLogoSrc(branchForm.logo_url) && (
                     <img className="h-16 max-w-full rounded bg-white object-contain p-1"
                       src={safeThermalLogoSrc(branchForm.logo_url)} alt={isAr ? 'معاينة شعار الإيصال' : 'Receipt logo preview'} />
