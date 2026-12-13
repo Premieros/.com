@@ -39,6 +39,7 @@ export interface PrintReportOptions {
   headers: string[];
   rows: string[][];
   lang?: 'ar' | 'en';
+  paperSize?: 'A4';
 }
 
 export function openPrintWindow(options: PrintReportOptions): void {
@@ -61,6 +62,7 @@ export function openPrintWindow(options: PrintReportOptions): void {
   th { background: #f1f5f9; text-align: start; padding: 8px 10px; border: 1px solid #e2e8f0; }
   td { padding: 6px 10px; border: 1px solid #e2e8f0; }
   tr:nth-child(even) td { background: #fafbfc; }
+  ${options.paperSize === 'A4' ? '@page { size: A4; margin: 12mm; }' : ''}
   @media print { body { margin: 12px; } }
 </style></head>
 <body><h1>${title}</h1>${subtitle}

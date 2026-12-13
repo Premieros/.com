@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T05:50:23.765Z",
+  "generated_at": "2026-12-13T11:47:52.941Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -2046,6 +2046,7 @@
     "inventory_unit_recipes",
     "inventory_units",
     "journal_entries",
+    "journal_entry_lines",
     "kitchen_stations",
     "measurement_units",
     "order_items",
