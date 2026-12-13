@@ -46,6 +46,7 @@ export async function loadPurchaseReportRows(args: {
   let q = supabase
     .from('purchases')
     .select('id, branch_id, invoice_number, total, returned_amount, status, created_at, supplier:suppliers(name)')
+    .eq('is_superseded_purchase_revision', false)
     .gte('created_at', args.fromTs)
     .lt('created_at', args.toExclusiveTs)
     .order('created_at', { ascending: false });

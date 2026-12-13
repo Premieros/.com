@@ -2,6 +2,16 @@ import type { ApiResult } from '../types';
 import type { TrialBalanceRow, TrialBalanceSummary, GeneralLedgerRow, IncomeStatementResult, BalanceSheetResult, ArAgingRow, ApAgingRow, AgingSummaryResult, CashFlowRow, PartyStatementResult, TreasuryStatementResult, InventoryItemStatementResult } from '@/lib/types';
 import { rpc } from '../rpc';
 
+export type RecordedConsumptionMode = 'product' | 'unit';
+export type RecordedConsumptionBreakdown = {
+  branch_id: string; from: string; to: string; pricing_basis: 'recorded_ledger'; history_unlimited: boolean;
+  group_by: RecordedConsumptionMode;
+  rows: Array<{ item_id: string; item_name: string; item_code: string; unit_name: string;
+    product_id: string | null; product_name: string | null;
+    consumed_quantity: number; returned_quantity: number; net_quantity: number; consumption_value: number; zero_cost_movements: number }>;
+  summary: { count: number; total: number; zero_cost_movements: number; unattributed_count: number; fingerprint: string };
+};
+
 export type RecordedRawConsumption = {
   branch_id: string; from: string; to: string; pricing_basis: 'recorded_ledger'; history_unlimited: boolean;
   rows: Array<{ raw_material_id: string; raw_material_name: string; raw_material_code: string; unit_name: string;
@@ -23,7 +33,21 @@ export type EmployeeSalesReportRow = {
   net_sales: number;
 };
 
+export type ProductSalesReportRow = {
+  branch_id: string;
+  product_id: string | null;
+  product_name: string | null;
+  quantity: number;
+  net_cents: number;
+};
+
 export const reporting = {
+  getSalesByProductReport(p: {
+    p_branch_ids: string[]; p_from: string; p_to: string;
+    p_warehouse_id: string | null; p_cashier_id: string | null; p_customer_id: string | null;
+    p_order_type: string | null; p_payment_method: string | null; p_status: string | null;
+    p_product_id: string | null; p_category_id: string | null;
+  }): ApiResult<ProductSalesReportRow[]> { return rpc('get_sales_by_product_report', p); },
   getSalesByEmployeeReport(p: {
     p_branch_ids: string[]; p_from: string; p_to: string;
     p_warehouse_id: string | null; p_cashier_id: string | null; p_customer_id: string | null;
@@ -33,6 +57,9 @@ export const reporting = {
     return rpc('get_period_close_recorded_evidence', p);
   },
   getEmployeeReceivablesRecordedPeriod(p: { p_branch_id: string; p_from_date: string; p_to_date: string }): ApiResult<unknown> { return rpc('get_employee_receivables_recorded_period', p); },
+  getRecordedConsumptionBreakdown(p: { p_branch_id: string; p_from_date: string; p_to_date: string; p_group_by: RecordedConsumptionMode; p_page: number; p_page_size: number }): ApiResult<RecordedConsumptionBreakdown> {
+    return rpc('get_recorded_consumption_breakdown', p);
+  },
   getRecordedRawConsumptionReport(p: { p_branch_id: string; p_from_date: string; p_to_date: string; p_page: number; p_page_size: number }): ApiResult<RecordedRawConsumption> { return rpc('get_recorded_raw_consumption_report', p); },
   getTrialBalance(p: { p_branch_id: string | null; p_to_date: string }): ApiResult<TrialBalanceRow[]> { return rpc('get_trial_balance', p); },
   getTrialBalanceSummary(p: { p_branch_id: string | null; p_to_date: string }): ApiResult<TrialBalanceSummary> { return rpc('get_trial_balance_summary', p); },

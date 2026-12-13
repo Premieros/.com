@@ -1,3 +1,4 @@
+import { isExactSevenReplayInstalled } from './helpers/exactSevenReplay';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -21,7 +22,7 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    const acl=(await db.query(aclSql)).rows;
    // Baseline rehearses the guarded DDL and ACL preservation; combined CI
    // already applied all four candidates atomically on its fresh database.
-   if(process.env.ERP_TEST_SCHEMA!=='erp-security-candidates'){
+   if(process.env.ERP_TEST_SCHEMA!=='erp-security-candidates' && !(await isExactSevenReplayInstalled(db))){
     await db.query(readFileSync(new URL('../../scripts/db/candidates/erp004_raw_warehouse_projection_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
    }
    expect((await db.query(aclSql)).rows).toEqual(acl);

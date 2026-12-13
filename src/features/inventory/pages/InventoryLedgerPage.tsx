@@ -1,3 +1,4 @@
+import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpenText } from 'lucide-react';
@@ -193,7 +194,9 @@ export function InventoryLedgerPage() {
       beforeId = cursor.ledger_id;
     }
 
+    const labels = await fetchMovementActors('inventory_ledger', all.map(r => String(r.ledger_id))).catch(() => new Map());
     exportToExcel(all.map((r) => ({
+      PerformedBy: movementActorLabel(labels, r.ledger_id, 'created_by', lang === 'ar'),
       Date: r.created_at,
       Type: entryTypes.find((x) => x.key === r.entry_type)?.label || r.entry_type,
       Item: r.product_name || r.raw_material_name || '-',
@@ -224,7 +227,9 @@ export function InventoryLedgerPage() {
     </span>;
   };
 
+  const actors = useMovementActors('inventory_ledger', rows, row => row.ledger_id);
   const columns: Column<LedgerRow>[] = [
+    actors.column('created_by', lang === 'ar' ? 'منفّذ حركة المخزون' : 'Performed by', lang === 'ar'),
     { key: 'created_at', header: t('from'), render: (r) => (
       <div className="text-sm">
         <p className="text-ui-text">{formatDateTime(r.created_at, lang)}</p>

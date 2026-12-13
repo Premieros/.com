@@ -1,0 +1,9 @@
+# Purchase correction integrity
+
+Premier parity of Johna's #661 and #663, adapted to Premier's own purchase correction and report paths.
+
+- Purchase history remains intact. The default purchases list and operational report exclude only a returned revision with its canonical ID-derived suffix and a visible replacement of the same invoice number in the same branch. The separate audit view keeps these copies discoverable without including them in operational totals.
+- Existing branch/history access, RLS and normal purchase returns are unchanged. No shadow replacement row from another branch counts. A returned revision with no visible replacement remains visible in the default list.
+- Before replacing a corrected invoice, require a complete return. A positive return must produce a new, nonempty, balanced return journal for that branch and reference on the original accounting date. A failed guard aborts the correction transaction before renumbering or replacement. Test fixtures do not post actual sales or modify historical rows.
+- The additive computed PostgREST field is a migration prerequisite: apply and verify its schema cache in an isolated environment before releasing the UI. CI also should replay the current migration chain. Inspect the two partial indexes' build/window requirements before any production rollout.
+- Local verification used disposable in-memory PostgreSQL with Premier's canonical correction RPC and mocked dependent writers. Confirmed rollback when return is incomplete, zero unexpectedly, missing a journal or unbalanced; correct accounting date on success; normal and orphan returns preserved; Supabase anon execute access denied. Full production PostgREST, financial balance and real branch workflows were not exercised. There is no backfill or accounting repair of old entries.

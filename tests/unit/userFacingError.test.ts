@@ -34,3 +34,20 @@ describe('actionable operation errors', () => {
       .toBe('Enter a payment amount before confirming the sale.');
   });
 });
+
+describe('Premier catalog, kitchen assignments and day-close guidance', () => {
+  it.each([
+    ['CATEGORY_NOT_FOUND', 'حدّث قائمة الفئات', 'Reload categories'],
+    ['DUPLICATE_UNIT_LINK', 'احذف الربط المكرر', 'Remove the duplicate unit link'],
+    ['USER_BRANCH_MISMATCH', 'أعد فتح تعيينات المحطة', 'Reopen station assignments'],
+    ['ASSIGNMENT_SAVE_FAILED', 'تحقق مما تم حفظه', 'check what was saved before retrying'],
+    ['BUSINESS_DAY_NOT_FINISHED', 'موعد الإغلاق التلقائي', 'business-day cutoff'],
+  ])('maps %s in both languages without showing backend details', (code, ar, en) => {
+    const failure = { error: 'TRANSACTION_FAILED', code, details: 'internal database details' };
+    const localized = userFacingErrorMessage(failure, 'ar');
+    const english = userFacingErrorMessage(failure, 'en');
+    expect(localized).toContain(ar);
+    expect(english).toContain(en);
+    expect(english).not.toContain(failure.details);
+  });
+});

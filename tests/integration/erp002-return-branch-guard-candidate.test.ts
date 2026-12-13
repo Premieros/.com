@@ -1,3 +1,4 @@
+import { isExactSevenReplayInstalled } from './helpers/exactSevenReplay';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -18,7 +19,9 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
    and p.proname in ('_process_refund_single_core','process_refund','process_purchase_return') order by p.proname,p.oid`;
    const acl=(await db.query(aclSql)).rows;
-   await db.query(readFileSync(new URL('../../scripts/db/candidates/erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   if (!(await isExactSevenReplayInstalled(db))) {
+    await db.query(readFileSync(new URL('../../scripts/db/candidates/erp002_return_branch_guard_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   }
    expect((await db.query(aclSql)).rows).toEqual(acl);
    expect((await db.query("select has_function_privilege('authenticated','public._process_refund_single_core(uuid,jsonb,text)','EXECUTE') allowed")).rows[0].allowed).toBe(false);
    await db.query("select set_config('app.register_branch','on',true)");

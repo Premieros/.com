@@ -43,7 +43,7 @@ import { loadExpenseCategoryOptions, loadReportFilterOptions } from '../services
 import { classifyReportFailure, describeReportFailure, type ReportFailure } from '../reportFailure';
 import { loadExpenseReportRows, loadPurchaseReportRows, loadSalesReportRows } from '../services/reportCoreLoaders';
 import { loadCashierPerformanceRows, loadDetailedInvoiceRows, loadReturnRows, loadEmployeeSalesSummary } from '../services/reportSalesLoaders';
-import { loadComponentConsumptionRows, loadInventoryBatchRows, loadLowStockSources, loadSalesByProductItems, loadTopConsumedComponentRows, loadTopConsumedProductItems, loadWasteRows } from '../services/reportInventoryLoaders';
+import { loadComponentConsumptionRows, loadInventoryBatchRows, loadLowStockSources, loadSalesByProductItems, loadSalesByProductSummary, loadTopConsumedComponentRows, loadTopConsumedProductItems, loadWasteRows } from '../services/reportInventoryLoaders';
 import { useBranches } from '@/hooks/useBranches';
 import { useSettings } from '@/context/SettingsContext';
 import {
@@ -609,45 +609,54 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         setChartData([]);
         setSummary({ total: products.reduce((sum, product) => sum + product.total, 0), count: rows.length });
       } else if (reportType === 'sales_by_product') {
-        const items = await loadSalesByProductItems({
-          branchId: effectiveBranchFilter || null,
-          branchIds: reportBranchIds,
-          fromTs,
-          toExclusiveTs,
-          filters,
-        });
+        const productScope = { branchId: effectiveBranchFilter || null, branchIds: reportBranchIds, fromTs, toExclusiveTs, filters };
+        const summary = await loadSalesByProductSummary(productScope);
         if (!current()) return;
-        const saleBaseTotals = new Map<string, number>();
-        items.forEach((item: Record<string, unknown>) => {
-          const saleId = String(item.sale_id || '');
-          saleBaseTotals.set(saleId, (saleBaseTotals.get(saleId) || 0) + netSaleItemRevenue(item));
-        });
-        const prodMap = new Map<string, { branchId: string; name: string; quantity: number; total: number }>();
-        items.forEach((item: Record<string, unknown>) => {
-          const product = item.product as { name: string; category_id?: string } | null;
-          if ((filters.product && item.product_id !== filters.product)
-            || (filters.category && product?.category_id !== filters.category)) return;
-          const sale = item.sale as { branch_id?: string; total?: number | string | null; refunded_amount?: number | string | null } | null;
-          const name = product?.name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
-          const branchId = String(sale?.branch_id || '');
-          const key = `${branchId}\u0000${name}`;
-          const existing = prodMap.get(key) || { branchId, name, quantity: 0, total: 0 };
-          const baseRevenue = netSaleItemRevenue(item);
-          const saleBase = saleBaseTotals.get(String(item.sale_id || '')) || 0;
-          const authoritativeSaleNet = netSaleAmount(sale || {});
-          const allocatedRevenue = allocateSaleNetRevenue(baseRevenue, authoritativeSaleNet, saleBase);
-          existing.quantity += netSaleItemQuantity(item);
-          existing.total += allocatedRevenue;
-          prodMap.set(key, existing);
-        });
-        const rows = Array.from(prodMap.values()).sort((a, b) => b.total - a.total).map((product) => withBranch(product.branchId, {
-          [lang === 'ar' ? 'المنتج' : 'Product']: product.name,
-          [lang === 'ar' ? 'صافي الكمية' : 'Net Quantity']: product.quantity,
-          [lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue']: product.total,
-        }));
-        setData(rows);
-        setChartData(Array.from(prodMap.values()).sort((a, b) => b.total - a.total).slice(0, 10).map((product) => ({ name: product.name, value: product.total })));
-        setSummary({ total: Array.from(prodMap.values()).reduce((sum, product) => sum + product.total, 0), count: rows.length });
+        if (summary !== null) {
+          const productName = (p: typeof summary[number]) => p.product_name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
+          setData(summary.map(product => withBranch(product.branch_id, {
+            [lang === 'ar' ? 'المنتج' : 'Product']: productName(product),
+            [lang === 'ar' ? 'صافي الكمية' : 'Net Quantity']: product.quantity,
+            [lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue']: product.net_cents / 100,
+          })));
+          setChartData(summary.slice(0, 10).map(product => ({ name: productName(product), value: product.net_cents / 100 })));
+          setSummary({ total: summary.reduce((sum, product) => sum + product.net_cents, 0) / 100, count: summary.length });
+        } else {
+          // Compatibility only for databases awaiting the additive migration.
+          const items = await loadSalesByProductItems(productScope);
+          if (!current()) return;
+          const saleBaseTotals = new Map<string, number>();
+          items.forEach((item: Record<string, unknown>) => {
+            const saleId = String(item.sale_id || '');
+            saleBaseTotals.set(saleId, (saleBaseTotals.get(saleId) || 0) + netSaleItemRevenue(item));
+          });
+          const prodMap = new Map<string, { branchId: string; name: string; quantity: number; total: number }>();
+          items.forEach((item: Record<string, unknown>) => {
+            const product = item.product as { name: string; category_id?: string } | null;
+            if ((filters.product && item.product_id !== filters.product)
+              || (filters.category && product?.category_id !== filters.category)) return;
+            const sale = item.sale as { branch_id?: string; total?: number | string | null; refunded_amount?: number | string | null } | null;
+            const name = product?.name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
+            const branchId = String(sale?.branch_id || '');
+            const key = `${branchId}\u0000${name}`;
+            const existing = prodMap.get(key) || { branchId, name, quantity: 0, total: 0 };
+            const baseRevenue = netSaleItemRevenue(item);
+            const saleBase = saleBaseTotals.get(String(item.sale_id || '')) || 0;
+            const authoritativeSaleNet = netSaleAmount(sale || {});
+            const allocatedRevenue = allocateSaleNetRevenue(baseRevenue, authoritativeSaleNet, saleBase);
+            existing.quantity += netSaleItemQuantity(item);
+            existing.total += allocatedRevenue;
+            prodMap.set(key, existing);
+          });
+          const rows = Array.from(prodMap.values()).sort((a, b) => b.total - a.total).map((product) => withBranch(product.branchId, {
+            [lang === 'ar' ? 'المنتج' : 'Product']: product.name,
+            [lang === 'ar' ? 'صافي الكمية' : 'Net Quantity']: product.quantity,
+            [lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue']: product.total,
+          }));
+          setData(rows);
+          setChartData(Array.from(prodMap.values()).sort((a, b) => b.total - a.total).slice(0, 10).map((product) => ({ name: product.name, value: product.total })));
+          setSummary({ total: Array.from(prodMap.values()).reduce((sum, product) => sum + product.total, 0), count: rows.length });
+        }
       } else if (reportType === 'detailed_invoices') {
         const sales = await loadDetailedInvoiceRows({
           branchId: effectiveBranchFilter || null,

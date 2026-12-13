@@ -1,3 +1,4 @@
+import { useMovementActors } from '@/hooks/useMovementActors';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PackageOpen, Save, History, Trophy } from 'lucide-react';
@@ -228,7 +229,9 @@ export function ReceivingPage() {
     ) : null },
   ];
 
+  const actors = useMovementActors('purchase_receipts', receipts, row => row.receipt_id);
   const rColumns: Column<PurchaseReceiptRow>[] = [
+    actors.column('received_by', lang === 'ar' ? 'استلم بواسطة' : 'Received by', lang === 'ar'),
     { key: 'receipt_number', header: t('receiptNumber'), render: (r) => <span className="font-medium text-ui-text">{r.receipt_number}</span> },
     { key: 'invoice_number', header: t('purchaseOrder'), render: (r) => r.invoice_number },
     { key: 'supplier_name', header: t('supplier'), render: (r) => r.supplier_name },

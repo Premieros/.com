@@ -1,3 +1,4 @@
+import { isExactSevenReplayInstalled } from './helpers/exactSevenReplay';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -17,7 +18,8 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    const aclSql=`select proacl::text acl,prosecdef,proconfig from pg_proc
     where oid in ('public.admin_data_delete_section(uuid,text)'::regprocedure,'public.admin_data_seed_all(uuid)'::regprocedure) order by oid`;
    const before=(await db.query(aclSql)).rows;
-   if(process.env.ERP_TEST_SCHEMA!=='erp-security-candidates'){
+   const archivedInstalled = await isExactSevenReplayInstalled(db);
+   if(process.env.ERP_TEST_SCHEMA!=='erp-security-candidates' && !archivedInstalled){
     await db.query(readFileSync(new URL('../../scripts/db/candidates/erp005_admin_bulk_delete_guard_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
    }
    expect((await db.query(aclSql)).rows).toEqual(before);
@@ -67,11 +69,20 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    expect(await seed(empty)).toMatchObject({success:false,error:'DEMO_SEED_REQUIRES_ISOLATION'});
    expect(await seed(stock)).toMatchObject({success:false,error:'DEMO_SEED_REQUIRES_ISOLATION'});
    expect(await call(finance,'invalid')).toMatchObject({success:false,error:'INVALID_SECTION'});
+
+   // The shipped guard refuses every section below, but routes tables/all to
+   // the safe floor-plan workflow before inspecting history. The older
+   // staged candidate checks history first. Assert each exact contract.
+   const busyDenial = (section: string) => archivedInstalled
+     ? (section === 'tables' || section === 'all'
+         ? 'USE_SAFE_FLOOR_PLAN_WORKFLOW'
+         : 'BRANCH_HAS_OPERATIONAL_HISTORY_OR_LINKS')
+     : 'BRANCH_HAS_ACCOUNTING_OR_STOCK_HISTORY';
    for(const section of ['accounting','customers','suppliers','catalog','sales','orders','purchasing','manufacturing','shifts','warehouses','expenses','tables','all']){
-    expect(await call(finance,section)).toMatchObject({success:false,error:'BRANCH_HAS_ACCOUNTING_OR_STOCK_HISTORY'});
+    expect(await call(finance,section)).toMatchObject({success:false,error:busyDenial(section)});
    }
    for(const section of ['manufacturing','warehouses','catalog','all']){
-    expect(await call(stock,section)).toMatchObject({success:false,error:'BRANCH_HAS_ACCOUNTING_OR_STOCK_HISTORY'});
+    expect(await call(stock,section)).toMatchObject({success:false,error:busyDenial(section)});
    }
    // Bulk floor-plan deletion is not a valid positive control: even a new
    // branch has protected system-managed tables. Use its supported workflow.
