@@ -12,6 +12,7 @@ import type { OrderSettlementPreview } from '../services/settlementPreview';
 import { useScopedSettlementPreview } from './useScopedSettlementPreview';
 import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, sendAuthorizedCustomerReceipt, type ReceiptData } from '../utils/printing';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
+import { receiptPrintFailureMessage, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { ORDER_TYPE_KEY } from '../utils/orderTypes';
 import { resolveOrderBindingForSave } from '../utils/orderBinding';
@@ -461,7 +462,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       if (settlementReceipt) {
         const html = await buildReceiptHtml(settlementReceipt, input.effSettings, lang, isAr);
         const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(input.effSettings));
-        if (!result.success) show(isAr ? `لم تتأكد طباعة الإيصال: ${result.error}` : `Receipt printing not confirmed: ${result.error}`, 'warning');
+        if (!result.success) show(receiptPrintFailureMessage(result.error, isAr), 'warning');
         return;
       }
       await base.printReceipt();
@@ -475,10 +476,10 @@ export function usePosOrder(input: UsePosOrderInput) {
 
     const receipt = buildSettlementReceipt(preview, base.activeOrderNumber || `ORDER-${Date.now()}`, 0);
     receipt.isOpenOrder = true;
-    if (!isCloudPrintConfiguredForBranch(input.branchId)) {
-      const result = await printOpenReceiptLocally(receipt, input.effSettings, lang, isAr);
+    if (supportsDesktopQueue() || !isCloudPrintConfiguredForBranch(input.branchId)) {
+      const result = await printOpenReceiptLocally(receipt, input.effSettings, lang, isAr, { branchId: input.branchId || '', orderId: base.activeOrderId });
       if (!result.success) {
-        show(isAr ? `تعذرت طباعة الحساب: ${result.error}` : `Could not print open check: ${result.error}`, 'warning');
+        show(receiptPrintFailureMessage(result.error, isAr), 'warning');
       }
       return;
     }
