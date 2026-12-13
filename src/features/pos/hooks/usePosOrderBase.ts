@@ -884,10 +884,12 @@ export function usePosOrder(input: UsePosOrderInput) {
       pendingCheckoutRef.current = null;
       const saleId = result.sale_id || '';
 
-      await logAudit('create', 'sales', saleId, { invoice: invoiceNumber, total });
+      const confirmedInvoiceNumber = result.invoice_number || invoiceNumber;
+      await logAudit('create', 'sales', saleId, { invoice: confirmedInvoiceNumber, total });
 
       const receiptPayload: ReceiptData = {
-        invoice: invoiceNumber,
+        invoice: confirmedInvoiceNumber,
+        saleId,
         branchName,
         items: cart.map((i) => ({ name: [i.product.name, i.modifiers?.map((m) => m.name).join(' · ')].filter(Boolean).join(' — '), qty: i.quantity, price: i.unit_price, total: i.quantity * i.unit_price - i.discount_amount })),
         subtotal, discount: discountValue, tax: taxAmount, total,
