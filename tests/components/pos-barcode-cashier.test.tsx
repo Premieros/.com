@@ -108,3 +108,64 @@ it('captures complete numeric bursts outside inputs only in opted-in mode, witho
   expect(add.mock.calls).toEqual([[product, 1], [product, 1], [product, 1]]);
   button.remove();
 });
+
+const mixedBarcodeProduct = { ...product, barcode: 'LAGR00C14ABC27' };
+function emitKeys(target: HTMLElement, value: string) {
+  for (const key of value) {
+    if (/^[A-Z]$/.test(key)) fireEvent.keyDown(target, { key: 'Shift', shiftKey: true });
+    fireEvent.keyDown(target, { key });
+  }
+}
+
+it('routes La Grill shaped mixed codes from a focused button with Enter or Tab suffixes', async () => {
+  mocks.readModifiers.mockResolvedValue(plainOptions);
+  render(<Cashier products={[mixedBarcodeProduct]} capture/>);
+  const button = document.createElement('button');
+  document.body.append(button);
+  button.focus();
+  for (const [index, suffix] of ['Enter', 'Tab', 'Enter'].entries()) {
+    emitKeys(button, mixedBarcodeProduct.barcode);
+    expect(fireEvent.keyDown(button, { key: suffix })).toBe(false);
+    await act(async () => {});
+    expect(screen.getByTestId('qty')).toHaveTextContent(String(index + 1));
+  }
+  emitKeys(button, 'HelloWorld');
+  expect(fireEvent.keyDown(button, { key: 'Tab' })).toBe(true);
+  expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+  expect(add.mock.calls).toEqual([
+    [mixedBarcodeProduct, 1],
+    [mixedBarcodeProduct, 1],
+    [mixedBarcodeProduct, 1],
+  ]);
+  button.remove();
+});
+
+it('accepts an exact Tab-suffixed scan in the focused search even without global capture', async () => {
+  mocks.readModifiers.mockResolvedValue(plainOptions);
+  render(<Cashier products={[mixedBarcodeProduct]}/>);
+  const input = screen.getAllByLabelText('Search or scan barcode')[1];
+  const type = (value: string) => {
+    emitKeys(input, value);
+    fireEvent.change(input, { target: { value } });
+  };
+  type('ordinary search');
+  expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(true);
+  type(mixedBarcodeProduct.barcode);
+  expect(fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })).toBe(true);
+  type(mixedBarcodeProduct.barcode);
+  expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(false);
+  await act(async () => {});
+  expect(add.mock.calls).toEqual([[mixedBarcodeProduct, 1]]);
+  expect(input).toHaveValue('');
+});
+
+it('does not capture a mixed scan in payment/order modals or another editable field', async () => {
+  const view = render(<><input aria-label="Payment amount"/><Cashier products={[mixedBarcodeProduct]} capture scope={null}/></>);
+  const amount = screen.getByLabelText('Payment amount');
+  emitKeys(amount, mixedBarcodeProduct.barcode);
+  expect(fireEvent.keyDown(amount, { key: 'Enter' })).toBe(true);
+  view.rerender(<><input aria-label="Payment amount"/><Cashier products={[mixedBarcodeProduct]} capture/></>);
+  emitKeys(amount, mixedBarcodeProduct.barcode);
+  expect(fireEvent.keyDown(amount, { key: 'Tab' })).toBe(true);
+  expect(add).not.toHaveBeenCalled();
+});

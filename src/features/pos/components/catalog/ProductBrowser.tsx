@@ -15,7 +15,7 @@ import { invalidatePosCatalogCache } from '@/core/offline/invalidatePosCatalogCa
 import type { Category, Product, ProductModifierGroup } from '@/lib/types';
 import { MobileStationCategories } from './MobileStationCategories';
 import { ScrollableCardStrip } from '@/components/ScrollableCardStrip';
-import { findPosBarcodeProduct, normalizePosBarcode } from '../../utils/posBarcode';
+import { createPosBarcodeBurst, findPosBarcodeProduct, normalizePosBarcode } from '../../utils/posBarcode';
 
 interface ProductBrowserProps {
   branchId?: string | null;
@@ -89,16 +89,18 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
   // A scope change or checkout must cancel unfinished reads rather than modify another order.
   const scanner = useRef({ scope: barcodeScope, pending: new Map<string, { quantity: number }>() });
   const latestScannerActions = useRef({ onAddToCart, onConfigureProduct });
+  const searchBarcodeBurst = useRef(createPosBarcodeBurst());
   useLayoutEffect(() => {
     latestScannerActions.current = { onAddToCart, onConfigureProduct };
   }, [onAddToCart, onConfigureProduct]);
   useLayoutEffect(() => {
     const session = { scope: barcodeScope, pending: new Map<string, { quantity: number }>() };
     scanner.current = session;
+    searchBarcodeBurst.current.reset();
     return () => { session.pending.clear(); };
   }, [barcodeScope, canAddToCart]);
 
-  async function submitBarcode(value: string) {
+  async function submitBarcode(value: string, fromScanner = false) {
     const code = normalizePosBarcode(value);
     if (!code || !barcodeScope) return;
     const result = findPosBarcodeProduct(products, code);
@@ -107,7 +109,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
       return;
     }
     if (result.kind === 'missing') {
-      if (/^\d+$/.test(code)) show(isAr ? 'الباركود غير موجود في أصناف هذا الفرع.' : 'This barcode is not in the branch catalog.', 'warning');
+      if (fromScanner || /^\d+$/.test(code)) show(isAr ? 'الباركود غير موجود في أصناف هذا الفرع.' : 'This barcode is not in the branch catalog.', 'warning');
       return;
     }
     if (!canAddToCart) {
@@ -156,33 +158,33 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
   }
 
   const scannerSubmit = useRef(submitBarcode);
-  useLayoutEffect(() => { scannerSubmit.current = submitBarcode; });
+  const scannerCatalog = useRef(products);
+  useLayoutEffect(() => {
+    scannerSubmit.current = submitBarcode;
+    scannerCatalog.current = products;
+  });
 
   useLayoutEffect(() => {
     if (!barcodeScope || !canAddToCart || !barcodeCaptureEnabled) return;
-    let digits = '';
-    let lastKey = 0;
+    const burst = createPosBarcodeBurst();
     const receiveScannerKeys = (event: KeyboardEvent) => {
       const target = event.target;
       if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+        (event.key === 'Tab' && event.shiftKey) ||
         (target instanceof Element && target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="dialog"]'))) {
-        digits = '';
+        burst.reset();
         return;
       }
-      const now = performance.now();
-      if (now - lastKey > 55) digits = '';
-      lastKey = now;
-      if (event.key === 'Enter') {
-        const code = digits;
-        digits = '';
-        if (code.length < 6 || code.length > 32) return;
-        // Do not activate whichever action button had focus from the prior click.
-        event.preventDefault();
-        event.stopPropagation();
-        void scannerSubmit.current(code);
-      } else if (/^[0-9٠-٩۰-۹]$/.test(event.key)) {
-        if (digits.length <= 32) digits += event.key;
-      } else digits = '';
+      const code = burst.read(event.key, performance.now());
+      if (!code) return;
+      const match = findPosBarcodeProduct(scannerCatalog.current, code);
+      const isCatalogBarcode = match.kind === 'ambiguous' || (match.kind === 'found' && match.field === 'barcode');
+      // Preserve Tab traversal for ordinary text. A recognized code must not
+      // activate a dangerous action button when the scanner suffix is Enter.
+      if (!isCatalogBarcode && (event.key === 'Tab' || !(/^\d+$/.test(code) || (/[a-z]/i.test(code) && /\d/.test(code))))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void scannerSubmit.current(code, true);
     };
     document.addEventListener('keydown', receiveScannerKeys, true);
     return () => document.removeEventListener('keydown', receiveScannerKeys, true);
@@ -259,13 +261,29 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
         value={search}
         onChange={(event) => onSearch(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+          const burst = searchBarcodeBurst.current;
+          if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+              (event.key === 'Tab' && event.shiftKey)) {
+            burst.reset();
+            return;
+          }
+          if (event.key === 'Enter') {
+            burst.reset();
             event.preventDefault();
             if (!event.repeat) void submitBarcode(event.currentTarget.value);
+            return;
+          }
+          const code = !event.repeat ? burst.read(event.key, performance.now()) : null;
+          if (event.key !== 'Tab' || !code || normalizePosBarcode(event.currentTarget.value) !== code || !barcodeScope || !canAddToCart) return;
+          const match = findPosBarcodeProduct(products, code);
+          if (match.kind === 'ambiguous' || (match.kind === 'found' && match.field === 'barcode')) {
+            event.preventDefault();
+            void submitBarcode(code, true);
           }
         }}
         placeholder={mobile ? (isAr ? 'ابحث عن صنف...' : 'Search menu...') : (isAr ? 'ابحث عن منتج أو امسح الباركود / SKU (F3)...' : 'Search a product or scan barcode / SKU (F3)...')}
         className={`${mobile ? 'h-12 rounded-full bg-ui-page-alt ps-11 pe-10 text-[15px]' : 'h-11 rounded-xl bg-ui-page-alt ps-10 pe-9 text-sm'} w-full border border-ui-border font-bold text-ui-text outline-none transition focus:border-ui-primary focus:ring-2 focus:ring-ui-ring`}
+        onBlur={() => searchBarcodeBurst.current.reset()}
         autoComplete="off"
       />
       {search ? <button type="button" onClick={() => onSearch('')} className="absolute end-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-ui-subtle hover:bg-ui-page-alt"><X className="h-4 w-4" /></button> : <ScanBarcode className="absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ui-subtle" />}
