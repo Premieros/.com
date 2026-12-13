@@ -229,6 +229,12 @@ export function usePosOrder(input: UsePosOrderInput) {
     const incomingKey = cartLineKey(incoming);
 
     setCart((prev) => {
+      // Separate barcode scans can complete together after modifier loading.
+      // Recheck against queued cart changes before applying this increment.
+      const currentProductQty = prev
+        .filter((line) => line.product.id === product.id)
+        .reduce((sum, line) => sum + line.quantity, 0);
+      if (!isNegativeEligible(product.id) && currentProductQty + quantity > stock) return prev;
       const existing = prev.find((i) => cartLineKey(i) === incomingKey);
       if (existing) {
         return prev.map((i) => cartLineKey(i) === incomingKey ? { ...i, quantity: i.quantity + quantity } : i);
