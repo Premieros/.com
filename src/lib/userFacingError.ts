@@ -55,6 +55,71 @@ const permissionLabels: Record<string, { ar: string; en: string }> = {
 };
 
 const messages: Record<string, { ar: string; en: string }> = {
+  // Codes emitted by Premier’s existing catalog, kitchen and business-day contracts.
+  INVALID_PRODUCT_TYPE: {
+    ar: "نوع المنتج غير صالح. اختر منتجًا بمكونات أو بدون مكونات.",
+    en: "Invalid product type. Choose a product with or without ingredients.",
+  },
+  CATEGORY_NOT_FOUND: {
+    ar: "الفئة المحددة غير موجودة. حدّث قائمة الفئات واختر فئة متاحة.",
+    en: "The selected category no longer exists. Reload categories and choose an available category.",
+  },
+  INVALID_UNITS: {
+    ar: "وحدات المنتج غير صحيحة. راجع الوحدات ومعاملات التحويل قبل الحفظ.",
+    en: "Product units are invalid. Review units and conversion factors before saving.",
+  },
+  INVALID_UNIT_LINK: {
+    ar: "ربط وحدات المنتج غير صحيح. راجع الوحدة ومعامل التحويل.",
+    en: "The product unit link is invalid. Check the unit and conversion factor.",
+  },
+  NO_BASE_UNIT: {
+    ar: "لم تحدد وحدة أساسية للمنتج. اختر الوحدة الأساسية قبل الحفظ.",
+    en: "The product has no base unit. Select a base unit before saving.",
+  },
+  UNIT_NOT_FOUND: {
+    ar: "الوحدة المحددة غير موجودة. حدّث القائمة وراجع الوحدة المسجلة للصنف.",
+    en: "The selected unit no longer exists. Refresh the list and check the unit configured for the item.",
+  },
+  DUPLICATE_UNIT_LINK: {
+    ar: "تم اختيار الوحدة أكثر من مرة. احذف الربط المكرر ثم احفظ.",
+    en: "A unit is selected more than once. Remove the duplicate unit link before saving.",
+  },
+  DUPLICATE_ROW: {
+    ar: "توجد بيانات مكررة. راجع الاسم أو الكود أو الرقم قبل الحفظ.",
+    en: "Duplicate data exists. Review the name, code or number before saving.",
+  },
+  REFERENCED_ROW_MISSING: {
+    ar: "إحدى البيانات المرتبطة لم تعد موجودة. حدّث الصفحة وأعد اختيار البيانات المرتبطة.",
+    en: "A linked record no longer exists. Reload the page and reselect the linked records.",
+  },
+  USER_BRANCH_MISMATCH: {
+    ar: "يوجد مستخدم غير نشط أو غير مسموح له بالفرع المحدد. أعد فتح تعيينات المحطة واختر المستخدمين المتاحين ثم احفظ.",
+    en: "A user is inactive or no longer has branch access. Reopen station assignments, select available users, then save.",
+  },
+  CATEGORY_BRANCH_MISMATCH: {
+    ar: "إحدى الفئات لا تتبع الفرع المحدد. أعد فتح التعيينات واختر فئات الفرع نفسه.",
+    en: "A category does not belong to the selected branch. Reopen assignments and choose categories in this branch.",
+  },
+  STATION_BRANCH_MISMATCH: {
+    ar: "المحطة غير نشطة أو لا تتبع الفرع المحدد. راجع الفرع وحالة المحطة قبل الحفظ.",
+    en: "The station is inactive or outside the selected branch. Check the branch and station status before saving.",
+  },
+  ASSIGNMENTS_LOAD_FAILED: {
+    ar: "تعذر تحميل تعيينات محطات المطبخ. تأكد من اختيار الفرع وأعد فتح الصفحة؛ إذا تكرر الخطأ أبلغ المسؤول باسم الفرع.",
+    en: "Kitchen assignments could not be loaded. Check the branch and reopen the page; if it persists, report the branch to an administrator.",
+  },
+  EDITOR_CONTEXT_LOAD_FAILED: {
+    ar: "تعذر تحميل المستخدمين والفئات المتاحة للمحطة. أعد فتح نافذة التعيينات قبل تعديلها.",
+    en: "Available users and categories could not be loaded. Reopen the assignments dialog before editing.",
+  },
+  ASSIGNMENT_SAVE_FAILED: {
+    ar: "تعذر تأكيد حفظ تعيينات المحطة. أعد فتح التعيينات للتحقق مما تم حفظه قبل إعادة المحاولة.",
+    en: "Station assignment saving could not be confirmed. Reopen assignments to check what was saved before retrying.",
+  },
+  BUSINESS_DAY_NOT_FINISHED: {
+    ar: "لم يحن موعد إغلاق يوم العمل حسب إعدادات الفرع. راجع تاريخ اليومية وموعد الإغلاق التلقائي؛ لا تغلق الوردية لتقديم الموعد.",
+    en: "The configured business-day cutoff has not arrived. Check the business date and automatic closing time; do not close the shift to force it.",
+  },
   AUTH_REQUIRED: {
     ar: 'انتهت جلسة الدخول أو لم يتم تسجيل الدخول. سجّل الدخول مرة أخرى ثم حاول.',
     en: 'Your session is missing or expired. Sign in again and retry.',

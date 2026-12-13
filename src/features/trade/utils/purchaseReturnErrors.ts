@@ -18,6 +18,12 @@ export function purchaseReturnFailureMessage(
     .filter((value): value is string => typeof value === 'string')
     .join(' ');
 
+  if (/\bPURCHASE_CORRECTION_(?:INCOMPLETE_RETURN|RETURN_AMOUNT_MISSING|RETURN_JOURNAL_MISSING)\b/.test(raw)) {
+    return language === 'ar'
+      ? 'لم يُعتمد تعديل الفاتورة لأن إرجاع النسخة السابقة لم يكتمل مخزنيًا أو محاسبيًا. الفاتورة الأصلية لم تتغيّر. اطلب من المحاسب مراجعة قيد المرتجع قبل إعادة المحاولة.'
+      : 'The correction was not posted because the original return or its journal was incomplete. The original invoice is unchanged. Ask accounting to review the return journal before retrying.';
+  }
+
   if (raw.includes('PURCHASE_RETURN_INSUFFICIENT_STOCK')) {
     return language === 'ar'
       ? 'لا يمكن إرجاع أو تعديل فاتورة الشراء: مخزون أحد البنود غير كافٍ لسحب الكمية المطلوبة. لم يُعتمد الإرجاع أو التعديل. راجع الرصيد وحركات المخزون ثم أعد المحاولة.'

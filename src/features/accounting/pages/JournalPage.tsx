@@ -1,3 +1,4 @@
+import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { Eye, Scale, Plus, Trash2, RotateCcw, Maximize2, Minimize2 } from 'lucide-react';
 import { supabase } from '@/api';
@@ -214,7 +215,9 @@ export function JournalPage() {
     return t(key as never);
   };
 
+  const actors = useMovementActors('journal_entries', items);
   const columns: Column<ScopedJournalDto>[] = [
+    actors.column('created_by', lang === 'ar' ? 'منفّذ القيد' : 'Posted by', lang === 'ar'),
     { key: 'entry_number', header: t('entryNumber'), render: (e) => <span className="font-mono font-semibold text-ui-text">{e.entry_number}</span> },
     { key: 'entry_date', header: t('date'), render: (e) => formatDateTime(e.entry_date, lang) },
     { key: 'reference_type', header: t('referenceType'), render: (e) => (
