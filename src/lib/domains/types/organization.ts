@@ -18,7 +18,14 @@ export interface Branch {
   created_at: string;
 }
 
+export type ThermalMediaWidth = 58 | 80;
+export type CustomerReceiptLayout = 'standard' | 'compact';
+
 export interface BranchSettings {
+  customer_receipt_width_mm?: ThermalMediaWidth | null;
+  customer_receipt_layout?: CustomerReceiptLayout | null;
+  kitchen_receipt_width_mm?: ThermalMediaWidth | null;
+  kitchen_receipt_heading?: string | null;
   branch_id: string;
   receipt_header: string | null;
   receipt_footer: string | null;
@@ -44,6 +51,10 @@ export interface Settings {
   id: string;
   /** Runtime branch-only receipt branding; never written to global settings. */
   receiptLogoSrc?: string | null;
+  customerReceiptWidthOverride?: ThermalMediaWidth | null;
+  customerReceiptLayout?: CustomerReceiptLayout | null;
+  kitchenReceiptWidthOverride?: ThermalMediaWidth | null;
+  kitchenReceiptHeading?: string | null;
   store_name: string;
   store_name_en: string | null;
   store_address: string | null;

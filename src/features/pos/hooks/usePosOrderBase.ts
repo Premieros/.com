@@ -705,7 +705,10 @@ export function usePosOrder(input: UsePosOrderInput) {
       setActiveOrderId(targetOrderId);
       if (targetOrderNumber) setActiveOrderNumber(targetOrderNumber);
 
-      const res = await sendOrderToKitchen({ p_order_id: targetOrderId, p_sent_by: null, p_branch_id: branchId });
+      const res = await sendOrderToKitchen({
+        p_order_id: targetOrderId, p_sent_by: null, p_branch_id: branchId,
+        kitchenDesign: effSettings ? { width: effSettings.kitchenReceiptWidthOverride, heading: effSettings.kitchenReceiptHeading } : undefined,
+      });
       if (!res.success) {
         if (res.error === 'ORDER_OPERATOR_REQUIRED') {
           show(

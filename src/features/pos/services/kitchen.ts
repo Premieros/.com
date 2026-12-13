@@ -1,5 +1,6 @@
 import type { KitchenSendItem, KitchenSendResult } from '../types';
 import { rpc } from '@/api/rpc';
+import type { KitchenPrintDesign } from './localPrintAgent';
 import { dispatchKitchenStations } from './kitchenDispatch';
 
 const activeSendLocks = new Set<string>();
@@ -15,7 +16,7 @@ function withKitchenInstructions(item: KitchenSendItem): KitchenSendItem {
   return { ...item, product_name: `${item.product_name || '—'} • ${parts.join(' • ')}` };
 }
 
-export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: string | null; p_branch_id?: string | null }): Promise<KitchenSendResult> {
+export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: string | null; p_branch_id?: string | null; kitchenDesign?: KitchenPrintDesign }): Promise<KitchenSendResult> {
   const orderId = p.p_order_id;
   if (!orderId) return { success: false, error: 'NO_ORDER_ID', detail: 'Order ID is required' };
   if (activeSendLocks.has(orderId)) return { success: false, error: 'SEND_IN_PROGRESS', detail: 'Kitchen send is already in progress for this order' };
@@ -41,6 +42,7 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
         tableName: result.table_name || null,
         orderType: result.order_type || null,
         guestCount: result.guest_count || null,
+        kitchenDesign: p.kitchenDesign,
         isAr: document.documentElement.dir === 'rtl' || document.documentElement.lang?.startsWith('ar'),
       };
       dispatch = await dispatchKitchenStations({

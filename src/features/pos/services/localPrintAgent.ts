@@ -11,7 +11,14 @@ export interface PrinterRouteConfig {
   [stationCode: string]: string;
 }
 
+export interface KitchenPrintDesign {
+  width?: 58 | 80 | null;
+  heading?: string | null;
+}
+
 export interface LocalKitchenPrintContext {
+  kitchenDesign?: KitchenPrintDesign;
+  orderNote?: string | null;
   orderNumber?: string | null;
   tableName?: string | null;
   orderType?: string | null;
@@ -49,6 +56,7 @@ export interface FixedThermalTemplateRow {
 export interface FixedThermalTemplate {
   version: 1;
   kind: 'customer' | 'kitchen';
+  customerLayout?: 'standard' | 'compact';
   isAr: boolean;
   paperWidthMm: number;
   storeName: string;
@@ -110,6 +118,7 @@ export function supportsNativeReceiptHtml(): boolean {
 export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): string {
   const ar = Boolean(template.isAr);
   const kitchen = template.kind === 'kitchen';
+  const compactCustomer = !kitchen && template.customerLayout === 'compact';
   const dir = ar ? 'rtl' : 'ltr';
   const e = escapeTemplateHtml;
   const meta = Array.isArray(template.meta) ? template.meta : [];
@@ -165,16 +174,17 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     : Number(template.paperWidthMm) === 58 ? 58 : 80;
   // Reserve the non-printable roller margins; actual driver media still wins.
   const printableWidth = width === 58 ? 48 : 72;
+  const compactKitchen = kitchen && width === 58;
   const logo = kitchen ? '' : safeThermalLogoSrc(template.storeLogoSrc);
   return `<!doctype html>
 <html lang="${ar ? 'ar' : 'en'}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <style>
-  @page { ${kitchen ? `size: ${width}mm auto;` : ''} margin: 0; }
+  @page { ${kitchen && !compactKitchen ? `size: ${width}mm auto;` : ''} margin: 0; }
   * { box-sizing: border-box; }
   html, body {
-    ${kitchen ? `width:${width}mm;min-width:${width}mm;max-width:${width}mm;` : 'width:100%;'}
+    ${kitchen && !compactKitchen ? `width:${width}mm;min-width:${width}mm;max-width:${width}mm;` : 'width:100%;'}
     margin: 0;
     padding: 0;
     background: #fff;
@@ -186,16 +196,16 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   }
   .receipt {
     width: 100%;
-    ${kitchen ? '' : `max-width: ${printableWidth}mm; margin-inline: auto;`}
-    padding: ${kitchen ? '3.4mm 4mm 3.2mm' : '3mm 2mm 3mm'};
+    ${kitchen && !compactKitchen ? '' : `max-width: ${printableWidth}mm; margin-inline: auto;`}
+    padding: ${compactKitchen ? '3mm 2mm 3mm' : kitchen ? '3.4mm 4mm 3.2mm' : compactCustomer ? '2mm 2mm 2mm' : '3mm 2mm 3mm'};
     font-size: ${kitchen ? '11pt' : '12pt'};
-    line-height: 1.26;
+    line-height: ${compactCustomer ? '1.1' : '1.26'};
   }
   .brand-logo { display:block; margin:0 auto 1mm; max-width:85%; max-height:18mm; object-fit:contain; }
   .brand {
     text-align: center;
     font-family: Arial, "Segoe UI", sans-serif;
-    font-size: ${kitchen ? '26pt' : '30pt'};
+    font-size: ${kitchen ? '26pt' : compactCustomer ? '24pt' : '30pt'};
     line-height: 1;
     font-weight: 900;
     letter-spacing: -.5px;
@@ -221,6 +231,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     font-size: ${kitchen ? '16.5pt' : '18pt'};
     font-weight: 900;
     white-space: normal;
+    overflow-wrap: anywhere;
     text-align: center;
     letter-spacing: .2px;
   }
@@ -248,14 +259,14 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   }
   .meta-row {
     display: grid;
-    grid-template-columns: ${kitchen ? (ar ? '1fr 23mm' : '23mm 1fr') : 'minmax(0, 42%) minmax(0, 1fr)'};
+    grid-template-columns: ${kitchen && !compactKitchen ? (ar ? '1fr 23mm' : '23mm 1fr') : 'minmax(0, 42%) minmax(0, 1fr)'};
     gap: 2mm;
     align-items: baseline;
     margin: .75mm 0;
     min-height: ${kitchen ? '5.2mm' : '5.6mm'};
   }
-  .meta-label { font-weight: 700; ${kitchen ? (ar ? 'grid-column:2;text-align:right;' : 'text-align:left;') : 'text-align:start;'} }
-  .meta-value { font-weight: 500; overflow-wrap: anywhere; ${kitchen ? (ar ? 'grid-column:1;grid-row:1;text-align:right;' : 'text-align:left;') : 'text-align:end;'} }
+  .meta-label { font-weight: 700; ${kitchen && !compactKitchen ? (ar ? 'grid-column:2;text-align:right;' : 'text-align:left;') : 'text-align:start;'} }
+  .meta-value { font-weight: 500; overflow-wrap: anywhere; ${kitchen && !compactKitchen ? (ar ? 'grid-column:1;grid-row:1;text-align:right;' : 'text-align:left;') : 'text-align:end;'} }
   .meta-row.emphasis .meta-label, .meta-row.emphasis .meta-value { font-weight: 800; }
   .section {
     border-top: .25mm solid #111;
@@ -298,8 +309,8 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   .item-field-label { display:block; font: 700 8pt Arial,sans-serif; }
   .customer-item bdi { direction:ltr; unicode-bidi:isolate; }
   .customer-item {
-    min-height: 9.5mm;
-    padding: 1.8mm 0;
+    min-height: ${compactCustomer ? '6mm' : '9.5mm'};
+    padding: ${compactCustomer ? '1mm 0' : '1.8mm 0'};
     font-size: 11.8pt;
     border-bottom: .16mm dotted #777;
   }
@@ -533,6 +544,20 @@ export function groupKitchenItemsByStation(items: KitchenSendItem[]): Record<str
   return groups;
 }
 
+export function normalizeKitchenHeading(value: unknown): string {
+  return safeText(value).replace(/\s+/g, ' ').slice(0, 80);
+}
+
+export function applyKitchenPrintDesign(
+  template: FixedThermalTemplate,
+  design?: KitchenPrintDesign | null,
+): FixedThermalTemplate {
+  if (template.kind !== 'kitchen' || !design) return template;
+  const paperWidthMm = design.width === 58 || design.width === 80 ? design.width : template.paperWidthMm;
+  const title = normalizeKitchenHeading(design.heading) || template.title;
+  return { ...template, paperWidthMm, title };
+}
+
 export function buildKitchenFixedTemplate(
   station: string,
   items: KitchenSendItem[],
@@ -547,7 +572,9 @@ export function buildKitchenFixedTemplate(
   if (ctx.tableName) meta.push({ label: ar ? 'الطاولة' : 'Table', value: safeText(ctx.tableName), emphasis: true });
   if (ctx.guestCount) meta.push({ label: ar ? 'عدد الأفراد' : 'Guests', value: String(ctx.guestCount) });
 
-  return {
+  if (ctx.orderNote) meta.push({ label: ar ? 'ملاحظة الطلب' : 'Order note', value: safeText(ctx.orderNote) });
+
+  return applyKitchenPrintDesign({
     version: 1,
     kind: 'kitchen',
     isAr: ar,
@@ -566,7 +593,7 @@ export function buildKitchenFixedTemplate(
       notes: item.notes?.trim() ? safeText(item.notes) : undefined,
     })),
     footerLines: [ar ? 'نهاية الطلب' : 'END OF ORDER'],
-  };
+  }, ctx.kitchenDesign);
 }
 
 export function buildStationTicketText(
@@ -578,7 +605,7 @@ export function buildStationTicketText(
   const divider = '--------------------------------';
   const lines: string[] = [];
 
-  lines.push(ar ? 'تذكرة المطبخ' : 'KITCHEN TICKET');
+  lines.push(normalizeKitchenHeading(ctx.kitchenDesign?.heading) || (ar ? 'تذكرة المطبخ' : 'KITCHEN TICKET'));
   lines.push(ar ? 'المحطة' : 'STATION');
   lines.push(safeText(station));
   lines.push(divider);
@@ -681,7 +708,7 @@ export async function executeSilentPrintDetailed(options: {
   if (!printerName) return { success: false, error: 'PRINTER_NAME_REQUIRED' };
 
   if (isRunningInElectron() && window.electronAPI) {
-    if (supportsNativeReceiptHtml() && options.template?.kind === 'customer') {
+    if (supportsNativeReceiptHtml() && (options.template?.kind === 'customer' || options.template?.kind === 'kitchen')) {
       try {
         const result = await window.electronAPI.printSilent({
           printerName,
