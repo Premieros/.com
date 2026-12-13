@@ -2,12 +2,15 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
 const uid = '00000000-0000-0000-0000-000000000081';
-const branch = '00000000-0000-0000-0000-000000000082';
-const customer = '00000000-0000-0000-0000-000000000083';
+const branch = '00000000-0000-4000-8000-000000000082';
+const customer = '00000000-0000-4000-8000-000000000083';
 const otherBranchCustomer = '00000000-0000-0000-0000-000000000084';
 const label = 'Statement Fixture Customer';
+const invoice = '12345678-0000-4000-8000-000000000085';
+const line = '00000000-0000-4000-8000-000000000086';
+const ledgerDate = '2026-12-01';
 
-async function login(page: Page, financial = true, restaurant = false) {
+async function login(page: Page, financial = true, restaurant = false, withInvoice = false) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const email = 'statement-fixture@example.test';
   const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
@@ -18,6 +21,7 @@ async function login(page: Page, financial = true, restaurant = false) {
   };
   const calls: Record<string, unknown>[] = [];
   const scopedReads: URL[] = [];
+  const invoiceReads: URL[] = [];
   await page.addInitScript(() => {
     localStorage.setItem('pos_lang', 'en');
     localStorage.setItem('pos_lang_preference_locked', '1');
@@ -47,7 +51,29 @@ async function login(page: Page, financial = true, restaurant = false) {
     }
     if (url.pathname.endsWith('/get_party_statement')) {
       calls.push(route.request().postDataJSON() as Record<string, unknown>);
-      return json({ opening: 0, rows: [{ line_id: 'ledger-1', entry_date: '2026-12-01', entry_number: 'FIXTURE-INV-1', description: 'Scoped fixture accounting movement', debit: 12, credit: 0, balance: 12 }] });
+      return json({ party_id: customer, side: 'ar', opening: 0, rows: [{
+        line_id: withInvoice ? line : 'ledger-1', entry_date: ledgerDate, entry_number: 'FIXTURE-INV-1',
+        reference_type: 'sale', reference_number: '#101', description: 'Scoped fixture accounting movement',
+        debit: 12, credit: 0, balance: 12,
+      }] });
+    }
+    if (withInvoice && url.pathname.endsWith('/journal_entry_lines')) {
+      invoiceReads.push(url);
+      const expected = {
+        id: line, customer_id: customer, 'entry.branch_id': branch,
+        'entry.entry_date': ledgerDate, 'entry.reference_type': 'sale',
+      };
+      return json(Object.entries(expected).every(([name, value]) => url.searchParams.get(name) === 'eq.' + value)
+        ? [{ entry: { reference_id: invoice } }] : []);
+    }
+    if (withInvoice && url.pathname.endsWith('/sales') && url.searchParams.get('id') === 'eq.' + invoice) {
+      invoiceReads.push(url);
+      if (url.searchParams.get('is_archived') !== 'eq.false' ||
+          !['eq.' + branch, 'in.(' + branch + ')'].includes(url.searchParams.get('branch_id') || '')) return json([]);
+      return json([{ id: invoice, invoice_number: '#101', branch_id: branch, customer_id: customer,
+        subtotal: 12, total: 12, discount_amount: 0, tax_amount: 0, refunded_amount: 0, paid_amount: 12,
+        payment_method: 'cash', status: 'completed', created_at: ledgerDate + 'T12:00:00Z', is_archived: false, sale_items: [],
+      }]);
     }
     return json([]);
   });
@@ -58,7 +84,7 @@ async function login(page: Page, financial = true, restaurant = false) {
   await expect(page).toHaveURL(/#\/dashboard$/);
   await page.getByTestId('app-header').waitFor({ state: 'visible' });
   await page.getByTestId('page-progress-loader').waitFor({ state: 'hidden' }).catch(() => {});
-  return { calls, scopedReads };
+  return { calls, scopedReads, invoiceReads };
 }
 
 test('opening a registered customer statement uses one validated branch-scoped party and date window', async ({ page }) => {
@@ -179,4 +205,29 @@ test('kitchen full-screen mode hides the app frame and restores it with Escape',
   await exit.press('Escape');
   await expect(header).toBeVisible();
   await expect(page.getByRole('button', { name: 'Full screen', exact: true })).toBeFocused();
+});
+
+test('customer statement A4 and day totals use posted rows and the invoice drill-down stays scoped', async ({ page }) => {
+  const { invoiceReads } = await login(page, true, false, true);
+  await page.goto(`/#/reports/view?section=financial&view=party_statement&customer=${customer}&from=2026-11-27&to=2026-12-03`);
+  await expect(page.getByRole('table', { name: 'Accounting day totals' })).toBeVisible();
+  await page.evaluate(() => {
+    window.open = (() => ({
+      document: {
+        write: (html: string) => { document.body.dataset.statementPrint = html; },
+        close: () => {},
+      },
+    })) as unknown as typeof window.open;
+  });
+  await page.getByRole('button', { name: 'Print A4' }).click();
+  const printHtml = await page.locator('body').getAttribute('data-statement-print');
+  expect(printHtml).toContain('@page { size: A4;');
+  expect(printHtml).toContain('Accounting day total');
+  expect(printHtml).toContain(label);
+
+  await page.getByRole('button', { name: 'Open invoice #101' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/sales\\?saleId=${invoice}`));
+  await expect(page.getByTestId('source-sale-lookup')).toContainText('Original sale loaded');
+  expect(invoiceReads[1].searchParams.get('customer_id')).toBe('eq.' + customer);
+  expect(invoiceReads[1].searchParams.get('branch_id')).toBe('eq.' + branch);
 });

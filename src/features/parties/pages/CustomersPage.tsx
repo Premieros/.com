@@ -118,7 +118,7 @@ export function CustomersPage() {
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     enabled: can('customers.view'),
-    search: { term: record.id ? '' : searchTerm, columns: ["name","phone"] },
+    search: { term: record.id ? '' : searchTerm, columns: ['name', 'name_en', 'phone'] },
     pageSize: 100,
   });
   const [supportOpen, setSupportOpen] = useState(false);
@@ -199,7 +199,7 @@ export function CustomersPage() {
     (customerView === 'outstanding' && !isQrGuest(customer) && balanceFor(customer) > 0);
   const filtered = useMemo(() => {
     const base = allRows.filter((c) => record.id ? c.id === record.id : matchesCustomerView(c) &&
-      (!term || c.name.toLowerCase().includes(term) || c.phone?.includes(term)));
+      (!term || c.name.toLowerCase().includes(term) || c.name_en?.toLowerCase().includes(term) || c.phone?.includes(term)));
     if (sortBy === 'name') return [...base].sort((a, b) => a.name.localeCompare(b.name));
     if (sortBy === 'balance') return [...base].sort((a, b) => (isQrGuest(b) ? 0 : balanceFor(b)) - (isQrGuest(a) ? 0 : balanceFor(a)));
     return base;
