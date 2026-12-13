@@ -11,7 +11,7 @@ import { ORDER_TYPE_KEY } from '../utils/orderTypes';
 import { resolveOrderBindingForSave } from '../utils/orderBinding';
 import { cartLineKey, cartToItems, orderItemLineKey, orderItemsToCart } from '../utils/cart';
 import { applyItemTransferToCart } from '../utils/itemTransfer';
-import { APPROVED_FIXED_THERMAL_WIDTH_MM, customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, buildKitchenTicketHtml, openPrintWindow, sendAuthorizedCustomerReceipt, ReceiptPrintApprovalError, type ReceiptData } from '../utils/printing';
+import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, printPosKitchenTicket, sendAuthorizedCustomerReceipt, ReceiptPrintApprovalError, type ReceiptData } from '../utils/printing';
 import { fetchOrderForWorkspace } from '../services/posOrders';
 import { qrError } from '@/features/qr/service';
 import { sendOrderToKitchen } from '../services/kitchen';
@@ -38,6 +38,7 @@ export interface UsePosOrderInput {
   stockMap: Record<string, number>;
   rawShortageOnly?: Record<string, boolean>;
   onInventoryChanged?: () => void;
+  canPrintKitchen?: boolean;
 }
 
 interface PersistResult {
@@ -56,6 +57,15 @@ export function usePosOrder(input: UsePosOrderInput) {
   const isAr = lang === 'ar';
   const { user } = useAuth();
   const { show } = useToast();
+  const canPrintKitchen = input.canPrintKitchen === true;
+  const showKitchenPrintError = useCallback((error?: string) => {
+    const detail = error === 'KITCHEN_STATION_ASSIGNMENT_REQUIRED'
+      ? (isAr ? 'أرسل أصناف التحضير للمطبخ أولًا بعد تحديد المحطة.' : 'Assign the station and send prep items to the kitchen first.')
+      : error === 'NATIVE_PRINT_UPGRADE_REQUIRED'
+        ? (isAr ? 'حدّث برنامج ويندوز لدعم الطباعة المباشرة.' : 'Update the Windows app to use silent printing.')
+        : (error || (isAr ? 'الطابعة غير متاحة.' : 'Printer unavailable.'));
+    show(isAr ? `لم تتأكد طباعة المطبخ: ${detail}` : `Kitchen printing not confirmed: ${detail}`, 'warning');
+  }, [isAr, show]);
 
   const [cart, setCart] = useState<CartItem[]>(EMPTY_CART);
   const [customerId, setCustomerId] = useState('');
@@ -738,7 +748,9 @@ export function usePosOrder(input: UsePosOrderInput) {
       if (sentCount > 0) {
         onInventoryChanged?.();
         const dispatchStatus = res.dispatch?.status;
-        if (dispatchStatus === 'failed' || dispatchStatus === 'partial') {
+        if (res.dispatch?.stations.some((station) => station.detail === 'NATIVE_PRINT_UPGRADE_REQUIRED')) {
+          showKitchenPrintError('NATIVE_PRINT_UPGRADE_REQUIRED');
+        } else if (dispatchStatus === 'failed' || dispatchStatus === 'partial') {
           const failedStations = res.dispatch?.failed_stations?.join('، ') || (isAr ? 'محطة غير محددة' : 'Unknown station');
           const missing = Number(res.dispatch?.missing_station_items || 0);
           const suffix = missing > 0
@@ -754,7 +766,7 @@ export function usePosOrder(input: UsePosOrderInput) {
           show(`${t('sendToKitchen')} (${sentCount})`, 'success');
         }
         if (effSettings && !res.dispatch) {
-          const html = buildKitchenTicketHtml({
+          const printed = await printPosKitchenTicket({
             orderNumber: targetOrderNumber || activeOrderNumber,
             tableName: activeTable?.name || null,
             orderTypeLabel: t(ORDER_TYPE_KEY[orderType]),
@@ -763,8 +775,8 @@ export function usePosOrder(input: UsePosOrderInput) {
             items: (res.sent || []).map((i) => ({ name: i.product_name || '—', qty: Number(i.quantity), unit_name: i.unit_name, note: i.notes || null })),
             s: effSettings,
             isAr,
-          });
-          openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM);
+          }, res.sent);
+          if (!printed.success) showKitchenPrintError(printed.error);
         }
       } else {
         show(
@@ -779,11 +791,15 @@ export function usePosOrder(input: UsePosOrderInput) {
       mutationLockRef.current = false;
       setKitchenSending(false);
     }
-  }, [cart.length, completing, orderLoading, kitchenSending, branchId, orderType, tableId, activeOrderId, activeOrderNumber, persistCart, effSettings, activeTable, guestCount, orderNotes, t, isAr, onInventoryChanged, show]);
+  }, [cart.length, completing, orderLoading, kitchenSending, branchId, orderType, tableId, activeOrderId, activeOrderNumber, persistCart, effSettings, activeTable, guestCount, orderNotes, t, isAr, onInventoryChanged, show, showKitchenPrintError]);
 
-  const printKitchenTicket = useCallback(() => {
-    if (cart.length === 0 || !effSettings) return;
-    const html = buildKitchenTicketHtml({
+  const printKitchenTicket = useCallback(async () => {
+    if (cart.length === 0 || !effSettings || !branchId) return;
+    if (!canPrintKitchen) {
+      show(isAr ? 'لا توجد صلاحية لطباعة تذكرة المطبخ.' : 'Kitchen ticket printing permission is required.', 'error');
+      return;
+    }
+    const printed = await printPosKitchenTicket({
       orderNumber: activeOrderNumber,
       tableName: activeTable?.name || null,
       orderTypeLabel: t(ORDER_TYPE_KEY[orderType]),
@@ -792,9 +808,10 @@ export function usePosOrder(input: UsePosOrderInput) {
       items: cart.map((i) => ({ name: i.product.name, qty: i.quantity, unit_name: i.unit_name, note: i.item_note || null })),
       s: effSettings,
       isAr,
-    });
-    openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM);
-  }, [cart, effSettings, activeOrderNumber, activeTable, orderType, guestCount, orderNotes, t, isAr]);
+    }, kitchenDispatch ? kitchenSentItems : undefined);
+    if (!printed.success) showKitchenPrintError(printed.error);
+  }, [cart, effSettings, branchId, canPrintKitchen, activeOrderNumber, activeTable, orderType,
+    guestCount, orderNotes, t, isAr, kitchenDispatch, kitchenSentItems, show, showKitchenPrintError]);
 
   const completeSale = useCallback(async (): Promise<boolean> => {
     if (mutationLockRef.current || cart.length === 0 || completing) return false;
