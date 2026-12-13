@@ -108,3 +108,164 @@ it('captures complete numeric bursts outside inputs only in opted-in mode, witho
   expect(add.mock.calls).toEqual([[product, 1], [product, 1], [product, 1]]);
   button.remove();
 });
+
+const mixedBarcodeProduct = { ...product, barcode: 'LAGR00C14ABC27' };
+function emitKeys(target: HTMLElement, value: string) {
+  for (const key of value) {
+    if (/^[A-Z]$/.test(key)) fireEvent.keyDown(target, { key: 'Shift', shiftKey: true });
+    fireEvent.keyDown(target, { key });
+  }
+}
+
+it('routes La Grill shaped mixed codes from a focused button with Enter or Tab suffixes', async () => {
+  mocks.readModifiers.mockResolvedValue(plainOptions);
+  render(<Cashier products={[mixedBarcodeProduct]} capture/>);
+  const button = document.createElement('button');
+  document.body.append(button);
+  button.focus();
+  for (const [index, suffix] of ['Enter', 'Tab', 'Enter'].entries()) {
+    emitKeys(button, mixedBarcodeProduct.barcode);
+    expect(fireEvent.keyDown(button, { key: suffix })).toBe(false);
+    await act(async () => {});
+    expect(screen.getByTestId('qty')).toHaveTextContent(String(index + 1));
+  }
+  emitKeys(button, 'HelloWorld');
+  expect(fireEvent.keyDown(button, { key: 'Tab' })).toBe(true);
+  expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+  expect(add.mock.calls).toEqual([
+    [mixedBarcodeProduct, 1],
+    [mixedBarcodeProduct, 1],
+    [mixedBarcodeProduct, 1],
+  ]);
+  button.remove();
+});
+
+it('accepts an exact Tab-suffixed scan in the focused search even without global capture', async () => {
+  mocks.readModifiers.mockResolvedValue(plainOptions);
+  render(<Cashier products={[mixedBarcodeProduct]}/>);
+  const input = screen.getAllByLabelText('Search or scan barcode')[1];
+  const type = (value: string) => {
+    emitKeys(input, value);
+    fireEvent.change(input, { target: { value } });
+  };
+  type('ordinary search');
+  expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(true);
+  type(mixedBarcodeProduct.barcode);
+  expect(fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })).toBe(true);
+  type(mixedBarcodeProduct.barcode);
+  expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(false);
+  await act(async () => {});
+  expect(add.mock.calls).toEqual([[mixedBarcodeProduct, 1]]);
+  expect(input).toHaveValue('');
+});
+
+it('does not capture a mixed scan in payment/order modals or another editable field', async () => {
+  const view = render(<><input aria-label="Payment amount"/><Cashier products={[mixedBarcodeProduct]} capture scope={null}/></>);
+  const amount = screen.getByLabelText('Payment amount');
+  emitKeys(amount, mixedBarcodeProduct.barcode);
+  expect(fireEvent.keyDown(amount, { key: 'Enter' })).toBe(true);
+  view.rerender(<><input aria-label="Payment amount"/><Cashier products={[mixedBarcodeProduct]} capture/></>);
+  emitKeys(amount, mixedBarcodeProduct.barcode);
+  expect(fireEvent.keyDown(amount, { key: 'Tab' })).toBe(true);
+  expect(add).not.toHaveBeenCalled();
+});
+
+async function waited(ms: number) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
+it('adds consecutive suffix-free reads with no intervening key, and suppresses late suffixes', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  try {
+    mocks.readModifiers.mockResolvedValue(plainOptions);
+    render(<Cashier products={[mixedBarcodeProduct]} capture/>);
+    const button = document.createElement('button');
+    document.body.append(button);
+    button.focus();
+    for (const [index, suffix] of ['', 'Enter', 'Tab'].entries()) {
+      emitKeys(button, mixedBarcodeProduct.barcode);
+      await waited(99);
+      expect(add).toHaveBeenCalledTimes(index);
+      await waited(2);
+      expect(screen.getByTestId('qty')).toHaveTextContent(String(index + 1));
+      await waited(30);
+      if (suffix) expect(fireEvent.keyDown(button, { key: suffix })).toBe(false);
+      expect(add).toHaveBeenCalledTimes(index + 1);
+    }
+    button.remove();
+  } finally { vi.useRealTimers(); }
+});
+
+it('adds suffix-free scans into the focused search while preserving slow typed exact text', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  try {
+    mocks.readModifiers.mockResolvedValue(plainOptions);
+    render(<Cashier products={[mixedBarcodeProduct]} capture/>);
+    const input = screen.getAllByLabelText('Search or scan barcode')[1];
+    input.focus();
+    let typed = '';
+    for (const key of mixedBarcodeProduct.barcode) {
+      emitKeys(input, key);
+      typed += key;
+      fireEvent.change(input, { target: { value: typed } });
+      await waited(75);
+    }
+    await waited(125);
+    expect(add).not.toHaveBeenCalled();
+    expect(input).toHaveValue(mixedBarcodeProduct.barcode);
+
+    fireEvent.change(input, { target: { value: '' } });
+    emitKeys(input, mixedBarcodeProduct.barcode);
+    fireEvent.change(input, { target: { value: mixedBarcodeProduct.barcode } });
+    await waited(101);
+    expect(add.mock.calls).toEqual([[mixedBarcodeProduct, 1]]);
+    expect(input).toHaveValue('');
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+    expect(add).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+it('does not guess a prefix, duplicate, or unknown code and drops pending scans if checkout opens', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  try {
+    const longer = { ...mixedBarcodeProduct, id: 'longer', barcode: mixedBarcodeProduct.barcode + 'X' };
+    const view = render(<Cashier products={[mixedBarcodeProduct, longer]} capture/>);
+    const target = document.body;
+    emitKeys(target, mixedBarcodeProduct.barcode);
+    await waited(110);
+    emitKeys(target, 'LAGR00C14AXXXX');
+    await waited(110);
+    expect(add).not.toHaveBeenCalled();
+
+    view.rerender(<Cashier products={[mixedBarcodeProduct, {...mixedBarcodeProduct, id: 'duplicate'}]} capture/>);
+    emitKeys(target, mixedBarcodeProduct.barcode);
+    await waited(110);
+    expect(add).not.toHaveBeenCalled();
+
+    view.rerender(<Cashier products={[mixedBarcodeProduct]} capture/>);
+    emitKeys(target, mixedBarcodeProduct.barcode);
+    view.rerender(<Cashier products={[mixedBarcodeProduct]} capture scope={null}/>);
+    await waited(110);
+    expect(add).not.toHaveBeenCalled();
+    expect(mocks.readModifiers).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
+
+it('consumes a suffix near the quiet boundary only once and preserves required options or closed shift', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  try {
+    mocks.readModifiers.mockResolvedValue({ data: {success: true, groups: [{min_selections: 1, options: []}]}, error: null });
+    const view = render(<Cashier products={[mixedBarcodeProduct]} capture/>);
+    emitKeys(document.body, mixedBarcodeProduct.barcode);
+    await waited(80);
+    expect(fireEvent.keyDown(document.body, { key: 'Enter' })).toBe(false);
+    await waited(100);
+    expect(configure).toHaveBeenCalledExactlyOnceWith(mixedBarcodeProduct);
+    expect(add).not.toHaveBeenCalled();
+    view.rerender(<Cashier products={[mixedBarcodeProduct]} capture shiftOpen={false}/>);
+    emitKeys(document.body, mixedBarcodeProduct.barcode);
+    await waited(101);
+    expect(mocks.readModifiers).toHaveBeenCalledOnce();
+    expect(add).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
