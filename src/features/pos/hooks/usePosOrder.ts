@@ -10,7 +10,7 @@ import { getPinnedSaleWarehouse } from '@/core/offline/warehouseBinding';
 import { refreshVerifiedWarehouseStock } from '@/core/repositories/warehouseSnapshotRefresh';
 import type { OrderSettlementPreview } from '../services/settlementPreview';
 import { useScopedSettlementPreview } from './useScopedSettlementPreview';
-import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, openPrintWindow, type ReceiptData } from '../utils/printing';
+import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, sendAuthorizedCustomerReceipt, type ReceiptData } from '../utils/printing';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { ORDER_TYPE_KEY } from '../utils/orderTypes';
@@ -460,9 +460,8 @@ export function usePosOrder(input: UsePosOrderInput) {
     if (!base.activeOrderId) {
       if (settlementReceipt) {
         const html = await buildReceiptHtml(settlementReceipt, input.effSettings, lang, isAr);
-        if (!openPrintWindow(html, customerReceiptWidthMm(input.effSettings))) {
-          show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
-        }
+        const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(input.effSettings));
+        if (!result.success) show(isAr ? `لم تتأكد طباعة الإيصال: ${result.error}` : `Receipt printing not confirmed: ${result.error}`, 'warning');
         return;
       }
       await base.printReceipt();
