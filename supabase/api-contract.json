@@ -865,6 +865,17 @@
       ]
     },
     {
+      "name": "get_recorded_consumption_breakdown",
+      "params": [
+        "branch_id",
+        "from_date",
+        "group_by",
+        "page",
+        "page_size",
+        "to_date"
+      ]
+    },
+    {
       "name": "get_recorded_raw_consumption_report",
       "params": [
         "branch_id",

@@ -33,9 +33,13 @@ export function ConsumptionReportPage() {
   const recordedType='recorded_raw_consumption';
   const recordedAllowed=can('reports.view') && can('reports.costing')
     && businessReportAllowed(runtime,'raw_material_consumption','inventory');
-  const recordedLabel=ar?'صافي استهلاك الخامات المسجل':'Recorded net raw consumption';
+  const recordedOptions = [
+    { key: recordedType, mode: 'raw', label: ar ? 'صافي استهلاك الخامات المسجل' : 'Recorded net raw consumption' },
+    { key: 'recorded_product_consumption', mode: 'product', label: ar ? 'استهلاك الخامات المسجّل حسب المنتج' : 'Recorded raw consumption by product' },
+    { key: 'recorded_unit_consumption', mode: 'unit', label: ar ? 'استهلاك الوحدات المصنّعة المسجّل' : 'Recorded manufactured-unit consumption' },
+  ] as const;
   const requested = params.get('type');
-  const recorded = requested===recordedType && recordedAllowed;
+  const recorded = recordedAllowed ? recordedOptions.find(option => option.key===requested) : undefined;
   const selected: ConsumptionReportType | null =
     isConsumptionReportType(requested) && permitted.includes(requested)
       ? requested : permitted[0] ?? null;
@@ -60,18 +64,18 @@ export function ConsumptionReportPage() {
         </button>
         {(selected || recordedAllowed) && <label className="grid w-full gap-1 text-xs font-semibold text-ui-text">
           {ar ? 'نوع تقرير الاستهلاك' : 'Consumption report type'}
-          <select value={recorded ? recordedType : selected ?? ''} onChange={event => {
+          <select value={recorded ? recorded.key : selected ?? ''} onChange={event => {
             const type = event.target.value;
             if (isConsumptionReportType(type)) selectReport(type);
-            else if (type === recordedType && recordedAllowed) {
+            else if (recordedAllowed && recordedOptions.some(option => option.key===type)) {
               const next = new URLSearchParams(params);
-              next.set('type', recordedType);
+              next.set('type', type);
               setParams(next);
             }
           }} className="min-h-10 rounded-lg border border-ui-border bg-ui-surface px-2">
             {!selected && !recorded && <option value="" disabled>{ar ? 'اختر التقرير' : 'Choose report'}</option>}
             {permitted.map(type => <option key={type} value={type}>{label(type)}</option>)}
-            {recordedAllowed && <option value={recordedType}>{recordedLabel}</option>}
+            {recordedAllowed && recordedOptions.map(option=><option key={option.key} value={option.key}>{option.label}</option>)}
           </select>
         </label>}
       </>} />
@@ -81,7 +85,7 @@ export function ConsumptionReportPage() {
         </p>
       ) : (
         <>
-          {recorded ? <RecordedRawConsumptionPage key={params.get('from')+'|'+params.get('to')} initialFrom={params.get('from')} initialTo={params.get('to')} autoRun={params.get('autorun')==='1'} /> : selected && <>
+          {recorded ? <RecordedRawConsumptionPage key={recorded.key+'|'+params.get('from')+'|'+params.get('to')} mode={recorded.mode} initialFrom={params.get('from')} initialTo={params.get('to')} autoRun={params.get('autorun')==='1'} /> : selected && <>
           <p role="note" className="rounded-xl border border-ui-border bg-ui-page-alt px-3 py-2 text-xs text-ui-muted">
             {ar ? CONSUMPTION_REPORT_LABELS[selected].noteAr : CONSUMPTION_REPORT_LABELS[selected].noteEn}
           </p>
