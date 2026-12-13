@@ -441,6 +441,29 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
   return Array.from({ length: copies }, () => one).join('\r\n\f\r\n');
 }
 
+export async function sendAuthorizedCustomerReceipt(html: string, widthMm: number): Promise<{ success: boolean; error?: string }> {
+  if (!supportsNativeReceiptHtml()) {
+    return openPrintWindow(html, widthMm) ? { success: true } : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
+  }
+  const token = receiptPrintToken(html);
+  const pending = token ? pendingReceiptPrints.get(token) : null;
+  if (!token || !pending) return { success: false, error: 'PRINT_AUTHORIZATION_EXPIRED' };
+  const routes = getLocalPrinterRoutes();
+  const printerName = routes.cashier || routes.receipt || routes.main || '';
+  if (!printerName) return { success: false, error: 'CASHIER_PRINTER_NOT_CONFIGURED' };
+  // Consume once before submitting; refusal or uncertainty must not retry or open a dialog.
+  pendingReceiptPrints.delete(token);
+  const result = await executeSilentPrintDetailed({ printerName, template: pending.template });
+  if (!result.success) return result;
+  try {
+    await recordReceiptPrint(pending.authorization);
+    return { success: true };
+  } catch (error) {
+    console.error('[receipt-print] print submitted but audit record failed', error);
+    return { success: false, error: 'PRINT_SUBMITTED_RECORD_FAILED' };
+  }
+}
+
 export function openPrintWindow(html: string, widthMm: number): boolean {
   const token = receiptPrintToken(html);
   const pending = token ? pendingReceiptPrints.get(token) ?? null : null;
@@ -467,18 +490,6 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
         console.error('[receipt-print] queue outcome unknown', error);
       }
     })();
-    return true;
-  }
-
-  if (supportsNativeReceiptHtml()) {
-    const routes = getLocalPrinterRoutes();
-    const printerName = routes.cashier || routes.receipt || routes.main || '';
-    if (!printerName) return false;
-    void executeSilentPrintDetailed({ printerName, template: pending.template })
-      .then(async (result) => {
-        if (result.success) await recordReceiptPrint(pending.authorization);
-        else console.error('[receipt-print] native print failed or unconfirmed; not retried', result.error);
-      }).catch((error) => console.error('[receipt-print] native result record failed', error));
     return true;
   }
 
@@ -547,9 +558,8 @@ export async function enqueueAutomaticReceiptPrint(params: {
 
   if (!isCloudPrintConfiguredForBranch(params.branchId)) {
     const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);
-    return openPrintWindow(html, customerReceiptWidthMm(params.settings))
-      ? { accepted: true }
-      : { accepted: false, error: 'BROWSER_PRINT_BLOCKED' };
+    const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(params.settings));
+    return { accepted: result.success, error: result.error };
   }
   return enqueueCloudReceiptPrint({
     saleId,
