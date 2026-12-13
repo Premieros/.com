@@ -147,7 +147,7 @@ export function RegisterPage() {
                   onChange={(e) => setBusinessType(e.target.value as BusinessProfileKey)}
                   className="h-12 w-full rounded-xl border border-ui-border bg-ui-surface px-3 text-sm font-bold text-ui-text outline-none focus:border-ui-primary"
                 >
-                  {BUSINESS_PROFILE_KEYS.filter((key) => key !== 'custom').map((key) => {
+                  {BUSINESS_PROFILE_KEYS.filter((key) => key !== 'custom' && key !== 'carton_manufacturing').map((key) => {
                     const preset = BUSINESS_PROFILE_PRESETS[key];
                     return <option key={key} value={key}>{isAr ? preset.ar : preset.en}</option>;
                   })}

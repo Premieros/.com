@@ -48,6 +48,8 @@ const ROUTE_MODULES: Partial<Record<AppRoute, OrganizationModuleKey>> = {
   [APP_ROUTES.warehouses]: 'inventory',
   [APP_ROUTES.rawMaterials]: 'inventory',
   [APP_ROUTES.recipes]: 'catalog',
+  [APP_ROUTES.production]: 'catalog',
+  [APP_ROUTES.productionUnits]: 'catalog',
   [APP_ROUTES.transfers]: 'inventory',
   [APP_ROUTES.inventoryLedger]: 'inventory',
   [APP_ROUTES.stockCounts]: 'inventory',
