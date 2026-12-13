@@ -1,3 +1,4 @@
+import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useEffect, useState, useMemo, useRef, type KeyboardEvent } from 'react';
 import { Plus, Trash2, Eye, Download, Send, Check, X, PackageOpen, RotateCcw, Edit2 } from 'lucide-react';
@@ -531,7 +532,10 @@ export function PurchasesPage() {
 
   const handleExport = async () => {
     const all = await fetchAllPurchases();
+    const labels = await fetchMovementActors('purchases', all.map(p => p.id)).catch(() => new Map());
     exportToExcel(all.map((p) => ({
+      PurchasedBy: movementActorLabel(labels, p.id, 'buyer_id', lang === 'ar'),
+      ApprovedBy: movementActorLabel(labels, p.id, 'approved_by', lang === 'ar'),
       Invoice: p.invoice_number,
       Date: formatDate(p.created_at, lang),
       Supplier: (p as Purchase & { supplier?: Supplier }).supplier?.name || '',
@@ -629,7 +633,10 @@ export function PurchasesPage() {
     return labels[status]?.[lang === 'ar' ? 'ar' : 'en'] || status;
   };
 
+  const actors = useMovementActors('purchases', items);
   const columns: Column<Purchase>[] = [
+    actors.column('buyer_id', lang === 'ar' ? 'منفّذ الشراء' : 'Purchased by', lang === 'ar'),
+    actors.column('approved_by', lang === 'ar' ? 'اعتمد الشراء' : 'Approved by', lang === 'ar'),
     { key: 'invoice_number', header: t('invoice'), render: (p) => <span className="font-medium text-ui-text">{p.invoice_number}</span> },
     { key: 'supplier', header: t('supplier'), render: (p) => (p as Purchase & { supplier?: Supplier }).supplier?.name || '-' },
     { key: 'branch', header: t('branch'), render: (p) => <BranchBadge name={branches.find((b) => b.id === p.branch_id)?.name || '-'} /> },

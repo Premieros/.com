@@ -1,3 +1,4 @@
+import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Trash2, FileText, Edit2, RotateCcw, Eye, Printer, RefreshCw, CalendarDays, Filter, ReceiptText, Wallet, Banknote } from 'lucide-react';
@@ -635,7 +636,10 @@ export function SalesPage() {
 
   const PAYMENT_LABELS: Record<string, string> = { cash: t('cash'), card: t('card'), transfer: t('transfer'), credit: t('credit') };
 
+  const actors = useMovementActors('sales', items);
   const columns: Column<SaleRow>[] = [
+    actors.column('cashier_id', lang === 'ar' ? 'الكاشير المسجّل' : 'Recorded cashier', lang === 'ar'),
+    actors.column('salesperson_id', lang === 'ar' ? 'البائع' : 'Salesperson', lang === 'ar'),
     { key: 'invoice_number', header: isAr ? 'رقم الفاتورة' : 'Invoice', className: 'w-[14%]', mobilePriority: true, render: (r) => (
       <div className="flex items-center gap-1.5 min-w-0">
         <FileText className="h-4 w-4 shrink-0 text-brand-500" />

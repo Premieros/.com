@@ -1,3 +1,4 @@
+import { useMovementActors } from '@/hooks/useMovementActors';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, Eye, Send, Check, X, FileText } from 'lucide-react';
@@ -162,7 +163,11 @@ export function PurchaseRequestsPage() {
     })));
   };
 
+  const actors = useMovementActors('purchase_requests', items);
   const columns: Column<PurchaseRequestRow & { supplier?: Supplier }>[] = [
+    actors.column('created_by', lang === 'ar' ? 'أنشأ الطلب' : 'Created by', lang === 'ar'),
+    actors.column('requested_by', lang === 'ar' ? 'طالب الشراء' : 'Requested by', lang === 'ar'),
+    actors.column('approved_by', lang === 'ar' ? 'اعتمد الطلب' : 'Approved by', lang === 'ar'),
     { key: 'request_number', header: t('requestNumber'), render: (r) => <span className="font-medium text-ui-text">{r.request_number}</span> },
     { key: 'supplier', header: t('supplier'), render: (r) => r.supplier?.name || '-' },
     { key: 'branch', header: t('branch'), render: (r) => <BranchBadge name={branches.find((b) => b.id === r.branch_id)?.name || '-'} /> },

@@ -1,3 +1,4 @@
+import { useMovementActors } from '@/hooks/useMovementActors';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, Eye, Send, X, BadgeCheck, Scale, Check } from 'lucide-react';
@@ -220,7 +221,9 @@ export function RfqsPage() {
     await loadComparison(r.id);
   };
 
+  const actors = useMovementActors('rfqs', items);
   const columns: Column<RfqRow>[] = [
+    actors.column('created_by', lang === 'ar' ? 'أنشأ طلب التسعير' : 'Created by', lang === 'ar'),
     { key: 'rfq_number', header: t('rfqNumber'), render: (r) => <span className="font-medium text-ui-text">{r.rfq_number}</span> },
     { key: 'branch', header: t('branch'), render: (r) => <BranchBadge name={branches.find((b) => b.id === r.branch_id)?.name || '-'} /> },
     { key: 'due_date', header: t('dueDate'), render: (r) => (r.due_date ? formatDate(r.due_date, lang) : '-') },
