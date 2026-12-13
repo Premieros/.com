@@ -30,6 +30,7 @@ export interface Product {
   max_stock: number;
   reorder_point: number;
   product_type: ProductType;
+  business_attributes?: Record<string, unknown>;
   branch_id: string;
   created_at: string;
   category?: Category;

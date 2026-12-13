@@ -3,6 +3,7 @@ import type { OrganizationModuleKey } from '@/core/modules/module.config';
 export type BusinessProfileKey =
   | 'restaurant'
   | 'food_manufacturing'
+  | 'carton_manufacturing'
   | 'pharmacy'
   | 'car_showroom'
   | 'tourism'
@@ -12,6 +13,8 @@ export type BusinessProfileKey =
 
 export interface BusinessProfilePreset {
   key: BusinessProfileKey;
+  /** Existing persisted organization type used when this profile is provisioned. */
+  storedType?: BusinessProfileKey;
   ar: string;
   en: string;
   descriptionAr: string;
@@ -65,6 +68,18 @@ export const BUSINESS_PROFILE_PRESETS: Record<BusinessProfileKey, BusinessProfil
     enabledModules: [...CORE, 'pos', 'catalog', 'inventory', 'purchases', 'costing', 'advanced_reports', 'approvals'],
     terminology: { item: 'صنف', customer: 'عميل', supplier: 'مورد خامات', branch: 'موقع' },
     capabilities: ['recipes', 'raw_materials', 'component_groups', 'batches', 'costing', 'wholesale_sales'],
+    defaults: { taxEnabled: true, taxRate: 14, currency: 'EGP' },
+  },
+  carton_manufacturing: {
+    key: 'carton_manufacturing',
+    storedType: 'food_manufacturing',
+    ar: 'مصنع كرتون وتغليف',
+    en: 'Carton & Packaging Factory',
+    descriptionAr: 'منظمة مستقلة لمصنع الكرتون والطباعة، بمبيعات ومشتريات ومخزون وخامات وتكلفة ومواصفات منتجات المصنع.',
+    descriptionEn: 'An independent carton and print factory tenant with sales, purchasing, inventory, raw materials, costing and factory product specifications.',
+    enabledModules: [...CORE, 'pos', 'catalog', 'inventory', 'purchases', 'costing', 'advanced_reports', 'approvals'],
+    terminology: { item: 'كرتونة / منتج مصنع', customer: 'شركة / عميل', supplier: 'مورد خامات', branch: 'مصنع / موقع' },
+    capabilities: ['raw_materials', 'component_groups', 'recipes', 'batches', 'costing', 'wholesale_sales', 'purchase_receiving', 'stock_counts'],
     defaults: { taxEnabled: true, taxRate: 14, currency: 'EGP' },
   },
   pharmacy: {

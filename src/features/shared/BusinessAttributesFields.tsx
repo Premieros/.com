@@ -68,9 +68,11 @@ export function BusinessAttributesFields({ entity, value, onChange }: Props) {
                 required={field.required}
               >
                 <option value="">--</option>
-                {(field.options || []).map((option) => (
-                  <option key={option} value={option}>{option}</option>
-                ))}
+                {(field.options || []).map((option) => {
+                  const value = typeof option === 'string' ? option : option.value;
+                  const label = typeof option === 'string' ? option : lang === 'ar' ? option.ar : option.en;
+                  return <option key={value} value={value}>{label}</option>;
+                })}
               </Select>
             );
           }

@@ -46,6 +46,22 @@ const detailPath = (productId: string) => `${APP_ROUTES.products}/${encodeURICom
 
 const UNIT_NAMES = ['piece', 'carton', 'box', 'pack', 'kg', 'liter', 'meter', 'gram'];
 
+function parseBusinessAttributes(value: unknown, allowedKeys: ReadonlySet<string>): Record<string, unknown> {
+  let parsed = value;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return {};
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+
+  return Object.fromEntries(Object.entries(parsed as Record<string, unknown>).filter(([key, entry]) =>
+    allowedKeys.has(key) && (entry == null || ['string', 'number', 'boolean'].includes(typeof entry)),
+  ));
+}
+
 type OperationalIngredient = { raw_material_id: string; quantity: number; wastage_percent: number; raw_material?: { name: string } | null };
 type RawMaterialOption = { id: string; name: string; branch_id: string | null };
 type LinkedInventoryUnit = { unit_id: string; quantity: number; unit?: { id: string; name: string; unit_type: 'ready' | 'manufactured'; cost_price: number } | null };
@@ -74,6 +90,10 @@ export function ProductsPage() {
   const supportsComponentGroups = runtime.capabilities.has('component_groups');
   const supportsComposition = supportsRawComposition || supportsComponentGroups;
   const itemLabel = runtime.terminology.item[lang === 'ar' ? 'ar' : 'en'];
+  const productBusinessFieldKeys = useMemo(
+    () => new Set(runtime.runtimeFields.filter((field) => field.entity === 'product').map((field) => field.key)),
+    [runtime.runtimeFields],
+  );
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 250);
   const { rows: products, loading, total, hasMore, loadMore, loadingMore, refresh: reloadProducts, fetchAll: fetchAllProducts } = usePaginatedRows<Product>({
@@ -112,6 +132,19 @@ export function ProductsPage() {
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
   const branchLabel = (id: string | null | undefined) => branches.find((b) => b.id === id)?.name || '';
   const productCategoryName = (product: Product) => categories.find((item) => item.id === product.category_id)?.name || product.category?.name || '';
+  const productSpecSummary = (product: Product) => {
+    if (runtime.key !== 'carton_manufacturing') return '';
+    const attributes = product.business_attributes || {};
+    const dimensions = [attributes.inner_length_mm, attributes.inner_width_mm, attributes.inner_height_mm]
+      .map((value) => typeof value === 'number' || typeof value === 'string' ? String(value).trim() : '')
+      .filter(Boolean);
+    return [
+      attributes.customer_spec_code,
+      dimensions.length === 3 ? `${dimensions.join(' × ')} ${lang === 'ar' ? 'مم' : 'mm'}` : '',
+      attributes.board_grade,
+      attributes.flute_profile,
+    ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0).join(' · ');
+  };
 
   const [form, setForm] = useState({
     name: '', name_en: '', barcode: '', sku: '', category_id: '', description: '',
@@ -574,7 +607,7 @@ export function ProductsPage() {
 
   const handleExport = async () => {
     const all = await fetchAllProducts();
-    exportToExcel(all.map(p => ({ Name: p.name, NameEn: p.name_en || '', Barcode: p.barcode || '', SKU: p.sku || '', ProductType: p.product_type || 'ready', CostPrice: liveProductCosts[p.id] ?? p.cost_price, SalePrice: p.sale_price, WholesalePrice: p.wholesale_price, Category: productCategoryName(p), Active: p.is_active, LowStockThreshold: p.low_stock_threshold, MinStock: p.min_stock ?? 0, MaxStock: p.max_stock ?? 0, ReorderPoint: p.reorder_point ?? 0 })), 'products');
+    exportToExcel(all.map(p => ({ Name: p.name, NameEn: p.name_en || '', Barcode: p.barcode || '', SKU: p.sku || '', ProductType: p.product_type || 'ready', CostPrice: liveProductCosts[p.id] ?? p.cost_price, SalePrice: p.sale_price, WholesalePrice: p.wholesale_price, Category: productCategoryName(p), Active: p.is_active, LowStockThreshold: p.low_stock_threshold, MinStock: p.min_stock ?? 0, MaxStock: p.max_stock ?? 0, ReorderPoint: p.reorder_point ?? 0, BusinessAttributes: JSON.stringify(p.business_attributes || {}) })), 'products');
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -582,7 +615,7 @@ export function ProductsPage() {
     if (!branchFilter) { show(lang === 'ar' ? 'اختر الفرع قبل استيراد المنتجات' : 'Select a branch before importing products', 'error'); e.target.value = ''; return; }
     try {
       const rows = await importFromExcel(file);
-      const payload = rows.map((r) => ({ name: String(r.Name || r.name || ''), name_en: String(r.NameEn || r.name_en || ''), barcode: String(r.Barcode || r.barcode || ''), sku: String(r.SKU || r.sku || ''), product_type: String(r.ProductType || r.product_type || 'ready') === 'manufactured' ? 'manufactured' as const : 'ready' as const, cost_price: Number(r.CostPrice || r.cost_price || 0), sale_price: Number(r.SalePrice || r.sale_price || 0), wholesale_price: Number(r.WholesalePrice || r.wholesale_price || 0), is_active: true, low_stock_threshold: Number(r.LowStockThreshold || 5), min_stock: Number(r.MinStock || r.min_stock || 0), max_stock: Number(r.MaxStock || r.max_stock || 0), reorder_point: Number(r.ReorderPoint || r.reorder_point || 0), branch_id: branchFilter })).filter(r => r.name);
+      const payload = rows.map((r) => ({ name: String(r.Name || r.name || ''), name_en: String(r.NameEn || r.name_en || ''), barcode: String(r.Barcode || r.barcode || ''), sku: String(r.SKU || r.sku || ''), product_type: String(r.ProductType || r.product_type || 'ready') === 'manufactured' ? 'manufactured' as const : 'ready' as const, cost_price: Number(r.CostPrice || r.cost_price || 0), sale_price: Number(r.SalePrice || r.sale_price || 0), wholesale_price: Number(r.WholesalePrice || r.wholesale_price || 0), is_active: true, low_stock_threshold: Number(r.LowStockThreshold || 5), min_stock: Number(r.MinStock || r.min_stock || 0), max_stock: Number(r.MaxStock || r.max_stock || 0), reorder_point: Number(r.ReorderPoint || r.reorder_point || 0), business_attributes: parseBusinessAttributes(r.BusinessAttributes ?? r.business_attributes, productBusinessFieldKeys), branch_id: branchFilter })).filter(r => r.name);
       if (payload.length === 0) { show('No valid rows', 'error'); return; }
       const { error } = await supabase.from('products').insert(payload);
       if (error) show(error.message, 'error'); else { show(`${payload.length} ${t('import')} OK`, 'success'); await invalidatePosCatalogCache(); reloadProducts(); }
@@ -596,7 +629,7 @@ export function ProductsPage() {
   const removeUnit = (i: number) => setUnits(units.filter((_, idx) => idx !== i));
 
   const columns: Column<Product>[] = [
-    { key: 'name', header: t('productName'), render: (p) => <div className="flex items-center gap-2"><div className="w-9 h-9 rounded-lg bg-ui-page-alt flex items-center justify-center flex-shrink-0">{p.image_url ? <ProductImage src={p.image_url} name={p.name} category={productCategoryName(p)} className="h-full w-full rounded-lg bg-white" imgClassName="h-full w-full rounded-lg bg-white object-contain p-0.5" positionX={p.image_position_x} positionY={p.image_position_y} zoom={p.image_zoom} /> : <BarcodeIcon className="w-4 h-4 text-ui-subtle" />}</div><div><p className="font-medium text-ui-text"><Link to={detailPath(p.id)} onClick={event => event.stopPropagation()}>{p.name}</Link></p><p className="text-xs text-ui-subtle">{p.barcode || '-'}</p></div>{p.product_type === 'manufactured' && <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">{lang === 'ar' ? 'بمكونات' : 'With components'}</span>}</div> },
+    { key: 'name', header: t('productName'), render: (p) => <div className="flex items-center gap-2"><div className="w-9 h-9 rounded-lg bg-ui-page-alt flex items-center justify-center flex-shrink-0">{p.image_url ? <ProductImage src={p.image_url} name={p.name} category={productCategoryName(p)} className="h-full w-full rounded-lg bg-white" imgClassName="h-full w-full rounded-lg bg-white object-contain p-0.5" positionX={p.image_position_x} positionY={p.image_position_y} zoom={p.image_zoom} /> : <BarcodeIcon className="w-4 h-4 text-ui-subtle" />}</div><div><p className="font-medium text-ui-text"><Link to={detailPath(p.id)} onClick={event => event.stopPropagation()}>{p.name}</Link></p>{productSpecSummary(p) && <p className="text-xs text-ui-subtle">{productSpecSummary(p)}</p>}<p className="text-xs text-ui-subtle">{p.barcode || '-'}</p></div>{p.product_type === 'manufactured' && <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">{lang === 'ar' ? 'بمكونات' : 'With components'}</span>}</div> },
     { key: 'category', header: t('category'), render: (p) => productCategoryName(p) || '-' },
     { key: 'branch', header: t('branch'), render: (p) => <BranchBadge name={branchLabel(p.branch_id)} /> },
     { key: 'cost_price', header: t('costPrice'), render: (p) => {

@@ -173,6 +173,43 @@ const BLUEPRINTS: Record<BusinessProfileKey, RuntimeBlueprint> = {
       ],
     },
   },
+  carton_manufacturing: {
+    workflow: 'manufacturing',
+    terminology: {
+      item: T('كرتونة / منتج مصنع', 'Carton / Manufactured Product'),
+      customer: T('شركة / عميل', 'Company / Customer'),
+      supplier: T('مورد خامات', 'Raw-material Supplier'),
+      branch: T('مصنع / موقع', 'Factory / Site'),
+      sale: T('طلب توريد', 'Supply Order'),
+      purchase: T('توريد خامات', 'Raw-material Purchase'),
+    },
+    navigation: {
+      order: ['dashboard', 'inventory-center', 'procurement-center', 'finance-center', 'people-center', 'operations-center', 'products', 'raw-materials', 'pos', 'administration-center', 'super-admin'],
+      hidden: ['kitchen-display'],
+      menuLabels: {
+        pos: T('مبيعات الشركات', 'B2B Sales'),
+        'operations-center': T('التشغيل والإنتاج', 'Factory Operations'),
+        'inventory-center': T('مخزون الخامات والإنتاج', 'Materials & Production Inventory'),
+        'procurement-center': T('المشتريات والتوريد', 'Purchasing & Supply'),
+        products: T('مواصفات الكراتين', 'Carton Specifications'),
+        'raw-materials': T('الورق والأحبار والخامات', 'Paper, Inks & Materials'),
+        'production-orders': T('إنتاج المكونات', 'Component Production'),
+      },
+      groupLabels: {
+        centers: T('إدارة المصنع', 'Factory Workspaces'),
+        catalog: T('المنتجات والخامات', 'Products & Materials'),
+      },
+    },
+    dashboard: {
+      sections: ['sales', 'inventory', 'purchases', 'expenses', 'finance', 'production'],
+      quickActions: [
+        { id: 'specifications', route: APP_ROUTES.products, ar: 'مواصفات الكراتين', en: 'Carton Specifications', module: 'catalog' },
+        { id: 'production', route: APP_ROUTES.production, ar: 'إنتاج المكونات', en: 'Component Production', capability: 'recipes' },
+        { id: 'raw-materials', route: APP_ROUTES.rawMaterials, ar: 'الخامات', en: 'Raw Materials', capability: 'raw_materials' },
+        { id: 'purchase', route: APP_ROUTES.purchases, ar: 'شراء خامات', en: 'Purchase Materials', module: 'purchases' },
+      ],
+    },
+  },
   pharmacy: {
     workflow: 'pharmacy_retail',
     terminology: {

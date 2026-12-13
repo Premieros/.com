@@ -9,7 +9,7 @@ export interface BusinessFieldDefinition {
   en: string;
   type: BusinessFieldType;
   required?: boolean;
-  options?: string[];
+  options?: Array<string | { value: string; ar: string; en: string }>;
 }
 
 export interface BusinessRecordTypeDefinition {
@@ -41,6 +41,33 @@ export const BUSINESS_RUNTIME_PROFILES: Record<BusinessProfileKey, BusinessRunti
     records: [
       { key: 'production_plan', ar: 'خطة إنتاج', en: 'Production plan', amountEnabled: true, dateRangeEnabled: true },
     ],
+  },
+  carton_manufacturing: {
+    fields: [
+      { entity: 'product', key: 'carton_style', ar: 'شكل الكرتونة', en: 'Carton style', type: 'select', options: [
+        { value: 'corrugated_carton', ar: 'كرتونة مضلعة', en: 'Corrugated carton' },
+        { value: 'folding_carton', ar: 'علبة مطوية', en: 'Folding carton' },
+        { value: 'shipping_box', ar: 'صندوق شحن', en: 'Shipping box' },
+        { value: 'custom', ar: 'حسب الطلب', en: 'Custom' },
+      ] },
+      { entity: 'product', key: 'inner_length_mm', ar: 'الطول الداخلي (مم)', en: 'Internal length (mm)', type: 'number', required: true },
+      { entity: 'product', key: 'inner_width_mm', ar: 'العرض الداخلي (مم)', en: 'Internal width (mm)', type: 'number', required: true },
+      { entity: 'product', key: 'inner_height_mm', ar: 'الارتفاع الداخلي (مم)', en: 'Internal height (mm)', type: 'number', required: true },
+      { entity: 'product', key: 'board_grade', ar: 'درجة / تركيب الورق', en: 'Board grade / construction', type: 'text', required: true },
+      { entity: 'product', key: 'flute_profile', ar: 'نوع التمويج', en: 'Flute profile', type: 'select', options: ['E', 'B', 'C', 'EB', 'BC', 'بدون تمويج'] },
+      { entity: 'product', key: 'customer_spec_code', ar: 'كود مواصفة العميل', en: 'Customer specification code', type: 'text' },
+      { entity: 'product', key: 'artwork_reference', ar: 'مرجع التصميم المعتمد', en: 'Approved artwork reference', type: 'text' },
+      { entity: 'product', key: 'artwork_revision', ar: 'إصدار التصميم', en: 'Artwork revision', type: 'text' },
+      { entity: 'product', key: 'die_cut_reference', ar: 'مرجع قالب القص', en: 'Die-cut tooling reference', type: 'text' },
+      { entity: 'product', key: 'print_colors', ar: 'عدد ألوان الطباعة', en: 'Print colors', type: 'number' },
+      { entity: 'product', key: 'print_process', ar: 'طريقة الطباعة', en: 'Print process', type: 'text' },
+      { entity: 'product', key: 'finish_spec', ar: 'التشطيب', en: 'Finish', type: 'text' },
+      { entity: 'product', key: 'quality_tolerance', ar: 'سماحية الجودة المعتمدة', en: 'Approved quality tolerance', type: 'text' },
+      { entity: 'product', key: 'minimum_order_quantity', ar: 'الحد الأدنى للطلب', en: 'Minimum order quantity', type: 'number' },
+      { entity: 'customer', key: 'packaging_spec_reference', ar: 'مرجع مواصفة التغليف', en: 'Packaging specification reference', type: 'text' },
+      { entity: 'supplier', key: 'material_grade', ar: 'درجة الخامة الموردة', en: 'Supplied material grade', type: 'text' },
+    ],
+    records: [],
   },
   pharmacy: {
     fields: [
