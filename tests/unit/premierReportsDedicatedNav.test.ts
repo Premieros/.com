@@ -15,7 +15,8 @@ const routes = read('src/app/routes.tsx');
 describe('Dedicated Reports Center navigation and reference-inspired UI', () => {
   it('adds the primary sidebar entry, protected by the existing reporting permissions and route', () => {
     expect(menu).toContain("id: 'reports', route: APP_ROUTES.reports, icon: 'reports'");
-    expect(menu).toContain("label: { ar: 'مركز التقارير', en: 'Reports Center' }");
+    expect(menu).toContain("label: { ar: 'التقارير', en: 'Reports' }");
+    expect(center).toContain("title={isAr ? 'التقارير' : 'Reports'}");
     expect(menu).toContain("permissionsAny: ['reports.view', 'reports.financial'], group: 'main'");
     expect(layout).toContain('data-testid={`nav-item-${item.id}`}');
     expect(layout).toContain('const fullWidthContent = true');
