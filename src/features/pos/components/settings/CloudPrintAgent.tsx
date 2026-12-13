@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSettings } from '@/context/SettingsContext';
+import type { BranchSettings } from '@/lib/types';
 import { useAuth } from '@/context/AuthContext';
 import { useCan } from '@/lib/permissions';
 import {
@@ -12,6 +14,8 @@ import {
 } from '../../services/cloudPrint';
 import {
   executeSilentPrintDetailed,
+  applyKitchenPrintDesign,
+  buildFixedThermalTemplateHtml,
   getAvailablePrinters,
   getLocalPrinterRoutes,
   isSilentPrintEnabled,
@@ -48,7 +52,7 @@ function legacyThermalHtmlToText(html: string): string {
   }
 }
 
-async function executeJob(job: CloudPrintJob, agentId: string, printerName: string): Promise<void> {
+async function executeJob(job: CloudPrintJob, agentId: string, printerName: string, printDesign?: BranchSettings): Promise<void> {
   const started = await startCloudPrintJob(job.id, agentId);
   if (!started) return;
 
@@ -61,18 +65,25 @@ async function executeJob(job: CloudPrintJob, agentId: string, printerName: stri
   const legacyText = isThermalDocument && !job.payload?.text && job.payload?.html
     ? legacyThermalHtmlToText(job.payload.html)
     : '';
+  const baseTemplate = job.payload?.template;
+  const kitchenDesign = job.kind === 'kitchen' && baseTemplate?.kind === 'kitchen' && printDesign
+    && (printDesign.kitchen_receipt_width_mm || printDesign.kitchen_receipt_heading)
+    ? { width: printDesign.kitchen_receipt_width_mm, heading: printDesign.kitchen_receipt_heading }
+    : undefined;
+  const template = baseTemplate && kitchenDesign ? applyKitchenPrintDesign(baseTemplate, kitchenDesign) : baseTemplate;
+  const customizedKitchen = template && kitchenDesign ? legacyThermalHtmlToText(buildFixedThermalTemplateHtml(template)) : '';
   const result = await executeSilentPrintDetailed({
     printerName,
-    text: job.payload?.text || legacyText || undefined,
+    text: customizedKitchen || job.payload?.text || legacyText || undefined,
     html: isThermalDocument ? undefined : job.payload?.html,
-    template: job.payload?.template,
+    template,
     copies: Math.max(1, Math.min(5, Number(job.payload?.copies || 1))),
-    paperWidthMm: Number(job.payload?.paperWidthMm || 80),
+    paperWidthMm: kitchenDesign ? template?.paperWidthMm : Number(job.payload?.paperWidthMm || 80),
   });
   await completeCloudPrintJob(job.id, agentId, result.success, result.error);
 }
 
-async function executeClaimedBatch(jobs: CloudPrintJob[], agentId: string): Promise<void> {
+async function executeClaimedBatch(jobs: CloudPrintJob[], agentId: string, branchId: string, settingsByBranch: Record<string, BranchSettings>): Promise<void> {
   const routes = getLocalPrinterRoutes();
   const lanes = new Map<string, Array<{ job: CloudPrintJob; printerName: string }>>();
 
@@ -85,12 +96,18 @@ async function executeClaimedBatch(jobs: CloudPrintJob[], agentId: string): Prom
   }
 
   await Promise.allSettled(Array.from(lanes.values()).map(async (lane) => {
-    for (const entry of lane) await executeJob(entry.job, agentId, entry.printerName);
+    for (const entry of lane) {
+      const exactBranch = entry.job.branch_id === branchId ? settingsByBranch[branchId] : undefined;
+      await executeJob(entry.job, agentId, entry.printerName, exactBranch?.branch_id === branchId ? exactBranch : undefined);
+    }
   }));
 }
 
 export function CloudPrintAgent() {
   const { user } = useAuth();
+  const { branchSettingsMap = {} } = useSettings();
+  const printDesignRef = useRef(branchSettingsMap);
+  useEffect(() => { printDesignRef.current = branchSettingsMap; }, [branchSettingsMap]);
   const can = useCan();
   const [configVersion, setConfigVersion] = useState(0);
   const busy = useRef(false);
@@ -149,7 +166,7 @@ export function CloudPrintAgent() {
         const jobs = await claimCloudPrintJobs(branchId, agentId, 12);
         if (jobs.length > 0) {
           hasActiveJobs = true;
-          await executeClaimedBatch(jobs, agentId);
+          await executeClaimedBatch(jobs, agentId, branchId, printDesignRef.current);
         }
       } catch (error) {
         console.warn('[cloud-print-agent] poll failed', error);
