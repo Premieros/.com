@@ -26,7 +26,7 @@ import { localSaleDayBounds } from '../saleDateFilters';
 import { useBranches } from '@/hooks/useBranches';
 import type { BranchSettings, Customer, Settings } from '@/lib/types';
 import {
-  APPROVED_FIXED_THERMAL_WIDTH_MM,
+  customerReceiptWidthMm,
   ReceiptPrintApprovalError,
   buildReceiptHtml,
   openPrintWindow,
@@ -277,7 +277,7 @@ export function SalesPage() {
       }
       const receipt = await buildSaleReceipt(sale);
       const html = await buildReceiptHtml(receipt, receiptSettings, lang, isAr);
-      const accepted = openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM);
+      const accepted = openPrintWindow(html, customerReceiptWidthMm(receiptSettings));
       if (!accepted) {
         show(isAr ? 'تعذر فتح مسار الطباعة' : 'Could not open the receipt print path', 'error');
         return;
