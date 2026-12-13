@@ -23,6 +23,8 @@ import {
 
 import { tryNativeKitchenPrint } from '../../services/remoteKitchenPrinter';
 
+import { supportsDesktopQueue } from '../../services/desktopPrint';
+
 const POLL_ACTIVE_INTERVAL_MS = 800;
 const POLL_IDLE_INTERVAL_MS = 3000;
 const TRANSPORT_CHECK_INTERVAL_MS = 5_000;
@@ -144,7 +146,7 @@ export function CloudPrintAgent() {
     // The installed legacy Windows print service is intentionally supported here.
     // It is reachable from the normal web POS through localPrintAgent.ts, so Electron
     // must not be required before polling the durable cloud queue.
-    if (!user?.id) return;
+    if (!user?.id || supportsDesktopQueue()) return;
     if (!can('settings.manage') && !can('pos.print_kitchen') && !can('pos.receipt.print')) return;
     if (!isSilentPrintEnabled() || !isCloudPrintAgentEnabled()) return;
     const branchId = getCloudPrintAgentBranchId();
