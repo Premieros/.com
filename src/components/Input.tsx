@@ -1,5 +1,9 @@
 import { useId, useState, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes, type ReactNode } from 'react';
 
+export function RequiredFieldMarker() {
+  return <span aria-hidden="true" className="ms-1 font-bold text-ui-danger">*</span>;
+}
+
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
@@ -16,7 +20,7 @@ export function Input({ label, error, className = '', id, ...props }: InputProps
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      {label && <label htmlFor={inputId} className="text-sm font-medium text-ui-text">{label}</label>}
+      {label && <label htmlFor={inputId} className="text-sm font-medium text-ui-text">{label}{props.required && <RequiredFieldMarker />}</label>}
       <input
         id={inputId}
         {...props}
@@ -56,7 +60,7 @@ export function Select({ label, className = '', id, children, options, ...props 
   const selectId = id ?? generatedId;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      {label && <label htmlFor={selectId} className="text-sm font-medium text-ui-text">{label}</label>}
+      {label && <label htmlFor={selectId} className="text-sm font-medium text-ui-text">{label}{props.required && <RequiredFieldMarker />}</label>}
       <select
         id={selectId}
         className={`min-h-11 lg:min-h-0 min-w-0 rounded-ui border border-ui-border bg-ui-surface-raised px-3.5 py-2.5 text-sm text-ui-text focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-ring focus-visible:border-ui-border-strong transition-all ${className}`}
@@ -83,7 +87,7 @@ export function Textarea({ label, className = '', id, ...props }: TextareaProps)
   const textareaId = id ?? generatedId;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      {label && <label htmlFor={textareaId} className="text-sm font-medium text-ui-text">{label}</label>}
+      {label && <label htmlFor={textareaId} className="text-sm font-medium text-ui-text">{label}{props.required && <RequiredFieldMarker />}</label>}
       <textarea
         id={textareaId}
         className={`min-h-[96px] min-w-0 rounded-ui border border-ui-border bg-ui-surface-raised px-3.5 py-2.5 text-sm text-ui-text placeholder-ui-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-ring focus-visible:border-ui-border-strong transition-all ${className}`}

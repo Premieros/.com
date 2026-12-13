@@ -147,6 +147,7 @@ export function OrganizationCreateWizard({ open, onClose, onCreated, ar }: Props
       size="xl"
     >
       <div className="space-y-5">
+        <p className="text-xs text-ui-subtle">{ar ? 'الحقول المعلّمة بـ * مطلوبة.' : 'Fields marked with * are required.'}</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input
             label={ar ? 'اسم المؤسسة' : 'Organization name'}
@@ -165,6 +166,7 @@ export function OrganizationCreateWizard({ open, onClose, onCreated, ar }: Props
         <Select
           label={ar ? 'نوع النشاط' : 'Business type'}
           value={businessType}
+          required
           onChange={(e) => changeBusinessType(e.target.value as BusinessProfileKey)}
         >
           {BUSINESS_PROFILE_KEYS.map((key) => {

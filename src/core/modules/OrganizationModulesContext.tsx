@@ -30,6 +30,7 @@ export type OrganizationBusinessProfile = StoredBusinessProfile;
 
 interface OrganizationModulesContextValue {
   organizationId: string | null;
+  organizationName: string | null;
   businessType: BusinessProfileKey | null;
   businessProfile: OrganizationBusinessProfile | null;
   runtime: BusinessRuntime;
@@ -49,11 +50,13 @@ interface ModuleCatalogRow {
 }
 
 interface OrganizationRuntimeRow {
+  name: string | null;
   business_type: BusinessProfileKey | null;
   business_profile: OrganizationBusinessProfile | null;
 }
 
 interface RuntimeCache {
+  organizationName?: string | null;
   access: ModuleAccessMap;
   businessType: BusinessProfileKey | null;
   businessProfile: OrganizationBusinessProfile | null;
@@ -113,6 +116,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
   const branchId = useBranchFilter();
   const requestSequence = useRef(0);
   const [organizationId, setOrganizationId] = useState<string | null>(null);
+  const [tenantLabel, setTenantLabel] = useState<{ id: string; name: string | null } | null>(null);
   const [businessType, setBusinessType] = useState<BusinessProfileKey | null>(null);
   const [businessProfile, setBusinessProfile] = useState<OrganizationBusinessProfile | null>(null);
   const [access, setAccess] = useState<ModuleAccessMap>(ALL_ENABLED);
@@ -131,6 +135,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     ?? null;
   const nextOrganizationId = branch?.organization_id ?? null;
   const selectedBranchId = branch?.id ?? null;
+  const organizationName = userId && tenantLabel?.id === nextOrganizationId ? tenantLabel?.name ?? null : null;
   const scopeKey = userId ? JSON.stringify([userId, selectedBranchId, nextOrganizationId]) : null;
   // Auth can expose the signed-in profile before this provider's first effect.
   // Treat an unresolved scope as loading, not as a denied module; route guards
@@ -143,6 +148,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
 
     if (!userId) {
       setOrganizationId(null);
+      setTenantLabel(null);
       setResolvedScope(null);
       setBusinessType(null);
       setBusinessProfile(null);
@@ -161,6 +167,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     setOrganizationId(nextOrganizationId);
 
     if (!nextOrganizationId) {
+      setTenantLabel(null);
       setBusinessType(null);
       setBusinessProfile(null);
       // Transitional compatibility for old bootstrap data that has no tenant
@@ -174,6 +181,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     }
 
     const cached = readRuntimeCache(nextOrganizationId);
+    setTenantLabel({ id: nextOrganizationId, name: cached?.organizationName ?? null });
     if (cached) {
       setAccess(cached.access);
       setBusinessType(cached.businessType);
@@ -195,7 +203,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
       }),
       supabase
         .from('organizations')
-        .select('business_type,business_profile')
+        .select('business_type,business_profile,name')
         .eq('id', nextOrganizationId)
         .maybeSingle(),
       selectedBranchId
@@ -204,6 +212,12 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     ]);
 
     if (requestId !== requestSequence.current) return;
+
+    const runtimeRow = organizationResult.data as OrganizationRuntimeRow | null;
+    const nextOrganizationName = organizationResult.error
+      ? cached?.organizationName ?? null
+      : runtimeRow?.name?.trim() || null;
+    setTenantLabel({ id: nextOrganizationId, name: nextOrganizationName });
 
     const moduleError = modulesResult.error;
     if (moduleError) {
@@ -232,7 +246,6 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
       }
     }
 
-    const runtimeRow = organizationResult.data as OrganizationRuntimeRow | null;
     const nextBusinessType = organizationResult.error
       ? cached?.businessType ?? null
       : runtimeRow?.business_type ?? null;
@@ -250,6 +263,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
 
     writeRuntimeCache(nextOrganizationId, {
       access: nextAccess,
+      organizationName: nextOrganizationName,
       businessType: nextBusinessType,
       businessProfile: nextBusinessProfile,
       posOnlyMode: nextSubscriptionExpired,
@@ -317,6 +331,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
 
   const value = useMemo<OrganizationModulesContextValue>(() => ({
     organizationId,
+    organizationName,
     businessType,
     businessProfile,
     runtime,
@@ -330,6 +345,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     refresh,
   }), [
     organizationId,
+    organizationName,
     businessType,
     businessProfile,
     runtime,

@@ -37,6 +37,11 @@ export function BusinessAttributesFields({ entity, value, onChange }: Props) {
             ? 'تظهر هذه الحقول تلقائيًا حسب نوع المؤسسة.'
             : 'These fields are provided automatically by the organization business profile.'}
         </p>
+        {visible.some((field) => field.required) && (
+          <p className="mt-1 text-xs text-ui-subtle">
+            {lang === 'ar' ? 'الحقول المعلّمة بـ * مطلوبة.' : 'Fields marked with * are required.'}
+          </p>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -49,6 +54,7 @@ export function BusinessAttributesFields({ entity, value, onChange }: Props) {
               <Select
                 key={field.key}
                 label={label}
+                required={field.required}
                 value={current === true ? '1' : '0'}
                 onChange={(e) => set(field.key, e.target.value === '1')}
               >

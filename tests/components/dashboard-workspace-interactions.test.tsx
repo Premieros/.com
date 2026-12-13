@@ -4,8 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReportsShowcase } from '@/features/reporting/components/ReportsShowcase';
 import { DashboardDataPage } from '@/features/dashboard/pages/DashboardDataPage';
 
-const { loadSnapshot, selectedBranches, branchCurrency } = vi.hoisted(() => ({
+const { loadSnapshot, selectedBranches, branchCurrency, tenant } = vi.hoisted(() => ({
   selectedBranches: ['branch-1'],
+  tenant: { name: null as string | null },
   branchCurrency: new Map([['branch-1', 'EGP'], ['branch-2', 'USD']]),
   loadSnapshot: vi.fn(async () => ({
     current: { orders: 3, sales: 250, payments: 190, returns: 0, discounts: 0 },
@@ -41,6 +42,7 @@ vi.mock('@/hooks/useBranches', () => {
 vi.mock('@/core/modules/OrganizationModulesContext', () => ({
   useOrganizationModules: () => ({
     organizationId: 'org-1',
+    organizationName: tenant.name,
     canAccessPath: () => true,
     canAccessModule: () => true,
     runtime: {
@@ -64,6 +66,21 @@ vi.mock('@/features/dashboard/components/DashboardSalesChart', () => ({
 }));
 
 describe('dashboard workspace controls', () => {
+  it('uses the organization name rather than the business profile for its header', () => {
+    tenant.name = 'CRAFTY';
+    try {
+      const view = render(<MemoryRouter><DashboardDataPage /></MemoryRouter>);
+      expect(screen.getByRole('heading', { name: 'CRAFTY' })).toBeVisible();
+      expect(screen.queryByRole('heading', { name: 'Premier Dashboard' })).not.toBeInTheDocument();
+      tenant.name = null;
+      view.rerender(<MemoryRouter><DashboardDataPage /></MemoryRouter>);
+      expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+    } finally {
+      tenant.name = null;
+      loadSnapshot.mockClear();
+    }
+  });
+
   it('selects an analysis, expands it, compares periods and opens a scoped report without refetching on presentation changes', async () => {
     render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
 
