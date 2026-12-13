@@ -123,7 +123,13 @@ export function PosWorkspacePage() {
   const [voidItem, setVoidItem] = useState<CartItem | null>(null);
   const [voidSentQty, setVoidSentQty] = useState(1);
 
-  const barcodeRef = useRef<HTMLInputElement>(null);
+  const barcodeRef = useRef<HTMLDivElement>(null);
+  const focusBarcodeInput = useCallback(() => {
+    const inputs = barcodeRef.current?.querySelectorAll<HTMLInputElement>('[data-pos-barcode-input]');
+    const visibleInput = Array.from(inputs ?? []).find(input => input.getClientRects().length > 0);
+    visibleInput?.focus();
+    visibleInput?.select();
+  }, []);
   const payConsumed = useRef(false);
   const effectiveBranch = branchFilter || user?.branch_id || '';
   const settings = sharedSettings || offlineSettings;
@@ -252,12 +258,15 @@ export function PosWorkspacePage() {
 
   const live = useActiveOrders(effectiveBranch);
 
+  const scannerBlocked = panel || pos.checkoutOpen || mobileOrderOpen || configProduct || configItem || customerModalOpen || tableModalOpen || shiftModalOpen || voidModalOpen || transferModalOpen || manualPaymentApprovalsOpen;
+  const barcodeScope = effectiveBranch && !scannerBlocked
+    ? `${user?.id || ''}:${effectiveBranch}:${pos.activeOrderId || 'new'}:${pos.orderType}`
+    : null;
   useEffect(() => {
-    if (!effSettings?.pos_barcode_autofocus) return;
-    if (panel || pos.checkoutOpen || mobileOrderOpen || configProduct || configItem || customerModalOpen || tableModalOpen || shiftModalOpen) return;
-    const timer = setTimeout(() => barcodeRef.current?.focus(), 60);
+    if (!effSettings?.pos_barcode_autofocus || !barcodeScope) return;
+    const timer = setTimeout(focusBarcodeInput, 60);
     return () => clearTimeout(timer);
-  }, [effSettings?.pos_barcode_autofocus, panel, pos.checkoutOpen, mobileOrderOpen, configProduct, configItem, customerModalOpen, tableModalOpen, shiftModalOpen]);
+  }, [effSettings?.pos_barcode_autofocus, barcodeScope, focusBarcodeInput]);
 
   const { orders, tables, counts, ordersByTable, itemsByOrder, kitchenSendsByOrder, sentOrderItemIds, tableById } = live;
   const customerById = useMemo(() => Object.fromEntries(customers.map((c) => [c.id, c])), [customers]);
@@ -337,7 +346,7 @@ export function PosWorkspacePage() {
 
   // Keyboard Shortcuts Hook
   usePosKeyboard({
-    onFocusSearch: () => barcodeRef.current?.focus(),
+    onFocusSearch: () => { if (barcodeScope) focusBarcodeInput(); },
     onHoldOrder: () => {
       if (perms.canHoldOrder && pos.cart.length > 0 && !pos.orderLoading) void pos.holdOrder();
     },
@@ -943,7 +952,7 @@ export function PosWorkspacePage() {
       onAddItem={() => {
         setPanel(null);
         setMobileOrderOpen(false);
-        requestAnimationFrame(() => barcodeRef.current?.focus());
+        requestAnimationFrame(focusBarcodeInput);
       }}
       onConfigureItem={(item) => setConfigItem(item)}
       onOpenCustomerModal={() => setCustomerModalOpen(true)}
@@ -1181,6 +1190,8 @@ export function PosWorkspacePage() {
               onSelectCategory={setSelectedCategory}
               onAddToCart={pos.addToCart}
               onConfigureProduct={posSurface.showRestaurantOrderControls ? (p) => setConfigProduct(p) : undefined}
+              barcodeScope={barcodeScope}
+              barcodeCaptureEnabled={effSettings?.pos_barcode_autofocus === true}
               inputRef={barcodeRef}
             />
           </div>
@@ -1254,7 +1265,7 @@ export function PosWorkspacePage() {
             pos.setCheckoutOpen(false);
             setMobileOrderOpen(false);
             setPanel(null);
-            window.setTimeout(() => barcodeRef.current?.focus(), 30);
+            window.setTimeout(focusBarcodeInput, 30);
           }}
           className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-black text-ui-muted active:bg-ui-page-alt"
         >
