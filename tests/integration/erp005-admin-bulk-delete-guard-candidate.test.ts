@@ -1,3 +1,4 @@
+import { isExactSevenReplayInstalled } from './helpers/exactSevenReplay';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -17,7 +18,7 @@ const disposable=Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new U
    const aclSql=`select proacl::text acl,prosecdef,proconfig from pg_proc
     where oid in ('public.admin_data_delete_section(uuid,text)'::regprocedure,'public.admin_data_seed_all(uuid)'::regprocedure) order by oid`;
    const before=(await db.query(aclSql)).rows;
-   if(process.env.ERP_TEST_SCHEMA!=='erp-security-candidates'){
+   if(process.env.ERP_TEST_SCHEMA!=='erp-security-candidates' && !(await isExactSevenReplayInstalled(db))){
     await db.query(readFileSync(new URL('../../scripts/db/candidates/erp005_admin_bulk_delete_guard_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
    }
    expect((await db.query(aclSql)).rows).toEqual(before);

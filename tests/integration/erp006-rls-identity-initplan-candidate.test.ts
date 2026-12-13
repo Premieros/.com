@@ -1,3 +1,4 @@
+import { isExactSevenReplayInstalled } from './helpers/exactSevenReplay';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -56,7 +57,7 @@ const disposable=url==='postgresql://postgres:postgres@localhost:5432/postgres' 
 
    // Baseline compares the original and altered predicates; combined CI
    // must already have the optimized policies before this test begins.
-   const staged=process.env.ERP_TEST_SCHEMA==='erp-security-candidates';
+   const staged=process.env.ERP_TEST_SCHEMA==='erp-security-candidates' || await isExactSevenReplayInstalled(db);
    const selectedBefore=beforeMeta.filter(r=>selected.includes(r.polname));
    expect(selectedBefore).toHaveLength(3);
    if(staged){

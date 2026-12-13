@@ -1,3 +1,4 @@
+import { isExactSevenReplayInstalled } from './helpers/exactSevenReplay';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -21,7 +22,9 @@ const disposable = Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new
      from pg_proc p join pg_namespace n on n.oid=p.pronamespace
      where n.nspname='public' and p.proname in ('add_inventory_batch','adjust_raw_stock','adjust_stock') order by p.proname,p.oid`;
    const before=(await db.query(aclSql)).rows;
-   await db.query(readFileSync(new URL('../../scripts/db/candidates/erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   if (!(await isExactSevenReplayInstalled(db))) {
+    await db.query(readFileSync(new URL('../../scripts/db/candidates/erp002_inventory_branch_guard_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+   }
    expect((await db.query(aclSql)).rows).toEqual(before);
 
    await db.query("select set_config('app.register_branch','on',true)");
