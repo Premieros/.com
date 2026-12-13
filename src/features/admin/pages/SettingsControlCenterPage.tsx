@@ -1,4 +1,5 @@
 import { useBranchScope } from '@/lib/branchScope';
+import { useBranchWebsitePublication } from '@/features/qr/useBranchWebsitePublication';
 import { WebsitePhotosSettings } from '@/features/qr/WebsitePhotosSettings';
 import { WebsiteTextSettings } from '@/features/qr/WebsiteTextSettings';
 import { WebsiteSocialSettings } from '@/features/qr/WebsiteSocialSettings';
@@ -87,30 +88,35 @@ export function SettingsControlCenterPage() {
       || branches.find(branch => branch.id === actionBranchId)?.id
       || ''
     : myBranchId;
+  const websiteBranchId = isSuperAdmin ? targetBranchId : actionBranchId;
+  const { origin: websiteOrigin } = useBranchWebsitePublication(can('website.edit') ? websiteBranchId : null);
+  const section = active === 'website_social' && !websiteOrigin ? 'branch_profile' : active;
   useEffect(() => {
     if (searchParams.get('section') !== 'website_social') return;
     const requestedBranch = searchParams.get('website_branch');
-    if (requestedBranch && branches.some(branch => branch.id === requestedBranch) &&
-        (isSuperAdmin || requestedBranch === myBranchId)) setSelectedBranchId(requestedBranch);
+    if (requestedBranch && !isSuperAdmin && requestedBranch !== websiteBranchId) return;
+    if (requestedBranch && isSuperAdmin && branches.some(branch => branch.id === requestedBranch)) {
+      setSelectedBranchId(requestedBranch);
+    }
     setActive('website_social');
-  }, [searchParams, branches, isSuperAdmin, myBranchId]);
+  }, [searchParams, branches, isSuperAdmin, websiteBranchId]);
   useEffect(() => {
     let alive = true;
     setThemeMessage('');
-    if (!targetBranchId) return;
-    void supabase.rpc('branch_website_theme_settings', { p_branch: targetBranchId })
+    if (!websiteBranchId || !websiteOrigin) return;
+    void supabase.rpc('branch_website_theme_settings', { p_branch: websiteBranchId })
       .then(({ data, error }) => {
         if (!alive) return;
         if (error) setThemeMessage(isAr ? 'تعذر تحميل مظهر موقع الفرع' : 'Could not load branch website theme');
         else if (data === 'dark' || data === 'light') setCustomerTheme(data);
       });
     return () => { alive = false; };
-  }, [targetBranchId, isAr]);
+  }, [websiteBranchId, websiteOrigin, isAr]);
 
   const publishBranchTheme = async (mode: 'light' | 'dark') => {
-    if (!targetBranchId) return;
+    if (!websiteBranchId || !websiteOrigin) return;
     setThemeSaving(true); setThemeMessage('');
-    const { error } = await supabase.rpc('branch_website_theme_save', { p_branch: targetBranchId, p_mode: mode });
+    const { error } = await supabase.rpc('branch_website_theme_save', { p_branch: websiteBranchId, p_mode: mode });
     setThemeSaving(false);
     if (error) {
       setThemeMessage(isAr ? 'تغير مظهر النظام على جهازك، لكن تعذر نشر المظهر لموقع الفرع: ' + error.message : 'App mode changed locally, but customer theme could not be published: ' + error.message);
@@ -282,12 +288,12 @@ export function SettingsControlCenterPage() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4 md:gap-6">
         <div data-testid="settings-section-rail" className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:col-span-1 md:block md:space-y-1 md:overflow-visible md:pb-0">
-          {SECTIONS.map((sec) => (
+          {SECTIONS.filter(sec => sec.key !== 'website_social' || websiteOrigin).map((sec) => (
             <button
               key={sec.key}
               onClick={() => setActive(sec.key)}
               className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition text-start md:w-full md:gap-3 md:py-3 ${
-                active === sec.key
+                section === sec.key
                   ? 'bg-brand-600 text-white shadow-sm shadow-brand-500/20'
                   : 'bg-ui-surface hover:bg-ui-page-alt text-ui-muted hover:text-ui-text border border-ui-border/50'
               }`}
@@ -299,9 +305,9 @@ export function SettingsControlCenterPage() {
         </div>
 
         <div className="md:col-span-3 space-y-6">
-          {active === 'website_social' && <><WebsiteTextSettings key={`text-${targetBranchId}`} branchId={targetBranchId} /><WebsitePhotosSettings key={`photos-${targetBranchId}`} branchId={targetBranchId} /><WebsiteSocialSettings key={targetBranchId} branchId={targetBranchId} /></>}
-          {active === 'customer_orders' && <CustomerOrderSettings key={targetBranchId} branchId={targetBranchId} />}
-          {active === 'branch_profile' && (
+          {section === 'website_social' && websiteOrigin && websiteBranchId && <><WebsiteTextSettings key={`text-${websiteBranchId}`} branchId={websiteBranchId} /><WebsitePhotosSettings key={`photos-${websiteBranchId}`} branchId={websiteBranchId} /><WebsiteSocialSettings key={websiteBranchId} branchId={websiteBranchId} /></>}
+          {section === 'customer_orders' && <CustomerOrderSettings key={targetBranchId} branchId={targetBranchId} />}
+          {section === 'branch_profile' && (
             <Card className="space-y-6 p-4 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">{isAr ? 'بيانات وطباعة إيصالات الفرع' : 'Branch Profile & Receipts'}</h2>
@@ -342,7 +348,7 @@ export function SettingsControlCenterPage() {
             </Card>
           )}
 
-          {active === 'tax' && (
+          {section === 'tax' && (
             <Card className="space-y-6 p-4 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">{isAr ? 'إعدادات ضريبة الفرع' : 'Branch Tax Settings'}</h2>
@@ -404,7 +410,7 @@ export function SettingsControlCenterPage() {
             </Card>
           )}
 
-          {active === 'business_day' && (
+          {section === 'business_day' && (
             <Card className="space-y-6 p-4 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">{isAr ? 'تعريف بداية ونهاية اليوم المالي' : 'Business Day Boundaries'}</h2>
@@ -499,7 +505,7 @@ export function SettingsControlCenterPage() {
             </Card>
           )}
 
-          {active === 'inventory' && (
+          {section === 'inventory' && (
             <Card className="space-y-6 p-4 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">
@@ -691,7 +697,7 @@ export function SettingsControlCenterPage() {
             </Card>
           )}
 
-          {active === 'payments' && (
+          {section === 'payments' && (
             <Card className="space-y-6 p-4 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">
@@ -772,7 +778,7 @@ export function SettingsControlCenterPage() {
             </Card>
           )}
 
-          {active === 'branch_staff' && (
+          {section === 'branch_staff' && (
             <Card className="space-y-4 p-4 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">{isAr ? 'طاقم عمل الفرع' : 'Branch Staff'}</h2>
@@ -824,7 +830,7 @@ export function SettingsControlCenterPage() {
             </Card>
           )}
 
-          {active === 'appearance' && (
+          {section === 'appearance' && (
             <Card className="space-y-6 p-5 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">{isAr ? 'المظهر وسمات الواجهة' : 'Appearance & Themes'}</h2>
@@ -833,7 +839,9 @@ export function SettingsControlCenterPage() {
 
               <div>
                 <p className="text-xs font-bold text-ui-text mb-2">{isAr ? 'وضع الإضاءة:' : 'Theme Mode:'}</p>
-                <p className="mb-3 text-xs text-ui-muted">{isAr ? 'اختيارك يغيّر واجهة Premier على هذا الجهاز، وينشر نفس الوضع لموقع الفرع المحدد وصفحة طلبات عملائه.' : 'Changing mode updates Premier on this device and publishes the selected branch website and customer ordering theme.'}</p>
+                <p className="mb-3 text-xs text-ui-muted">{websiteOrigin
+                  ? (isAr ? 'اختيارك يغيّر واجهة Premier على هذا الجهاز وينشر نفس الوضع لموقع الفرع.' : 'Changing mode updates Premier on this device and publishes the theme for the branch website.')
+                  : (isAr ? 'اختيارك يغيّر واجهة Premier على هذا الجهاز فقط.' : 'Changing mode updates Premier on this device only.')}</p>
                 <div className="grid max-w-md grid-cols-2 gap-3">
                   <button
                     type="button"
@@ -872,12 +880,12 @@ export function SettingsControlCenterPage() {
                     </div>
                   </button>
                 </div>
-                <p role="status" className="mt-3 text-xs text-ui-muted">
+                {websiteOrigin && <><p role="status" className="mt-3 text-xs text-ui-muted">
                   {isAr ? 'مظهر عملاء الفرع المحفوظ: ' : 'Published customer theme: '}
                   <strong className="text-ui-text">{customerTheme === 'dark' ? 'Dark' : 'Light'}</strong>
                   {themeSaving ? (isAr ? ' · جارٍ النشر…' : ' · Publishing…') : ''}
                 </p>
-                {themeMessage && <p role="status" className="mt-2 text-xs text-ui-muted">{themeMessage}</p>}
+                {themeMessage && <p role="status" className="mt-2 text-xs text-ui-muted">{themeMessage}</p>}</>}
               </div>
 
               <div>
@@ -933,7 +941,7 @@ export function SettingsControlCenterPage() {
             </Card>
           )}
 
-          {active === 'language' && (
+          {section === 'language' && (
             <Card className="space-y-4 p-4 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">{isAr ? 'لغة واجهة الاستخدام' : 'Language & Localization'}</h2>

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T10:18:48.901Z",
+  "generated_at": "2026-12-12T23:34:27.606Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -89,6 +89,12 @@
       "params": [
         "reason",
         "shift_id"
+      ]
+    },
+    {
+      "name": "branch_website_editor_origin",
+      "params": [
+        "branch"
       ]
     },
     {

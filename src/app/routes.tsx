@@ -199,7 +199,7 @@ export function AppRoutes() {
         <Route path={APP_ROUTES.customerOrder} element={<CustomerOrderPage />} />
         <Route path="/track" element={<CustomerTrackPage />} />
         <Route path="/track/:orderId" element={<CustomerTrackPage />} />
-        <Route path="/website-contact/:branchId" element={<ProtectedRoute permissionsAny={["website.edit", "settings.manage"]} fullscreen><BranchWebsiteContactEditor /></ProtectedRoute>} />
+        <Route path="/website-contact/:branchId" element={<ProtectedRoute permissionsAny={["website.edit"]} fullscreen><BranchWebsiteContactEditor /></ProtectedRoute>} />
         <Route path={APP_ROUTES.frontendV2} element={<ProtectedRoute fullscreen><V2GatewayPage /></ProtectedRoute>} />
         <Route path={`${APP_ROUTES.frontendV2}/pos`} element={<ProtectedRoute permission="pos.view" fullscreen><Navigate to={APP_ROUTES.pos} replace /></ProtectedRoute>} />
         <Route path={`${APP_ROUTES.frontendV2}/shifts`} element={<ProtectedRoute permission="shifts.view" fullscreen><Navigate to={APP_ROUTES.shifts} replace /></ProtectedRoute>} />
