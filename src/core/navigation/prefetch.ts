@@ -5,6 +5,7 @@ type RouteLoader = () => Promise<unknown>;
 const routeLoaders: Partial<Record<string, RouteLoader>> = {
   [APP_ROUTES.dashboard]: () => import('@/features/dashboard/pages/DashboardEnhancedPage'),
   [APP_ROUTES.pos]: () => import('@/features/pos/pages/PosWorkspacePage'),
+  [APP_ROUTES.floorPlan]: () => import('@/features/pos/pages/ActiveOrdersPage'),
   [APP_ROUTES.operationsCenter]: () => import('@/features/operations/pages/OperationsCenterPage'),
   [APP_ROUTES.inventoryCenter]: () => import('@/features/inventory/pages/InventoryCenterPage'),
   [APP_ROUTES.procurementCenter]: () => import('@/features/trade/pages/ProcurementCenterPage'),

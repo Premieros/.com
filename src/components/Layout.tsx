@@ -2,7 +2,7 @@ import './premierWorkspaceClivo.css';
 import { WorkspaceNavigationTabs } from './WorkspaceNavigationTabs';
 import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { useBranchWebsitePublication } from '@/features/qr/useBranchWebsitePublication';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, BarChart3, Boxes,
@@ -77,6 +77,13 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileSidebarOpenButton = useRef<HTMLButtonElement>(null);
+  const mobileSidebarCloseButton = useRef<HTMLButtonElement>(null);
+  const mainContentRef = useRef<HTMLElement>(null);
+  const dismissMobileSidebar = useCallback(() => {
+    setMobileOpen(false);
+    mobileSidebarOpenButton.current?.focus({ preventScroll: true });
+  }, []);
   const [quickNewOpen, setQuickNewOpen] = useState(false);
   const { show } = useToast();
   const [accountOpen, setAccountOpen] = useState(false);
@@ -95,11 +102,25 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     const breakpoint = window.matchMedia('(min-width: 1024px)');
-    const sync = () => setDesktopWide(breakpoint.matches);
+    const sync = () => {
+      setDesktopWide(breakpoint.matches);
+      if (breakpoint.matches) setMobileOpen(false);
+    };
     breakpoint.addEventListener('change', sync);
     sync();
     return () => breakpoint.removeEventListener('change', sync);
   }, []);
+  useEffect(() => {
+    if (!mobileOpen || desktopWide) return;
+    mobileSidebarCloseButton.current?.focus({ preventScroll: true });
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      dismissMobileSidebar();
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [desktopWide, dismissMobileSidebar, mobileOpen]);
   const compactSidebar = desktopWide && desktopSidebarHidden;
   const [sectionOrder, setSectionOrder] = useState(() => {
     const saved = readSidebarPreference(`${preferenceKey}:order`, []);
@@ -241,6 +262,14 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
   const visibleSections = sectionOrder.filter((section) => grouped[section]?.length);
 
+  function activateSidebarRoute(route: string) {
+    prefetchAppRoute(route);
+    if (mobileOpen && !desktopWide) {
+      setMobileOpen(false);
+      mainContentRef.current?.focus({ preventScroll: true });
+    }
+  }
+
   function moveSection(section: SidebarSection, target: SidebarSection) {
     if (section === target) return;
     setSectionOrder((current) => {
@@ -257,7 +286,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
         className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"
       >
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2" data-testid="app-header-navigation">
-          <button data-testid="sidebar-open" type="button" onClick={() => setMobileOpen(true)} aria-expanded={mobileOpen} aria-controls="premier-sidebar-navigation" className="shrink-0 rounded-full border border-ui-border bg-ui-page-alt p-2 text-ui-text hover:border-ui-border-strong lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
+          <button data-testid="sidebar-open" ref={mobileSidebarOpenButton} type="button" onClick={() => setMobileOpen(true)} aria-expanded={mobileOpen} aria-controls="premier-sidebar-navigation" className="shrink-0 rounded-full border border-ui-border bg-ui-page-alt p-2 text-ui-text hover:border-ui-border-strong lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
             <Menu className="h-5 w-5" />
           </button>
           <Link to={APP_ROUTES.dashboard} className="flex shrink-0 items-center pe-1" aria-label="Premier" data-testid="premier-header-logo">
@@ -296,7 +325,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
           <div className="hidden shrink-0 2xl:flex"><OfflineStatusIndicator /></div>
           <ApprovalInbox ar={ar} />
           {canViewFloorPlan && (
-            <button data-testid="active-orders-button" type="button" onPointerEnter={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onFocus={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onTouchStart={() => prefetchAppRoute(APP_ROUTES.floorPlan)} onClick={() => navigate(APP_ROUTES.floorPlan)} className="relative hidden h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition-colors hover:border-ui-border-strong hover:text-ui-text sm:flex" aria-label={ar ? 'الطلبات النشطة' : 'Active orders'}>
+            <button data-testid="active-orders-button" type="button" onPointerEnter={(event) => { if (event.pointerType === 'mouse') prefetchAppRoute(APP_ROUTES.floorPlan); }} onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(APP_ROUTES.floorPlan); }} onClick={() => { prefetchAppRoute(APP_ROUTES.floorPlan); navigate(APP_ROUTES.floorPlan); }} className="relative hidden h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition-colors hover:border-ui-border-strong hover:text-ui-text sm:flex" aria-label={ar ? 'الطلبات النشطة' : 'Active orders'}>
               <Activity className="h-4 w-4" />
               {activeOrderCount > 0 && <span data-testid="active-orders-count" className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ui-danger px-1 text-[9px] font-bold text-ui-danger-fg">{activeOrderCount}</span>}
             </button>
@@ -355,7 +384,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
       >
         <div className="flex items-center justify-between rounded-[20px] border border-ui-border bg-ui-surface px-4 py-3 shadow-ui lg:hidden">
           <span className="font-bold">{ar ? 'القائمة' : 'Menu'}</span>
-          <button data-testid="sidebar-close" type="button" onClick={() => setMobileOpen(false)} className="rounded-full p-1.5 text-ui-muted hover:bg-ui-page-alt" aria-label={ar ? 'إغلاق القائمة' : 'Close sidebar'}><X className="h-5 w-5" /></button>
+          <button data-testid="sidebar-close" ref={mobileSidebarCloseButton} type="button" onClick={dismissMobileSidebar} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full p-1.5 text-ui-muted hover:bg-ui-page-alt" aria-label={ar ? 'إغلاق القائمة' : 'Close sidebar'}><X className="h-5 w-5" /></button>
         </div>
 
         <nav id="premier-sidebar-navigation" data-testid="app-navigation" aria-label={ar ? 'أقسام النظام' : 'Workspace sections'} className="premier-motion-navigation min-h-0 flex-1 overflow-y-auto rounded-[22px] border border-ui-border bg-ui-surface p-2.5 shadow-ui">
@@ -485,10 +514,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
                     data-testid={`nav-item-${item.id}`}
                     aria-label={label}
                     title={compactSidebar ? label : undefined}
-                    onPointerEnter={() => prefetchAppRoute(item.route)}
-                    onFocus={() => prefetchAppRoute(item.route)}
-                    onTouchStart={() => prefetchAppRoute(item.route)}
-                    onClick={() => setMobileOpen(false)}
+                    onPointerEnter={(event) => { if (event.pointerType === 'mouse') prefetchAppRoute(item.route); }}
+                    onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(item.route); }}
+                    onClick={() => activateSidebarRoute(item.route)}
                     className={({ isActive }) => `group flex min-h-11 items-center gap-3 rounded-[14px] px-3.5 text-sm transition-all ${isActive ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
                   >
                     <SectionIcon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
@@ -538,10 +566,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
                         data-testid={`nav-item-${item.id}`}
                         key={item.id}
                         to={item.route}
-                        onPointerEnter={() => prefetchAppRoute(item.route)}
-                        onFocus={() => prefetchAppRoute(item.route)}
-                        onTouchStart={() => prefetchAppRoute(item.route)}
-                        onClick={() => setMobileOpen(false)}
+                        onPointerEnter={(event) => { if (event.pointerType === 'mouse') prefetchAppRoute(item.route); }}
+                        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(item.route); }}
+                        onClick={() => activateSidebarRoute(item.route)}
                         tabIndex={groupClosed ? -1 : undefined}
                         aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}
                         className={`group flex min-h-10 items-center rounded-xl px-3 text-[13px] transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
@@ -592,7 +619,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      {mobileOpen && <button data-testid="mobile-sidebar-backdrop" type="button" className="fixed inset-0 z-40 bg-ui-text/20 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} aria-label={ar ? 'إغلاق' : 'Close'} />}
+      {mobileOpen && <button data-testid="mobile-sidebar-backdrop" type="button" tabIndex={-1} className="fixed inset-0 z-40 bg-ui-text/35 lg:hidden" onClick={dismissMobileSidebar} aria-label={ar ? 'إغلاق' : 'Close'} />}
 
       <div data-testid="app-content-shell" className={`min-h-screen pt-[78px] transition-all duration-200 ${desktopSidebarHidden ? 'lg:ms-[96px]' : 'lg:ms-[276px]'}`}>
         <ReturnContextBanner />
@@ -631,7 +658,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         )}
-        <main data-testid="app-main" className="min-h-[calc(100vh-78px)] bg-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:px-5">
+        <main ref={mainContentRef} tabIndex={-1} data-testid="app-main" className="min-h-[calc(100vh-78px)] bg-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:px-5">
           <div
             data-testid="design-content-surface"
             className={`w-full min-w-0 space-y-3 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
@@ -644,8 +671,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   <nav data-testid="workspace-section-navigation" className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
                     {sectionLinks.map(link => (
                       <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
-                        onFocus={() => prefetchAppRoute(link.route)}
-                        onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}
+                        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(link.route); }}
+                        onClick={event => { prefetchAppRoute(link.route); event.currentTarget.closest('details')?.removeAttribute('open'); }}
                         className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ui-text hover:bg-ui-page-alt aria-[current=page]:bg-ui-primary-soft aria-[current=page]:font-semibold">
                         {link.label[ar ? 0 : 1]}
                       </Link>
