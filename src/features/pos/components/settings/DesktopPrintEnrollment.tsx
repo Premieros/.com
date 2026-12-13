@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/api';
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
@@ -16,6 +17,7 @@ export function DesktopPrintEnrollment(props: {branchId:string; printers:Detecte
   const {lang}=useLanguage();
   const {show}=useToast();
   const can=useCan();
+  const {user}=useAuth();
   const connection=useSyncExternalStore(subscribeDesktopConnection,getDesktopConnectionState,getDesktopConnectionState);
   const ar=lang==='ar';
   const [device,setDevice]=useState('');
@@ -24,6 +26,10 @@ export function DesktopPrintEnrollment(props: {branchId:string; printers:Detecte
   const [printer,setPrinter]=useState('');
   const [paper,setPaper]=useState(80);
   const [saving,setSaving]=useState(false);
+  const selectedBranchRef=useRef(props.branchId);
+  selectedBranchRef.current=props.branchId;
+  const [operators,setOperators]=useState<Array<{id:string;display_name:string}>>([]);
+  const [staff,setStaff]=useState('');
 
   useEffect(()=>{
     if (!supportsDesktopQueue()) return;
@@ -33,20 +39,31 @@ export function DesktopPrintEnrollment(props: {branchId:string; printers:Detecte
     }).catch(()=>{});
     return ()=>{active=false;};
   },[]);
-  useEffect(()=>{setPrep('');setPrinter('');},[props.branchId]);
+  useEffect(()=>{setPrep('');setPrinter('');setStaff('');setOperators([]);
+    if(!supportsDesktopQueue() || !props.branchId || !user?.id) return;
+    let active=true;
+    void supabase.rpc('desktop_print_enrollable_staff',{p_branch_id:props.branchId}).then(({data,error})=>{
+      if(!active||error||!Array.isArray(data)) return;
+      const rows=data as Array<{id:string;display_name:string}>;
+      setOperators(rows);
+      if(rows.some(x=>x.id===user.id)) setStaff(user.id);
+    });
+    return ()=>{active=false;};
+  },[props.branchId,user?.id]);
 
   if (!supportsDesktopQueue() || !can('settings.manage')) return null;
   const stations = props.stations.filter(s=>s.is_active!==false && s.code.toLowerCase()!=='cashier');
   async function save() {
-    if (saving || !props.branchId || !device || !props.printers.some(x=>x.name===printer)
+    if (saving || !props.branchId || !device || !operators.some(x=>x.id===staff) || !props.printers.some(x=>x.name===printer)
       || (station!=='cashier' && !stations.some(x=>x.id===prep))) return;
     setSaving(true);
     try {
       const {data,error}=await supabase.rpc('bind_desktop_print_station',{
         p_branch_id:props.branchId,p_device_id:device,p_station:station,p_printer_name:printer,
-        p_paper_width_mm:paper,p_kitchen_station_id:station==='cashier'?null:prep,
+        p_staff_id:staff,p_paper_width_mm:paper,p_kitchen_station_id:station==='cashier'?null:prep,
       });
       if (error || !(data as {success?:boolean}|null)?.success) throw Error(error?.message||'DESKTOP_PRINT_BIND_FAILED');
+      if(selectedBranchRef.current!==props.branchId) return;
       // Device binding is local; branch-wide kitchen auto-queue remains a separate existing opt-in.
       saveCloudPrintAgentConfig({enabled:true,branchId:props.branchId});
       desktopPrintEvent();
@@ -58,7 +75,7 @@ export function DesktopPrintEnrollment(props: {branchId:string; printers:Detecte
   }
   return <section className="space-y-3 rounded-2xl border border-ui-border p-4">
     <h3 className="font-bold">{ar?'تسجيل جهاز ويندوز للطباعة':'Enroll Windows print station'}</h3>
-    <p className="text-sm">{ar?'انسخ معرّف الفرع إلى F2. التسجيل مربوط بهذا الجهاز وحسابك الحالي.':'Copy the branch ID into F2. Enrollment is bound to this device and your signed-in account.'}</p>
+    <p className="text-sm">{ar?'انسخ معرّف الفرع إلى F2. اختار حساب الموظف اللي هيشغّل الجهاز.':'Copy the branch ID into F2. Select the staff account that will operate this device.'}</p>
     <p role="status" className="text-sm">{desktopConnectionLabel(connection,ar)}</p>
     <div className="flex flex-wrap items-center gap-2">
       <span>{ar?'معرّف الفرع':'Branch ID'}</span>
@@ -71,6 +88,10 @@ export function DesktopPrintEnrollment(props: {branchId:string; printers:Detecte
       <Button type="button" disabled={!device} onClick={()=>void navigator.clipboard.writeText(device).catch(()=>show(ar?'تعذّر النسخ':'Copy failed','error'))}>{ar?'نسخ':'Copy'}</Button>
     </div>
     <div className="grid gap-2 sm:grid-cols-2">
+      <Select aria-label={ar?'الموظف المسجل':'Enrolled staff operator'} value={staff} onChange={e=>setStaff(e.target.value)}>
+        <option value="">{ar?'اختر موظفًا من الفرع':'Choose an in-branch staff operator'}</option>
+        {operators.map(u=><option key={u.id} value={u.id}>{u.display_name}</option>)}
+      </Select>
       <Select aria-label={ar?'نوع المحطة':'Station type'} value={station} onChange={e=>{setStation(e.target.value as Station);setPrep('');}}>
         <option value="cashier">{ar?'الكاشير':'Cashier'}</option>
         <option value="kitchen">{ar?'المطبخ':'Kitchen'}</option>
@@ -88,7 +109,7 @@ export function DesktopPrintEnrollment(props: {branchId:string; printers:Detecte
         <option value={80}>80 mm</option><option value={58}>58 mm</option>
       </Select>
     </div>
-    <Button type="button" disabled={saving||!props.branchId||!device||!printer||(station!=='cashier'&&!prep)} onClick={()=>void save()}>
+    <Button type="button" disabled={saving||!props.branchId||!device||!printer||!staff||(station!=='cashier'&&!prep)} onClick={()=>void save()}>
       {ar?'سجّل الطابعة المحددة':'Enroll the selected printer'}
     </Button>
   </section>;
