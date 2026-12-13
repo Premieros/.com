@@ -71,7 +71,7 @@ const isLocal=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hos
    const openingCash = (await readShift()).expected_cash;
    const params=[invoice,branch,warehouse,user,payment,JSON.stringify(preview.items),shift,orderId,'sale:'+randomUUID()];
    const sale = (await db.query(sql,params)).rows[0].result;
-   expect(sale, JSON.stringify(sale)).toMatchObject({ success: true });
+   expect(sale, JSON.stringify(sale)).toMatchObject({ success: true, invoice_number: '#101' });
    expect((await db.query(`select total::float8, tax_amount::float8, paid_amount::float8, delivery_fee_amount::float8
      from public.sales where id=$1`, [sale.sale_id])).rows[0]).toMatchObject({ total: 27.8, tax_amount: 2.8, paid_amount: 27.8, delivery_fee_amount: 5 });
    expect((await db.query('select public.order_delivery_fee($1) result', [orderId])).rows[0].result)
@@ -88,7 +88,7 @@ const isLocal=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hos
       (select coalesce(jsonb_agg(jsonb_build_object('method',payment_method,'amount',amount) order by payment_method),'[]') from public.sale_payments where sale_id=$4) tenders,
       (select count(*)::int from public.journal_entries where branch_id=$2 and reference_id=$4 and reference_type='sale_split_tender_reclass') reclass_count,
       (select count(*)::int from public.journal_entries where branch_id=$2 and reference_id=$4 and reference_type='sale') original_journal_count
-   `,[orderId,branch,invoice,sale.sale_id])).rows[0];
+   `,[orderId,branch,'#101',sale.sale_id])).rows[0];
    const beforeReplay=await linkedFacts();
    expect(beforeReplay).toMatchObject({order_state:{status:'completed',payment_status:'paid',payment_at:expect.any(String)},sale_count:1,original_journal_count:1,reclass_count:method==='split'?1:0});
    expect(beforeReplay.tenders).toEqual(method==='split'?[{method:'card',amount:17.8},{method:'cash',amount:10}]:[]);
