@@ -1,4 +1,5 @@
 import type { Language, Settings } from '@/lib/types';
+import type { KitchenSendItem } from '../types';
 import { escapeHtml } from '@/lib/format';
 import { supabase } from '@/api';
 import { enqueueCloudReceiptPrint } from '../services/cloudPrint';
@@ -12,6 +13,7 @@ import {
   safeThermalLogoSrc,
   supportsNativeReceiptHtml,
   getLocalPrinterRoutes,
+  groupKitchenItemsByStation,
   isRunningInElectron,
   isSilentPrintEnabled,
   type FixedThermalTemplate,
@@ -206,9 +208,10 @@ export async function printOpenReceiptLocally(
   isAr: boolean,
 ): Promise<{ success: boolean; error?: string }> {
   const width = customerReceiptWidthMm(settings);
-  if (supportsNativeReceiptHtml()) {
+  if (isRunningInElectron()) {
+    if (!supportsNativeReceiptHtml()) return { success: false, error: 'NATIVE_PRINT_UPGRADE_REQUIRED' };
     const routes = getLocalPrinterRoutes();
-    const printerName = routes.cashier || routes.receipt || routes.main || '';
+    const printerName = routes.cashier || routes.receipt || '';
     if (!printerName) return { success: false, error: 'CASHIER_PRINTER_NOT_CONFIGURED' };
     return executeSilentPrintDetailed({
       printerName,
@@ -444,14 +447,16 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
 }
 
 export async function sendAuthorizedCustomerReceipt(html: string, widthMm: number): Promise<{ success: boolean; error?: string }> {
-  if (!supportsNativeReceiptHtml()) {
+  if (!isRunningInElectron()) {
     return openPrintWindow(html, widthMm) ? { success: true } : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
   }
+  if (!supportsNativeReceiptHtml()) return { success: false, error: 'NATIVE_PRINT_UPGRADE_REQUIRED' };
+
   const token = receiptPrintToken(html);
   const pending = token ? pendingReceiptPrints.get(token) : null;
   if (!token || !pending) return { success: false, error: 'PRINT_AUTHORIZATION_EXPIRED' };
   const routes = getLocalPrinterRoutes();
-  const printerName = routes.cashier || routes.receipt || routes.main || '';
+  const printerName = routes.cashier || routes.receipt || '';
   if (!printerName) return { success: false, error: 'CASHIER_PRINTER_NOT_CONFIGURED' };
   // Consume once before submitting; refusal or uncertainty must not retry or open a dialog.
   pendingReceiptPrints.delete(token);
@@ -507,7 +512,7 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
     if (win.closed) return;
     try {
       const routes = getLocalPrinterRoutes();
-      const printerName = routes.cashier || routes.receipt || routes.main || '';
+      const printerName = routes.cashier || routes.receipt || '';
       let accepted = false;
       if (isCloudPrintConfiguredForBranch(pending.authorization.branchId) && printerName && isSilentPrintEnabled()) {
         accepted = await executeSilentPrint({
@@ -605,6 +610,46 @@ export async function buildReceiptHtml(
   }
   return html;
 }
+export async function printPosKitchenTicket(
+  params: Parameters<typeof buildKitchenTicketHtml>[0],
+  sentPrepItems?: KitchenSendItem[],
+): Promise<{ success: boolean; error?: string }> {
+  if (!isRunningInElectron()) {
+    const html = buildKitchenTicketHtml(params);
+    return openBrowserPrintDocument(html, APPROVED_FIXED_THERMAL_WIDTH_MM)
+      ? { success: true }
+      : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
+  }
+  if (!supportsNativeReceiptHtml()) return { success: false, error: 'NATIVE_PRINT_UPGRADE_REQUIRED' };
+
+  // Never infer a station from an unsent cart or print retail items. The only
+  // source of station membership here is the already-confirmed kitchen send.
+  const prep = sentPrepItems?.filter((item) => {
+    const station = item.station_code?.trim();
+    return station && station.toLowerCase() !== 'cashier';
+  }) ?? [];
+  if (!prep.length) return { success: false, error: 'KITCHEN_STATION_ASSIGNMENT_REQUIRED' };
+  const groups = Object.entries(groupKitchenItemsByStation(prep));
+  const routes = getLocalPrinterRoutes();
+  if (!groups.length) return { success: false, error: 'KITCHEN_STATION_ASSIGNMENT_REQUIRED' };
+  const missing = groups.find(([station]) => !routes[station]?.trim());
+  if (missing) return { success: false, error: `PRINTER_ROUTE_MISSING:${missing[0]}` };
+
+  for (const [station, items] of groups) {
+    const template = buildKitchenFixedTemplate(station, items, {
+      isAr: params.isAr, orderNumber: params.orderNumber, tableName: params.tableName,
+      orderType: params.orderTypeLabel, guestCount: params.guestCount, orderNote: params.orderNote,
+      kitchenDesign: { width: params.s.kitchenReceiptWidthOverride, heading: params.s.kitchenReceiptHeading },
+    });
+    const result = await executeSilentPrintDetailed({
+      printerName: routes[station], template, paperWidthMm: template.paperWidthMm,
+    });
+    // The physical outcome may be unknown. Stop; never retry or open a dialog.
+    if (!result.success) return result;
+  }
+  return { success: true };
+}
+
 export function buildKitchenTicketHtml(params: {
   orderNumber: string | null;
   tableName: string | null;
