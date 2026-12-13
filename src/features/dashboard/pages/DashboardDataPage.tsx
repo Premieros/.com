@@ -699,6 +699,8 @@ export function DashboardDataPage() {
   }));
   const paymentBreakdown = paymentRows.map(([key, value]) => ({ key, label: paymentLabels[key]?.[ar ? 0 : 1] || key, value }));
   const hasChart = Boolean(priorityCurrency) && (current.orders > 0 || (compare && canCompare && previous.orders > 0));
+  const showAnalysisBesideOrders = salesAvailable && (metric === 'sales' ? hasChart
+    : metric === 'orders' ? orderBreakdown.length >= 3 : Boolean(priorityCurrency) && paymentBreakdown.length >= 3);
   const collectionRatio = current.sales > 0 ? Math.min(100, Math.max(0, (current.payments / current.sales) * 100)) : 0;
   const showBranchHighlights = can('branches.manage') && branchRows.length > 0;
   const maxBranchSales = showBranchHighlights ? Math.max(1, ...branchRows.map(([, row]) => row.sales)) : 1;
@@ -761,14 +763,14 @@ export function DashboardDataPage() {
       ) : undefined}
       actions={(
         <div className="flex flex-wrap items-center gap-1 sm:gap-2" data-testid="dashboard-period-tools">
-          <div role="group" aria-label={ar ? 'فترة لوحة التحكم' : 'Dashboard period'} className="inline-flex flex-wrap items-center gap-1 rounded-full border border-ui-border bg-ui-surface p-1 shadow-ui-sm">
+          <div role="group" aria-label={ar ? 'فترة لوحة التحكم' : 'Dashboard period'} className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-ui-border bg-ui-surface p-0.5">
             {(Object.keys(rangeLabels) as Range[]).map((item) => (
               <button
                 key={item}
                 type="button"
                 aria-pressed={range === item}
                 onClick={() => updateView('range', item)}
-                className={`rounded-full px-2 py-1.5 text-xs font-semibold transition-all sm:px-3.5 sm:text-[13px] ${range === item ? 'bg-ui-text text-ui-surface shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
+                className={`min-h-10 rounded-lg px-2 text-xs font-semibold transition-colors sm:px-3 sm:text-[13px] ${range === item ? 'bg-ui-primary-soft text-ui-primary' : 'text-ui-muted hover:text-ui-text'}`}
               >
                 {rangeLabels[item][ar ? 0 : 1]}
               </button>
@@ -813,7 +815,7 @@ export function DashboardDataPage() {
       )}
 
       {canViewSales && (
-        <div data-testid="dashboard-operational-overview" className={`grid gap-3 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] ${hasChart && metric === 'sales' ? 'items-stretch' : 'items-start'}`}>
+        <div data-testid="dashboard-operational-overview" className={`grid gap-3 ${showAnalysisBesideOrders ? 'lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] items-stretch' : 'grid-cols-1'}`}>
           <Card className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 aria-live="polite" className="text-lg font-bold text-ui-text">{analysis.title}</h2>

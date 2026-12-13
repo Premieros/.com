@@ -707,7 +707,7 @@ export function ProductsPage() {
             <Button variant="outline" size="sm" onClick={() => setCatalogToolsOpen(true)} data-testid="products-tools"><SlidersHorizontal className="w-4 h-4" /> {lang === 'ar' ? 'أدوات الأصناف' : 'Catalog tools'}</Button>}
         </>}
       />
-      <WorkspaceControls><div data-testid="products-search-panel" className="flex items-center gap-2">
+      <WorkspaceControls><div data-testid="products-search-panel" className="flex min-w-0 flex-wrap items-center gap-2">
             <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="products-search" className="w-full sm:w-60" />
             <div className="inline-flex items-center gap-1 rounded-full border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة العرض' : 'View mode'}>
               <button
@@ -729,13 +729,22 @@ export function ProductsPage() {
                 <List className="h-4 w-4" />
               </button>
             </div>
-      </div></WorkspaceControls>
-      <WorkspaceControls filters active={categoryFilter !== 'all' || composedOnly || sortBy !== 'newest'}>
-        <div className="grid gap-3">
-          <Select label={t('category')} value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
+        <label className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-2.5 text-xs text-ui-text">
+          <span>{t('category')}</span>
+          <select aria-label={t('category')} className="min-w-0 max-w-36 bg-ui-surface text-ui-text" value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
             <option value="all">{t('all')}</option>
             {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
-          </Select>
+          </select>
+        </label>
+        {(search || categoryFilter !== 'all' || composedOnly || sortBy !== 'newest') && (
+          <button type="button" className="min-h-10 px-2 text-xs font-semibold text-ui-primary"
+            onClick={() => { setSearch(''); setCategoryFilter('all'); setComposedOnly(false); setSortBy('newest'); }}>
+            {lang === 'ar' ? 'مسح الفلاتر' : 'Clear filters'}
+          </button>
+        )}
+      </div></WorkspaceControls>
+      <WorkspaceControls filters active={composedOnly || sortBy !== 'newest'}>
+        <div className="grid gap-3">
           <label className="grid gap-1 text-sm font-medium text-ui-text">
             {lang === 'ar' ? 'الترتيب' : 'Sort by'}
               <select
@@ -756,7 +765,7 @@ export function ProductsPage() {
           </label>}
         </div>
       </WorkspaceControls>
-      <section className="premier-refresh-stagger grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="premier-refresh-stagger dashboard-fill-grid grid gap-2.5">
         <StatCard
           title={lang === 'ar' ? 'الأصناف المعروضة' : 'Catalog SKUs'}
           value={formatNumber(filtered.length, 0)}

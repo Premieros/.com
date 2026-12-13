@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 const center = readFileSync(resolve(process.cwd(), 'src/features/reporting/pages/ReportsCenterPage.tsx'), 'utf8');
 const full = readFileSync(resolve(process.cwd(), 'src/features/reporting/pages/ReportFullPage.tsx'), 'utf8');
 const routeSource = readFileSync(resolve(process.cwd(), 'src/app/routes.tsx'), 'utf8');
+const layout = readFileSync(resolve(process.cwd(), 'src/components/Layout.tsx'), 'utf8');
+const branchSelector = readFileSync(resolve(process.cwd(), 'src/components/BranchScopeSelector.tsx'), 'utf8');
 const report = readFileSync(resolve(process.cwd(), 'src/features/reporting/pages/ReportsPage.tsx'), 'utf8');
 
 describe('Premier Reports Center: reuse, access and truthful presentation', () => {
@@ -23,8 +25,10 @@ describe('Premier Reports Center: reuse, access and truthful presentation', () =
     expect(center).toContain('businessReportAllowed(runtime');
     expect(center).toContain('businessFinancialViewAllowed(runtime');
     expect(center).toContain('useBranchScope()');
-    expect(center).toContain('branchScope.setAllBranches(true)');
-    expect(center).toContain('branchScope.setSelectedBranchIds([event.target.value])');
+    expect(layout).toContain('data-testid="page-branch-wrapper"');
+    expect(layout).toContain('APP_ROUTES.products, APP_ROUTES.reports');
+    expect(branchSelector).toContain('useBranchScope()');
+    expect(branchSelector).toContain('scope.toggleBranch(branch.id)');
     expect(center).toContain("can('reports.financial')");
     expect(center).not.toContain('from(\'sales\')');
   });

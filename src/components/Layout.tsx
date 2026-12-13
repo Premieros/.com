@@ -1,14 +1,13 @@
 import './premierWorkspaceClivo.css';
-import { WorkspaceNavigationTabs } from './WorkspaceNavigationTabs';
 import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { useBranchWebsitePublication } from '@/features/qr/useBranchWebsitePublication';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, BarChart3, Boxes,
-  ChevronDown, ClipboardCheck, Globe, GripVertical, HelpCircle, Keyboard, Landmark, Layers,
-  LayoutDashboard, LayoutGrid, LogOut, Menu, Moon, Package, Plus, Settings, ShieldCheck,
-  ShoppingBag, ShoppingCart, SlidersHorizontal, Sun, Tags, Truck, Users, X,
+  Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, Boxes,
+  ChevronDown, ClipboardCheck, Globe, GripVertical, HelpCircle, Keyboard, Landmark,
+  LayoutDashboard, LogOut, Menu, Moon, Package, Plus, Settings,
+  ShoppingCart, SlidersHorizontal, Sun, Tags, Truck, Users, X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -22,31 +21,27 @@ import { ApprovalInbox } from './ApprovalInbox';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { workspaceSectionForPath } from '@/core/navigation/workspaceSections';
 import { prefetchAppRoute } from '@/core/navigation/prefetch';
-import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_SECTION_ORDER, sidebarSectionForItem, type SidebarSection } from '@/core/navigation/menu.config';
+import { MENU_ITEMS, type MenuItemConfig } from '@/core/navigation/menu.config';
+import { navigationSectionForItem, navigationSectionOrder, organizeNavigation, NAVIGATION_SECTION_ORDER, type NavigationSection } from '@/core/navigation/sidebarPresentation';
 import { CommandPalette, CommandPaletteTrigger } from './CommandPalette';
 import { Modal } from './Modal';
 import { useToast } from './Toast';
 import { OfflineStatusIndicator } from './OfflineStatusIndicator';
 import { ReturnContextBanner } from '@/core/guard/ReturnContextBanner';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
-import { businessGroupLabel, businessMenuLabel } from '@/core/organizations/businessRuntime';
+import { businessMenuLabel } from '@/core/organizations/businessRuntime';
 import { moduleForPath } from '@/core/modules/module.config';
 import { useBranchScope } from '@/lib/branchScope';
 
 const SIDEBAR_ICONS = {
   main: LayoutDashboard,
   orders: ShoppingCart,
-  delivery: Truck,
   catalog: Tags,
   inventory: Boxes,
-  procurement: ShoppingBag,
   customers: Users,
   finance: Landmark,
-  reports: BarChart3,
   centers: Settings,
-  marketplace: LayoutGrid,
-  admin: ShieldCheck,
-} satisfies Record<SidebarSection, typeof LayoutDashboard>;
+} satisfies Record<NavigationSection, typeof LayoutDashboard>;
 
 function readSidebarPreference<T>(key: string, fallback: T): unknown {
   try {
@@ -122,21 +117,14 @@ function AccountLayout({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('keydown', handleEscape);
   }, [desktopWide, dismissMobileSidebar, mobileOpen]);
   const compactSidebar = desktopWide && desktopSidebarHidden;
-  const [sectionOrder, setSectionOrder] = useState(() => {
-    const saved = readSidebarPreference(`${preferenceKey}:order`, []);
-    const valid = Array.isArray(saved)
-      ? saved.filter((section): section is SidebarSection => SIDEBAR_SECTION_ORDER.includes(section))
-      : [];
-    const previousDefault = 'main,orders,delivery,customers,reports,inventory,procurement,catalog,finance,centers,marketplace,admin';
-    return valid.join(',') === previousDefault
-      ? [...SIDEBAR_SECTION_ORDER]
-      : [...new Set([...valid, ...SIDEBAR_SECTION_ORDER])];
-  });
+  const [sectionOrder, setSectionOrder] = useState(() =>
+    navigationSectionOrder(readSidebarPreference(`${preferenceKey}:order`, []), user?.role),
+  );
   const [editingSidebar, setEditingSidebar] = useState(false);
-  const [draggedSection, setDraggedSection] = useState<SidebarSection | null>(null);
+  const [draggedSection, setDraggedSection] = useState<NavigationSection | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
     const saved = readSidebarPreference(`${preferenceKey}:collapsed`, {});
-    return Object.fromEntries(SIDEBAR_SECTION_ORDER.map((section) => [
+    return Object.fromEntries(NAVIGATION_SECTION_ORDER.map((section) => [
       section,
       saved && typeof saved === 'object' && section in saved
         && typeof saved[section as keyof typeof saved] === 'boolean'
@@ -155,6 +143,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const canViewFloorPlan = can('floor_plan.view') && canAccessPath(APP_ROUTES.floorPlan);
   const canOpenSettings = can('settings.manage') && canAccessPath(APP_ROUTES.settings);
 
+  const branchInPageTools = [APP_ROUTES.dashboard, APP_ROUTES.sales, APP_ROUTES.products, APP_ROUTES.reports].some(
+    route => location.pathname === route,
+  );
   const showBackButton = location.pathname !== APP_ROUTES.dashboard;
   // Back-office data grids need the full workspace, not a 1600px cap.
   const fullWidthContent = true;
@@ -173,15 +164,6 @@ function AccountLayout({ children }: { children: ReactNode }) {
       )
       .sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
   }, [can, user?.role, isAdmin, canAccessModule, canAccessPath, runtime]);
-  // Reuse the exact same permission,
-  // organization-module and route filters as every other navigation entry.
-  const workspaceTabs = [
-    [APP_ROUTES.dashboard, 'نظرة عامة', 'Overview'],
-    [APP_ROUTES.sales, 'الطلبات', 'Orders'],
-    [APP_ROUTES.customers, 'العملاء', 'Customers'],
-    [APP_ROUTES.reports, 'التقارير', 'Reports'],
-  ].filter(([href]) => visibleItems.some(item => item.route === href))
-    .map(([href, arLabel, enLabel]) => ({ href, label: ar ? arLabel : enLabel }));
   const canOpenPos = visibleItems.some((item) => item.id === 'pos');
   const orderTrackingEnabled = canAccessModule('pos') && canAccessPath(APP_ROUTES.floorPlan) && !isPosRoute && (canViewFloorPlan || canOpenPos);
   const activeOrderCount = useActiveOrderCount(branchFilter || user?.branch_id || '', orderTrackingEnabled);
@@ -209,43 +191,28 @@ function AccountLayout({ children }: { children: ReactNode }) {
       document.removeEventListener('keydown', handleEsc);
     };
   }, [quickNewOpen]);
-  const grouped = useMemo(() => visibleItems.reduce<Partial<Record<SidebarSection, typeof visibleItems>>>((acc, item) => {
-    const section = sidebarSectionForItem(item);
-    (acc[section] ??= []).push(item);
-    return acc;
-  }, {}), [visibleItems]);
-
+  const grouped = useMemo(() => organizeNavigation(visibleItems), [visibleItems]);
   const workspace = workspaceSectionForPath(location.pathname);
-  const sectionLinks = location.pathname === APP_ROUTES.financeCenter ? [] : workspace?.section.links.filter((link) => {
-    const menuItem = MENU_ITEMS.find((item) => item.route === link.route);
-    if (menuItem) return visibleItems.includes(menuItem);
-    return !!link.permission && can(link.permission) &&
-      canAccessModule(moduleForPath(link.route)) && canAccessPath(link.route);
-  }) ?? [];
 
   const activeSidebarItem = visibleItems
     .filter((item) => location.pathname === item.route || location.pathname.startsWith(`${item.route}/`))
     .reduce<(typeof visibleItems)[number] | undefined>((best, item) => !best || item.route.length > best.route.length ? item : best, undefined)
     ?? visibleItems.find((item) => item.route === workspace?.section.anchor);
-  const activeMenuGroup = activeSidebarItem ? sidebarSectionForItem(activeSidebarItem) : null;
+  const activeMenuGroup = activeSidebarItem ? navigationSectionForItem(activeSidebarItem) : null;
   const fallbackTitle = activeSidebarItem && businessMenuLabel(
     runtime, activeSidebarItem.id, lang, activeSidebarItem.label?.[lang] ?? t(activeSidebarItem.labelKey),
   );
 
-  const sidebarSectionLabel = (group: SidebarSection) => {
-    if (group === 'delivery') return ar ? 'التوصيل' : 'Delivery';
-    if (group === 'orders') return ar ? 'المبيعات والطلبات' : 'Sales & orders';
-    if (group === 'customers') return ar ? 'العملاء والسجلات' : 'Customers & records';
-    if (group === 'reports') return ar ? 'التقارير' : 'Reports';
-    if (group === 'inventory') return ar ? 'المخزون' : 'Inventory';
-    if (group === 'procurement') return ar ? 'المشتريات' : 'Purchasing';
-    if (group === 'finance') return ar ? 'المالية' : 'Finance';
-    if (group === 'marketplace') return ar ? 'متجر التطبيقات' : 'Marketplace';
-    if (group === 'catalog') return ar ? 'الأصناف والإنتاج' : 'Catalog & production';
-    if (group === 'centers') return ar ? 'إدارة الفروع والنظام' : 'Branch & system management';
-    if (group === 'admin') return ar ? 'إدارة المنصة' : 'Administration';
-    return businessGroupLabel(runtime, group, ar ? 'ar' : 'en', MENU_GROUPS[group][ar ? 'ar' : 'en']);
+  const sidebarSectionLabels: Record<NavigationSection, readonly [string, string]> = {
+    main: ['الرئيسية', 'Home'],
+    orders: ['المبيعات والطلبات', 'Sales & orders'],
+    catalog: ['الأصناف والإنتاج', 'Catalog & production'],
+    inventory: ['المخزون والمشتريات', 'Stock & purchasing'],
+    customers: ['العملاء', 'Customers'],
+    finance: ['المالية والتقارير', 'Finance & reports'],
+    centers: ['الإدارة', 'Administration'],
   };
+  const sidebarSectionLabel = (section: NavigationSection) => sidebarSectionLabels[section][ar ? 0 : 1];
 
   useEffect(() => {
     if (!activeMenuGroup) return;
@@ -260,7 +227,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
     saveSidebarPreference(`${preferenceKey}:order`, sectionOrder);
   }, [preferenceKey, collapsed, desktopSidebarPreference, sectionOrder]);
 
-  const visibleSections = sectionOrder.filter((section) => grouped[section]?.length);
+  const visibleSections = sectionOrder.filter((section) => grouped[section]);
 
   function activateSidebarRoute(route: string) {
     prefetchAppRoute(route);
@@ -270,7 +237,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
     }
   }
 
-  function moveSection(section: SidebarSection, target: SidebarSection) {
+  function moveSection(section: NavigationSection, target: NavigationSection) {
     if (section === target) return;
     setSectionOrder((current) => {
       const reordered = current.filter((entry) => entry !== section);
@@ -278,6 +245,30 @@ function AccountLayout({ children }: { children: ReactNode }) {
       return reordered;
     });
   }
+
+  function renderSidebarLink(item: MenuItemConfig, groupClosed: boolean) {
+    return (
+      <Link
+        data-testid={`nav-item-${item.id}`}
+        key={item.id}
+        to={item.route}
+        onPointerEnter={(event) => { if (event.pointerType === 'mouse') prefetchAppRoute(item.route); }}
+        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(item.route); }}
+        onClick={() => activateSidebarRoute(item.route)}
+        tabIndex={groupClosed ? -1 : undefined}
+        aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}
+        className={`group flex min-h-11 items-center rounded-xl px-3 text-sm transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
+      >
+        <span className="flex-1 truncate">{businessMenuLabel(
+          runtime,
+          item.id,
+          ar ? 'ar' : 'en',
+          item.label ? item.label[ar ? 'ar' : 'en'] : item.labelKey ? t(item.labelKey) : item.id,
+        )}</span>
+      </Link>
+    );
+  }
+
 
   return (
     <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
@@ -316,12 +307,11 @@ function AccountLayout({ children }: { children: ReactNode }) {
             <div ref={setTitleTarget} className="workspace-title-target empty:hidden" />
             {fallbackTitle && <h1 title={fallbackTitle} className="workspace-title-fallback workspace-heading">{fallbackTitle}</h1>}
           </div>
-          <WorkspaceNavigationTabs links={workspaceTabs} pathname={location.pathname} label={ar ? 'التنقّل الرئيسي' : 'Main navigation'} />
         </div>
 
         <div className="relative flex shrink-0 items-center justify-end gap-1 sm:gap-1.5" data-testid="app-header-utilities">
           <CommandPaletteTrigger />
-          <div className="hidden min-w-0 max-w-[135px] shrink lg:block xl:max-w-[180px]" data-testid="header-branch-wrapper"><BranchScopeSelector compact /></div>
+          {!branchInPageTools && <div className="hidden min-w-0 max-w-[135px] shrink lg:block xl:max-w-[180px]" data-testid="header-branch-wrapper"><BranchScopeSelector compact /></div>}
           <div className="hidden shrink-0 2xl:flex"><OfflineStatusIndicator /></div>
           <ApprovalInbox ar={ar} />
           {canViewFloorPlan && (
@@ -456,7 +446,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 {editingSidebar ? (ar ? 'تم' : 'Done') : (ar ? 'ترتيب الأقسام' : 'Reorder')}
               </button>
               {editingSidebar && (
-                <button type="button" className="rounded-full px-2.5 py-1 text-ui-muted hover:bg-ui-page-alt" onClick={() => setSectionOrder([...SIDEBAR_SECTION_ORDER])}>
+                <button type="button" className="rounded-full px-2.5 py-1 text-ui-muted hover:bg-ui-page-alt" onClick={() => setSectionOrder([...NAVIGATION_SECTION_ORDER])}>
                   {ar ? 'استعادة' : 'Reset'}
                 </button>
               )}
@@ -464,7 +454,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
           )}
 
           {visibleSections.map((group, index) => {
-            const items = grouped[group] ?? [];
+            const { daily: items, more } = grouped[group] ?? { daily: [], more: [] };
             const SectionIcon = SIDEBAR_ICONS[group];
             if (editingSidebar && !compactSidebar) {
               const label = sidebarSectionLabel(group);
@@ -503,10 +493,9 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 </section>
               );
             }
-            if (items.length === 1 && (group === 'delivery' || group === 'main' || group === 'marketplace')) {
+            if (items.length === 1 && more.length === 0 && group === 'main') {
               const item = items[0];
-              const label = group === 'marketplace' ? (ar ? 'متجر التطبيقات' : 'Marketplace')
-                : businessMenuLabel(runtime, item.id, lang, item.label?.[lang] ?? t(item.labelKey));
+              const label = businessMenuLabel(runtime, item.id, lang, item.label?.[lang] ?? t(item.labelKey));
               return (
                 <section key={group} data-testid={`nav-group-${group}`} className="mb-1">
                   <NavLink
@@ -557,30 +546,22 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   id={`nav-group-items-${group}`}
                   data-testid={`nav-group-panel-${group}`}
                   aria-hidden={groupClosed}
+                  ref={(node) => { node?.toggleAttribute("inert", groupClosed); }}
                   className={`premier-motion-nav-panel ${groupClosed ? 'premier-motion-nav-panel--closed' : ''}`}
                 >
                   <div className="premier-motion-nav-panel-inner">
                     <div className="mb-2 ms-5 mt-1 space-y-0.5 border-s border-ui-border ps-2">
-                    {items.map((item) => (
-                      <Link
-                        data-testid={`nav-item-${item.id}`}
-                        key={item.id}
-                        to={item.route}
-                        onPointerEnter={(event) => { if (event.pointerType === 'mouse') prefetchAppRoute(item.route); }}
-                        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(item.route); }}
-                        onClick={() => activateSidebarRoute(item.route)}
-                        tabIndex={groupClosed ? -1 : undefined}
-                        aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}
-                        className={`group flex min-h-10 items-center rounded-xl px-3 text-[13px] transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
-                      >
-                        <span className="flex-1 truncate">{businessMenuLabel(
-                          runtime,
-                          item.id,
-                          ar ? 'ar' : 'en',
-                          item.label ? item.label[ar ? 'ar' : 'en'] : item.labelKey ? t(item.labelKey) : item.id,
-                        )}</span>
-                      </Link>
-                    ))}
+                    {items.map((item) => renderSidebarLink(item, groupClosed))}
+                    {more.length > 0 && (
+                      <details key={more.some(item => item.id === activeSidebarItem?.id) ? 'active' : 'idle'}
+                        open={!groupClosed && more.some(item => item.id === activeSidebarItem?.id) || undefined}
+                        className="premier-sidebar-more">
+                        <summary tabIndex={groupClosed ? -1 : undefined} className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-xl px-3 text-[13px] font-semibold text-ui-muted hover:bg-ui-page-alt [&::-webkit-details-marker]:hidden">
+                          {ar ? 'المزيد' : 'More'}<ChevronDown className="h-4 w-4" aria-hidden="true" />
+                        </summary>
+                        <div className="space-y-0.5">{more.map((item) => renderSidebarLink(item, groupClosed))}</div>
+                      </details>
+                    )}
                     </div>
                   </div>
                 </div>
@@ -665,24 +646,12 @@ function AccountLayout({ children }: { children: ReactNode }) {
           >
             <div className="premier-page-tools" data-testid="page-top-controls" role="group" aria-label={ar ? 'أدوات الصفحة' : 'Page tools'}>
               <div ref={setPrimaryActionTarget} data-testid="workspace-primary-target" className="shrink-0 empty:hidden" />
-              {sectionLinks.length > 1 && workspace && (
-                <WorkspaceDisclosure className="header-disclosure" testId="workspace-mobile-pages" align="start" closeKey={location.pathname}
-                  label={<><Layers size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'القسم' : 'Section'}</span></>}>
-                  <nav data-testid="workspace-section-navigation" className="grid gap-1" aria-label={ar ? 'صفحات القسم' : 'Pages in this section'}>
-                    {sectionLinks.map(link => (
-                      <Link key={link.route} to={link.route} aria-current={workspace.route === link.route ? 'page' : undefined}
-                        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) prefetchAppRoute(link.route); }}
-                        onClick={event => { prefetchAppRoute(link.route); event.currentTarget.closest('details')?.removeAttribute('open'); }}
-                        className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ui-text hover:bg-ui-page-alt aria-[current=page]:bg-ui-primary-soft aria-[current=page]:font-semibold">
-                        {link.label[ar ? 0 : 1]}
-                      </Link>
-                    ))}
-                  </nav>
-                </WorkspaceDisclosure>
+              {branchInPageTools && !branchScope.loading && branchScope.organizationBranches.length > 0 && (
+                <div data-testid="page-branch-wrapper" className="min-w-0 max-w-full"><BranchScopeSelector compact /></div>
               )}
               <div ref={setToolbarTarget} data-testid="workspace-actions" className="workspace-inline-actions empty:hidden" />
               <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" align="start" closeKey={location.key}
-                label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'الفلاتر' : 'Filters'}</span></>}>
+                label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'فلاتر متقدمة' : 'Advanced filters'}</span></>}>
                 <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
               </WorkspaceDisclosure>
             </div>
