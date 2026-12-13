@@ -1,0 +1,114 @@
+import { rpc } from '@/api/rpc';
+
+export type NativePrintReply = {
+  success: boolean; state?: 'accepted' | 'failed' | 'unknown'; error?: string; duplicate?: boolean;
+};
+
+export function supportsDesktopQueue(): boolean {
+  return typeof window !== 'undefined' && window.electronAPI?.supportsPrintQueue === true;
+}
+
+export function desktopPrintEvent(): void {
+  window.dispatchEvent(new Event('premier:desktop-print-enrolled'));
+}
+
+/** Current F2 needs exact branch/station; native controller resolves its
+ * server-approved Windows name. Never fall back after a native attempt. */
+export async function printDesktopReceipt(input: {
+  branchId: string; ticketId: string; html: string; paperWidthMm: number;
+}): Promise<NativePrintReply> {
+  const f2 = window.electronAPI;
+  if (!f2?.supportsPrintQueue || !f2.getPrintQueueStatus) return {success:false,error:'NATIVE_PRINT_UPGRADE_REQUIRED'};
+  let status;
+  try { status = await f2.getPrintQueueStatus(); }
+  catch { return {success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'}; }
+  if (!status?.active || status.branchId !== input.branchId) {
+    return {success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'};
+  }
+  try {
+    const result = await f2.printSilent({...input,station:'cashier',copies:1});
+    if (result?.success && result.state === 'accepted') return result;
+    if (result?.state === 'unknown') return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'};
+    return {success:false,state:'failed',error:result?.error || 'NATIVE_RECEIPT_PRINT_FAILED'};
+  } catch {
+    // Submission could have occurred before IPC disconnected.
+    return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'};
+  }
+}
+
+export async function snapshotTicketId(orderId: string, payload: object): Promise<string> {
+  const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
+  const hash = Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+  return 'open:'+orderId+':'+hash;
+}
+
+export function receiptPrintFailureMessage(error: string | undefined, ar: boolean): string {
+  const reason = error || 'PRINT_FAILED';
+  if (/^PRINT_API_CONTEXT_HTTP_(401|403)$|^PRINT_CONTEXT_(NOT_AUTHORIZED|CHANGED)$|^DEVICE_BRANCH_NOT_CONFIGURED/.test(reason)) {
+    return ar ? 'الطباعة لم تبدأ. سجّل جهاز ويندوز لهذا الفرع وطابق معرّف الفرع في F2.'
+      : 'Print did not start. Enroll this Windows device for the branch and match the F2 branch ID.';
+  }
+  if (/PRINTER_(NOT_FOUND|MISMATCH|NOT_CONFIGURED)|CASHIER_PRINTER_NOT_CONFIGURED/.test(reason)) {
+    return ar ? 'الطباعة لم تبدأ. راجع اسم طابعة الكاشير المحدد في إعدادات الفرع.'
+      : 'Print did not start. Check the exact cashier printer name in branch settings.';
+  }
+  if (/UNCONFIRMED|OUTCOME_UNKNOWN|RECORD_FAILED/.test(reason)) {
+    return ar ? 'قد تكون الورقة خرجت. راجع الطابعة قبل أي إعادة طباعة.'
+      : 'The receipt may have printed. Check the printer before any reprint.';
+  }
+  return (ar ? 'تعذّرت طباعة الإيصال: ' : 'Receipt printing failed: ')+reason;
+}
+
+export async function printAuthorizedDesktopReceipt(input: {
+  branchId:string; saleId:string; printNumber:number; approvalRequestId:string|null; html:string; paperWidthMm:number;
+}): Promise<NativePrintReply> {
+  let status;
+  try { status = await window.electronAPI?.getPrintQueueStatus?.(); }
+  catch { return {success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'}; }
+  if (!status?.active || status.branchId!==input.branchId) return {success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'};
+  const args = {
+    p_branch_id:input.branchId, p_device_id:status.deviceId, p_sale_id:input.saleId,
+    p_print_number:input.printNumber,p_approval_request_id:input.approvalRequestId,
+  };
+  try {
+    const start = await rpc<{success?:boolean;recorded?:boolean}>('desktop_print_authorize_receipt',{...args,p_record:false});
+    if (start.error || !start.data?.success) return {success:false,error:start.error?.message||'PRINT_NOT_AUTHORIZED'};
+    if (start.data.recorded) return {success:true,state:'accepted',duplicate:true};
+  } catch { return {success:false,error:'PRINT_AUTHORIZATION_UNAVAILABLE'}; }
+  const sent=await printDesktopReceipt({
+    branchId:input.branchId,ticketId:'receipt:'+input.saleId+':'+input.printNumber,html:input.html,paperWidthMm:input.paperWidthMm,
+  });
+  if (!sent.success) return sent;
+  try {
+    const done=await rpc<{success?:boolean;recorded?:boolean}>('desktop_print_authorize_receipt',{...args,p_record:true});
+    if (!done.data?.success || !done.data.recorded || done.error) throw Error();
+    return sent;
+  } catch { return {success:false,state:'unknown',error:'PRINT_SUBMITTED_RECORD_FAILED'}; }
+}
+
+export type DesktopConnectionState = { kind:'off'|'starting'|'ready'|'error'; branchId?:string; error?:string };
+let connection:DesktopConnectionState={kind:'off'};
+const subscribers=new Set<()=>void>();
+export function setDesktopConnectionState(next:DesktopConnectionState):void {
+  connection=next;
+  subscribers.forEach(notify=>notify());
+}
+export const getDesktopConnectionState=()=>connection;
+export function subscribeDesktopConnection(notify:()=>void):()=>void {
+  subscribers.add(notify);
+  return ()=>{subscribers.delete(notify);};
+}
+export function desktopConnectionLabel(status:DesktopConnectionState, ar:boolean):string {
+  if(status.kind==='ready') return ar?'الجهاز مصرح له بالطباعة':'Device is authorized to print';
+  if(status.kind==='starting') return ar?'جارٍ التحقق من الجهاز':'Checking this device';
+  const error=status.error||'';
+  if(error.includes('DEVICE_BRANCH_NOT_CONFIGURED_OR_MISMATCH') || error==='LOCAL_BRANCH_REQUIRED')
+    return ar?'أدخل نفس معرّف الفرع في إعدادات F2 ثم احفظ.':'Enter the same branch ID in F2 settings and save.';
+  if(/CONTEXT_HTTP_403|PRINT_CONTEXT_NOT_AUTHORIZED/.test(error))
+    return ar?'الحساب أو الجهاز غير مسجل لمحطات هذا الفرع. راجع التسجيل والصلاحيات.':'This account/device is not enrolled for this branch. Check enrollment and permissions.';
+  if(/CONTEXT_HTTP_401|STAFF_ACCESS_TOKEN_REQUIRED/.test(error))
+    return ar?'جلسة بريمير غير متاحة. سجّل دخولك بحساب الفرع.':'A Premier staff session is required. Sign in to Premier.';
+  return status.kind==='error'
+    ? (ar?'تعذر اتصال خدمة الطباعة: ':'Could not connect the print service: ')+error
+    : (ar?'الطباعة المباشرة غير متصلة':'Direct printing is not connected');
+}
