@@ -215,6 +215,7 @@ export function SalesPage() {
     const payments = await loadReceiptPayments(sale);
     return {
       invoice: sale.invoice_number,
+      saleId: sale.id,
       branchName: branchNameForSale(sale),
       items: (sale.sale_items || []).map((item) => ({
         name: item.product?.name || item.unit_name || '-',

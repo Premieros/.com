@@ -63,6 +63,29 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       await openDepartment('inventory');
       await expect(nav.getByTestId('nav-item-purchase-invoices')).toBeVisible();
       await expect(nav.getByTestId('nav-item-super-admin')).toHaveCount(0);
+      const inventoryToggle = nav.getByTestId('nav-group-toggle-inventory');
+      const financeToggle = nav.getByTestId('nav-group-toggle-finance');
+      await openDepartment('finance');
+      await expect(inventoryToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(nav.getByTestId('nav-group-panel-inventory')).toHaveAttribute('inert', '');
+      await expect(financeToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(nav.locator('button[data-testid^="nav-group-toggle-"][aria-expanded="true"]')).toHaveCount(1);
+      const more = nav.getByTestId('nav-group-more-finance');
+      const moreText = more.getByText('المزيد', { exact: true });
+      await expect(more).toHaveAccessibleName('المزيد في المالية والتقارير');
+      await expect(more.locator('.lucide-more-horizontal')).toBeVisible();
+      await expect(more.locator('.lucide-chevron-down')).toHaveCount(0);
+      await expect(moreText).toBeVisible();
+      await more.focus();
+      await page.keyboard.press('Enter');
+      await expect(more.locator('..')).toHaveAttribute('open', '');
+      await expect(moreText).toBeHidden();
+      await expect(more).toBeFocused();
+      await expect(more.locator('.lucide-more-horizontal')).toBeVisible();
+      await more.click();
+      await expect(moreText).toBeVisible();
+      await expect(financeToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(page).toHaveURL(/#\/dashboard$/);
     }
 
     await page.setViewportSize({ width: 390, height: 860 });
@@ -70,6 +93,16 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     await expect(nav).toBeVisible();
     await expect(sections.first()).toHaveAttribute('data-testid', `nav-group-${mainSection}`);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    if (role === 'branch_manager') {
+      await openDepartment('inventory');
+      await expect(nav.getByTestId('nav-group-toggle-finance')).toHaveAttribute('aria-expanded', 'false');
+      await expect(nav.getByTestId('nav-item-purchase-invoices')).toBeVisible();
+      await openDepartment('finance');
+      const mobileMore = nav.getByTestId('nav-group-more-finance');
+      await mobileMore.click();
+      await expect(mobileMore.getByText('المزيد', { exact: true })).toBeHidden();
+      await expect(nav.getByTestId('nav-group-toggle-inventory')).toHaveAttribute('aria-expanded', 'false');
+    }
     if (process.env.CLIVO_SCREENSHOT_DIR) {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-role-${role}.png` });

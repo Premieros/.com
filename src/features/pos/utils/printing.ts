@@ -18,6 +18,7 @@ export const APPROVED_FIXED_THERMAL_WIDTH_MM = 80 as const;
 
 export interface ReceiptData {
   invoice: string;
+  saleId?: string;
   branchName: string;
   items: { name: string; qty: number; price: number; total: number }[];
   subtotal: number;
@@ -84,11 +85,13 @@ async function authorizeReceiptPrint(receipt: ReceiptData): Promise<ReceiptPrint
     throw new ReceiptPrintApprovalError('INVALID_INVOICE', 'Receipt invoice number is required');
   }
 
-  const { data: sale, error: saleError } = await supabase
-    .from('sales')
-    .select('id,branch_id')
-    .eq('invoice_number', invoice)
-    .maybeSingle();
+  if (/^#\d+$/.test(invoice) && !receipt.saleId) {
+    throw new ReceiptPrintApprovalError('SALE_ID_REQUIRED', 'Branch invoice printing requires the confirmed sale ID');
+  }
+  const saleQuery = supabase.from('sales').select('id,branch_id').eq('invoice_number', invoice);
+  const { data: sale, error: saleError } = await (receipt.saleId
+    ? saleQuery.eq('id', receipt.saleId)
+    : saleQuery).maybeSingle();
 
   if (saleError) throw saleError;
   if (!sale?.id) {
