@@ -91,6 +91,18 @@ beforeEach(async () => {
 afterAll(async () => { await db.close(); });
 
 describe('Premier secondary report row access', () => {
+  it('preserves one permissive SELECT policy per authenticated-only table and the original policy names', async () => {
+    const policies = await db.query<{ tablename: string; policyname: string }>(`
+      SELECT tablename, policyname FROM pg_policies
+      WHERE schemaname='public' AND tablename IN ('expenses','sale_items')
+        AND cmd='SELECT' AND permissive='PERMISSIVE' AND roles='{authenticated}'::name[]
+      ORDER BY tablename, policyname
+    `);
+    expect(policies.rows).toEqual([
+      { tablename: 'expenses', policyname: 'auth_select_expenses' },
+      { tablename: 'sale_items', policyname: 'auth_select_sale_items' },
+    ]);
+  });
   it('admits recent explicitly authorized expenses without unlimited history, still protects older and other branches',async()=>{
     await permissions(['expenses.view']);
     expect(await select('expenses')).toEqual([1,2]);

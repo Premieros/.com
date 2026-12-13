@@ -1,6 +1,6 @@
 -- Restore precisely scoped SELECT lanes for authorized secondary branches.
 -- The normal permissions, tenant/branch grant resolver, and restrictive
--- history policies still apply. No existing policy, grant, or transaction changes.
+-- history policies still apply. No changes to restrictive policies, grants, writes, or stored rows.
 SET LOCAL lock_timeout='2s';
 SET LOCAL statement_timeout='15s';
 
@@ -22,22 +22,22 @@ BEGIN
 END;
 $guard$;
 
--- Same expense permission as primary-branch reads. Existing restrictive
--- temporal sampling still decides which older rows the caller may see.
-CREATE POLICY premier_expenses_authorized_secondary_select
-ON public.expenses AS PERMISSIVE FOR SELECT TO authenticated
-USING (
+-- Consolidate the new lanes into the original permissive SELECT policies.
+-- Reuse the catalog's existing predicates exactly, including legacy/admin
+-- reads, rather than restating them or adding duplicate SELECT policies.
+DO $consolidate$
+DECLARE
+  lane record;
+  existing_qual text;
+BEGIN
+  FOR lane IN SELECT * FROM (VALUES
+    ('expenses', 'auth_select_expenses', $expense$
   branch_id<>(SELECT public.get_branch_id())
   AND (SELECT public.can_permission('expenses.view'))
   AND public.user_may_access_branch(branch_id)
   AND (public.resolve_feature_access(NULL,branch_id,'expenses',NULL)->>'allowed')='true'
-);
-
--- A report reader's history/costing permissions apply to the sale's own
--- branch, not the active UI branch. Parent sale RLS also remains in effect.
-CREATE POLICY premier_sale_items_secondary_costing_select
-ON public.sale_items AS PERMISSIVE FOR SELECT TO authenticated
-USING (
+    $expense$),
+    ('sale_items', 'auth_select_sale_items', $items$
   (SELECT public.can_permission('reports.view'))
   AND (SELECT public.can_permission('reports.costing'))
   AND (SELECT public.can_permission('sales.view'))
@@ -49,7 +49,25 @@ USING (
       AND public.user_may_access_branch(s.branch_id)
       AND (public.resolve_feature_access(NULL,s.branch_id,'costing',NULL)->>'allowed')='true'
   )
-);
+    $items$)
+  ) AS lanes(table_name, policy_name, extra_qual)
+  LOOP
+    SELECT qual INTO STRICT existing_qual
+      FROM pg_policies
+      WHERE schemaname='public' AND tablename=lane.table_name
+        AND policyname=lane.policy_name AND cmd='SELECT'
+        AND permissive='PERMISSIVE' AND roles='{authenticated}'::name[]
+        AND qual IS NOT NULL AND with_check IS NULL;
+    IF (SELECT count(*) FROM pg_policies
+        WHERE schemaname='public' AND tablename=lane.table_name
+          AND cmd='SELECT' AND permissive='PERMISSIVE'
+          AND roles='{authenticated}'::name[])<>1
+    THEN RAISE EXCEPTION 'PREMIER_SECONDARY_REPORT_SELECT_POLICY_BASELINE_DRIFT'; END IF;
+    EXECUTE format('ALTER POLICY %I ON public.%I USING ((%s) OR (%s))',
+                   lane.policy_name, lane.table_name, existing_qual, lane.extra_qual);
+  END LOOP;
+END;
+$consolidate$;
 
 -- The unit and product-unit link already have canonical multibranch reads.
 -- These two recipe edges must land in the same authorized branch at both ends.
