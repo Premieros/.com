@@ -10,7 +10,7 @@ import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useToast } from '@/components/Toast';
-import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel } from '@/components/design';
+import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel, DesignPagination } from '@/components/design';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
@@ -55,10 +55,12 @@ export function PurchaseRequestsPage() {
   const { branches } = useBranches();
   const [search, setSearch] = useState('');
   const searchTerm = useDebouncedValue(search, 250);
-  const { rows: items, loading, error, refresh } = usePaginatedRows<PurchaseRequestRow & { supplier?: Supplier }>({
+  const applyingSearch = search !== searchTerm;
+  const { rows: items, loading, error, refresh, total, hasMore, loadMore, loadingMore } = usePaginatedRows<PurchaseRequestRow & { supplier?: Supplier }>({
     table: 'purchase_requests',
     select: '*, supplier:suppliers(name), search_supplier:suppliers()',
     order: { column: 'created_at', ascending: false },
+    createdAtIdKeyset: true,
     branch_ids: branchScope.selectedBranchIds,
     or: history.minIso ? `created_at.gte.${history.minIso},status.in.(draft,submitted,approved)` : undefined,
     search: { term: searchTerm, columns: ["request_number"], relations: {"search_supplier":["name"]} },
@@ -93,7 +95,6 @@ export function PurchaseRequestsPage() {
   }
   useEffect(() => { loadMeta(); }, []);
 
-  const filtered = items.filter((r) => !search || r.request_number.toLowerCase().includes(search.toLowerCase()) || (r.supplier?.name || '').toLowerCase().includes(search.toLowerCase()));
 
   const openAdd = () => {
     setForm({ branch_id: branchFilter || user?.branch_id || '', supplier_id: '', priority: 'normal', expected_date: '', notes: '' });
@@ -201,7 +202,8 @@ export function PurchaseRequestsPage() {
         <div data-testid="purchase-requests-search-panel" className="mb-3">
           <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="purchase-requests-search" />
         </div>
-        <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} onRowClick={viewRequest} />
+        <DataTable columns={columns} data={items} loading={loading || applyingSearch} error={error} emptyMessage={t('noData')} onRowClick={viewRequest} />
+        {!applyingSearch && <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />}
       </DesignPanel>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={t('createRequest')} size="xl">

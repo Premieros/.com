@@ -9,7 +9,7 @@ import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useToast } from '@/components/Toast';
-import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel } from '@/components/design';
+import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel, DesignPagination } from '@/components/design';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
@@ -64,10 +64,12 @@ export function RfqsPage() {
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
   const [search, setSearch] = useState('');
   const searchTerm = useDebouncedValue(search, 250);
-  const { rows: items, loading, error, refresh } = usePaginatedRows<RfqRow>({
+  const applyingSearch = search !== searchTerm;
+  const { rows: items, loading, error, refresh, total, hasMore, loadMore, loadingMore } = usePaginatedRows<RfqRow>({
     table: 'rfqs',
     select: '*',
     order: { column: 'created_at', ascending: false },
+    createdAtIdKeyset: true,
     branch_ids: branchScope.selectedBranchIds,
     or: history.minIso ? `created_at.gte.${history.minIso},status.in.(draft,sent,received)` : undefined,
     search: { term: searchTerm, columns: ["rfq_number"] },
@@ -113,7 +115,6 @@ export function RfqsPage() {
   }
   useEffect(() => { loadMeta(); }, []);
 
-  const filtered = items.filter((r) => !search || r.rfq_number.toLowerCase().includes(search.toLowerCase()));
 
   const openAdd = () => {
     setForm({ branch_id: branchFilter || user?.branch_id || '', request_id: '', due_date: '', notes: '' });
@@ -259,7 +260,8 @@ export function RfqsPage() {
         <div data-testid="rfqs-search-panel" className="mb-3">
           <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="rfqs-search" />
         </div>
-        <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
+        <DataTable columns={columns} data={items} loading={loading || applyingSearch} error={error} emptyMessage={t('noData')} />
+        {!applyingSearch && <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />}
       </DesignPanel>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={t('createRfq')} size="xl">

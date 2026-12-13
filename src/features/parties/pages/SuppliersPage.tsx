@@ -55,7 +55,7 @@ export function SuppliersPage() {
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     enabled: canViewSuppliers,
-    search: { term: searchTerm, columns: ["name","phone"] },
+    search: { term: searchTerm, columns: ['name', 'name_en', 'phone'] },
     pageSize: 100,
   });
   const [supplierView, setSupplierView] = useState<'all' | 'outstanding'>('all');
@@ -105,7 +105,7 @@ export function SuppliersPage() {
     const base = items.filter((s) => {
       if (record.id) return s.id === record.id;
       if (supplierView === 'outstanding' && balanceFor(s) <= 0) return false;
-      return !term || s.name.toLowerCase().includes(term) || s.phone?.includes(term);
+      return !term || s.name.toLowerCase().includes(term) || s.name_en?.toLowerCase().includes(term) || s.phone?.includes(term);
     });
     if (sortBy === 'name') return [...base].sort((a, b) => a.name.localeCompare(b.name));
     if (sortBy === 'balance') return [...base].sort((a, b) => balanceFor(b) - balanceFor(a));
