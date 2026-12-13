@@ -37,7 +37,7 @@ export const MENU_ITEMS: MenuItemConfig[] = [
   { id: 'dashboard', route: APP_ROUTES.dashboard, icon: 'dashboard', labelKey: 'dashboard', permission: 'dashboard.view', group: 'main' },
   { id: 'pos', route: APP_ROUTES.pos, icon: 'pos', labelKey: 'pos', permission: 'pos.view', group: 'centers' },
   { id: 'kitchen-display', route: APP_ROUTES.kitchenDisplay, icon: 'kitchenDisplay', labelKey: 'kitchenDisplay', permission: 'pos.kds_view', group: 'centers' },
-  { id: 'reports', route: APP_ROUTES.reports, icon: 'reports', labelKey: 'reports', label: { ar: 'مركز التقارير', en: 'Reports Center' }, permissionsAny: ['reports.view', 'reports.financial'], group: 'main' },
+  { id: 'reports', route: APP_ROUTES.reports, icon: 'reports', labelKey: 'reports', label: { ar: 'التقارير', en: 'Reports' }, permissionsAny: ['reports.view', 'reports.financial'], group: 'main' },
   { id: 'business-records', route: APP_ROUTES.businessRecords, icon: 'customers', labelKey: 'customers', label: { ar: 'سجلات النشاط', en: 'Business Records' }, permissionsAny: ['customers.view', 'suppliers.view', 'products.view'], group: 'centers' },
   { id: 'customers', route: APP_ROUTES.customers, icon: 'customers', labelKey: 'customers', permission: 'customers.view', group: 'main' },
   { id: 'sales-invoices', route: APP_ROUTES.sales, icon: 'sales', labelKey: 'salesInvoices', label: { ar: 'فواتير المبيعات', en: 'Sales invoices' }, permission: 'sales.view', group: 'main' },

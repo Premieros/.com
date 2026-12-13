@@ -76,5 +76,41 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     }
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('sidebar-open')).toBeFocused();
+    if (role === 'branch_manager') {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.evaluate(() => {
+        localStorage.setItem('pos_theme', 'dark');
+        localStorage.setItem('pos_theme_preference_locked', '1');
+      });
+      await page.goto('/#/products');
+      await page.reload();
+      await expect(page.locator('html')).toHaveClass(/dark/);
+      const productTools = page.getByTestId('page-top-controls');
+      await expect(productTools.getByTestId('products-search')).toBeVisible();
+      await expect(productTools.getByTestId('page-branch-wrapper')).toBeVisible();
+      await productTools.getByTestId('products-search').fill('test');
+      await productTools.getByRole('button', { name: 'مسح الفلاتر', exact: true }).click();
+      await expect(productTools.getByTestId('products-search')).toHaveValue('');
+      if (process.env.CLIVO_SCREENSHOT_DIR) {
+        await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-Products-Dark.png` });
+      }
+      await page.goto('/#/sales');
+      await expect(page.getByTestId('page-title')).toHaveText('فواتير المبيعات');
+      const date = page.getByTestId('page-top-controls').getByTestId('sales-view-date');
+      await expect(date).toBeVisible();
+      await date.fill('2026-12-10');
+      await expect(page.getByTestId('sales-applied-filters')).toContainText('2026-12-10');
+      await page.getByTestId('sales-applied-filters').getByRole('button', { name: 'مسح الفلاتر' }).click();
+      await expect(date).toHaveValue('');
+      await page.getByTestId('sales-toggle-filters').click();
+      await expect(page.getByRole('dialog').getByTestId('sales-view-date')).toHaveCount(0);
+      await expect(page.getByRole('dialog').getByRole('combobox')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      if (process.env.CLIVO_SCREENSHOT_DIR) {
+        await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-Sales-Dark.png` });
+      }
+    }
+
   });
 }

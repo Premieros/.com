@@ -224,6 +224,10 @@ for (const lang of ['ar', 'en'] as const) {
     const today = pageTools.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true });
     await today.click();
     await expect(today).toHaveAttribute('aria-pressed', 'true');
+    if (process.env.CLIVO_SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-Reports-${lang}.png` });
+    }
+
     await expect(page).toHaveURL(/#\/reports\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
     const overviewUrl = page.url();
     await directory.click();
