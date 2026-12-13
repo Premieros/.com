@@ -29,7 +29,7 @@ export function usePosKeyboard(handlers: PosKeyboardHandlers, isEnabled = true) 
         target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.tagName === 'SELECT';
 
       // Always allow F-keys and Escape even inside input fields
-      if (e.key === 'F2') {
+      if (e.key === 'F2' || e.key === 'F3') {
         e.preventDefault();
         (handlers.onSearchFocus || handlers.onFocusSearch)?.();
       } else if (e.key === 'F4') {

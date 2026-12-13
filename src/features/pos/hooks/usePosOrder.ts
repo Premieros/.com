@@ -10,7 +10,7 @@ import { getPinnedSaleWarehouse } from '@/core/offline/warehouseBinding';
 import { refreshVerifiedWarehouseStock } from '@/core/repositories/warehouseSnapshotRefresh';
 import type { OrderSettlementPreview } from '../services/settlementPreview';
 import { useScopedSettlementPreview } from './useScopedSettlementPreview';
-import { APPROVED_FIXED_THERMAL_WIDTH_MM, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, openPrintWindow, type ReceiptData } from '../utils/printing';
+import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, sendAuthorizedCustomerReceipt, type ReceiptData } from '../utils/printing';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { ORDER_TYPE_KEY } from '../utils/orderTypes';
@@ -38,11 +38,11 @@ export function usePosOrder(input: UsePosOrderInput) {
     () => Object.fromEntries(input.products.map(product => [product.id, allowNegative])),
     [input.products, allowNegative],
   );
-  const base = usePosOrderBase({ ...input, rawShortageOnly });
+  const perms = usePosPermissions();
+  const base = usePosOrderBase({ ...input, rawShortageOnly, canPrintKitchen: perms.canPrintKitchen });
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
   const { show } = useToast();
-  const perms = usePosPermissions();
   const [offlineCompleting, setOfflineCompleting] = useState(false);
   const settlementLockRef = useRef(false);
   // Reuse the same financial operation key on an unresolved offline retry.
@@ -460,9 +460,8 @@ export function usePosOrder(input: UsePosOrderInput) {
     if (!base.activeOrderId) {
       if (settlementReceipt) {
         const html = await buildReceiptHtml(settlementReceipt, input.effSettings, lang, isAr);
-        if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
-          show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
-        }
+        const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(input.effSettings));
+        if (!result.success) show(isAr ? `لم تتأكد طباعة الإيصال: ${result.error}` : `Receipt printing not confirmed: ${result.error}`, 'warning');
         return;
       }
       await base.printReceipt();
@@ -477,9 +476,9 @@ export function usePosOrder(input: UsePosOrderInput) {
     const receipt = buildSettlementReceipt(preview, base.activeOrderNumber || `ORDER-${Date.now()}`, 0);
     receipt.isOpenOrder = true;
     if (!isCloudPrintConfiguredForBranch(input.branchId)) {
-      const html = await buildReceiptHtml(receipt, input.effSettings, lang, isAr, { authorize: false });
-      if (!openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM)) {
-        show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وأعد المحاولة.' : 'Print popup blocked. Allow popups and try again.', 'warning');
+      const result = await printOpenReceiptLocally(receipt, input.effSettings, lang, isAr);
+      if (!result.success) {
+        show(isAr ? `تعذرت طباعة الحساب: ${result.error}` : `Could not print open check: ${result.error}`, 'warning');
       }
       return;
     }
@@ -490,7 +489,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       payload: {
         text,
         template,
-        paperWidthMm: APPROVED_FIXED_THERMAL_WIDTH_MM,
+        paperWidthMm: template.paperWidthMm,
         copies: 1,
       },
       idempotencyKey: `open-check:${base.activeOrderId}:${Date.now()}`,

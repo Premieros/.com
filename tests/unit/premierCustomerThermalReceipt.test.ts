@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { BranchSettings, Settings } from '@/lib/types';
+import { mergeEffectiveSettings } from '@/context/SettingsContext';
+import { buildReceiptHtml, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
+import { buildFixedThermalTemplateHtml, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
+
+const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+vi.mock('@/api', () => ({ supabase: db }));
+
+const name = 'La Grill';
+const branchLogo = 'data:image/png;base64,aGVsbG8=';
+const global = { store_name: "JOHNA'S", logo_url: 'data:image/png;base64,d3Jvbmc=', receipt_width_mm: 80, currency: 'EGP' } as Settings;
+const receipt = {
+  invoice: 'POS-00029', branchName: name, items: [{ name: 'صنف عربي طويل', qty: 1, price: 12345678.9, total: 12345678.9 }],
+  subtotal: 12345678.9, discount: 0, tax: 0, total: 12345678.9, paid: 0, change: 0,
+  date: '2026-12-13T18:42:00Z', customerName: '', isOpenOrder: true,
+} satisfies ReceiptData;
+const settings = (w: number) => mergeEffectiveSettings({ ...global, receipt_width_mm: w }, { logo_url: branchLogo } as BranchSettings);
+afterEach(() => {
+  delete window.electronAPI;
+  window.localStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  db.from.mockReset();
+  db.rpc.mockReset();
+});
+describe('customer thermal receipts', () => {
+  it('retains existing kitchen paper width, padding, metadata, and no customer image', () => {
+    const html = buildFixedThermalTemplateHtml({version:1,kind:'kitchen',isAr:true,paperWidthMm:70,storeName:'Kitchen',storeSubtitle:'Prep',storeLogoSrc:branchLogo,title:'المطبخ',meta:[],itemsHeading:'الأصناف',items:[]});
+    expect(html).toContain('size: 70mm auto');
+    expect(html).toContain('width:70mm;min-width:70mm;max-width:70mm;');
+    expect(html).toContain('padding: 3.4mm 4mm 3.2mm');
+    expect(html).toContain('grid-template-columns: 1fr 23mm');
+    expect(html).not.toContain(branchLogo);
+  });
+  it.each([[58, 48], [80, 72]])('renders the issued receipt at %i mm with a %i mm safe content area', async (width, contentWidth) => {
+    const html = await buildReceiptHtml(receipt, settings(width), 'ar', true, { authorize: false });
+    expect(html).toContain(`max-width: ${contentWidth}mm`);
+    expect(html).toContain('dir="rtl"');
+    expect(html).toContain('12,345,678.9 EGP');
+    expect(html).toContain('الإجمالي');
+    expect(html).toContain(branchLogo);
+    expect(html).not.toContain('JOHNA');
+    expect(html).not.toContain(global.logo_url);
+  });
+  it('never displays the global logo when the current branch has no uploaded logo', async () => {
+    const html = await buildReceiptHtml(receipt, mergeEffectiveSettings(global, null), 'en', false, { authorize: false });
+    expect(html).toContain(name);
+    expect(html).not.toContain(global.logo_url);
+    expect(html).not.toContain('<img class="brand-logo"');
+    for (const src of ['https://example.com/img.png', 'javascript:alert(1)', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,'+'A'.repeat(100*1024)]) {
+      expect(safeThermalLogoSrc(src)).toBe('');
+    }
+  });
+  it('routes the open-check directly to the configured named cashier once and never retries an uncertain result', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const openSpy = vi.spyOn(window, 'open');
+    const printSilent = vi.fn().mockRejectedValue(new Error('ipc unavailable after submit'));
+    window.electronAPI = { isElectron: true, supportsReceiptHtml: true, printSilent } as unknown as NonNullable<Window['electronAPI']>;
+    expect(await printOpenReceiptLocally(receipt, settings(58), 'ar', true)).toEqual({success:false,error:'CASHIER_PRINTER_NOT_CONFIGURED'});
+    expect(printSilent).not.toHaveBeenCalled();
+    window.localStorage.setItem('johns_pos_printer_routes', JSON.stringify({cashier:'Xprinter XP-80', kitchen:'Kitchen'}));
+    expect(await printOpenReceiptLocally(receipt, settings(58), 'ar', true)).toEqual({success:false,error:'NATIVE_RECEIPT_PRINT_UNCONFIRMED'});
+    expect(printSilent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      printerName: 'Xprinter XP-80', html: expect.stringContaining(branchLogo), paperWidthMm: 58, copies: 1,
+    }));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('paid receipt authorization through native F2', () => {
+  async function prepare(printSilent: ReturnType<typeof vi.fn>, withPrinter: boolean) {
+    const query = {
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'sale-1', branch_id: 'branch-1' }, error: null }),
+    };
+    db.from.mockReturnValue(query);
+    db.rpc.mockResolvedValue({ data: {success:true}, error:null });
+    window.electronAPI = { isElectron: true, supportsReceiptHtml: true, printSilent } as unknown as NonNullable<Window['electronAPI']>;
+    if (withPrinter) window.localStorage.setItem('johns_pos_printer_routes', JSON.stringify({cashier:'Xprinter XP-80'}));
+    return buildReceiptHtml({
+      ...receipt, saleId:'sale-1', isOpenOrder:false, invoice:'#101', paid:receipt.total,
+    }, settings(80), 'ar', true);
+  }
+  it('authorizes the sale, sends the receipt once, records once only when IPC confirms, and rejects reused tokens', async () => {
+    const printSilent = vi.fn().mockResolvedValue({success:true});
+    const open = vi.spyOn(window, 'open');
+    const html = await prepare(printSilent, true);
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('authorize_sale_print', expect.objectContaining({p_sale_id:'sale-1'}));
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:true});
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:false,error:'PRINT_AUTHORIZATION_EXPIRED'});
+    await vi.waitFor(() => expect(db.rpc.mock.calls.map(([name])=>name)).toEqual(['authorize_sale_print','record_sale_print']));
+    expect(printSilent).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+  it('does not send or record a paid receipt without the named cashier mapping', async () => {
+    const printSilent = vi.fn();
+    const open = vi.spyOn(window, 'open');
+    const html = await prepare(printSilent, false);
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:false,error:'CASHIER_PRINTER_NOT_CONFIGURED'});
+    expect(printSilent).not.toHaveBeenCalled();
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+  it('does not repeat, record success or open a fallback dialog when native acknowledgement is uncertain', async () => {
+    const printSilent = vi.fn().mockRejectedValue(new Error('timeout after submit'));
+    const open = vi.spyOn(window, 'open');
+    const html = await prepare(printSilent, true);
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:false,error:'NATIVE_RECEIPT_PRINT_UNCONFIRMED'});
+    expect(await sendAuthorizedCustomerReceipt(html, 80)).toEqual({success:false,error:'PRINT_AUTHORIZATION_EXPIRED'});
+    expect(printSilent).toHaveBeenCalledTimes(1);
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+});

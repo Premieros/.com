@@ -30,11 +30,12 @@ describe('POS sent-only settlement contract', () => {
     expect(publicHook).toContain('settlementPreview.discount_amount');
     expect(publicHook).toContain('settlementPreview.tax_amount');
     expect(publicHook).toContain('settlementPreview.total');
-    expect(publicHook).toContain('buildSettlementReceipt(preview');
+    expect(publicHook).toMatch(/if \(!preview \|\| !isCurrentSettlementPreview\(preview\)\) return;\s*const receipt = buildSettlementReceipt\(preview,/);
+    expect(publicHook).toContain('printOpenReceiptLocally(receipt, input.effSettings, lang, isAr)');
     expect(publicHook).toContain('buildReceiptThermalText(receipt, input.effSettings, lang, isAr)');
     expect(publicHook).toContain('buildReceiptFixedTemplate(receipt, input.effSettings, lang, isAr)');
     expect(publicHook).toContain('template,');
-    expect(publicHook).toContain('paperWidthMm: APPROVED_FIXED_THERMAL_WIDTH_MM');
+    expect(publicHook).toMatch(/enqueueCloudOpenOrderPrint\(\{[\s\S]*?payload:\s*\{\s*text,\s*template,\s*paperWidthMm:\s*template\.paperWidthMm,/);
     expect(publicHook).toContain('enqueueCloudOpenOrderPrint({');
   });
 

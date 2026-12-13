@@ -87,7 +87,7 @@ export async function enqueueCloudKitchenPrintJobs(params: { branchId: string; i
       ? deltaIdentities.join(',')
       : `${safeText(params.context.orderNumber)}:${fallbackIdentities.join(',')}`;
     const idempotencyKey = `kitchen:${station}:${keySeed}`;
-    const paperWidthMm = Number(params.paperWidthMm || 80);
+    const paperWidthMm = Number(params.context.kitchenDesign?.width || params.paperWidthMm || 80);
     const payload = {
       text: buildStationTicketText(station, stationItems, params.context),
       template: buildKitchenFixedTemplate(station, stationItems, params.context, paperWidthMm),
@@ -191,7 +191,11 @@ export async function claimCloudPrintJobs(branchId: string, agentId: string, lim
   if (error) throw error;
   const result = (data ?? {}) as RpcResult;
   if (!result.success) throw new Error(result.error || result.detail || 'CLOUD_PRINT_CLAIM_FAILED');
-  return Array.isArray(result.jobs) ? result.jobs : [];
+  const jobs = Array.isArray(result.jobs) ? result.jobs : [];
+  if (jobs.some((job) => !job || job.branch_id !== branchId)) {
+    throw new Error('CLOUD_PRINT_BRANCH_SCOPE_MISMATCH');
+  }
+  return jobs;
 }
 export async function startCloudPrintJob(jobId: string, agentId: string): Promise<boolean> {
   const { data, error } = await supabase.rpc('start_cloud_print_job', { p_job_id: jobId, p_agent_id: agentId });

@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Loader2, LockKeyhole, Move, Package, Plus, ScanBarcode, Search, ShoppingCart, SlidersHorizontal, Timer, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { supabase } from '@/api';
+import { catalog, supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { formatCurrency } from '@/lib/format';
@@ -12,9 +12,10 @@ import { ProductImage } from '@/features/catalog/components/ProductImage';
 import { ProductImageAdjustModal, type ProductImageView } from '@/features/catalog/components/ProductImageAdjustModal';
 import { uploadProductImage } from '@/features/catalog/services/productImages';
 import { invalidatePosCatalogCache } from '@/core/offline/invalidatePosCatalogCache';
-import type { Category, Product } from '@/lib/types';
+import type { Category, Product, ProductModifierGroup } from '@/lib/types';
 import { MobileStationCategories } from './MobileStationCategories';
 import { ScrollableCardStrip } from '@/components/ScrollableCardStrip';
+import { findPosBarcodeProduct, normalizePosBarcode } from '../../utils/posBarcode';
 
 interface ProductBrowserProps {
   branchId?: string | null;
@@ -33,12 +34,14 @@ interface ProductBrowserProps {
   shiftOpen: boolean;
   onSearch: (value: string) => void;
   onSelectCategory: (id: string) => void;
-  onAddToCart: (product: Product) => void;
+  onAddToCart: (product: Product, quantity?: number) => void;
   onConfigureProduct?: (product: Product) => void;
-  inputRef?: React.Ref<HTMLInputElement>;
+  inputRef?: React.Ref<HTMLDivElement>;
+  barcodeScope?: string | null;
+  barcodeCaptureEnabled?: boolean;
 }
 
-export function ProductBrowser({ branchId = null, userId = null, enableStationNavigation = false, products, stockMap = {}, showAvailableStock = false, categories, search, selectedCategory, currency, hasBranch, canModifyOrder, shiftChecked, shiftOpen, onSearch, onSelectCategory, onAddToCart, onConfigureProduct, inputRef }: ProductBrowserProps) {
+export function ProductBrowser({ branchId = null, userId = null, enableStationNavigation = false, products, stockMap = {}, showAvailableStock = false, categories, search, selectedCategory, currency, hasBranch, canModifyOrder, shiftChecked, shiftOpen, onSearch, onSelectCategory, onAddToCart, onConfigureProduct, inputRef, barcodeScope = null, barcodeCaptureEnabled = false }: ProductBrowserProps) {
   const { t, lang } = useLanguage();
   const { show } = useToast();
   const isAr = lang === 'ar';
@@ -80,6 +83,110 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
     if (!canAddToCart) return;
     onAddToCart(product);
   };
+
+  // A physical scanner acts as a keyboard and terminates each scan with Enter.
+  // Batch repeated reads only while the same product's modifier lookup is pending.
+  // A scope change or checkout must cancel unfinished reads rather than modify another order.
+  const scanner = useRef({ scope: barcodeScope, pending: new Map<string, { quantity: number }>() });
+  const latestScannerActions = useRef({ onAddToCart, onConfigureProduct });
+  useLayoutEffect(() => {
+    latestScannerActions.current = { onAddToCart, onConfigureProduct };
+  }, [onAddToCart, onConfigureProduct]);
+  useLayoutEffect(() => {
+    const session = { scope: barcodeScope, pending: new Map<string, { quantity: number }>() };
+    scanner.current = session;
+    return () => { session.pending.clear(); };
+  }, [barcodeScope, canAddToCart]);
+
+  async function submitBarcode(value: string) {
+    const code = normalizePosBarcode(value);
+    if (!code || !barcodeScope) return;
+    const result = findPosBarcodeProduct(products, code);
+    if (result.kind === 'ambiguous') {
+      show(isAr ? 'الباركود مكرر لأكثر من صنف. صحّح الأكواد قبل البيع.' : 'This barcode is assigned to multiple items. Correct the codes before selling.', 'error');
+      return;
+    }
+    if (result.kind === 'missing') {
+      if (/^\d+$/.test(code)) show(isAr ? 'الباركود غير موجود في أصناف هذا الفرع.' : 'This barcode is not in the branch catalog.', 'warning');
+      return;
+    }
+    if (!canAddToCart) {
+      if (addBlockReason) show(addBlockMessage, 'warning');
+      return;
+    }
+    const product = result.product;
+    onSearch('');
+    if (result.field === 'sku') {
+      // Keep deliberate SKU selection behavior for restaurant menu items.
+      selectProduct(product);
+      return;
+    }
+    if (!onConfigureProduct) {
+      onAddToCart(product, 1);
+      return;
+    }
+
+    const session = scanner.current;
+    if (session.scope !== barcodeScope) return;
+    const existing = session.pending.get(product.id);
+    if (existing) {
+      existing.quantity += 1;
+      return;
+    }
+    const job = { quantity: 1 };
+    session.pending.set(product.id, job);
+    try {
+      const { data, error } = await catalog.getProductModifiers(product.id);
+      if (scanner.current !== session || !session.pending.has(product.id)) return;
+      const modifiers = data as { success?: boolean; groups?: ProductModifierGroup[] } | null;
+      if (error || !modifiers?.success || !Array.isArray(modifiers.groups)) throw new Error('MODIFIER_LOOKUP_FAILED');
+      if (modifiers.groups.some(group => group.min_selections > 0 || group.options.some(option => option.is_default))) {
+        // Do not bypass required choices or silently drop defaults with a price.
+        latestScannerActions.current.onConfigureProduct?.(product);
+        return;
+      }
+      latestScannerActions.current.onAddToCart(product, job.quantity);
+    } catch {
+      if (scanner.current === session && session.pending.has(product.id)) {
+        show(isAr ? 'تعذر تحميل خيارات الصنف. افتحه من القائمة أو أعد المسح.' : 'Could not load item options. Open it from the catalog or scan again.', 'error');
+      }
+    } finally {
+      session.pending.delete(product.id);
+    }
+  }
+
+  const scannerSubmit = useRef(submitBarcode);
+  useLayoutEffect(() => { scannerSubmit.current = submitBarcode; });
+
+  useLayoutEffect(() => {
+    if (!barcodeScope || !canAddToCart || !barcodeCaptureEnabled) return;
+    let digits = '';
+    let lastKey = 0;
+    const receiveScannerKeys = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+        (target instanceof Element && target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="dialog"]'))) {
+        digits = '';
+        return;
+      }
+      const now = performance.now();
+      if (now - lastKey > 55) digits = '';
+      lastKey = now;
+      if (event.key === 'Enter') {
+        const code = digits;
+        digits = '';
+        if (code.length < 6 || code.length > 32) return;
+        // Do not activate whichever action button had focus from the prior click.
+        event.preventDefault();
+        event.stopPropagation();
+        void scannerSubmit.current(code);
+      } else if (/^[0-9٠-٩۰-۹]$/.test(event.key)) {
+        if (digits.length <= 32) digits += event.key;
+      } else digits = '';
+    };
+    document.addEventListener('keydown', receiveScannerKeys, true);
+    return () => document.removeEventListener('keydown', receiveScannerKeys, true);
+  }, [barcodeScope, canAddToCart, barcodeCaptureEnabled]);
 
   const handleImageUpload = async (product: Product, file?: File) => {
     if (!file || !product.branch_id || !can('products.edit') || uploadingProductId) return;
@@ -147,19 +254,17 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
     <div className="relative min-w-0 flex-1">
       <Search className={`absolute start-3 top-1/2 -translate-y-1/2 text-ui-subtle ${mobile ? 'h-5 w-5' : 'h-4 w-4'}`} />
       <input
-        ref={inputRef}
+        data-pos-barcode-input
+        aria-label={isAr ? 'بحث أو مسح باركود' : 'Search or scan barcode'}
         value={search}
         onChange={(event) => onSearch(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            const product = products.find((item) => item.barcode === search || item.sku === search);
-            if (product && canAddToCart) {
-              selectProduct(product);
-              onSearch('');
-            }
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            if (!event.repeat) void submitBarcode(event.currentTarget.value);
           }
         }}
-        placeholder={mobile ? (isAr ? 'ابحث عن صنف...' : 'Search menu...') : (isAr ? 'ابحث عن منتج أو امسح الباركود / SKU (F2)...' : 'Search a product or scan barcode / SKU (F2)...')}
+        placeholder={mobile ? (isAr ? 'ابحث عن صنف...' : 'Search menu...') : (isAr ? 'ابحث عن منتج أو امسح الباركود / SKU (F3)...' : 'Search a product or scan barcode / SKU (F3)...')}
         className={`${mobile ? 'h-12 rounded-full bg-ui-page-alt ps-11 pe-10 text-[15px]' : 'h-11 rounded-xl bg-ui-page-alt ps-10 pe-9 text-sm'} w-full border border-ui-border font-bold text-ui-text outline-none transition focus:border-ui-primary focus:ring-2 focus:ring-ui-ring`}
         autoComplete="off"
       />
@@ -168,7 +273,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
   );
 
   return (
-    <section data-testid="pos-product-browser" className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-ui-page">
+    <div ref={inputRef} data-testid="pos-product-browser" className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-ui-page">
       <div data-testid="pos-mobile-catalog-header" className="flex-shrink-0 border-b border-ui-border bg-ui-surface px-3 pb-2.5 pt-3 lg:hidden">
         <div data-testid="pos-mobile-catalog-intro" className="mb-1.5">
           <p className="text-[10px] font-black uppercase tracking-[0.16em] text-ui-accent">{isAr ? 'القائمة' : 'Menu'}</p>
@@ -282,6 +387,6 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
         onClose={() => setAdjustingProduct(null)}
         onSave={(view) => { void handleImageViewSave(view); }}
       />
-    </section>
+    </div>
   );
 }
