@@ -29,7 +29,7 @@ import {
   customerReceiptWidthMm,
   ReceiptPrintApprovalError,
   buildReceiptHtml,
-  openPrintWindow,
+  sendAuthorizedCustomerReceipt,
   type ReceiptData,
 } from '@/features/pos/utils/printing';
 
@@ -277,9 +277,9 @@ export function SalesPage() {
       }
       const receipt = await buildSaleReceipt(sale);
       const html = await buildReceiptHtml(receipt, receiptSettings, lang, isAr);
-      const accepted = openPrintWindow(html, customerReceiptWidthMm(receiptSettings));
-      if (!accepted) {
-        show(isAr ? 'تعذر فتح مسار الطباعة' : 'Could not open the receipt print path', 'error');
+      const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(receiptSettings));
+      if (!result.success) {
+        show(isAr ? `لم تتأكد طباعة الإيصال: ${result.error}` : `Receipt printing not confirmed: ${result.error}`, 'error');
         return;
       }
       show(isAr ? 'تم إرسال الشيك إلى مسار طباعة الكاشير.' : 'Receipt sent to the cashier print path.', 'success');
