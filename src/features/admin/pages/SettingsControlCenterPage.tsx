@@ -40,7 +40,8 @@ import type { BranchSettings } from '@/lib/types';
 import { useCan } from '@/lib/permissions';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { APP_ROUTES } from '@/core/navigation/routes';
-import { MAX_THERMAL_LOGO_LENGTH, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
+import { MAX_THERMAL_LOGO_LENGTH, normalizeKitchenHeading, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
+import { ThermalPrintDesignPreview } from '@/features/pos/components/settings/ThermalPrintDesignPreview';
 import { PrinterSettingsLauncher } from '@/features/pos/components/settings/PrinterSettingsLauncher';
 
 type SettingsTab = 'website_social' | 'customer_orders' | 'branch_profile' | 'tax' | 'business_day' | 'inventory' | 'payments' | 'branch_staff' | 'appearance' | 'language';
@@ -167,6 +168,10 @@ export function SettingsControlCenterPage() {
         receipt_header: row?.receipt_header ?? '',
         receipt_footer: row?.receipt_footer ?? '',
         logo_url: row?.logo_url ?? '',
+        customer_receipt_width_mm: row?.customer_receipt_width_mm ?? null,
+        customer_receipt_layout: row?.customer_receipt_layout ?? null,
+        kitchen_receipt_width_mm: row?.kitchen_receipt_width_mm ?? null,
+        kitchen_receipt_heading: row?.kitchen_receipt_heading ?? null,
         tax_rate: row?.tax_rate ?? null,
         tax_enabled: row?.tax_enabled ?? null,
         currency: row?.currency ?? '',
@@ -225,9 +230,16 @@ export function SettingsControlCenterPage() {
   };
 
   const saveBranchSpecific = async () => {
-    if (!targetBranchId || branchForm.branch_id !== targetBranchId || convertingLogo) return;
+    if ((!isSuperAdmin && !can('settings.manage')) ||
+        !targetBranchId || branchForm.branch_id !== targetBranchId || convertingLogo) return;
     setSaving(true);
     const patch: Partial<BranchSettings> = {
+      ...(section === 'branch_profile' ? {
+        customer_receipt_width_mm: branchForm.customer_receipt_width_mm ?? null,
+        customer_receipt_layout: branchForm.customer_receipt_layout || null,
+        kitchen_receipt_width_mm: branchForm.kitchen_receipt_width_mm ?? null,
+        kitchen_receipt_heading: normalizeKitchenHeading(branchForm.kitchen_receipt_heading) || null,
+      } : {}),
       receipt_header: branchForm.receipt_header || null,
       receipt_footer: branchForm.receipt_footer || null,
       logo_url: branchForm.logo_url || null,
@@ -354,12 +366,32 @@ export function SettingsControlCenterPage() {
           {section === 'branch_profile' && (
             <Card className="space-y-6 p-4 sm:p-6">
               <div>
-                <h2 className="text-lg font-bold text-ui-text">{isAr ? 'بيانات وطباعة إيصالات الفرع' : 'Branch Profile & Receipts'}</h2>
-                <p className="text-xs text-ui-subtle">{isAr ? 'تخصيص الإيصالات والطباعة الحرارية الخاصة بهذا الفرع' : 'Customize receipt texts and thermal layout for this branch'}</p>
+                <h2 className="text-lg font-bold text-ui-text">{isAr ? 'تصميم إيصال العميل وتذكرة المطبخ' : 'Customer Receipt & Kitchen Ticket Design'}</h2>
+                <p className="text-xs text-ui-subtle">{isAr ? 'التغييرات تخص الفرع المحدد. المعاينة عينة لا تطبع ولا تسجّل طلبًا.' : 'Changes apply to the selected branch. The sample does not print or create an order.'}</p>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2 sm:col-span-2">
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <section className="space-y-4 rounded-xl border border-ui-border p-3">
+                  <h3 className="font-bold text-ui-text">{isAr ? 'إيصال العميل' : 'Customer Receipt'}</h3>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Select
+                      label={isAr ? 'عرض ورق الإيصال' : 'Receipt Paper Width'}
+                      value={branchForm.customer_receipt_width_mm ?? ''}
+                      onChange={(e) => setBranchForm((previous) => ({ ...previous, customer_receipt_width_mm: e.target.value === '58' ? 58 : e.target.value === '80' ? 80 : null }))}
+                    >
+                      <option value="">{isAr ? 'إعداد النظام' : 'System default'}</option>
+                      <option value="58">58 mm</option><option value="80">80 mm</option>
+                    </Select>
+                    <Select
+                      label={isAr ? 'تنسيق الإيصال' : 'Receipt Layout'}
+                      value={branchForm.customer_receipt_layout ?? 'standard'}
+                      onChange={(e) => setBranchForm((previous) => ({ ...previous, customer_receipt_layout: e.target.value === 'compact' ? 'compact' : null }))}
+                    >
+                      <option value="standard">{isAr ? 'قياسي' : 'Standard'}</option>
+                      <option value="compact">{isAr ? 'مختصر المسافات' : 'Compact spacing'}</option>
+                    </Select>
+                  </div>
+                <div className="space-y-2">
                   <Input
                     key={targetBranchId}
                     type="file"
@@ -408,10 +440,44 @@ export function SettingsControlCenterPage() {
                     onChange={(e) => setBranchForm({ ...branchForm, receipt_footer: e.target.value })}
                   />
                 </div>
+                  <Button type="button" variant="ghost" disabled={saving || convertingLogo} onClick={() => setBranchForm((previous) => ({
+                    ...previous, customer_receipt_width_mm: null, customer_receipt_layout: null,
+                    receipt_header: '', receipt_footer: '', logo_url: '',
+                  }))}>{isAr ? 'استعادة تصميم الإيصال الافتراضي' : 'Reset customer receipt design'}</Button>
+                  {settings && targetBranchId && branchForm.branch_id === targetBranchId && <ThermalPrintDesignPreview
+                    kind="customer" settings={settings} branchForm={branchForm}
+                    branchName={branches.find((branch) => branch.id === targetBranchId)?.name || ''}
+                  />}
+                </section>
+                <section className="space-y-4 rounded-xl border border-ui-border p-3">
+                  <h3 className="font-bold text-ui-text">{isAr ? 'تذكرة المطبخ' : 'Kitchen Ticket'}</h3>
+                  <Select
+                    label={isAr ? 'عرض ورق المطبخ' : 'Kitchen Paper Width'}
+                    value={branchForm.kitchen_receipt_width_mm ?? ''}
+                    onChange={(e) => setBranchForm((previous) => ({ ...previous, kitchen_receipt_width_mm: e.target.value === '58' ? 58 : e.target.value === '80' ? 80 : null }))}
+                  >
+                    <option value="">{isAr ? 'إعداد النظام' : 'System default'}</option>
+                    <option value="58">58 mm</option><option value="80">80 mm</option>
+                  </Select>
+                  <Input
+                    label={isAr ? 'عنوان تذكرة المطبخ' : 'Kitchen Ticket Heading'}
+                    value={branchForm.kitchen_receipt_heading ?? ''} maxLength={80}
+                    placeholder={isAr ? 'تذكرة المطبخ' : 'KITCHEN TICKET'}
+                    onChange={(e) => setBranchForm((previous) => ({ ...previous, kitchen_receipt_heading: e.target.value }))}
+                  />
+                  <p className="text-xs text-ui-subtle">{isAr ? 'رقم الطلب والمحطة والكميات والإضافات والملاحظات تظهر دائمًا، بدون أسعار.' : 'Order, station, quantities, modifiers and notes stay visible, without prices.'}</p>
+                  <Button type="button" variant="ghost" disabled={saving} onClick={() => setBranchForm((previous) => ({
+                    ...previous, kitchen_receipt_width_mm: null, kitchen_receipt_heading: null,
+                  }))}>{isAr ? 'استعادة تصميم المطبخ الافتراضي' : 'Reset kitchen ticket design'}</Button>
+                  {settings && targetBranchId && branchForm.branch_id === targetBranchId && <ThermalPrintDesignPreview
+                    kind="kitchen" settings={settings} branchForm={branchForm}
+                    branchName={branches.find((branch) => branch.id === targetBranchId)?.name || ''}
+                  />}
+                </section>
               </div>
 
               <div className="pt-4 border-t border-ui-border flex justify-end">
-                <Button onClick={saveBranchSpecific} disabled={saving || convertingLogo}>
+                <Button onClick={saveBranchSpecific} disabled={saving || convertingLogo || !targetBranchId || branchForm.branch_id !== targetBranchId}>
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   <span>{isAr ? 'حفظ إعدادات الفرع' : 'Save Branch Profile'}</span>
                 </Button>
