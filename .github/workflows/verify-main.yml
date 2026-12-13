@@ -56,7 +56,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # Match the production PostgreSQL major in the isolated ERP lane; keep the baseline fixture unchanged.
+        image: postgres:${{ matrix.schema == 'erp-security-candidates' && '17' || '16' }}
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_USER: postgres
@@ -108,11 +109,60 @@ jobs:
         env:
           ERP_SECURITY_CANDIDATES_CI_ONLY: 'true'
         run: node scripts/db/stage-erp-security-candidates.mjs --rehearse-rollback
+      - name: Back up the disposable database before ERP candidates
+        if: matrix.schema == 'erp-security-candidates'
+        shell: bash
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$CI_POSTGRES_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          mkdir -- "$RUNNER_TEMP/erp-restore"
+          # Synthetic CI data; do not upload database dumps.
+          docker exec "$CI_POSTGRES_CONTAINER" pg_dump -U postgres -d postgres -Fc > "$RUNNER_TEMP/erp-restore/before.dump"
+          docker exec -i "$CI_POSTGRES_CONTAINER" pg_restore --list < "$RUNNER_TEMP/erp-restore/before.dump" > /dev/null
       - name: Stage combined ERP security inventory finance and performance candidates on disposable PostgreSQL
         if: matrix.schema == 'erp-security-candidates'
         env:
           ERP_SECURITY_CANDIDATES_CI_ONLY: 'true'
         run: node scripts/db/stage-erp-security-candidates.mjs
+      - name: Rehearse recovery after ERP candidates commit
+        if: matrix.schema == 'erp-security-candidates'
+        shell: bash
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$CI_POSTGRES_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          backup="$RUNNER_TEMP/erp-restore/before.dump"
+          started=$SECONDS
+          # Restore into a new database in the ephemeral Actions service, never over the source.
+          docker exec "$CI_POSTGRES_CONTAINER" createdb -U postgres --template=template0 erp_restore_rehearsal
+          docker exec -i "$CI_POSTGRES_CONTAINER" pg_restore -U postgres --exit-on-error --single-transaction -d erp_restore_rehearsal < "$backup"
+          elapsed=$(( SECONDS - started ))
+          # Ignore pg_dump's randomized psql escape-protection key when comparing archive SQL.
+          normalize() { sed -E '/^\\(un)?restrict [[:alnum:]]+$/d'; }
+          before_hash="$(docker exec -i "$CI_POSTGRES_CONTAINER" pg_restore --file=- < "$backup" | normalize | sha256sum | cut -d ' ' -f1)"
+          restored_archive="$RUNNER_TEMP/erp-restore/restored.dump"
+          docker exec "$CI_POSTGRES_CONTAINER" pg_dump -U postgres -d erp_restore_rehearsal -Fc > "$restored_archive"
+          recovered_hash="$(docker exec -i "$CI_POSTGRES_CONTAINER" pg_restore --file=- < "$restored_archive" | normalize | sha256sum | cut -d ' ' -f1)"
+          # Prove that the source has the committed guard, while the recovered database does not.
+          guard="SELECT position('DEMO_SEED_REQUIRES_ISOLATION' in pg_get_functiondef('public.admin_data_seed_all(uuid)'::regprocedure)) > 0"
+          source_guard="$(docker exec "$CI_POSTGRES_CONTAINER" psql -X -Aqt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "$guard")"
+          restored_guard="$(docker exec "$CI_POSTGRES_CONTAINER" psql -X -Aqt -v ON_ERROR_STOP=1 -U postgres -d erp_restore_rehearsal -c "$guard")"
+          [[ "$source_guard" == t && "$restored_guard" == f ]]
+          if [[ "$before_hash" != "$recovered_hash" ]]; then
+            echo "The restored SQL representation differs from the synthetic pre-change backup."
+            exit 1
+          fi
+          echo "Synthetic pre-change backup restored in $elapsed seconds; source still has the committed ERP guard."
+      - name: Remove synthetic restore scratch files
+        if: always() && matrix.schema == 'erp-security-candidates'
+        shell: bash
+        run: |
+          rm -f -- "$RUNNER_TEMP/erp-restore/before.dump" "$RUNNER_TEMP/erp-restore/restored.dump"
       - name: Run integration and security/RLS regression tests
         shell: bash
         env:
