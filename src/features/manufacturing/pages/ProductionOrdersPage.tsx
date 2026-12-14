@@ -1,3 +1,5 @@
+import { CartonProductionPanel } from '../components/CartonProductionPanel';
+import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { Modal } from '@/components/Modal';
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/api';
@@ -13,6 +15,7 @@ export function ProductionOrdersPage() {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
   const can = useCan();
+  const { runtime } = useOrganizationModules();
   const fixedBranch = useBranchFilter();
   const { branches } = useBranches();
   const [branch, setBranch] = useState('');
@@ -71,6 +74,7 @@ export function ProductionOrdersPage() {
   const warehouseNames=new Map(warehouses.map(i=>[i.id,i.name]));
   return <DesignSurface testId="production-orders-page">
     <DesignPageHeader title={ar?'إنتاج مجموعات المكونات':'Manufactured component production'} subtitle={ar?'تنفيذ إنتاج المصنّعات من خاماتها وعرض سجل العمليات — يُخصم الخام ويزيد رصيد المصنّع عند التأكيد':'Produce manufactured component groups from raw materials and view production history'}/>
+    {runtime.key==='carton_manufacturing'&&effectiveBranch&&can('production.manage')&&<CartonProductionPanel key={effectiveBranch} branch={effectiveBranch}/>}
     <div className="space-y-4 rounded-2xl border border-ui-border bg-ui-surface p-4">
       {!fixedBranch && <select aria-label={ar?'الفرع':'Branch'} className="rounded-lg border border-ui-border p-2 bg-ui-surface" value={branch} onChange={e=>{setBranch(e.target.value);setWarehouse('');setUnit('');}}><option value="">{ar?'اختر الفرع':'Select branch'}</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>}
       {can('production.manage') && <div className="flex flex-wrap items-center gap-2">

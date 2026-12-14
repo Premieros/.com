@@ -125,6 +125,14 @@ jobs:
           else
             npm run test:integration 2>&1 | tee integration-test.log
           fi
+      - name: Prove native carton posting with committed fixtures after baseline
+        if: matrix.schema == 'baseline'
+        shell: bash
+        env:
+          CARTON_NATIVE_COMMIT_FIXTURES_CI_ONLY: 'true'
+        run: |
+          set -o pipefail
+          npm run test:integration -- tests/integration/carton-production-native-posting.test.ts 2>&1 | tee -a integration-test.log
       - name: Upload integration failure log
         if: always()
         uses: actions/upload-artifact@v4

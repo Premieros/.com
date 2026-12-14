@@ -10,6 +10,17 @@ type StockCountInputItem = {
 };
 
 export const inventory = {
+  manageCartonProduction(p: {
+    p_branch_id: string;
+    p_action: 'list' | 'create' | 'print' | 'cut' | 'complete';
+    p_order_id?: string;
+    p_product_id?: string;
+    p_warehouse_id?: string;
+    p_quantity?: number;
+    p_waste?: { raw_material_id: string; quantity: number; reason: string }[];
+  }): ApiResult<RpcResult & { orders?: unknown[]; already_completed?: boolean }> {
+    return rpc('manage_carton_production', p);
+  },
   adjustStock(p: { p_inventory_id: string; p_new_quantity: number; p_reason: string | null }): ApiResult<RpcResult> { return rpc('adjust_stock', p); },
   adjustRawStock(p: { p_raw_material_id: string; p_branch_id: string; p_new_quantity: number; p_reason: string | null }): ApiResult<RpcResult> { return rpc('adjust_raw_stock', p); },
   createTransfer(p: { p_from_warehouse_id: string; p_to_warehouse_id: string; p_branch_id: string; p_items: { item_type: 'raw_material'; item_id: string; destination_item_id: string; quantity: number; unit_cost: number }[]; p_reason: string | null; p_notes: string | null }): ApiResult<RpcResult> { return rpc('create_warehouse_transfer', p); },

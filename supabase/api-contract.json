@@ -1045,6 +1045,18 @@
       ]
     },
     {
+      "name": "manage_carton_production",
+      "params": [
+        "action",
+        "branch_id",
+        "order_id",
+        "product_id",
+        "quantity",
+        "warehouse_id",
+        "waste"
+      ]
+    },
+    {
       "name": "manual_payment_approval_status",
       "params": [
         "request_id"
