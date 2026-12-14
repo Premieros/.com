@@ -71,6 +71,51 @@ const SPLIT_TENDER_ARM_TTL_MS = 15_000;
 let armedManualPayment: ManualPaymentApproval | null = null;
 let armedManualPaymentAt = 0;
 const pendingManualPaymentByOperationKey = new Map<string, ManualPaymentApproval>();
+const MANUAL_APPROVAL_RETRY_TTL_MS = 24 * 60 * 60 * 1000;
+
+function pendingManualApprovalStorageKey(operationKey: string): string {
+  return `premier:pos:manual-payment-retry:v1:${encodeURIComponent(operationKey)}`;
+}
+
+function getPendingManualPaymentApproval(operationKey: string): ManualPaymentApproval | null {
+  const memoryValue = pendingManualPaymentByOperationKey.get(operationKey);
+  if (memoryValue) return memoryValue;
+  if (typeof window === 'undefined') return null;
+  const storageKey = pendingManualApprovalStorageKey(operationKey);
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { approval?: ManualPaymentApproval; expiresAt?: number };
+    if (!saved.approval || !Number.isFinite(saved.expiresAt) || Number(saved.expiresAt) <= Date.now()) {
+      window.localStorage.removeItem(storageKey);
+      return null;
+    }
+    return saved.approval;
+  } catch {
+    return null;
+  }
+}
+
+function setPendingManualPaymentApproval(operationKey: string, approval: ManualPaymentApproval): void {
+  pendingManualPaymentByOperationKey.set(operationKey, approval);
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(pendingManualApprovalStorageKey(operationKey), JSON.stringify({
+      approval,
+      expiresAt: Date.now() + MANUAL_APPROVAL_RETRY_TTL_MS,
+    }));
+  } catch {
+    // The in-memory copy still makes same-page retries safe; POS sale attempt
+    // storage separately fails closed if the operation key cannot persist.
+  }
+}
+
+function clearPendingManualPaymentApproval(operationKey: string): void {
+  pendingManualPaymentByOperationKey.delete(operationKey);
+  if (typeof window !== 'undefined') {
+    try { window.localStorage.removeItem(pendingManualApprovalStorageKey(operationKey)); } catch { /* best effort */ }
+  }
+}
 const MANUAL_PAYMENT_ARM_TTL_MS = 60_000;
 
 export function armSplitTender(payments: SplitTenderInput[]): void {
@@ -93,7 +138,6 @@ export function armManualPaymentApproval(approval: ManualPaymentApproval): void 
 export function clearArmedManualPaymentApproval(): void {
   armedManualPayment = null;
   armedManualPaymentAt = 0;
-  pendingManualPaymentByOperationKey.clear();
 }
 
 function consumeArmedManualPayment(): ManualPaymentApproval | null {
@@ -416,17 +460,17 @@ export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ resu
     }
 
     const operationKey = settlementPayloadBase.p_client_operation_key?.trim() || createSaleOperationKey();
-    const approval = pendingManualPaymentByOperationKey.get(operationKey) || consumeArmedManualPayment();
+    const approval = getPendingManualPaymentApproval(operationKey) || consumeArmedManualPayment();
     if (!approval) {
       return { result: null, error: 'PAYMENT_APPROVAL_REQUIRED' };
     }
-    pendingManualPaymentByOperationKey.set(operationKey, approval);
+    setPendingManualPaymentApproval(operationKey, approval);
 
     if (
       approval.method !== settlementPayloadBase.p_payment_method
       || Math.abs(Number(approval.amount) - Number(settlementPayloadBase.p_paid_amount || settlementPayloadBase.p_total)) > 0.01
     ) {
-      pendingManualPaymentByOperationKey.delete(operationKey);
+      clearPendingManualPaymentApproval(operationKey);
       return { result: null, error: 'PAYMENT_APPROVAL_SCOPE_MISMATCH' };
     }
 
@@ -442,10 +486,10 @@ export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ resu
       });
       const result = data as RpcResult | null;
       if (error || !result?.success) {
-        if (!error) pendingManualPaymentByOperationKey.delete(operationKey);
+        if (!error) clearPendingManualPaymentApproval(operationKey);
         return { result, error: error?.message || result?.detail || result?.error || 'Manual payment sale failed' };
       }
-      pendingManualPaymentByOperationKey.delete(operationKey);
+      clearPendingManualPaymentApproval(operationKey);
 
       // The server transaction is already committed. IndexedDB is a
       // best-effort synced projection, never part of payment confirmation.
