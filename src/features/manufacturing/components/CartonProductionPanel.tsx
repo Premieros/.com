@@ -1,5 +1,5 @@
 import { useEffect,useState,useCallback,useRef } from 'react';
-import { supabase } from '@/api';
+import { inventory,supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
 
 type Option={id:string;name:string};
@@ -30,9 +30,9 @@ export function CartonProductionPanel({branch}:{branch:string}) {
  const loaded=useRef(true);
  const active=orders.find(order=>order.id===selected&&order.status!=='completed');
  const loadOrders=useCallback(async()=>{
-  const q=await supabase.rpc('manage_carton_production',{p_branch_id:branch,p_action:'list'});
+  const q=await inventory.manageCartonProduction({p_branch_id:branch,p_action:'list'});
   if(q.error||q.data?.success!==true||!Array.isArray(q.data.orders)) throw new Error(q.error?.message||'ORDER_LIST_UNAVAILABLE');
-  if(loaded.current)setOrders(q.data.orders);
+  if(loaded.current)setOrders(q.data.orders as Order[]);
  },[branch]);
  useEffect(()=>{
   loaded.current=true;
@@ -50,11 +50,11 @@ export function CartonProductionPanel({branch}:{branch:string}) {
   return()=>{cancelled=true;loaded.current=false;};
  },[ar,branch,loadOrders]);
 
- async function act(action:string,args:Record<string,unknown>) {
+ async function act(action:Parameters<typeof inventory.manageCartonProduction>[0]['p_action'],args:Partial<Parameters<typeof inventory.manageCartonProduction>[0]>) {
   if(busyRef.current)return;
   busyRef.current=true;setBusy(true);setError('');setNotice('');
   try {
-   const q=await supabase.rpc('manage_carton_production',{p_branch_id:branch,p_action:action,...args});
+   const q=await inventory.manageCartonProduction({p_branch_id:branch,p_action:action,...args});
    if(q.error||q.data?.success!==true)throw new Error(q.error?.message||'CARTON_NOT_SAVED');
    if(!loaded.current)return;
    if(action==='complete'){setSelected('');setWaste([]);}

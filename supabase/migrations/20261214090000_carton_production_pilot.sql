@@ -360,6 +360,10 @@ BEGIN
   v_result:=public.complete_production_order(v_order.id,v_waste);
   -- The exception rolls back every stock/journal change on an unsuccessful response.
   IF (v_result->>'success')::boolean IS NOT TRUE THEN
+   IF v_result->>'error'='INSUFFICIENT_RAW' OR position('INSUFFICIENT_STOCK' IN COALESCE(v_result->>'detail',''))>0
+   OR position('PRODUCTION_WASTE_INSUFFICIENT_RAW' IN COALESCE(v_result->>'detail',''))>0 THEN
+    RAISE EXCEPTION 'CARTON_PRODUCTION_POSTING_FAILED: INSUFFICIENT_RAW';
+   END IF;
    RAISE EXCEPTION 'CARTON_PRODUCTION_POSTING_FAILED: %', COALESCE(v_result->>'error','UNKNOWN');
   END IF;
   UPDATE private.carton_production_runs SET phase='completed',completed_by=auth.uid() WHERE order_id=v_order.id;

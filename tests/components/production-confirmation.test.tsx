@@ -9,6 +9,7 @@ vi.mock('@/lib/permissions', () => ({ useCan: () => () => true }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => 'qa-branch' }));
 vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: [] }) }));
 vi.mock('@/api', () => ({
+  inventory: {manageCartonProduction: (p:unknown)=>rpc('manage_carton_production',p)},
   supabase: {
     rpc,
     from: (table: string) => {
