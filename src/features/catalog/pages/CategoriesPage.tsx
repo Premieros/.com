@@ -5,6 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader } from '@/components/design/DesignSurface';
 import { DesignListPanel } from '@/components/design/DesignListPanel';
+import { needsListViewport } from '@/components/design/designListViewport';
 import { DesignPagination } from '@/components/design/DesignPagination';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
@@ -115,7 +116,7 @@ export function CategoriesPage() {
       <DesignListPanel testId="categories-table-panel" busy={loading || loadingMore} footer={
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       }>
-        <DataTable columns={columns} data={items} loading={loading} emptyMessage={t('noData')}
+        <DataTable columns={columns} data={items} loading={loading} internalScroll={needsListViewport({ rowCount: items.length, hasMore, busy: loading || loadingMore })} emptyMessage={t('noData')}
           onRowClick={can('categories.manage') ? openEdit : undefined} showCheckbox={can('categories.manage')} selectedIds={selectedIds} onSelectionChange={setSelectedIds} />
       </DesignListPanel>
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? t('edit') : t('add')}>
