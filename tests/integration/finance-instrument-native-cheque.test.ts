@@ -12,6 +12,7 @@ const proposals = [
   'finance_instrument_cheque_clear.sql',
   'finance_instrument_cleared_cheque_return.sql',
   'finance_incoming_cheque_record.sql',
+  'finance_incoming_cheque_list.sql',
 ];
 
 (local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
@@ -296,6 +297,38 @@ const proposals = [
     await q('SET LOCAL ROLE authenticated');
     expect(await genericReverse(returnJournal)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'INSTRUMENT_BANK_RETURN_REVERSAL_NOT_SUPPORTED'});
     await q('RESET ROLE');
+
+    const list = 'select public.finance_incoming_cheque_list($1) result';
+    const listSignature = 'public.finance_incoming_cheque_list(uuid)';
+    for (const role of ['anon','authenticated','service_role']) {
+      expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,listSignature])).toBe(false);
+    }
+    const unposted = randomUUID();
+    await scalar(draftSql,[unposted,branch,note+'-UNPOSTED',customer,sale]);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(list,[branch],/permission denied/);
+    await q('RESET ROLE');
+    await q('GRANT EXECUTE ON FUNCTION '+listSignature+' TO authenticated');
+    await useUser(viewer);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(list,[branch],/NOT_ALLOWED/);
+    await rejects(list,[otherBranch],/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    await useUser(user);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(list,[null],/NOT_ALLOWED/);
+    const register = await scalar(list,[branch]);
+    expect(register).toMatchObject({branch_id:branch,has_more:false});
+    expect(register.rows).toHaveLength(2);
+    expect(register.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:draft,branch_id:branch,amount:'120.00',state:'returned',overdue:false}),
+      expect.objectContaining({id:clearDraft,branch_id:branch,amount:'70.00',state:'returned',overdue:false}),
+    ]));
+    expect(register.rows.map((r:{id:string})=>r.id)).not.toContain(unposted);
+    expect(register.rows.every((r:Record<string,unknown>)=>!('created_by' in r) && !('recognition_journal_id' in r))).toBe(true);
+    expect(await scalar(list,[otherBranch])).toMatchObject({branch_id:otherBranch,rows:[],has_more:false});
+    await q('RESET ROLE');
+    await q('REVOKE EXECUTE ON FUNCTION '+listSignature+' FROM authenticated');
   } finally {
     await q('ROLLBACK');
     await db.end();

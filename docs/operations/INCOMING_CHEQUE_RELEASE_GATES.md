@@ -10,6 +10,11 @@ Policy B from #480: receipt recognizes the holding asset and reduces receivables
 - Candidate atomic receipt wraps draft and recognition in one transaction with explicit branch and permission checks. Internal RPCs stay ungranted including service_role; the integration test temporarily grants only the wrapper on disposable PostgreSQL, verifies rollback, retry and denial, and revokes before rollback. The unrelated purchase guard trigger is removed.
 - The new head still requires its own successful CI and review; API remains a proposal, not a public deployment.
 
+## Read-only pilot increment
+- Commit 9fa1cc41 passed Verify main (49318188415); the incoming cheque test executed on the full disposable baseline (198 integration tests passed, one skipped).
+- Candidate list returns only posted incoming instruments in one authorized branch, with native financial history checks, explicit sales/customer/accounts/reconciliation permissions, exact decimal text, and a bounded first page. It does not expose actor or journal identifiers. No permanent grants; disposable integration exercises a temporary grant.
+- The Finance Center can mount a bilingual read-only register with an explicitly injected loader. No default route supplies one, no production RPC is added to the frontend schema contract, and no runtime feature is advertised until the migration and API are approved. UI rejects wrong-branch, malformed and stale responses. The first page is limited to 100 and is not a full register total. Pagination, journal links and operational controls remain release gates.
+
 ## Release gates (not completed)
 - Run the incoming integration test on the full disposable canonical baseline, including #486 targeted collection fix; require the test to actually execute, not skip. Re-run real concurrency proof for incoming receipt/collection and return/refund; verify tenant isolation, idempotency, period locks and atomicity.
 - Review all affected payment/refund/correction/archival writers, including POS and FIFO; reconcile AR and dated aging readers with separate allocation, preserve actual drawer/bank/day-close semantics.
