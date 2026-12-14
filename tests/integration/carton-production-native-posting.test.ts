@@ -22,7 +22,7 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
   try {
    await q(`insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]','global',true) on conflict(role) do nothing`);
    await q(`insert into public.organizations(id,name,slug,is_active,business_type,business_profile) values
-    ($1,'CI Carton',$1::uuid::text,true,'carton_manufacturing','{"preset_key":"carton_manufacturing"}'),
+    ($1,'CI Carton',$1::uuid::text,true,'food_manufacturing','{"preset_key":"carton_manufacturing"}'),
     ($2,'CI Restaurant',$2::uuid::text,true,'restaurant','{"preset_key":"restaurant"}')`,[org,otherOrg]);
    await q("insert into public.branches(id,name,organization_id,is_active) values($1,'CI Carton',$3,true),($2,'CI Restaurant',$4,true)",[branch,other,org,otherOrg]);
    await q("insert into public.warehouses(id,branch_id,name,warehouse_type,is_active) values($1,$3,'CI Shared','general',true),($2,$4,'CI Restaurant','general',true)",[warehouse,otherWarehouse,branch,other]);
