@@ -5,7 +5,8 @@ import { expect,it } from 'vitest';
 const url=process.env.SUPABASE_DB_URL;
 const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname);
 
-(local?it:it.skip)('uses real Premier stock and journals; serializes independent carton completion sessions',async()=>{
+// This proof commits fixtures across sessions. Run only after the shared baseline tests.
+(local&&process.env.CARTON_NATIVE_COMMIT_FIXTURES_CI_ONLY==='true'?it:it.skip)('uses real Premier stock and journals; serializes independent carton completion sessions',async()=>{
  const [db,a,b]=[0,1,2].map(()=>new Client({connectionString:url}));
  await Promise.all([db.connect(),a.connect(),b.connect()]);
  const q=(sql:string,args:unknown[]=[])=>db.query(sql,args);
