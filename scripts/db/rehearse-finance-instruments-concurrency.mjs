@@ -91,6 +91,67 @@ await one.query(`select finance_instrument_return_pending(${s(11)},${s(32)},'ret
 const refund = two.query(`update purchases set returned_amount=1 where id=${s(5)}`);
 await locked(); await one.query('commit'); assert.equal((await refund).rowCount,1);
 
+
+await one.query("set timezone='Africa/Cairo'");
+await one.query(`
+alter table chart_of_accounts add column code text;
+alter table sales add column created_at timestamptz default now();
+create table customers(id uuid primary key,branch_id uuid,customer_type text);
+create table customer_payments(id uuid primary key default gen_random_uuid(),customer_id uuid,branch_id uuid,amount numeric,payment_method text,sale_id uuid,reference_number text,notes text,created_by uuid);
+insert into customers values (${s(4)},${s(1)},'customer');
+update chart_of_accounts set code=case id when ${s(50)} then '1100' when ${s(51)} then '1120' else 'other' end;
+insert into chart_of_accounts values(${s(70)},${s(1)},'asset',true,'1000');
+insert into treasury_accounts values(${s(70)},${s(1)},'cash');
+create function public.resolve_account_key(uuid,text,text) returns uuid language sql stable as $
+ select id from public.chart_of_accounts where branch_id=$1
+ and code=coalesce($3,case $2 when 'ar' then '1100' when 'cash' then '1000' end)
+ limit 1
+$;
+insert into sales(id,branch_id,customer_id,total,paid_amount,refunded_amount) values(${s(7)},${s(1)},${s(4)},200,0,0);
+-- Keep unrelated earlier fixture receivable from competing in canonical FIFO.
+update sales set created_at=now()+interval '1 day' where id=${s(3)};
+`);
+const getNativeBody=(path,name)=>{
+ const source=readFileSync(path,'utf8');
+ const start=source.indexOf('CREATE OR REPLACE FUNCTION public.'+name+'(');
+ assert(start>=0);
+ const functionEnd=source.indexOf('$function$;',start);
+ assert(functionEnd>start);
+ return source.slice(start,functionEnd)+'$function$;';
+};
+await one.query(getNativeBody('supabase/migrations/026_d8_audit.sql','_post_journal_entry'));
+await one.query(getNativeBody('supabase/migrations/20261027191000_enforce_financial_rpc_branch_authorization.sql','receive_payment'));
+await one.query(readFileSync('supabase/proposals/finance_instrument_cheque_write.sql','utf8'));
+const sqlReceived=`select finance_instrument_receive_cheque(${s(60)},${s(61)}) id`;
+await assert.rejects(one.query(sqlReceived),/NOT_ALLOWED/);
+await one.query(`select finance_instrument_save_draft(${s(60)},${s(1)},'incoming_cheque','CHK-NO-CASH',${s(4)},${s(7)},125,current_date,current_date+15)`);
+const result=await one.query(sqlReceived); const recognitionId=result.rows[0].id;
+assert.equal((await one.query(sqlReceived)).rows[0].id,recognitionId);
+await assert.rejects(one.query(`select finance_instrument_receive_cheque(${s(60)},${s(62)})`),/INVALID_INSTRUMENT_TRANSITION/);
+const accounts=(await one.query('select a.code,l.debit,l.credit,l.customer_id from journal_entry_lines l join chart_of_accounts a on a.id=l.account_id where l.journal_entry_id=$1 order by a.code',[recognitionId])).rows;
+assert.deepEqual(accounts,[{code:'1100',debit:'0',credit:'125.00',customer_id:id(4)},{code:'1120',debit:'125.00',credit:'0',customer_id:null}]);
+const readPosition=async()=> (await one.query(`select private.finance_instrument_invoice_position(${s(60)}) v`)).rows[0].v;
+assert.equal((await readPosition()).open,75);
+assert.equal((await readPosition()).native_paid,0);
+assert.equal((await one.query('select count(*)::int n from customer_payments')).rows[0].n,0);
+// Actual canonical FIFO cash writer: attempted native cash above adjusted due must roll back inside its own function.
+let cash=(await one.query(`select receive_payment(${s(4)},${s(1)},76,'cash',null,null) v`)).rows[0].v;
+assert.equal(cash.success,false);
+assert.equal((await one.query('select count(*)::int n from customer_payments')).rows[0].n,0);
+cash=(await one.query(`select receive_payment(${s(4)},${s(1)},75,'cash',null,null) v`)).rows[0].v;
+assert.equal(cash.success,true);
+assert.equal((await readPosition()).open,0);
+assert.equal((await readPosition()).native_paid,75);
+const cashTotal=async()=> (await one.query(`select sum(debit-credit)::numeric n from journal_entry_lines where account_id=${s(70)}`)).rows[0].n;
+const beforeCash=await cashTotal();
+assert.equal(Number(beforeCash),75);
+await one.query(`select finance_instrument_return_pending(${s(60)},${s(63)},'bank returned item',current_date)`);
+await one.query(`select finance_instrument_return_pending(${s(60)},${s(63)},'bank returned item',current_date)`);
+assert.equal((await readPosition()).open,125);
+assert.equal((await readPosition()).native_paid,75);
+assert.equal(await cashTotal(),beforeCash);
+assert.equal((await one.query('select count(*)::int n from journal_entries where reversal_of=$1',[recognitionId])).rows[0].n,1);
+console.log('PASS: actual canonical AR noncash recognition, cash receive, and idempotent return');
 await one.query(readFileSync('supabase/proposals/finance_instrument_read_adapter.sql','utf8'));
 await one.query(`alter table sales enable row level security;
 alter table purchases enable row level security;
