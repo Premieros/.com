@@ -68,6 +68,10 @@ BEGIN
   OR EXISTS(SELECT FROM public.categories WHERE branch_id=t.branch_id AND name IN ('كراتين شحن','عبوات غذائية مطبوعة','تغليف صناعي'))
  THEN RAISE EXCEPTION 'CRAFTY_DEMO_NATURAL_KEY_COLLISION'; END IF;
  IF (SELECT count(*) FROM public.units WHERE code='KG')<>1 THEN RAISE EXCEPTION 'CRAFTY_KG_UNIT_AMBIGUOUS_OR_MISSING'; END IF;
+ -- This is the unit directory RawMaterialsPage uses (not just the legacy FK table).
+ IF NOT EXISTS(SELECT FROM public.units u JOIN public.measurement_units m ON m.id=u.id
+   WHERE u.code='KG' AND m.is_active AND nullif(btrim(m.symbol),'') IS NOT NULL)
+ THEN RAISE EXCEPTION 'CRAFTY_KG_UI_UNIT_OR_SYMBOL_MISSING'; END IF;
 END;
 $crafty_start$;
 
