@@ -10,9 +10,10 @@ const proposals = [
   'finance_instrument_document_locking.sql',
   'finance_instrument_cheque_write.sql',
   'finance_instrument_cheque_clear.sql',
+  'finance_instrument_cleared_cheque_return.sql',
 ];
 
-(local ? it : it.skip)('rehearses incoming cheque receipt, return and bank clearance on the full Premier baseline without opening production grants', async () => {
+(local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
   const db = new Client({ connectionString: url });
   await db.connect();
   const q = (sql: string, args: unknown[] = []) => db.query(sql, args);
@@ -200,9 +201,64 @@ const proposals = [
     expect((await q("select account_id,debit::float8 debit,credit::float8 credit from public.journal_entry_lines where journal_entry_id=$1 order by debit desc",[cleared])).rows)
       .toEqual([{account_id:bankLedger,debit:70,credit:0},{account_id:holding,debit:0,credit:70}]);
     expect(await scalar("select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and action='clear'",[clearDraft])).toBe(1);
+
+    const makeStatement = (b:string, bank:string, state:string) => scalar(
+      "insert into public.bank_reconciliations(branch_id,treasury_account_id,statement_date,statement_balance,status) values($1,$2,current_date,0,$3) returning id result",[b,bank,state]);
+    const makeLine = (statement:string, amount:number, label:string, match:string|null=null) => scalar(
+      "insert into public.bank_statement_lines(reconciliation_id,statement_date,amount,reference,matched_journal_entry_id) values($1,current_date,$2,$3,$4) returning id result",[statement,amount,label,match]);
+    const originalStatement = await makeStatement(branch,bankId,'completed');
+    const originalLine = await makeLine(originalStatement,70,'original',cleared);
+    const frozen = () => scalar("select jsonb_build_array(to_jsonb(j),to_jsonb(r),to_jsonb(l)) result from public.journal_entries j,public.bank_reconciliations r,public.bank_statement_lines l where j.id=$1 and r.id=$2 and l.id=$3",[cleared,originalStatement,originalLine]);
+    const originalEvidence = await frozen();
+    const returnStatement = await makeStatement(branch,bankId,'open');
+    const foreignStatement = await makeStatement(otherBranch,wrongBranchBank,'open');
+    const bankLine = await makeLine(returnStatement,-70,'bank debit');
+    const wrongAmount = await makeLine(returnStatement,-69,'wrong amount');
+    const foreignLine = await makeLine(foreignStatement,-70,'wrong branch');
+    const closedLine = await makeLine(originalStatement,-70,'closed statement');
+    const extraLine = await makeLine(returnStatement,-70,'another debit');
+    const afterBank = "select public.finance_instrument_return_cleared_cheque($1,$2,$3,$4) result";
+    const bankReturnRequest = randomUUID();
+    const returnedArgs = [clearDraft,bankReturnRequest,bankLine,'CI bank confirmed cheque return'];
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(afterBank,returnedArgs,/permission denied/);
+    await q('RESET ROLE');
+    await useUser(viewer);
+    await rejects(afterBank,returnedArgs,/NOT_ALLOWED/);
+    await useUser(user);
+    for(const wrongLine of [foreignLine, wrongAmount, closedLine, originalLine]){
+      await rejects(afterBank,[clearDraft,bankReturnRequest,wrongLine,returnedArgs[3]],/BANK_RETURN_EVIDENCE_REQUIRED/);
+    }
+    expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
+    await q('SAVEPOINT simulate_return_period_close');
+    await q("update public.accounting_periods set status='CLOSED',closed_at=transaction_timestamp() where id=(select period_id from public.journal_entries where id=$1)",[cleared]);
+    await rejects(afterBank,returnedArgs,/ACCOUNTING_PERIOD_CLOSED/);
+    await q('ROLLBACK TO SAVEPOINT simulate_return_period_close');
+    await q('RELEASE SAVEPOINT simulate_return_period_close');
+    expect(await scalar("select matched_journal_entry_id result from public.bank_statement_lines where id=$1",[bankLine])).toBeNull();
+    const returnJournal = await scalar(afterBank,returnedArgs);
+    expect(returnJournal).toMatch(/^[a-f0-9-]{36}$/);
+    expect(await scalar(afterBank,returnedArgs)).toBe(returnJournal);
+    await rejects(afterBank,[clearDraft,bankReturnRequest,bankLine,'changed reason'],/REQUEST_CONFLICT/);
+    await rejects(afterBank,[clearDraft,bankReturnRequest,extraLine,returnedArgs[3]],/REQUEST_CONFLICT/);
+    await rejects(afterBank,[clearDraft,randomUUID(),bankLine,returnedArgs[3]],/INVALID_INSTRUMENT_TRANSITION/);
+    expect(await effective()).toMatchObject({native_paid:20,instrument_paid:0,open:180});
+    expect(await bankBalance()).toBe(0);
+    expect(await frozen()).toEqual(originalEvidence);
+    expect(await closedSnapshot()).toEqual(before);
+    expect(await scalar("select matched_journal_entry_id result from public.bank_statement_lines where id=$1",[bankLine])).toBe(returnJournal);
+    expect(await scalar("select count(*)::int result from public.journal_entries where reference_id=$1 and reference_type='finance_instrument_bank_return'",[clearDraft])).toBe(1);
+    expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
+    expect(await scalar("select count(*)::int result from public.treasury_transactions where branch_id=$1",[branch])).toBe(tenderAfterCash.transactions);
+    await rejects('update public.bank_statement_lines set matched_journal_entry_id=$2 where id=$1',[extraLine,returnJournal],/INSTRUMENT_BANK_RETURN_MATCH_ALREADY_USED/);
+    await rejects('update public.bank_statement_lines set matched_journal_entry_id=null where id=$1',[bankLine],/INSTRUMENT_BANK_RETURN_EVIDENCE_IMMUTABLE/);
+    await q('SET LOCAL ROLE authenticated');
+    expect(await genericReverse(returnJournal)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'INSTRUMENT_BANK_RETURN_REVERSAL_NOT_SUPPORTED'});
+    await q('RESET ROLE');
   } finally {
     await q('ROLLBACK');
     await db.end();
   }
 }, 45000);
+
 
