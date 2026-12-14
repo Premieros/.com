@@ -1,0 +1,84 @@
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const require = createRequire(import.meta.url);
+const { Client } = require(process.env.PG_CLIENT_MODULE || 'pg');
+if (!process.env.FINANCE_TEST_SOCKET) throw new Error('Supply an isolated Unix-socket directory; never run against a linked database');
+const config = { host: process.env.FINANCE_TEST_SOCKET, user: process.env.USER || 'postgres', database:'postgres', port: Number(process.env.FINANCE_TEST_PORT || 5432) };
+if (!config.host.startsWith('/tmp/')) throw new Error('Disposable /tmp socket required');
+const open = async () => { const c = new Client(config); await c.connect(); return c; };
+const one = await open(); const two = await open(); const inspector = await open();
+const pid = Number((await two.query('select pg_backend_pid() pid')).rows[0].pid);
+const db = { exec: sql => one.query(sql) };
+const id=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const s=(n)=>"'"+id(n)+"'";
+await db.exec(`
+create role anon; create role authenticated; create schema auth; create schema private;
+create function auth.uid() returns uuid language sql stable as $$select ${s(9)}::uuid$$;
+create function public.can_permission(text) returns boolean language sql stable as $$select coalesce(current_setting('proof.allowed',true),'yes')='yes'$$;
+create function public.user_may_access_branch(uuid) returns boolean language sql stable as $$select $1=${s(1)}::uuid$$;
+create table branches(id uuid primary key);
+create table sales(id uuid primary key,branch_id uuid,customer_id uuid,is_archived boolean default false,total numeric default 200,paid_amount numeric,refunded_amount numeric,status text default 'completed');
+create table purchases(id uuid primary key,branch_id uuid,supplier_id uuid,total numeric default 300,paid_amount numeric,returned_amount numeric,status text default 'completed');
+create table journal_entries(id uuid primary key default gen_random_uuid(),branch_id uuid,posting_status text,entry_date date,reference_type text,reference_id uuid,reversal_of uuid,reference_number text,description text,entry_number text default 'JE',created_by uuid,correlation_id uuid);
+create table journal_entry_lines(journal_entry_id uuid,account_id uuid,debit numeric,credit numeric,id bigint generated always as identity,customer_id uuid,supplier_id uuid,note text);
+create table chart_of_accounts(id uuid primary key,branch_id uuid,account_type text,is_active boolean default true);
+create table treasury_accounts(account_id uuid,branch_id uuid,account_type text);
+create function private.assert_accounting_period_postable(uuid,date) returns void language plpgsql as $$begin
+ if $2 <= '2026-12-13'::date then raise exception 'PERIOD_CLOSED'; end if;
+end$$;
+create function public.next_document_number(text) returns jsonb language sql as $$select jsonb_build_object('number','REV-'||gen_random_uuid())$$;
+create function public.log_audit_action(uuid,text,text,uuid,jsonb) returns void language sql as $$select$$;
+create function suppress_bad_link_reversal_lines() returns trigger language plpgsql as $$begin
+ if exists(select 1 from public.journal_entries j where j.id=new.journal_entry_id and j.description like '%bad amounts') then return null; end if;
+ return new;
+end$$;
+create trigger suppress_bad_link_reversal_lines before insert on journal_entry_lines for each row execute function suppress_bad_link_reversal_lines();
+insert into branches values (${s(1)}),(${s(2)});
+insert into sales values (${s(3)},${s(1)},${s(4)},false);
+insert into purchases values (${s(5)},${s(1)},${s(6)});
+insert into treasury_accounts values (${s(17)},${s(1)},'bank');
+`);
+const canonical = readFileSync('supabase/migrations/20261011063245_phase5b_period_lock_and_journal_reversal.sql','utf8');
+const reversalStart = canonical.indexOf('create or replace function public.reverse_journal_entry(');
+const reversalEnd = canonical.indexOf('revoke execute on function public.reverse_journal_entry', reversalStart);
+assert(reversalStart >= 0 && reversalEnd > reversalStart);
+await db.exec(canonical.slice(reversalStart,reversalEnd));
+await db.exec(readFileSync('supabase/proposals/finance_instruments_register.sql','utf8'));
+
+await db.exec(readFileSync('supabase/proposals/finance_instrument_document_locking.sql','utf8'));
+await db.exec(`insert into chart_of_accounts values (${s(50)},${s(1)},'asset',true),(${s(51)},${s(1)},'asset',true),(${s(52)},${s(1)},'liability',true),(${s(53)},${s(1)},'liability',true);
+insert into private.finance_instrument_posting_accounts values (${s(1)},'incoming_cheque',${s(50)},${s(51)}),(${s(1)},'note_payable',${s(52)},${s(53)});`);
+const create = (n,kind,party,document)=>one.query(`select finance_instrument_save_draft(${s(n)},${s(1)},'${kind}','X${n}',${s(party)},${s(document)},123.45,'2026-12-14','2026-12-31')`);
+const journal = (n,i)=>one.query(`insert into journal_entries(id,branch_id,posting_status,entry_date,reference_type,reference_id) values (${s(n)},${s(1)},'POSTED','2026-12-14','finance_instrument_recognition',${s(i)});
+insert into journal_entry_lines(journal_entry_id,account_id,debit,credit) values (${s(n)},${s(15)},123.45,0),(${s(n)},${s(16)},0,123.45);`);
+const locked = async () => {
+  for(let i=0;i<100;i++) {
+    const {rows}=await inspector.query('select cardinality(pg_blocking_pids($1)) n',[pid]);
+    if(Number(rows[0].n)>0) return;
+    await new Promise(r=>setTimeout(r,10));
+  }
+  throw new Error('Second transaction did not wait for the shared native document row');
+};
+const finishPending = (n,k,a,j)=>`select finance_instrument_link_event(${s(n)},${s(k)},'${a}',${s(j)})`;
+await create(10,'incoming_cheque',4,3); await journal(20,10);
+// Financial receipt waits behind recognition, then RAISE with refreshed headroom.
+await one.query('begin'); await one.query(finishPending(10,30,'receive',20));
+const payment = two.query(`update sales set paid_amount=100 where id=${s(3)}`).then(()=>null,e=>e);
+await locked(); await one.query('commit');
+assert.match((await payment)?.message ?? '',/PAYMENT_EXCEEDS_AVAILABLE_INVOICE/);
+await create(11,'note_payable',6,5); await journal(21,11);
+// Recognition waits behind the native payment lock, and revalidates new paid.
+await one.query('begin'); await one.query(`update purchases set paid_amount=200 where id=${s(5)}`);
+const recognition = two.query(finishPending(11,31,'issue',21)).then(()=>null,e=>e);
+await locked(); await one.query('commit');
+assert.match((await recognition)?.message ?? '',/PAYMENT_EXCEEDS_AVAILABLE_INVOICE/);
+await one.query(`update purchases set paid_amount=100 where id=${s(5)}`);
+await one.query(finishPending(11,31,'issue',21));
+// Native contra update waits until reversal atomically releases the allocation.
+await one.query('begin');
+await one.query(`select finance_instrument_return_pending(${s(11)},${s(32)},'returned note','2026-12-14')`);
+const refund = two.query(`update purchases set returned_amount=1 where id=${s(5)}`);
+await locked(); await one.query('commit'); assert.equal((await refund).rowCount,1);
+console.log('PASS: 3 overlapping PostgreSQL sessions ordered via native row locks');
+await Promise.all([one.end(),two.end(),inspector.end()]);

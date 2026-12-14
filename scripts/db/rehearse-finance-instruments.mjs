@@ -104,6 +104,25 @@ assert.equal((await position(12)).rows[0].v.native_paid,100);
 assert.equal((await db.query(`select count(*)::int n from journal_entries where reversal_of=${s(27)}`)).rows[0].n,1);
 await assert.rejects(db.query(`select * from finance_instrument_register(${s(2)})`),/NOT_ALLOWED/);
 assert.equal((await db.query(`select count(*)::int n from finance_instrument_register(${s(1)})`)).rows[0].n,4);
+
+await db.exec(readFileSync('supabase/proposals/finance_instrument_document_locking.sql','utf8'));
+// Existing recognized sale allows native receipts only in instrument-adjusted headroom.
+await db.exec(`update sales set paid_amount=76.55 where id=${s(3)}`);
+await assert.rejects(db.exec(`update sales set paid_amount=76.56 where id=${s(3)}`),/PAYMENT_EXCEEDS_AVAILABLE_INVOICE/);
+await assert.rejects(db.exec(`update sales set refunded_amount=1 where id=${s(3)}`),/ACTIVE_INSTRUMENT_ALLOCATION/);
+await assert.rejects(db.exec(`delete from sales where id=${s(3)}`),/ACTIVE_INSTRUMENT_ALLOCATION/);
+// Payment-like writes that arrive first prevent later instrument recognition.
+await draft(14,'note_payable',6,5);
+await journal(28,'finance_instrument_recognition',14);
+await db.exec(`update purchases set paid_amount=147 where id=${s(5)}`);
+await assert.rejects(action(14,41,'issue',28),/PAYMENT_EXCEEDS_AVAILABLE_INVOICE/);
+await db.exec(`update purchases set paid_amount=100 where id=${s(5)}`);
+assert.equal((await action(14,41,'issue',28)).rows[0].v,'pending');
+await assert.rejects(db.exec(`update purchases set returned_amount=31 where id=${s(5)}`),/ACTIVE_INSTRUMENT_ALLOCATION/);
+assert.equal((await db.query(`select finance_instrument_return_pending(${s(14)},${s(42)},'returned note','2026-12-14') v`)).rows[0].v,'returned');
+await db.exec(`update purchases set returned_amount=31 where id=${s(5)}`);
+assert.equal((await db.query(`select returned_amount n from purchases where id=${s(5)}`)).rows[0].n,'31');
+
 await db.exec('set proof.allowed = \'no\'');
 await assert.rejects(db.query(`select * from finance_instrument_register(${s(1)})`),/NOT_ALLOWED/);
 await db.exec('set role authenticated');
