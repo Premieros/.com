@@ -135,7 +135,7 @@ export function applySalesFilters<Q extends EqBuilder>(q: Q, f: ReportFilters): 
 export function applySaleItemFilters<Q extends EqBuilder>(q: Q, f: ReportFilters): Q {
   let result: Q = q;
   if (f.product) result = result.eq('product_id', f.product) as unknown as Q;
-  if (f.category) result = result.eq('product.category_id', f.category) as unknown as Q;
+  if (f.category) result = result.eq('product_category_id_snapshot', f.category) as unknown as Q;
   if (f.order_type) result = result.eq('sale.order_type', f.order_type) as unknown as Q;
   if (f.warehouse) result = result.eq('sale.warehouse_id', f.warehouse) as unknown as Q;
   if (f.cashier) result = result.eq('sale.cashier_id', f.cashier) as unknown as Q;
@@ -165,6 +165,6 @@ export function applyProductScopedFilters<Q extends EqBuilder>(q: Q, f: ReportFi
   let result: Q = q;
   if (f.warehouse) result = result.eq('warehouse_id', f.warehouse) as unknown as Q;
   if (f.product) result = result.eq('product_id', f.product) as unknown as Q;
-  if (f.category) result = result.eq('product.category_id', f.category) as unknown as Q;
+  if (f.category) result = result.eq('product_category_id_snapshot', f.category) as unknown as Q;
   return result;
 }

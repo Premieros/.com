@@ -4,11 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProductsPage } from '@/features/catalog/pages/ProductsPage';
 
 const mock = vi.hoisted(() => ({
-  notice: vi.fn(), log: vi.fn(), deleteResult: vi.fn(), archiveResult: vi.fn(),
-  deleteFilter: vi.fn(), archiveFilter: vi.fn(), invalidate: vi.fn(), refresh: vi.fn(), create: vi.fn(), edit: vi.fn(),
+  notice: vi.fn(), log: vi.fn(), rpc: vi.fn(), invalidate: vi.fn(), refresh: vi.fn(), create: vi.fn(), edit: vi.fn(),
 }));
 vi.mock('@/api', () => ({
-  supabase: { from: (table: string) => {
+  supabase: { rpc: mock.rpc, from: (table: string) => {
     const read = {
       then: (resolve: (value: unknown) => void) => Promise.resolve(resolve({ data: table === 'product_units' ? [{ unit_name: 'box', unit_name_en: 'Box', conversion_factor: 1, sale_price: 5, cost_price: 3, is_base: false }] : [], error: null })),
       select: () => read, eq: () => read, not: () => read,
@@ -17,8 +16,6 @@ vi.mock('@/api', () => ({
         : table === 'inventory_units'
           ? [{ id: 'unit', name: 'Demo mix', unit_type: 'manufactured', cost_price: 10, branch_id: 'branch' }]
           : [], error: null }),
-      delete: () => write(mock.deleteResult, mock.deleteFilter),
-      update: () => write(mock.archiveResult, mock.archiveFilter),
     };
     return read;
   } },
@@ -26,11 +23,6 @@ vi.mock('@/api', () => ({
     getProductOperationalComposition: async () => ({ data: null, error: null }),
     getProductDirectRawComponents: async () => ({ items: [], yield_quantity: 1, recipe_version: null }), },
 }));
-function write(result: () => unknown, filter: (key: string, value: string) => void) {
-  const chain = { eq: (key: string, value: string) => { filter(key, value); return chain; }, select: () => chain, maybeSingle: async () => result() };
-  return chain;
-}
-
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en', t: (s: string) => s }) }));
 vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }) }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mock.notice }) }));
@@ -61,19 +53,17 @@ function remove() {
 beforeEach(() => { vi.resetAllMocks(); });
 afterEach(cleanup);
 
-it('does not confirm or audit a zero-row product deletion or archival', async () => {
-  mock.deleteResult.mockReturnValueOnce({ data: null, error: null });
+it('does not confirm a failed delete and archives a referenced item through the guarded RPC', async () => {
+  mock.rpc.mockResolvedValueOnce({ data: { success: false, error: 'PRODUCT_NOT_CHANGED' }, error: null });
   open(); remove();
-  await waitFor(() => expect(mock.notice).toHaveBeenCalledWith(expect.stringContaining('not changed'), 'error'));
+  await waitFor(() => expect(mock.notice).toHaveBeenCalledWith('PRODUCT_NOT_CHANGED', 'error'));
   expect(mock.log).not.toHaveBeenCalled();
   expect(mock.invalidate).not.toHaveBeenCalled();
-  expect(mock.deleteFilter.mock.calls).toEqual([['id','p'],['branch_id','branch']]);
-  mock.deleteResult.mockReturnValueOnce({ error: { code: '23503' } });
-  mock.archiveResult.mockReturnValueOnce({ data: null, error: null });
+  expect(mock.rpc).toHaveBeenCalledWith('delete_or_archive_product', { p_product_id: 'p', p_branch_id: 'branch' });
+  mock.rpc.mockResolvedValueOnce({ data: { success: true, action: 'archived', product_id: 'p' }, error: null });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }));
-  await waitFor(() => expect(mock.notice).toHaveBeenCalledTimes(2));
-  expect(mock.log).not.toHaveBeenCalled();
-  expect(mock.archiveFilter.mock.calls).toEqual([['id','p'],['branch_id','branch']]);
+  await waitFor(() => expect(mock.notice).toHaveBeenCalledWith(expect.stringContaining('deactivated'), 'success'));
+  expect(mock.log).toHaveBeenCalledWith('update', 'products', 'p', { is_active: false, reason: 'referenced_record_archived' });
 });
 
 it('retains component selectors while resetting each successive product entry', async () => {

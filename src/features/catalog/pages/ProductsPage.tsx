@@ -604,23 +604,19 @@ export function ProductsPage() {
     const unchanged = lang === 'ar'
       ? 'لم يتم تغيير الصنف. راجع صلاحيات الفرع وحالة الصنف ثم أعد المحاولة.'
       : 'The product was not changed. Check your branch permissions and the product status.';
-    const { data: deleted, error } = await supabase.from('products').delete()
-      .eq('id', id).eq('branch_id', branchId).select('id').maybeSingle();
-    if (error?.code === '23503') {
-      // Preserve business history on a referenced product, without pretending a blocked update worked.
-      const { data: archived, error: archiveError } = await supabase.from('products')
-        .update({ is_active: false }).eq('id', id).eq('branch_id', branchId).select('id,is_active').maybeSingle();
-      if (archiveError || archived?.id !== id || archived.is_active !== false) {
-        show(archiveError?.message || unchanged, 'error');
-        return;
-      }
+    const { data: result, error } = await supabase.rpc('delete_or_archive_product', {
+      p_product_id: id,
+      p_branch_id: branchId,
+    });
+    const outcome = result as { success?: boolean; action?: 'deleted' | 'archived'; product_id?: string; error?: string } | null;
+    if (error || !outcome?.success || outcome.product_id !== id || !['deleted', 'archived'].includes(outcome.action || '')) {
+      show(error?.message || outcome?.error || unchanged, 'error');
+      return;
+    }
+    if (outcome.action === 'archived') {
       show(lang === 'ar' ? 'الصنف مرتبط بعمليات سابقة؛ تم تعطيله مع الاحتفاظ بسجلاته.' : 'Used in historical records; deactivated instead of deleting.', 'success');
       await logAudit('update', 'products', id, { is_active: false, reason: 'referenced_record_archived' });
     } else {
-      if (error || deleted?.id !== id) {
-        show(error?.message || unchanged, 'error');
-        return;
-      }
       show(t('deleteSuccess'), 'success');
       await logAudit('delete', 'products', id);
     }

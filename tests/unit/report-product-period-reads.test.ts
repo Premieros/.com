@@ -17,10 +17,10 @@ const period = { branchId: null, branchIds: ['branch-1'], fromTs: '2025-01-01T00
 
 it('restricts both product reports to the branch and period before paging rows', async () => {
   await loadSalesByProductItems({ ...period, filters: { category: 'food', product: 'tea' } });
-  expect(mocks.select.mock.calls[0][0]).toContain('product:products(name,category_id)');
+  expect(mocks.select.mock.calls[0][0]).toContain('product_name_snapshot');
   expect(mocks.eq).not.toHaveBeenCalled();
   await loadTopConsumedProductItems({ ...period, filters: { category: 'food' } });
-  expect(mocks.select.mock.calls[1][0]).toContain('product:products!inner(name)');
+  expect(mocks.select.mock.calls[1][0]).toContain('product_name_snapshot');
   for (const [select] of mocks.select.mock.calls) expect(select).toContain('sale:sales!inner');
   expect(mocks.gte).toHaveBeenNthCalledWith(1, 'sale.created_at', period.fromTs);
   expect(mocks.gte).toHaveBeenNthCalledWith(2, 'sale.created_at', period.fromTs);
@@ -28,7 +28,7 @@ it('restricts both product reports to the branch and period before paging rows',
   expect(mocks.lt).toHaveBeenNthCalledWith(2, 'sale.created_at', period.toExclusiveTs);
   expect(mocks.in).toHaveBeenNthCalledWith(1, 'sale.branch_id', period.branchIds);
   expect(mocks.in).toHaveBeenNthCalledWith(2, 'sale.branch_id', period.branchIds);
-  expect(mocks.eq).toHaveBeenCalledWith('product.category_id', 'food');
+  expect(mocks.eq).toHaveBeenCalledWith('product_category_id_snapshot', 'food');
   expect(mocks.order).toHaveBeenCalledWith('id');
   expect(mocks.range).toHaveBeenCalledTimes(2);
 });

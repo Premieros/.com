@@ -4,6 +4,7 @@ import type { ProcessSalePayload } from '@/features/pos/services/payment';
 const mocks = vi.hoisted(() => ({
   processSaleIdempotent: vi.fn(),
   processSaleManualPayment: vi.fn(),
+  processSaleManualPaymentIdempotent: vi.fn(),
   recordLocalMovement: vi.fn(),
   getBranchSettings: vi.fn(),
   getGlobalSettings: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock('@/api', () => ({
   pos: {
     processSaleIdempotent: mocks.processSaleIdempotent,
     processSaleManualPayment: mocks.processSaleManualPayment,
+    processSaleManualPaymentIdempotent: mocks.processSaleManualPaymentIdempotent,
   },
   supabase: { auth: { getSession: mocks.getSession }, rpc: mocks.branchPolicyRpc },
 }));
@@ -101,7 +103,7 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
       requestId: 'approved-1', method: 'bank_transfer',
       amount: 100, reference: 'REF-1',
     });
-    mocks.processSaleManualPayment.mockResolvedValue({
+    mocks.processSaleManualPaymentIdempotent.mockResolvedValue({
       data: { success: true, sale_id: 'sale-2' }, error: null,
     });
     const { result, error } = await processSaleForOrder({
@@ -110,7 +112,7 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
     });
     expect(error).toBeNull();
     expect(result?.success).toBe(true);
-    expect(mocks.processSaleManualPayment).toHaveBeenCalledTimes(1);
+    expect(mocks.processSaleManualPaymentIdempotent).toHaveBeenCalledTimes(1);
     expect(mocks.recordLocalMovement).toHaveBeenCalledTimes(1);
   });
 

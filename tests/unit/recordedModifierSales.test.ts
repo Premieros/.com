@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 const mock=vi.hoisted(()=>({from:vi.fn()}));
 vi.mock('@/api',()=>({supabase:{from:mock.from}}));
 import { loadRecordedModifierSales, summarizeRecordedModifierSales, type ModifierSaleLine } from '@/features/reporting/services/recordedModifierSales';
-const base:ModifierSaleLine={id:'a',product_id:'p',unit_name:'piece',modifier_option_ids:[],modifiers_snapshot:[],product:{name:'Same'},sale:{branch_id:'one'},quantity:2,refunded_quantity:1,total:30,refunded_amount:10};
+const base:ModifierSaleLine={id:'a',product_id:'p',product_name_snapshot:'Same',unit_name:'piece',modifier_option_ids:[],modifiers_snapshot:[],sale:{branch_id:'one'},quantity:2,refunded_quantity:1,total:30,refunded_amount:10};
 const option={group_id:'grp',option_id:'x',option_name:'إضافة',option_name_en:'Extra',price_delta:0};
 describe('Premier recorded modifier combinations',()=>{
  it('preserves recorded net including zero and isolates unknown options, units, IDs and branches',()=>{
@@ -68,11 +68,11 @@ describe('Premier recorded modifier combinations',()=>{
   for(const url of requested) {
    expect(url.pathname).toBe('/rest/v1/sale_items');
    expect(url.searchParams.get('select')).toContain('sale:sales!inner(');
-   expect(url.searchParams.get('select')).toContain('product:products!inner(');
+   expect(url.searchParams.get('select')).toContain('product_name_snapshot');
    expect(url.searchParams.get('sale.branch_id')).toBe('in.(one,two)');
    expect(url.searchParams.getAll('sale.status')).toEqual(['in.(completed,returned,refunded)','eq.completed']);
    expect(url.searchParams.getAll('sale.created_at')).toEqual([`gte.${fromTs}`,`lt.${toExclusiveTs}`]);
-   expect(url.searchParams.get('product.category_id')).toBe('eq.category');
+   expect(url.searchParams.get('product_category_id_snapshot')).toBe('eq.category');
    expect(url.searchParams.get('product_id')).toBe('eq.p');
    expect(url.searchParams.get('limit')).toBe('500');
   }

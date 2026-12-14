@@ -426,11 +426,11 @@ export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ resu
     }
 
     try {
-      const { p_paid_amount: _paidAmount, p_client_operation_key: _operationKey, ...manualPayload } = settlementPayloadBase;
-      void _operationKey;
+      const { p_paid_amount: _paidAmount, ...manualPayload } = settlementPayloadBase;
       void _paidAmount;
-      const { data, error } = await posApi.processSaleManualPayment({
+      const { data, error } = await posApi.processSaleManualPaymentIdempotent({
         ...manualPayload,
+        p_client_operation_key: settlementPayloadBase.p_client_operation_key?.trim() || createSaleOperationKey(),
         p_approval_request_id: approval.requestId,
         p_manual_reference: approval.reference,
         p_payment_method: approval.method,

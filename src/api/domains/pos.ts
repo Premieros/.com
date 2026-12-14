@@ -180,6 +180,33 @@ export const pos = {
     return rpc<RpcResult>('process_sale_manual_payment', p);
   },
 
+  processSaleManualPaymentIdempotent(p: {
+    p_client_operation_key: string;
+    p_approval_request_id: string;
+    p_manual_reference: string;
+    p_invoice_number: string;
+    p_branch_id: string;
+    p_shift_id: string | null;
+    p_warehouse_id: string | null;
+    p_customer_id: string | null;
+    p_salesperson_id: string | null;
+    p_subtotal: number;
+    p_discount_amount: number;
+    p_discount_type: 'percent' | 'amount';
+    p_tax_amount: number;
+    p_bonus_amount: number;
+    p_total: number;
+    p_payment_method: 'instapay' | 'bank_transfer';
+    p_status: string;
+    p_items: SaleItemInput[];
+    p_order_type?: OrderType;
+    p_table_id?: string | null;
+    p_order_id?: string | null;
+    p_guest_count?: number | null;
+  }): ApiResult<RpcResult & { idempotent_replay?: boolean; client_operation_key?: string }> {
+    return rpc('process_sale_manual_payment_idempotent', p);
+  },
+
   reconcileOfflineSale(p: {
     p_invoice_number: string;
     p_branch_id: string;

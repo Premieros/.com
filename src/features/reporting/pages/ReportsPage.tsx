@@ -613,7 +613,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         const summary = await loadSalesByProductSummary(productScope);
         if (!current()) return;
         if (summary !== null) {
-          const productName = (p: typeof summary[number]) => p.product_name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
+          const productName = (p: typeof summary[number]) => p.product_name || (lang === 'ar' ? 'اسم الصنف غير مسجل تاريخيًا' : 'Historical item name not recorded');
           setData(summary.map(product => withBranch(product.branch_id, {
             [lang === 'ar' ? 'المنتج' : 'Product']: productName(product),
             [lang === 'ar' ? 'صافي الكمية' : 'Net Quantity']: product.quantity,
@@ -632,11 +632,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           });
           const prodMap = new Map<string, { branchId: string; name: string; quantity: number; total: number }>();
           items.forEach((item: Record<string, unknown>) => {
-            const product = item.product as { name: string; category_id?: string } | null;
             if ((filters.product && item.product_id !== filters.product)
-              || (filters.category && product?.category_id !== filters.category)) return;
+              || (filters.category && item.product_category_id_snapshot !== filters.category)) return;
             const sale = item.sale as { branch_id?: string; total?: number | string | null; refunded_amount?: number | string | null } | null;
-            const name = product?.name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
+            const name = String(item.product_name_snapshot || (lang === 'ar' ? 'اسم الصنف غير مسجل تاريخيًا' : 'Historical item name not recorded'));
             const branchId = String(sale?.branch_id || '');
             const key = `${branchId}\u0000${name}`;
             const existing = prodMap.get(key) || { branchId, name, quantity: 0, total: 0 };
@@ -694,8 +693,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         });
         const map = new Map<string, { branchId: string; name: string; qty: number; cost: number; count: number }>();
         tx.forEach((row: Record<string, unknown>) => {
-          const product = row.product as { name?: string } | null;
-          const name = product?.name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
+          const name = String(row.product_name_snapshot || (lang === 'ar' ? 'اسم الصنف غير مسجل تاريخيًا' : 'Historical item name not recorded'));
           const branchId = String(row.branch_id || '');
           const key = `${branchId}\u0000${name}`;
           const current = map.get(key) || { branchId, name, qty: 0, cost: 0, count: 0 };
@@ -724,8 +722,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         });
         const map = new Map<string, { branchId: string; name: string; qty: number }>();
         tx.forEach((row: Record<string, unknown>) => {
-          const product = row.product as { name?: string } | null;
-          const name = product?.name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
+          const name = String(row.product_name_snapshot || (lang === 'ar' ? 'اسم الصنف غير مسجل تاريخيًا' : 'Historical item name not recorded'));
           const branchId = String(row.branch_id || '');
           const key = `${branchId}\u0000${name}`;
           const current = map.get(key) || { branchId, name, qty: 0 };
@@ -749,9 +746,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         });
         const prodMap = new Map<string, { branchId: string; name: string; quantity: number }>();
         items.forEach((item: Record<string, unknown>) => {
-          const product = item.product as { name: string } | null;
           const sale = item.sale as { branch_id?: string } | null;
-          const name = product?.name || (lang === 'ar' ? 'غير معروف' : 'Unknown');
+          const name = String(item.product_name_snapshot || (lang === 'ar' ? 'اسم الصنف غير مسجل تاريخيًا' : 'Historical item name not recorded'));
           const branchId = String(sale?.branch_id || '');
           const key = `${branchId}\u0000${name}`;
           const existing = prodMap.get(key) || { branchId, name, quantity: 0 };
@@ -1239,10 +1235,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           toExclusiveTs,
         });
         const rows = waste.map((row: Record<string, unknown>) => {
-          const product = row.product as { name?: string } | null;
           const warehouse = row.warehouse as { name?: string } | null;
           return withBranch(row.branch_id, {
-            [lang === 'ar' ? 'المنتج' : 'Product']: product?.name || '-',
+            [lang === 'ar' ? 'الصنف' : 'Item']: row.product_name_snapshot || row.raw_material_name_snapshot || row.inventory_unit_name_snapshot || (lang === 'ar' ? 'الاسم غير مسجل تاريخيًا' : 'Historical name not recorded'),
             [lang === 'ar' ? 'التاريخ' : 'Date']: formatDate(row.created_at as string, lang),
             [lang === 'ar' ? 'الكمية' : 'Quantity']: Number(row.quantity || 0),
             [lang === 'ar' ? 'تكلفة الوحدة' : 'Unit Cost']: Number(row.unit_cost || 0),
