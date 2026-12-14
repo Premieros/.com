@@ -11,6 +11,7 @@ const proposals = [
   'finance_instrument_cheque_write.sql',
   'finance_instrument_cheque_clear.sql',
   'finance_instrument_cleared_cheque_return.sql',
+  'finance_incoming_cheque_record.sql',
 ];
 
 (local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
@@ -166,9 +167,45 @@ const proposals = [
     await q('select public.seed_treasury_accounts($1)',[branch]);
     const cashAccount = await scalar("select id result from public.treasury_accounts where branch_id=$1 and account_type='cash' limit 1",[branch]);
     const bankBalance = () => scalar("select (x->>'balance')::float8 result from jsonb_array_elements(public.get_treasury_balances($1)) x where x->>'id'=$2",[branch,bankId]);
-    const draftForSettlement = draftSql.replace('120,current_date','70,current_date');
-    expect(await scalar(draftForSettlement,[clearDraft,branch,note+'-CLEAR',customer,sale])).toBe(clearDraft);
-    const recognizedForSettlement = await scalar(receiveSql,[clearDraft,randomUUID()]);
+    // Exercise the candidate client boundary with a transaction-local grant.
+    // The proposal itself grants no runtime access; even the CI grant rolls back.
+    const record = "select public.finance_incoming_cheque_record($1,$2,$3,$4,$5,$6,$7,current_date,current_date+2) result";
+    const recordSignature = 'public.finance_incoming_cheque_record(uuid,uuid,uuid,text,uuid,uuid,numeric,date,date)';
+    for (const role of ['anon','authenticated','service_role']) {
+      expect(await scalar('select has_function_privilege($1,$2,\'EXECUTE\') result',[role,recordSignature])).toBe(false);
+      expect(await scalar("select has_function_privilege($1,'public.finance_instrument_link_event(uuid,uuid,text,uuid)','EXECUTE') result",[role])).toBe(false);
+    }
+    expect(await scalar("select count(*)::int result from pg_trigger where tgname='guard_purchases_instrument_allocation' and not tgisinternal")).toBe(0);
+    const receiveRequest = randomUUID();
+    const args = [clearDraft,receiveRequest,branch,note+'-CLEAR',customer,sale,70];
+    const badId = randomUUID();
+    const badArgs = [badId,randomUUID(),branch,note+'-BAD',customer,sale,181];
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(record,args,/permission denied/);
+    await q('RESET ROLE');
+    await q('GRANT EXECUTE ON FUNCTION '+recordSignature+' TO authenticated');
+    await useUser(viewer);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(record,args,/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    await useUser(user);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(record,badArgs,/PAYMENT_EXCEEDS_AVAILABLE_INVOICE/);
+    await rejects(record,[badId,randomUUID(),branch,note+'-BAD',customer,otherSale,70],/DOCUMENT_SCOPE/);
+    await rejects(record,[badId,badId,branch,note+'-BAD',customer,sale,70],/INVALID_REQUEST/);
+    await q('RESET ROLE');
+    expect(await scalar('select count(*)::int result from private.finance_instruments where id=$1',[badId])).toBe(0);
+    expect(await scalar('select count(*)::int result from private.finance_instrument_events where instrument_id=$1',[badId])).toBe(0);
+    expect(await scalar('select count(*)::int result from public.journal_entries where reference_id=$1',[badId])).toBe(0);
+    await q('SET LOCAL ROLE authenticated');
+    const recognizedForSettlement = await scalar(record,args);
+    expect(await scalar(record,args)).toBe(recognizedForSettlement);
+    await rejects(record,[...args.slice(0,6),71],/REQUEST_CONFLICT/);
+    await rejects(record,[clearDraft,randomUUID(),...args.slice(2)],/INVALID_INSTRUMENT_TRANSITION/);
+    await rejects(receiveSql,[clearDraft,receiveRequest],/permission denied/);
+    await q('RESET ROLE');
+    await q('REVOKE EXECUTE ON FUNCTION '+recordSignature+' FROM authenticated');
+    expect(await scalar("select count(*)::int result from public.journal_entries where reference_id=$1 and reference_type='finance_instrument_recognition'",[clearDraft])).toBe(1);
     const effective = () => scalar('select private.finance_instrument_invoice_position($1) result',[clearDraft]);
     expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
     expect(await bankBalance()).toBe(0);

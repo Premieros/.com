@@ -56,4 +56,4 @@ begin
   perform public.finance_instrument_link_event(p_id,p_request,'receive',journal);
   return journal;
 end $$;
-revoke all on function public.finance_instrument_receive_cheque(uuid,uuid) from public,anon,authenticated;
+revoke all on function public.finance_instrument_receive_cheque(uuid,uuid) from public,anon,authenticated,service_role;

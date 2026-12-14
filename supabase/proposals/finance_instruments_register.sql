@@ -28,7 +28,7 @@ create table private.finance_instrument_events (
 );
 alter table private.finance_instruments enable row level security;
 alter table private.finance_instrument_events enable row level security;
-revoke all on private.finance_instruments, private.finance_instrument_events from public, anon, authenticated;
+revoke all on private.finance_instruments, private.finance_instrument_events from public, anon, authenticated, service_role;
 
 -- A one-shot permit belongs to the exact trusted return transaction and
 -- recognition journal. It cannot be issued through a client RPC or a GUC.
@@ -141,9 +141,9 @@ begin
     order by i.due_on,i.id limit 250;
 end $$;
 
-revoke all on function public.finance_instrument_save_draft(uuid,uuid,text,text,uuid,uuid,numeric,date,date) from public,anon,authenticated;
-revoke all on function public.finance_instrument_link_event(uuid,uuid,text,uuid) from public,anon,authenticated;
-revoke all on function public.finance_instrument_register(uuid) from public,anon,authenticated;
+revoke all on function public.finance_instrument_save_draft(uuid,uuid,text,text,uuid,uuid,numeric,date,date) from public,anon,authenticated,service_role;
+revoke all on function public.finance_instrument_link_event(uuid,uuid,text,uuid) from public,anon,authenticated,service_role;
+revoke all on function public.finance_instrument_register(uuid) from public,anon,authenticated,service_role;
 -- Intentional: no runtime grants or API contract until posting/allocations are implemented.
 
 -- Atomic return for a recognized but not yet cleared/paid instrument.
@@ -200,7 +200,7 @@ begin
   return public.finance_instrument_link_event(p_id,p_request,'return',reversal_id);
 end $$;
 
-revoke all on function public.finance_instrument_return_pending(uuid,uuid,text,date) from public,anon,authenticated;
+revoke all on function public.finance_instrument_return_pending(uuid,uuid,text,date) from public,anon,authenticated,service_role;
 
 -- Preflight for future atomic recognition/settlement. Only internal callers may
 -- call it; the selected invoice row remains locked through the transaction.
@@ -214,7 +214,7 @@ create table private.finance_instrument_posting_accounts (
   check(party_account_id<>holding_account_id)
 );
 alter table private.finance_instrument_posting_accounts enable row level security;
-revoke all on private.finance_instrument_posting_accounts from public,anon,authenticated;
+revoke all on private.finance_instrument_posting_accounts from public,anon,authenticated,service_role;
 
 create function private.finance_instrument_allocation_preflight(p_instrument_id uuid)
 returns jsonb language plpgsql security invoker set search_path='' as $$
@@ -259,7 +259,7 @@ begin
     'competing_allocated',competing_allocated,'party_account_id',cfg.party_account_id,'holding_account_id',cfg.holding_account_id);
 end $$;
 
-revoke all on function private.finance_instrument_allocation_preflight(uuid) from public,anon,authenticated;
+revoke all on function private.finance_instrument_allocation_preflight(uuid) from public,anon,authenticated,service_role;
 
 -- Option B projection for review: settlement state is not physical tender.
 -- Does not change sealed closing rows or legacy invoice paid_amount.
@@ -301,4 +301,4 @@ begin
     'settlement_state',case when open_amount=allocated then 'paid'
       when allocated+native_paid>0 then 'partial' else 'unpaid' end);
 end $$;
-revoke all on function private.finance_instrument_invoice_position(uuid) from public,anon,authenticated;
+revoke all on function private.finance_instrument_invoice_position(uuid) from public,anon,authenticated,service_role;

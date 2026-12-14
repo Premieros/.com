@@ -61,6 +61,4 @@ end $$;
 
 create trigger guard_sales_instrument_allocation before update or delete on public.sales
 for each row execute function private.finance_instrument_guard_document();
-create trigger guard_purchases_instrument_allocation before update or delete on public.purchases
-for each row execute function private.finance_instrument_guard_document();
-revoke all on function private.finance_instrument_lock_document(),private.finance_instrument_guard_document() from public,anon,authenticated;
+revoke all on function private.finance_instrument_lock_document(),private.finance_instrument_guard_document() from public,anon,authenticated,service_role;
