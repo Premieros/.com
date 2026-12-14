@@ -50,7 +50,9 @@ const proposals = [
     }
     await q("select set_config('app.register_branch','off',true)");
     await useUser(user);
-    await q("insert into public.customers(id,branch_id,name) values($1,$2,'CI customer'),($3,$4,'CI other')",[customer,branch,otherCustomer,otherBranch]);
+    // The native POS fixture may use deferred credit only for an employee
+    // customer. Targeted collection still uses #486's generic invoice path.
+    await q("insert into public.customers(id,branch_id,name,customer_type) values($1,$2,'CI customer','employee'),($3,$4,'CI other','employee')",[customer,branch,otherCustomer,otherBranch]);
     await q("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method) values($1,$2,$3,$7,200,200,0,0,'completed','credit'),($4,$5,$6,$8,200,200,0,0,'completed','credit')",[sale,branch,customer,otherSale,otherBranch,otherCustomer,note+'-A',note+'-B']);
     await q('select public.seed_account_mappings($1)',[branch]);
     await q("insert into public.chart_of_accounts(id,branch_id,code,name,account_type) values($1,$2,'CI-CHEQUE','CI cheque holding','asset')",[holding,branch]);
