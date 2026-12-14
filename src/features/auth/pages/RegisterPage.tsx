@@ -5,7 +5,7 @@ import { supabase } from '@/api';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { Button } from '@/components/Button';
-import { Input } from '@/components/Input';
+import { Input, RequiredFieldMarker } from '@/components/Input';
 import { Logo } from '@/components/Logo';
 import { useToast } from '@/components/Toast';
 import { DesignSurface } from '@/components/design/DesignSurface';
@@ -129,6 +129,7 @@ export function RegisterPage() {
             </div>
 
             <form onSubmit={submit} className="space-y-5">
+              <p className="text-xs text-ui-subtle">{isAr ? 'الحقول المعلّمة بـ * مطلوبة.' : 'Fields marked with * are required.'}</p>
               <Input
                 id="register-store-name"
                 label={isAr ? 'اسم المؤسسة' : 'Business name'}
@@ -139,10 +140,11 @@ export function RegisterPage() {
 
               <div>
                 <label htmlFor="register-business-type" className="mb-2 block text-sm font-bold text-ui-text">
-                  {isAr ? 'نوع النشاط' : 'Business activity'}
+                  {isAr ? 'نوع النشاط' : 'Business activity'}<RequiredFieldMarker />
                 </label>
                 <select
                   id="register-business-type"
+                  required
                   value={businessType}
                   onChange={(e) => setBusinessType(e.target.value as BusinessProfileKey)}
                   className="h-12 w-full rounded-xl border border-ui-border bg-ui-surface px-3 text-sm font-bold text-ui-text outline-none focus:border-ui-primary"

@@ -276,7 +276,7 @@ export function DashboardDataPage() {
   );
   const { effectiveSettings } = useSettings();
   const { branches } = useBranches();
-  const { organizationId, runtime, canAccessModule, canAccessPath } = useOrganizationModules();
+  const { organizationId, organizationName, runtime, canAccessModule, canAccessPath } = useOrganizationModules();
   const ar = lang === 'ar';
   const dashboardSections = runtime.dashboard.sections;
   const canCreateSale = can('pos.view') && can('pos.order.create') && canAccessModule('pos') && canAccessPath(APP_ROUTES.pos);
@@ -749,7 +749,7 @@ export function DashboardDataPage() {
       </section>
     )}
     <PageHeader
-      title={ar ? `لوحة ${runtime.title.ar}` : `${runtime.title.en} Dashboard`}
+      title={organizationName || (ar ? 'لوحة التحكم' : 'Dashboard')}
       subtitle={runtime.description[ar ? 'ar' : 'en'] || undefined}
       primaryAction={canCreateSale ? (
         <Link

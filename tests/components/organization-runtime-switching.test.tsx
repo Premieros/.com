@@ -27,6 +27,7 @@ const runtimeMocks = vi.hoisted(() => {
 
   const profiles = {
     'org-restaurant': {
+      name: 'Northern Hospitality',
       business_type: 'restaurant',
       business_profile: {
         preset_key: 'restaurant',
@@ -36,6 +37,7 @@ const runtimeMocks = vi.hoisted(() => {
       },
     },
     'org-tourism': {
+      name: 'Travel Group',
       business_type: 'tourism',
       business_profile: {
         preset_key: 'tourism',
@@ -107,6 +109,7 @@ function Probe() {
   return (
     <div>
       <span data-testid="org">{runtime.organizationId || ''}</span>
+      <span data-testid="org-name">{runtime.organizationName || ""}</span>
       <span data-testid="type">{runtime.businessType || ''}</span>
       <span data-testid="pos">{String(runtime.canAccessModule('pos'))}</span>
       <span data-testid="kds">{String(runtime.canAccessModule('kds'))}</span>
@@ -156,6 +159,7 @@ describe('organization runtime switching', () => {
     await waitFor(() => {
       expect(screen.getByTestId('org')).toHaveTextContent('org-restaurant');
       expect(screen.getByTestId('type')).toHaveTextContent('restaurant');
+      expect(screen.getByTestId('org-name')).toHaveTextContent('Northern Hospitality');
       expect(screen.getByTestId('pos')).toHaveTextContent('true');
       expect(screen.getByTestId('kds')).toHaveTextContent('true');
     });
@@ -170,6 +174,7 @@ describe('organization runtime switching', () => {
     await waitFor(() => {
       expect(screen.getByTestId('org')).toHaveTextContent('org-tourism');
       expect(screen.getByTestId('type')).toHaveTextContent('tourism');
+      expect(screen.getByTestId('org-name')).toHaveTextContent('Travel Group');
       expect(screen.getByTestId('pos')).toHaveTextContent('false');
       expect(screen.getByTestId('kds')).toHaveTextContent('false');
       expect(screen.getByTestId('records')).toHaveTextContent('booking');
