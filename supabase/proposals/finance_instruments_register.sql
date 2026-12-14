@@ -145,6 +145,17 @@ begin
     return e.state_after;
   end if;
   if v.state<>'pending' or v.recognition_journal_id is null then raise exception 'INVALID_INSTRUMENT_TRANSITION'; end if;
+  -- Match recognition's instrument → invoice → journal lock order. Never let
+  -- a return write its reversal while a native collection is changing the
+  -- source invoice; the same invoice row serializes both writers.
+  if v.kind='incoming_cheque' then
+    perform 1 from public.sales where id=v.document_id and branch_id=v.branch_id
+      and customer_id=v.party_id for update;
+  else
+    perform 1 from public.purchases where id=v.document_id and branch_id=v.branch_id
+      and supplier_id=v.party_id for update;
+  end if;
+  if not found then raise exception 'DOCUMENT_SCOPE'; end if;
   outcome:=public.reverse_journal_entry(v.recognition_journal_id,reason,p_date);
   if outcome->>'success' is distinct from 'true' or outcome->>'already_reversed'='true' then
     raise exception 'NATIVE_REVERSAL_REJECTED';
@@ -176,7 +187,7 @@ declare
   v private.finance_instruments%rowtype;
   cfg private.finance_instrument_posting_accounts%rowtype;
   open_amount numeric;
-  competing_pending numeric;
+  competing_allocated numeric;
 begin
   if auth.uid() is null or public.can_permission('accounting.reconciliation.manage') is not true then
     raise exception 'NOT_ALLOWED';
@@ -195,11 +206,11 @@ begin
       and p.status='completed' for update;
   end if;
   if not found or open_amount is null then raise exception 'DOCUMENT_SCOPE'; end if;
-  select coalesce(sum(i.amount),0) into competing_pending
+  select coalesce(sum(i.amount),0) into competing_allocated
     from private.finance_instruments i where i.branch_id=v.branch_id and i.party_id=v.party_id
       and i.document_id=v.document_id and (i.kind='incoming_cheque')=(v.kind='incoming_cheque')
-      and i.state='pending' and i.id<>v.id;
-  if v.amount > greatest(open_amount-competing_pending,0) then raise exception 'PAYMENT_EXCEEDS_AVAILABLE_INVOICE'; end if;
+      and i.state in ('pending','cleared','paid') and i.recognition_journal_id is not null and i.id<>v.id;
+  if v.amount > greatest(open_amount-competing_allocated,0) then raise exception 'PAYMENT_EXCEEDS_AVAILABLE_INVOICE'; end if;
 
   select * into cfg from private.finance_instrument_posting_accounts where branch_id=v.branch_id and kind=v.kind;
   if not found or not exists(
@@ -210,7 +221,7 @@ begin
       ) or exists (select 1 from public.treasury_accounts t where t.account_id in (cfg.holding_account_id,cfg.party_account_id))
   then raise exception 'ACCOUNT_MAPPING_REQUIRED'; end if;
   return jsonb_build_object('document_id',v.document_id,'amount',v.amount,'open_before',open_amount,
-    'competing_pending',competing_pending,'party_account_id',cfg.party_account_id,'holding_account_id',cfg.holding_account_id);
+    'competing_allocated',competing_allocated,'party_account_id',cfg.party_account_id,'holding_account_id',cfg.holding_account_id);
 end $$;
 
 revoke all on function private.finance_instrument_allocation_preflight(uuid) from public,anon,authenticated;
