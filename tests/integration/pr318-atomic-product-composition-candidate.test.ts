@@ -146,6 +146,41 @@ const disposable = Boolean(url && ['localhost','127.0.0.1','[::1]'].includes(new
       await db.query('ROLLBACK TO SAVEPOINT denied_group_edit');
       await db.query('RESET ROLE');
       expect((await db.query('select p.name,l.quantity::float8 qty from public.products p join public.product_unit_links l on l.product_id=p.id where p.id=$1',[pid])).rows[0]).toEqual({name:'CI Delegated Edit',qty:.75});
+
+      // A field-only barcode edit must not revalidate inactive ingredients.
+      await db.query('update public.raw_materials set is_active=false where id=$1',[raw]);
+      await db.query('SAVEPOINT resubmitted_old_composition');
+      await db.query('SET LOCAL ROLE authenticated');
+      await expect(db.query(legacyEdit,[pid,branch,latestVersion,links,{barcode:'001'+tag},null,sameRaw,links,'[]','[]']))
+        .rejects.toThrow('INVALID_DIRECT_RAW_COMPONENT');
+      await db.query('ROLLBACK TO SAVEPOINT resubmitted_old_composition');
+      await db.query('RESET ROLE');
+      await db.query('SET LOCAL ROLE authenticated');
+      expect((await db.query(legacyEdit,[pid,branch,null,null,{barcode:'001'+tag},null,null,null,null,null])).rows[0].result)
+        .toMatchObject({success:true,product_id:pid});
+      await db.query('RESET ROLE');
+      expect((await db.query('select barcode,product_type from public.products where id=$1',[pid])).rows[0])
+        .toEqual({barcode:'001'+tag,product_type:'manufactured'});
+      expect((await db.query('select version from public.recipes where product_id=$1 and is_active',[pid])).rows[0].version).toBe(latestVersion);
+
+      // Snapshot was captured when the sale was recorded, not from today's
+      // product data. Removing it from the live catalog must leave it intact.
+      const archiveWarehouse=randomUUID(), archiveSale=randomUUID(), archiveLine=randomUUID();
+      await db.query("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[user,JSON.stringify({sub:user,role:'authenticated'})]);
+      await db.query("insert into public.warehouses(id,name,branch_id,is_active) values($1,'CI archived product warehouse',$2,true)",[archiveWarehouse,branch]);
+      await db.query("insert into public.sales(id,invoice_number,branch_id,warehouse_id,cashier_id,subtotal,total,paid_amount,status) values($1,$2,$3,$4,$5,12,12,12,'completed')",
+        [archiveSale,'CI-ARCHIVE-'+tag,branch,archiveWarehouse,user]);
+      await db.query("insert into public.sale_items(id,sale_id,product_id,quantity,unit_price,total) values($1,$2,$3,1,12,12)",[archiveLine,archiveSale,pid]);
+      const snapshot = async () => (await db.query("select product_name_snapshot,product_barcode_snapshot,total::float8 total from public.sale_items where id=$1",[archiveLine])).rows[0];
+      const recorded = await snapshot();
+      expect(recorded).toEqual({product_name_snapshot:'CI Delegated Edit',product_barcode_snapshot:'001'+tag,total:12});
+      await db.query('SET LOCAL ROLE authenticated');
+      expect((await db.query(legacyEdit,[pid,branch,null,null,{barcode:'002'+tag},null,null,null,null,null])).rows[0].result.success).toBe(true);
+      expect((await db.query("select public.delete_or_archive_product($1,$2) result",[pid,branch])).rows[0].result)
+        .toMatchObject({success:true,action:'archived',product_id:pid});
+      expect((await db.query('select id from public.products where id=$1 and branch_id=$2 and is_active',[pid,branch])).rowCount).toBe(0);
+      await db.query('RESET ROLE');
+      expect(await snapshot()).toEqual(recorded);
     } finally { await db.query('ROLLBACK'); }
   });
 });
