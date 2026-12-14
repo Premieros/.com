@@ -1,0 +1,102 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
+const uid = '00000000-0000-4000-8000-000000000801';
+const branch = '00000000-0000-4000-8000-000000000802';
+const productId = '00000000-0000-4000-8000-000000000803';
+const category = '00000000-0000-4000-8000-000000000804';
+const otherProduct = '00000000-0000-4000-8000-000000000805';
+const barcode = '0012345678901';
+const unitBarcode = '00000012345078901';
+const product = { id: productId, branch_id: branch, category_id: category, name: 'علبة شحن', name_en: 'Shipping box',
+  barcode, sku: 'BOX-01', description: '', sale_price: 45, wholesale_price: 35, cost_price: 25,
+  product_type: 'ready', is_active: true, created_at: '2026-12-01T09:00:00Z' };
+const units = [
+  { id: '00000000-0000-4000-8000-000000000806', product_id: productId, unit_name: 'الوحدة الأساسية', unit_name_en: 'Primary unit', conversion_factor: 1, sale_price: 45, barcode: unitBarcode, is_base: true, is_active: true },
+  { id: '00000000-0000-4000-8000-000000000807', product_id: productId, unit_name: 'حزمة', unit_name_en: 'Bundle', conversion_factor: 12, sale_price: 500, barcode: null, is_base: false, is_active: true },
+];
+
+async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark') {
+  const email = 'product-fixture@example.test';
+  const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
+  const base64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const session = {
+    access_token: [base64({ alg: 'none', typ: 'JWT' }), base64({ ...user, sub: uid, exp }), 'mock-product-signature'].join('.'),
+    refresh_token: 'mock-product-refresh', expires_in: 3600, expires_at: exp, token_type: 'bearer', user,
+  };
+  const reads: URL[] = [];
+  await page.addInitScript(({ locale, theme }) => {
+    localStorage.setItem('pos_lang', locale);
+    localStorage.setItem('pos_lang_preference_locked', '1');
+    localStorage.setItem('pos_theme', theme);
+    localStorage.setItem('pos_theme_preference_locked', '1');
+  }, { locale, theme });
+  await page.routeWebSocket(/\/realtime\/v1\/websocket/, ws => ws.onMessage(() => {}));
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (['127.0.0.1', 'localhost'].includes(url.hostname)) return route.continue();
+    if (url.origin !== project) return route.fulfill({ status: 200, contentType: route.request().resourceType() === 'stylesheet' ? 'text/css' : 'application/javascript', body: '' });
+    if (url.pathname.endsWith('/token')) return route.fulfill({ json: session });
+    if (url.pathname.endsWith('/auth/v1/user')) return route.fulfill({ json: user });
+    if (url.pathname.endsWith('/get_login_email')) return route.fulfill({ json: { success: true, email } });
+    if (url.pathname.endsWith('/record_login_success')) return route.fulfill({ json: { success: true } });
+    if (url.pathname.endsWith('/users')) return route.fulfill({ json: [{ id: uid, email, full_name: 'Catalog Fixture', role: 'super_admin', is_active: true, branch_id: branch }] });
+    if (url.pathname.endsWith('/branches')) return route.fulfill({ json: [{ id: branch, name: 'Catalog Fixture', is_active: true }] });
+    if (url.pathname.endsWith('/categories')) return route.fulfill({ json: [{ id: category, branch_id: branch, name: 'تغليف', is_active: true }] });
+    if (url.pathname.endsWith('/products')) {
+      reads.push(url);
+      const id = url.searchParams.get('id');
+      if (id) return route.fulfill({ json: product });
+      const products = [product, { ...product, id: otherProduct, category_id: null, name: 'ورق حماية', name_en: 'Packing paper', barcode: '0045678901234', sku: 'PAPER-02' }];
+      const rows = url.searchParams.get('or')?.includes(barcode) ? products.slice(0, 1) : products;
+      return route.fulfill({ json: rows, headers: { 'content-range': '0-' + (rows.length - 1) + '/' + rows.length } });
+    }
+    if (url.pathname.endsWith('/product_units')) return route.fulfill({ json: units });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto('/#/login');
+  await page.locator('#login-username').fill('catalog-fixture');
+  await page.locator('#login-pin').fill('1234');
+  await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
+  await expect(page).toHaveURL(/#\/dashboard$/);
+  await page.getByTestId('app-header').waitFor({ state: 'visible' });
+  return reads;
+}
+
+for (const mode of [
+  { locale: 'en', theme: 'light', width: 1440 },
+  { locale: 'ar', theme: 'dark', width: 360 },
+] as const) {
+  test(`product table preserves identifiers and filters (${mode.locale}/${mode.theme}/${mode.width})`, async ({ page }, info) => {
+    await page.setViewportSize({ width: mode.width, height: 1000 });
+    const reads = await fixture(page, mode.locale, mode.theme);
+    await page.goto('/#/products');
+    const panel = page.getByTestId('products-table-panel');
+    await expect(panel).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('dir', mode.locale === 'ar' ? 'rtl' : 'ltr');
+    const search = page.getByTestId('products-search');
+    const tableButton = page.getByTitle(mode.locale === 'ar' ? 'عرض الجدول' : 'List view');
+    await tableButton.click();
+    await expect(tableButton).toHaveAttribute('aria-pressed', 'true');
+    await search.fill(barcode);
+    await expect.poll(() => reads.some(url => url.searchParams.get('or')?.includes(barcode))).toBe(true);
+    await expect(panel.getByText('علبة شحن', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: mode.locale === 'ar' ? 'مسح الفلاتر' : 'Clear filters' }).click();
+    await expect(search).toHaveValue('');
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const box = await tableButton.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+    await info.attach('product-list', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await page.goto('/#/products/' + productId);
+    const detail = page.getByTestId('product-detail-page');
+    await expect(detail.getByText(barcode, { exact: true })).toBeVisible();
+    await expect(detail.getByText(unitBarcode, { exact: true })).toBeVisible();
+    const unitTable = detail.getByRole('table', { name: mode.locale === 'ar' ? 'وحدات البيع' : 'Sales units' });
+    await expect(unitTable.getByRole('row')).toHaveCount(3);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(reads.some(url => url.searchParams.get('id') === 'eq.' + productId && url.searchParams.get('branch_id') === 'eq.' + branch)).toBe(true);
+    await info.attach('product-detail', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+  });
+}

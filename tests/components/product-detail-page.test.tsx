@@ -42,12 +42,15 @@ function productQuery() {
 
 it('opens a dedicated scoped detail page with product identifiers and distinct sections', async () => {
   const query = productQuery();
-  const order = vi.fn().mockReturnValueOnce({ order: () => Promise.resolve({ data: [{ id: 'unit', unit_name: 'علبة', sale_price: 45, conversion_factor: 1 }], error: null }) });
+  const order = vi.fn().mockReturnValueOnce({ order: () => Promise.resolve({ data: [{ id: 'unit', unit_name: 'علبة', sale_price: 45, conversion_factor: 1, barcode: '00012345' }], error: null }) });
   fixture.from.mockImplementation(table => table === 'products' ? query : { select: () => ({ eq: () => ({ order }) }) });
   render(detail());
   expect(await screen.findByText('001234567890')).toBeTruthy();
   expect(screen.getByText('صنف تجريبي')).toBeTruthy();
-  expect(screen.getByText('علبة')).toBeTruthy();
+  const units = screen.getByRole('table', { name: 'وحدات البيع' });
+  expect(units).toHaveTextContent('علبة');
+  expect(units).toHaveTextContent('×1');
+  expect(units).toHaveTextContent('00012345');
   expect(screen.getByText('Composition area')).toBeTruthy();
   expect(screen.getByText('Option groups area')).toBeTruthy();
   expect(screen.queryByText('تعديل المنتج')).toBeNull();

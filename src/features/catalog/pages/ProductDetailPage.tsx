@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Barcode, Package, QrCode } from 'lucide-react';
 import { supabase } from '@/api';
@@ -42,6 +42,7 @@ function BranchProductDetail({ branchId, productId }: { branchId: string; produc
   const { lang, t } = useLanguage();
   const { effectiveSettings } = useSettings();
   const can = useCan();
+  const salesUnitsHeading = useId();
   const [attempt, setAttempt] = useState(0);
   const [codeMode, setCodeMode] = useState<'barcode' | 'qr' | null>(null);
   const [qr, setQr] = useState<string | null>(null);
@@ -106,13 +107,13 @@ function BranchProductDetail({ branchId, productId }: { branchId: string; produc
           {product.barcode && <Button variant="outline" size="sm" onClick={() => setCodeMode('barcode')}><Barcode className="h-4 w-4"/>{t('barcode')}</Button>}
           <Button variant="outline" size="sm" onClick={openQr}><QrCode className="h-4 w-4"/>{t('generateQR')}</Button>
         </div>
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {[
             [t('barcode'), product.barcode ?? '—'], [ar ? 'كود الصنف' : 'SKU', product.sku ?? '—'],
             [t('salePrice'), formatCurrency(product.sale_price, currency, lang)],
             [t('wholesalePrice'), formatCurrency(product.wholesale_price, currency, lang)],
             [ar ? 'التكلفة المسجّلة' : 'Recorded cost', formatFinancialCurrency(product.cost_price, currency, lang)],
-          ].map(([label, value]) => <div key={label} className="min-w-0 rounded-lg bg-ui-page-alt p-3">
+          ].map(([label, value]) => <div key={label} className="min-w-0 rounded-lg bg-ui-page-alt px-3 py-2">
             <dt className="text-xs text-ui-muted">{label}</dt><dd className="break-all font-semibold text-ui-text"><bdi>{value}</bdi></dd>
           </div>)}
         </dl>
@@ -123,14 +124,36 @@ function BranchProductDetail({ branchId, productId }: { branchId: string; produc
           : <Package className="h-10 w-10 text-ui-subtle" aria-hidden="true"/>}
       </div>
     </div>
-    <section className={panel}>
-      <h2 className="font-semibold">{ar ? 'وحدات البيع' : 'Sales units'}</h2>
-      {units === null ? <div role="alert">{ar ? 'تعذر تحميل وحدات البيع.' : 'Sales units could not be loaded.'} {retry}</div>
-        : units.length === 0 ? <p className="text-sm text-ui-muted">{ar ? 'لا توجد وحدات بيع إضافية مسجّلة.' : 'No sales units are registered.'}</p>
-          : <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{units.map(unit => <li key={unit.id} className="rounded-lg bg-ui-page-alt p-3 text-sm">
-            <p className="font-semibold">{(!ar && unit.unit_name_en) || unit.unit_name}{unit.is_base && (ar ? ' (أساسية)' : ' (base)')}</p>
-            <p className="text-ui-muted">×{unit.conversion_factor} · {formatCurrency(unit.sale_price, currency, lang)}{unit.barcode && <> · <bdi>{unit.barcode}</bdi></>}</p>
-          </li>)}</ul>}
+    <section className="min-w-0 overflow-hidden rounded-xl border border-ui-border-strong bg-ui-surface">
+      <h2 id={salesUnitsHeading} className="border-b border-ui-border-strong bg-ui-primary-soft px-3 py-2.5 font-semibold text-ui-text sm:px-4">{ar ? 'وحدات البيع' : 'Sales units'}</h2>
+      {units === null ? <div role="alert" className="px-3 py-2.5 sm:px-4">{ar ? 'تعذر تحميل وحدات البيع.' : 'Sales units could not be loaded.'} {retry}</div>
+        : units.length === 0 ? <p className="px-3 py-2.5 text-sm text-ui-muted sm:px-4">{ar ? 'لا توجد وحدات بيع إضافية مسجّلة.' : 'No sales units are registered.'}</p>
+          : <table aria-labelledby={salesUnitsHeading} className="w-full table-fixed text-start text-sm">
+            <colgroup>
+              <col className="w-[31%]" />
+              <col className="w-[15%]" />
+              <col className="w-[24%]" />
+              <col className="w-[30%]" />
+            </colgroup>
+            <thead className="sr-only">
+              <tr>
+                <th scope="col">{t('unitName')}</th>
+                <th scope="col">{t('conversionFactor')}</th>
+                <th scope="col">{t('salePrice')}</th>
+                <th scope="col">{t('barcode')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ui-border-strong">
+              {units.map(unit => <tr key={unit.id} className="align-top">
+                <th scope="row" className="px-2 py-2.5 ps-3 text-start font-semibold [overflow-wrap:anywhere] sm:ps-4">
+                  {(!ar && unit.unit_name_en) || unit.unit_name}{unit.is_base && (ar ? ' (أساسية)' : ' (base)')}
+                </th>
+                <td className="px-1 py-2.5 tabular-nums text-ui-text [overflow-wrap:anywhere]"><bdi>×{unit.conversion_factor}</bdi></td>
+                <td className="px-1 py-2.5 tabular-nums text-ui-text [overflow-wrap:anywhere]"><bdi>{formatCurrency(unit.sale_price, currency, lang)}</bdi></td>
+                <td className="px-1 py-2.5 pe-3 tabular-nums text-ui-text [overflow-wrap:anywhere] sm:pe-4">{unit.barcode && <bdi>{unit.barcode}</bdi>}</td>
+              </tr>)}
+            </tbody>
+          </table>}
     </section>
     <Modal open={codeMode !== null} onClose={() => setCodeMode(null)} title={t(codeMode === 'qr' ? 'generateQR' : 'barcode')} size="sm" manageFocus>
       <div className="flex flex-col items-center gap-3 py-4">
