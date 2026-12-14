@@ -116,3 +116,42 @@ revoke all on function public.finance_instrument_save_draft(uuid,uuid,text,text,
 revoke all on function public.finance_instrument_link_event(uuid,uuid,text,uuid) from public,anon,authenticated;
 revoke all on function public.finance_instrument_register(uuid) from public,anon,authenticated;
 -- Intentional: no runtime grants or API contract until posting/allocations are implemented.
+
+-- Atomic return for a recognized but not yet cleared/paid instrument.
+-- Existing native reversal enforces period/date and copies original posted lines.
+create function public.finance_instrument_return_pending(p_id uuid,p_request uuid,p_reason text,p_date date)
+returns text language plpgsql security definer set search_path='' as $$
+declare
+  v private.finance_instruments%rowtype;
+  e private.finance_instrument_events%rowtype;
+  j public.journal_entries%rowtype;
+  outcome jsonb;
+  reversal_id uuid;
+  reason text := btrim(coalesce(p_reason,''));
+begin
+  if auth.uid() is null or public.can_permission('accounting.reconciliation.manage') is not true then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  if p_request is null or p_date is null or length(reason) not between 3 and 250 then
+    raise exception 'INVALID_RETURN_REQUEST';
+  end if;
+  select * into v from private.finance_instruments where id=p_id for update;
+  if not found or public.user_may_access_branch(v.branch_id) is not true then raise exception 'NOT_ALLOWED'; end if;
+  select * into e from private.finance_instrument_events where instrument_id=p_id and request_id=p_request;
+  if found then
+    select * into j from public.journal_entries where id=e.journal_id and branch_id=v.branch_id;
+    if (e.action,e.actor_id,j.entry_date,j.description) is distinct from
+      ('return'::text,auth.uid(),p_date,'Reversal of '||j.reference_number||': '||reason) then raise exception 'REQUEST_CONFLICT'; end if;
+    return e.state_after;
+  end if;
+  if v.state<>'pending' or v.recognition_journal_id is null then raise exception 'INVALID_INSTRUMENT_TRANSITION'; end if;
+  outcome:=public.reverse_journal_entry(v.recognition_journal_id,reason,p_date);
+  if outcome->>'success' is distinct from 'true' or outcome->>'already_reversed'='true' then
+    raise exception 'NATIVE_REVERSAL_REJECTED';
+  end if;
+  reversal_id:=nullif(outcome->>'reversal_entry_id','')::uuid;
+  -- A linkage rejection raises in the same transaction and undoes the reversal.
+  return public.finance_instrument_link_event(p_id,p_request,'return',reversal_id);
+end $$;
+
+revoke all on function public.finance_instrument_return_pending(uuid,uuid,text,date) from public,anon,authenticated;

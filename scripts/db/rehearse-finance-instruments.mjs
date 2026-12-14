@@ -12,20 +12,35 @@ create function public.user_may_access_branch(uuid) returns boolean language sql
 create table branches(id uuid primary key);
 create table sales(id uuid primary key,branch_id uuid,customer_id uuid,is_archived boolean default false);
 create table purchases(id uuid primary key,branch_id uuid,supplier_id uuid);
-create table journal_entries(id uuid primary key,branch_id uuid,posting_status text,entry_date date,reference_type text,reference_id uuid,reversal_of uuid);
-create table journal_entry_lines(journal_entry_id uuid,account_id uuid,debit numeric,credit numeric);
+create table journal_entries(id uuid primary key default gen_random_uuid(),branch_id uuid,posting_status text,entry_date date,reference_type text,reference_id uuid,reversal_of uuid,reference_number text,description text,entry_number text default 'JE',created_by uuid,correlation_id uuid);
+create table journal_entry_lines(journal_entry_id uuid,account_id uuid,debit numeric,credit numeric,id bigint generated always as identity,customer_id uuid,supplier_id uuid,note text);
 create table treasury_accounts(account_id uuid,branch_id uuid,account_type text);
+create function private.assert_accounting_period_postable(uuid,date) returns void language plpgsql as $$begin
+ if $2 <= '2026-12-13'::date then raise exception 'PERIOD_CLOSED'; end if;
+end$$;
+create function public.next_document_number(text) returns jsonb language sql as $$select jsonb_build_object('number','REV-'||gen_random_uuid())$$;
+create function public.log_audit_action(uuid,text,text,uuid,jsonb) returns void language sql as $$select$$;
+create function suppress_bad_link_reversal_lines() returns trigger language plpgsql as $$begin
+ if exists(select 1 from public.journal_entries j where j.id=new.journal_entry_id and j.description like '%bad amounts') then return null; end if;
+ return new;
+end$$;
+create trigger suppress_bad_link_reversal_lines before insert on journal_entry_lines for each row execute function suppress_bad_link_reversal_lines();
 insert into branches values (${s(1)}),(${s(2)});
 insert into sales values (${s(3)},${s(1)},${s(4)},false);
 insert into purchases values (${s(5)},${s(1)},${s(6)});
 insert into treasury_accounts values (${s(17)},${s(1)},'bank');
 `);
+const canonical = readFileSync('supabase/migrations/20261011063245_phase5b_period_lock_and_journal_reversal.sql','utf8');
+const reversalStart = canonical.indexOf('create or replace function public.reverse_journal_entry(');
+const reversalEnd = canonical.indexOf('revoke execute on function public.reverse_journal_entry', reversalStart);
+assert(reversalStart >= 0 && reversalEnd > reversalStart);
+await db.exec(canonical.slice(reversalStart,reversalEnd));
 await db.exec(readFileSync('supabase/proposals/finance_instruments_register.sql','utf8'));
 const draft=(n=10,kind='incoming_cheque',party=4,doc=3,branch=1) =>
   db.query(`select finance_instrument_save_draft(${s(n)},${s(branch)},'${kind}','X${n}',${s(party)},${s(doc)},123.45,'2026-12-14','2026-12-31') as v`);
 const action=(n,key,verb,j)=>db.query(`select finance_instrument_link_event(${s(n)},${s(key)},'${verb}',${s(j)}) as v`);
 const journal=async (n,type,ref,debit=15,credit=16,reversal=null,branch=1)=>await db.exec(`
-insert into journal_entries values(${s(n)},${s(branch)},'POSTED','2026-12-14','${type}',${s(ref)},${reversal?s(reversal):'null'});
+insert into journal_entries values(${s(n)},${s(branch)},'POSTED','2026-12-14','${type}',${s(ref)},${reversal?s(reversal):'null'},null,null);
 insert into journal_entry_lines values(${s(n)},${s(debit)},123.45,0),(${s(n)},${s(credit)},0,123.45);
 `);
 await assert.rejects(draft(11,'incoming_cheque',4,3,2),/NOT_ALLOWED/);
@@ -49,8 +64,18 @@ await journal(26,'journal_reversal',25,16,15,25);
 assert.equal((await action(11,36,'return',26)).rows[0].v,'returned');
 assert.equal((await action(11,36,'return',26)).rows[0].v,'returned');
 await assert.rejects(action(11,37,'return',26),/INVALID_INSTRUMENT_TRANSITION/);
+await draft(12,'note_payable',6,5);
+await journal(27,'finance_instrument_recognition',12);
+await action(12,38,'issue',27);
+const nativeReturn=(request,reason)=>db.query(`select finance_instrument_return_pending(${s(12)},${s(request)},'${reason}','2026-12-14') as v`);
+await assert.rejects(nativeReturn(39,'bad amounts'),/JOURNAL_AMOUNT/);
+assert.equal((await db.query(`select count(*)::int n from journal_entries where reversal_of=${s(27)}`)).rows[0].n,0);
+assert.equal((await nativeReturn(39,'returned note')).rows[0].v,'returned');
+assert.equal((await nativeReturn(39,'returned note')).rows[0].v,'returned');
+await assert.rejects(nativeReturn(39,'different reason'),/REQUEST_CONFLICT/);
+assert.equal((await db.query(`select count(*)::int n from journal_entries where reversal_of=${s(27)}`)).rows[0].n,1);
 await assert.rejects(db.query(`select * from finance_instrument_register(${s(2)})`),/NOT_ALLOWED/);
-assert.equal((await db.query(`select count(*)::int n from finance_instrument_register(${s(1)})`)).rows[0].n,2);
+assert.equal((await db.query(`select count(*)::int n from finance_instrument_register(${s(1)})`)).rows[0].n,3);
 await db.exec('set proof.allowed = \'no\'');
 await assert.rejects(db.query(`select * from finance_instrument_register(${s(1)})`),/NOT_ALLOWED/);
 await db.exec('set role authenticated');
