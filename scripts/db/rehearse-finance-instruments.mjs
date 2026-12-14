@@ -61,10 +61,12 @@ assert.equal((await action(10,33,'clear',23)).rows[0].v,'cleared');
 await draft(11,'note_payable',6,5);
 await journal(25,'finance_instrument_recognition',11);
 await action(11,35,'issue',25);
-await journal(26,'journal_reversal',25,16,15,25);
-assert.equal((await action(11,36,'return',26)).rows[0].v,'returned');
-assert.equal((await action(11,36,'return',26)).rows[0].v,'returned');
-await assert.rejects(action(11,37,'return',26),/INVALID_INSTRUMENT_TRANSITION/);
+const returnNote = (request) => db.query(
+  'select public.finance_instrument_return_pending($1,$2,$3,$4) v',
+  [id(11),id(request),'CI note returned','2026-12-14']);
+assert.equal((await returnNote(36)).rows[0].v,'returned');
+assert.equal((await returnNote(36)).rows[0].v,'returned');
+await assert.rejects(returnNote(37),/INVALID_INSTRUMENT_TRANSITION/);
 const position=(i)=>db.query(`select private.finance_instrument_invoice_position(${s(i)}) v`);
 assert.deepEqual((await position(10)).rows[0].v,{native_paid:0,instrument_paid:123.45,effective_paid:123.45,open:76.55,settlement_state:'partial'});
 assert.equal((await position(11)).rows[0].v.instrument_paid,0);
