@@ -12,7 +12,8 @@ import { SettingsRepository } from '@/core/repositories';
 export type EffectiveSettings = Settings;
 
 export function mergeEffectiveSettings(global: Settings, branch?: BranchSettings | null): Settings {
-  if (!branch) return global;
+  if (!branch) return { ...global, receiptLogoSrc: null, customerReceiptWidthOverride: null,
+    customerReceiptLayout: null, kitchenReceiptWidthOverride: null, kitchenReceiptHeading: null };
   return {
     ...global,
     currency: branch.currency ?? global.currency,
@@ -21,6 +22,11 @@ export function mergeEffectiveSettings(global: Settings, branch?: BranchSettings
     receipt_header: branch.receipt_header ?? global.receipt_header,
     receipt_footer: branch.receipt_footer ?? global.receipt_footer,
     logo_url: branch.logo_url ?? global.logo_url,
+    receiptLogoSrc: branch.logo_url ?? null,
+    customerReceiptWidthOverride: branch.customer_receipt_width_mm ?? null,
+    customerReceiptLayout: branch.customer_receipt_layout ?? null,
+    kitchenReceiptWidthOverride: branch.kitchen_receipt_width_mm ?? null,
+    kitchenReceiptHeading: branch.kitchen_receipt_heading ?? null,
     low_stock_threshold: branch.low_stock_threshold ?? global.low_stock_threshold,
     allow_negative_stock: branch.allow_negative_stock ?? global.allow_negative_stock ?? false,
     manual_transfer_enabled: branch.manual_transfer_enabled ?? global.manual_transfer_enabled ?? false,
@@ -288,12 +294,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const existing = branchSettingsMap[branchId];
     const payload = { ...clean, updated_at: new Date().toISOString() };
 
-    const result = existing
-      ? await supabase.from('branch_settings').update(payload).eq('branch_id', branchId)
-      : await supabase.from('branch_settings').insert({ branch_id: branchId, ...payload });
-
-    if (result.error) {
-      console.warn('Supabase branch_settings update warning:', result.error);
+    const query = existing
+      ? supabase.from('branch_settings').update(payload).eq('branch_id', branchId)
+      : supabase.from('branch_settings').insert({ branch_id: branchId, ...payload });
+    const verifyReceiptDesign = ['customer_receipt_width_mm', 'customer_receipt_layout', 'kitchen_receipt_width_mm', 'kitchen_receipt_heading']
+      .some((key) => Object.prototype.hasOwnProperty.call(patch, key));
+    const result = verifyReceiptDesign
+      ? await query.select('branch_id').maybeSingle()
+      : await query;
+    if (result.error || (verifyReceiptDesign && result.data?.branch_id !== branchId)) {
+      console.warn('Supabase branch_settings update warning:', result.error || 'BRANCH_SETTINGS_ROW_NOT_CONFIRMED');
       return false;
     }
 

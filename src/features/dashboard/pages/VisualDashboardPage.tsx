@@ -35,7 +35,7 @@ type Sale = {
   branch?: { name: string | null; name_en: string | null }[] | null;
 };
 type Inventory = { quantity: number | null; product: { name: string | null; low_stock_threshold: number | null }[] | null };
-type SaleItem = { quantity: number | null; refunded_quantity: number | null; product: { name: string | null }[] | null };
+type SaleItem = { quantity: number | null; refunded_quantity: number | null; product_name_snapshot: string | null };
 type Point = { label: string; sales: number; previous: number };
 
 const ranges: Record<Range, [string, string]> = {
@@ -140,7 +140,7 @@ export function VisualDashboardPage() {
       setSales(rows); setPreviousSales(previousRows); setInventory((c.data || []) as unknown as Inventory[]);
       setPaymentWindow(w);
       if (rows.length) {
-        const si = await supabase.from('sale_items').select('quantity,refunded_quantity,product:products(name)').in('sale_id', rows.map((r) => r.id)).limit(10000);
+        const si = await supabase.from('sale_items').select('quantity,refunded_quantity,product_name_snapshot').in('sale_id', rows.map((r) => r.id)).limit(10000);
         setItems(si.error ? [] : ((si.data || []) as unknown as SaleItem[]));
       } else setItems([]);
       const wFrom = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
@@ -248,7 +248,7 @@ export function VisualDashboardPage() {
   }, [filteredSales, ar]);
   const productsTop = useMemo(() => {
     const m = new Map<string, { name: string; quantity: number }>();
-    items.forEach((r) => { const name = r.product?.[0]?.name || 'غير محدد'; const x = m.get(name) || { name, quantity: 0 }; x.quantity += netSaleItemQuantity(r); m.set(name, x); });
+    items.forEach((r) => { const name = r.product_name_snapshot || 'اسم الصنف غير مسجل تاريخيًا'; const x = m.get(name) || { name, quantity: 0 }; x.quantity += netSaleItemQuantity(r); m.set(name, x); });
     return [...m.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 4);
   }, [items]);
   const recent = filteredSales.slice(0, 4);

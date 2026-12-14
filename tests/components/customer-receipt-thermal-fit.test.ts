@@ -1,22 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import fs from 'node:fs';
-import path from 'node:path';
+import { buildFixedThermalTemplateHtml } from '@/features/pos/services/localPrintAgent';
 
-const printing = fs.readFileSync(path.join(process.cwd(), 'src/features/pos/utils/printing.ts'), 'utf8');
-const renderer = fs.readFileSync(path.join(process.cwd(), 'src/features/pos/services/localPrintAgent.ts'), 'utf8');
+const amount = '12,345,678.90 EGP';
+const longName = 'منتج طويل جداً للاختبار / Product with a very long name';
+function renderReceipt(width: number, isAr: boolean) {
+  return new DOMParser().parseFromString(buildFixedThermalTemplateHtml({
+    version: 1, kind: 'customer', isAr, paperWidthMm: width,
+    storeName: 'La Grill', storeSubtitle: '', title: isAr ? 'الحساب المفتوح' : 'OPEN CHECK',
+    meta: [], itemsHeading: isAr ? 'الأصناف' : 'ITEMS',
+    items: [{ qty: '3', name: longName, price: amount, total: amount }],
+    totals: [{ label: isAr ? 'الإجمالي' : 'TOTAL', value: amount, emphasis: true }],
+  }), 'text/html');
+}
 
 describe('customer receipt thermal fit', () => {
-  it('locks the approved customer form to 80mm with printable inner margins', () => {
-    expect(printing).toContain('APPROVED_FIXED_THERMAL_WIDTH_MM = 80');
-    expect(renderer).toContain('@page { size: ${width}mm auto; margin: 0; }');
-    expect(renderer).toContain("padding: ${kitchen ? '3.4mm 4mm 3.2mm' : '4.8mm 5mm 4.2mm'};");
+  it.each([[58, 48], [80, 72]])('renders %i mm stock with a %i mm safe printable content width', (paperWidth, printableWidth) => {
+    const dom = renderReceipt(paperWidth, true);
+    const style = document.createElement('style');
+    style.textContent = dom.querySelector('style')!.textContent;
+    document.head.appendChild(style);
+    try {
+      const rule = Array.from(style.sheet!.cssRules).find(
+        (rule): rule is CSSStyleRule => 'selectorText' in rule && rule.selectorText === '.receipt',
+      );
+      expect(dom.querySelector('main.receipt')).not.toBeNull();
+      expect(rule?.style.getPropertyValue('max-width')).toBe(`${printableWidth}mm`);
+      expect(rule?.style.getPropertyValue('padding-left')).toBe('2mm');
+      expect(rule?.style.getPropertyValue('padding-right')).toBe('2mm');
+    } finally {
+      style.remove();
+    }
   });
 
-  it('reserves numeric columns and lets item names wrap instead of clipping prices', () => {
-    expect(renderer).toContain('grid-template-columns: 8mm minmax(0, 1fr) 19mm 23mm;');
-    expect(renderer).toContain('white-space: nowrap;');
-    expect(renderer).toContain('direction: ltr;');
-    expect(renderer).toContain('font-variant-numeric: tabular-nums;');
-    expect(renderer).toContain('.customer-item .item-name { font-weight: 800; overflow-wrap: anywhere;');
+  it.each([true, false])('renders long names separately from complete, direction-isolated amounts (Arabic=%s)', (isAr) => {
+    const dom = renderReceipt(58, isAr);
+    expect(dom.documentElement.dir).toBe(isAr ? 'rtl' : 'ltr');
+    const item = dom.querySelector('.customer-item')!;
+    expect(item.querySelector('.item-name')?.textContent).toBe(longName);
+    for (const selector of ['.unit-price', '.line-total']) {
+      const amountNode = item.querySelector(`${selector} bdi[dir="ltr"]`);
+      expect(amountNode?.textContent).toBe(amount);
+      expect(item.querySelector(`${selector} .item-field-label`)?.textContent).toBeTruthy();
+    }
+    expect(dom.querySelector('.grand-total > span:last-child')?.textContent).toBe(amount);
   });
 });

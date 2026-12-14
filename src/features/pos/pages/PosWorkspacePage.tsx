@@ -17,7 +17,8 @@ import { mergeEffectiveSettings, useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
 import { useToast } from '@/components/Toast';
 import { useOperationalGuard, PrerequisiteAlertBanner, PREREQUISITE_STEPS } from '@/core/guard';
-import { applyPosCatalogChanges, getPosCatalogSnapshot, savePosCatalogSnapshot } from '../services/posCatalogChanges';
+import { applyPosCatalogChanges, clearPosCatalogSnapshot, getPosCatalogSnapshot, savePosCatalogSnapshot } from '../services/posCatalogChanges';
+import { installPosCatalogRefresh, resolvePosCatalogRefresh } from '../services/posCatalogRefresh';
 import type { Product, Customer, Settings, Branch, Category, RpcResult, Order, CartItem, DiningArea, DiningTable } from '@/lib/types';
 import { usePosOrder } from '../hooks/usePosOrder';
 import { fetchBranchWarehouseId } from '../services/payment';
@@ -123,7 +124,13 @@ export function PosWorkspacePage() {
   const [voidItem, setVoidItem] = useState<CartItem | null>(null);
   const [voidSentQty, setVoidSentQty] = useState(1);
 
-  const barcodeRef = useRef<HTMLInputElement>(null);
+  const barcodeRef = useRef<HTMLDivElement>(null);
+  const focusBarcodeInput = useCallback(() => {
+    const inputs = barcodeRef.current?.querySelectorAll<HTMLInputElement>('[data-pos-barcode-input]');
+    const visibleInput = Array.from(inputs ?? []).find(input => input.getClientRects().length > 0);
+    visibleInput?.focus();
+    visibleInput?.select();
+  }, []);
   const payConsumed = useRef(false);
   const effectiveBranch = branchFilter || user?.branch_id || '';
   const settings = sharedSettings || offlineSettings;
@@ -252,12 +259,15 @@ export function PosWorkspacePage() {
 
   const live = useActiveOrders(effectiveBranch);
 
+  const scannerBlocked = panel || pos.checkoutOpen || mobileOrderOpen || configProduct || configItem || customerModalOpen || tableModalOpen || shiftModalOpen || voidModalOpen || transferModalOpen || manualPaymentApprovalsOpen;
+  const barcodeScope = effectiveBranch && !scannerBlocked
+    ? `${user?.id || ''}:${effectiveBranch}:${pos.activeOrderId || 'new'}:${pos.orderType}`
+    : null;
   useEffect(() => {
-    if (!effSettings?.pos_barcode_autofocus) return;
-    if (panel || pos.checkoutOpen || mobileOrderOpen || configProduct || configItem || customerModalOpen || tableModalOpen || shiftModalOpen) return;
-    const timer = setTimeout(() => barcodeRef.current?.focus(), 60);
+    if (!effSettings?.pos_barcode_autofocus || !barcodeScope) return;
+    const timer = setTimeout(focusBarcodeInput, 60);
     return () => clearTimeout(timer);
-  }, [effSettings?.pos_barcode_autofocus, panel, pos.checkoutOpen, mobileOrderOpen, configProduct, configItem, customerModalOpen, tableModalOpen, shiftModalOpen]);
+  }, [effSettings?.pos_barcode_autofocus, barcodeScope, focusBarcodeInput]);
 
   const { orders, tables, counts, ordersByTable, itemsByOrder, kitchenSendsByOrder, sentOrderItemIds, tableById } = live;
   const customerById = useMemo(() => Object.fromEntries(customers.map((c) => [c.id, c])), [customers]);
@@ -337,7 +347,7 @@ export function PosWorkspacePage() {
 
   // Keyboard Shortcuts Hook
   usePosKeyboard({
-    onFocusSearch: () => barcodeRef.current?.focus(),
+    onFocusSearch: () => { if (barcodeScope) focusBarcodeInput(); },
     onHoldOrder: () => {
       if (perms.canHoldOrder && pos.cart.length > 0 && !pos.orderLoading) void pos.holdOrder();
     },
@@ -603,9 +613,51 @@ export function PosWorkspacePage() {
         if (!cancelled) setLoading(false);
       }
     }
-    loadData();
+    const initialLoad = loadData();
+    const actor = user?.id;
+    const branch = effectiveBranch;
+    const stopCatalogRefresh = actor && branch ? installPosCatalogRefresh(branch, async force => {
+      await initialLoad;
+      if (cancelled || !navigator.onLine) return;
+      const next = await resolvePosCatalogRefresh({
+        previous: getPosCatalogSnapshot(actor, branch),
+        forceWhenUnavailable: force,
+        async readDelta(revision) {
+          if (cancelled) return null;
+          const result = await api.catalog.getPosCatalogChanges({ p_branch_id: branch, p_after_revision: revision });
+          return !result.error && typeof result.data?.revision === 'string' ? result.data : null;
+        },
+        async readFull() {
+          const products: Product[] = [];
+          const pageSize = 500;
+          const categoriesRequest = supabase.from('categories').select('*').eq('branch_id', branch).order('name');
+          const readProducts = async () => {
+            while (!cancelled) {
+              const result = await supabase.from('products').select('*').eq('branch_id', branch).eq('is_active', true)
+                .order('name').order('id').range(products.length, products.length + pageSize - 1);
+              if (result.error) return null;
+              const page = (result.data || []) as Product[];
+              products.push(...page);
+              if (page.length < pageSize) return products;
+            }
+            return null;
+          };
+          const [rows, categoriesResult] = await Promise.all([readProducts(), categoriesRequest]);
+          return rows && !categoriesResult.error ? { products: rows, categories: (categoriesResult.data || []) as Category[] } : null;
+        },
+      });
+      if (cancelled || !next) return;
+      // An already-open order/cart must not be reset to refresh its catalog.
+      setProducts(next.products);
+      setCategories(next.categories);
+      if (next.revision !== null) savePosCatalogSnapshot(actor, branch, { ...next, revision: next.revision });
+      else clearPosCatalogSnapshot(actor, branch);
+      offlinePosManager.saveCatalogCache(branch, next.products, next.categories);
+      await cachePosData({ branchId: branch, products: next.products, categories: next.categories });
+    }) : undefined;
     return () => {
       cancelled = true;
+      stopCatalogRefresh?.();
     };
   }, [effectiveBranch, user?.id, reloadKey, cachePosData, loadCachedPosData, sharedSettings, sharedBranches, isAr]);
 
@@ -943,7 +995,7 @@ export function PosWorkspacePage() {
       onAddItem={() => {
         setPanel(null);
         setMobileOrderOpen(false);
-        requestAnimationFrame(() => barcodeRef.current?.focus());
+        requestAnimationFrame(focusBarcodeInput);
       }}
       onConfigureItem={(item) => setConfigItem(item)}
       onOpenCustomerModal={() => setCustomerModalOpen(true)}
@@ -1181,6 +1233,8 @@ export function PosWorkspacePage() {
               onSelectCategory={setSelectedCategory}
               onAddToCart={pos.addToCart}
               onConfigureProduct={posSurface.showRestaurantOrderControls ? (p) => setConfigProduct(p) : undefined}
+              barcodeScope={barcodeScope}
+              barcodeCaptureEnabled={effSettings?.pos_barcode_autofocus === true}
               inputRef={barcodeRef}
             />
           </div>
@@ -1254,7 +1308,7 @@ export function PosWorkspacePage() {
             pos.setCheckoutOpen(false);
             setMobileOrderOpen(false);
             setPanel(null);
-            window.setTimeout(() => barcodeRef.current?.focus(), 30);
+            window.setTimeout(focusBarcodeInput, 30);
           }}
           className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-black text-ui-muted active:bg-ui-page-alt"
         >

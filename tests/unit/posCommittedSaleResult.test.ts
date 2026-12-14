@@ -4,6 +4,7 @@ import type { ProcessSalePayload } from '@/features/pos/services/payment';
 const mocks = vi.hoisted(() => ({
   processSaleIdempotent: vi.fn(),
   processSaleManualPayment: vi.fn(),
+  processSaleManualPaymentIdempotent: vi.fn(),
   recordLocalMovement: vi.fn(),
   getBranchSettings: vi.fn(),
   getGlobalSettings: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock('@/api', () => ({
   pos: {
     processSaleIdempotent: mocks.processSaleIdempotent,
     processSaleManualPayment: mocks.processSaleManualPayment,
+    processSaleManualPaymentIdempotent: mocks.processSaleManualPaymentIdempotent,
   },
   supabase: { auth: { getSession: mocks.getSession }, rpc: mocks.branchPolicyRpc },
 }));
@@ -101,7 +103,7 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
       requestId: 'approved-1', method: 'bank_transfer',
       amount: 100, reference: 'REF-1',
     });
-    mocks.processSaleManualPayment.mockResolvedValue({
+    mocks.processSaleManualPaymentIdempotent.mockResolvedValue({
       data: { success: true, sale_id: 'sale-2' }, error: null,
     });
     const { result, error } = await processSaleForOrder({
@@ -110,8 +112,34 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
     });
     expect(error).toBeNull();
     expect(result?.success).toBe(true);
-    expect(mocks.processSaleManualPayment).toHaveBeenCalledTimes(1);
+    expect(mocks.processSaleManualPaymentIdempotent).toHaveBeenCalledTimes(1);
     expect(mocks.recordLocalMovement).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a manager-approved manual transfer with the same approval and operation key after a lost RPC response', async () => {
+    armManualPaymentApproval({
+      requestId: 'approved-retry', method: 'bank_transfer', amount: 100, reference: 'REF-RETRY',
+    });
+    mocks.processSaleManualPaymentIdempotent
+      .mockResolvedValueOnce({ data: null, error: { message: 'network timeout' } })
+      .mockResolvedValueOnce({ data: { success: true, sale_id: 'sale-retry', invoice_number: 'INV-123' }, error: null });
+
+    const first = await processSaleForOrder({ ...payload, p_payment_method: 'bank_transfer' });
+    const retry = await processSaleForOrder({ ...payload, p_payment_method: 'bank_transfer' });
+
+    expect(first.result).toBeNull();
+    expect(first.error).toContain('network timeout');
+    expect(retry.error).toBeNull();
+    expect(retry.result?.sale_id).toBe('sale-retry');
+    expect(mocks.processSaleManualPaymentIdempotent).toHaveBeenCalledTimes(2);
+    expect(mocks.processSaleManualPaymentIdempotent.mock.calls.map(([call]) => ({
+      key: call.p_client_operation_key,
+      approval: call.p_approval_request_id,
+      reference: call.p_manual_reference,
+    }))).toEqual([
+      { key: 'operation-a', approval: 'approved-retry', reference: 'REF-RETRY' },
+      { key: 'operation-a', approval: 'approved-retry', reference: 'REF-RETRY' },
+    ]);
   });
 
   it('keeps an offline sale pending after its outbox commit even when stock cache fails', async () => {

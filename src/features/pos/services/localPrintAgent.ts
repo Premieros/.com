@@ -11,7 +11,14 @@ export interface PrinterRouteConfig {
   [stationCode: string]: string;
 }
 
+export interface KitchenPrintDesign {
+  width?: 58 | 80 | null;
+  heading?: string | null;
+}
+
 export interface LocalKitchenPrintContext {
+  kitchenDesign?: KitchenPrintDesign;
+  orderNote?: string | null;
   orderNumber?: string | null;
   tableName?: string | null;
   orderType?: string | null;
@@ -49,10 +56,12 @@ export interface FixedThermalTemplateRow {
 export interface FixedThermalTemplate {
   version: 1;
   kind: 'customer' | 'kitchen';
+  customerLayout?: 'standard' | 'compact';
   isAr: boolean;
   paperWidthMm: number;
   storeName: string;
   storeSubtitle: string;
+  storeLogoSrc?: string;
   title: string;
   subtitle?: string;
   slogan?: string;
@@ -69,8 +78,13 @@ declare global {
   interface Window {
     electronAPI?: {
       isElectron: boolean;
+      supportsReceiptHtml?: boolean;
+      supportsPrintQueue?: boolean;
+      startPrintQueue?: (input: { branchId: string; accessToken: string }) => Promise<{ success: boolean; error?: string }>;
+      stopPrintQueue?: () => Promise<{ success: boolean; error?: string }>;
+      getPrintQueueStatus?: () => Promise<{ active: boolean; branchId: string | null; deviceId: string; lastError?: string } | null>;
       getPrinters: () => Promise<Array<{ name: string; displayName?: string; isDefault?: boolean; status?: number }>>;
-      printSilent: (options: { html?: string; text?: string; printerName: string; copies?: number; paperWidthMm?: number }) => Promise<{ success: boolean; error?: string }>;
+      printSilent: (options: { html?: string; text?: string; printerName?: string; copies?: number; paperWidthMm?: number; branchId?: string; station?: 'cashier' | 'kitchen' | 'bar'; ticketId?: string }) => Promise<{ success: boolean; error?: string; state?: 'accepted' | 'failed' | 'unknown'; duplicate?: boolean }>;
       kickDrawer: (printerName?: string) => Promise<{ success: boolean; error?: string }>;
       getSystemInfo: () => Promise<{ isElectron: boolean; platform: string; hostname: string }>;
     };
@@ -93,9 +107,22 @@ function escapeTemplateHtml(value: unknown): string {
     .replace(/'/g, '&#039;');
 }
 
+export const MAX_THERMAL_LOGO_LENGTH = 96 * 1024;
+export function safeThermalLogoSrc(value: unknown): string {
+  const src = typeof value === 'string' ? value.trim() : '';
+  return src.length <= MAX_THERMAL_LOGO_LENGTH
+    && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(src) ? src : '';
+}
+
+export function supportsNativeReceiptHtml(): boolean {
+  return typeof window !== 'undefined' && isRunningInElectron()
+    && window.electronAPI?.supportsReceiptHtml === true;
+}
+
 export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): string {
   const ar = Boolean(template.isAr);
   const kitchen = template.kind === 'kitchen';
+  const compactCustomer = !kitchen && template.customerLayout === 'compact';
   const dir = ar ? 'rtl' : 'ltr';
   const e = escapeTemplateHtml;
   const meta = Array.isArray(template.meta) ? template.meta : [];
@@ -115,10 +142,10 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
 
   const customerItems = items.map((item) => `
     <div class="item-row customer-item">
-      <div class="qty">${e(item.qty)}</div>
+      <div class="qty"><span class="item-field-label">${ar ? 'الكمية' : 'Qty'}</span><bdi dir="ltr">${e(item.qty)}</bdi></div>
       <div class="item-name">${e(item.name)}</div>
-      <div class="unit-price">${e(item.price || '')}</div>
-      <div class="line-total">${e(item.total || item.price || '')}</div>
+      <div class="unit-price"><span class="item-field-label">${ar ? 'السعر' : 'Unit'}</span><bdi dir="ltr">${e(item.price || '')}</bdi></div>
+      <div class="line-total"><span class="item-field-label">${ar ? 'القيمة' : 'Total'}</span><bdi dir="ltr">${e(item.total || item.price || '')}</bdi></div>
     </div>`).join('');
 
   const kitchenItems = items.map((item) => {
@@ -146,18 +173,22 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     <div class="footer-line ${kitchen && index === 0 ? 'kitchen-end' : ''}">${e(line)}</div>`
   ).join('');
 
-  const width = Number(template.paperWidthMm || 80);
+  const width = kitchen
+    ? (Number(template.paperWidthMm) || 80)
+    : Number(template.paperWidthMm) === 58 ? 58 : 80;
+  // Reserve the non-printable roller margins; actual driver media still wins.
+  const printableWidth = width === 58 ? 48 : 72;
+  const compactKitchen = kitchen && width === 58;
+  const logo = kitchen ? '' : safeThermalLogoSrc(template.storeLogoSrc);
   return `<!doctype html>
 <html lang="${ar ? 'ar' : 'en'}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <style>
-  @page { size: ${width}mm auto; margin: 0; }
+  @page { ${kitchen && !compactKitchen ? `size: ${width}mm auto;` : ''} margin: 0; }
   * { box-sizing: border-box; }
   html, body {
-    width: ${width}mm;
-    min-width: ${width}mm;
-    max-width: ${width}mm;
+    ${kitchen && !compactKitchen ? `width:${width}mm;min-width:${width}mm;max-width:${width}mm;` : 'width:100%;'}
     margin: 0;
     padding: 0;
     background: #fff;
@@ -169,17 +200,20 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   }
   .receipt {
     width: 100%;
-    padding: ${kitchen ? '3.4mm 4mm 3.2mm' : '4.8mm 5mm 4.2mm'};
+    ${kitchen && !compactKitchen ? '' : `max-width: ${printableWidth}mm; margin-inline: auto;`}
+    padding: ${compactKitchen ? '3mm 2mm 3mm' : kitchen ? '3.4mm 4mm 3.2mm' : compactCustomer ? '2mm 2mm 2mm' : '3mm 2mm 3mm'};
     font-size: ${kitchen ? '11pt' : '12pt'};
-    line-height: 1.26;
+    line-height: ${compactCustomer ? '1.1' : '1.26'};
   }
+  .brand-logo { display:block; margin:0 auto 1mm; max-width:85%; max-height:18mm; object-fit:contain; }
   .brand {
     text-align: center;
     font-family: Arial, "Segoe UI", sans-serif;
-    font-size: ${kitchen ? '26pt' : '30pt'};
+    font-size: ${kitchen ? '26pt' : compactCustomer ? '24pt' : '30pt'};
     line-height: 1;
     font-weight: 900;
     letter-spacing: -.5px;
+    ${kitchen ? '' : 'overflow-wrap:anywhere;'}
     margin: 0 0 1.2mm;
   }
   .brand-sub {
@@ -201,6 +235,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     font-size: ${kitchen ? '16.5pt' : '18pt'};
     font-weight: 900;
     white-space: normal;
+    overflow-wrap: anywhere;
     text-align: center;
     letter-spacing: .2px;
   }
@@ -228,14 +263,14 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   }
   .meta-row {
     display: grid;
-    grid-template-columns: ${ar ? '1fr 23mm' : '23mm 1fr'};
+    grid-template-columns: ${kitchen && !compactKitchen ? (ar ? '1fr 23mm' : '23mm 1fr') : 'minmax(0, 42%) minmax(0, 1fr)'};
     gap: 2mm;
     align-items: baseline;
     margin: .75mm 0;
     min-height: ${kitchen ? '5.2mm' : '5.6mm'};
   }
-  .meta-label { font-weight: 700; ${ar ? 'grid-column:2;text-align:right' : 'text-align:left'}; }
-  .meta-value { font-weight: 500; overflow-wrap: anywhere; ${ar ? 'grid-column:1;grid-row:1;text-align:right' : 'text-align:left'}; }
+  .meta-label { font-weight: 700; ${kitchen && !compactKitchen ? (ar ? 'grid-column:2;text-align:right;' : 'text-align:left;') : 'text-align:start;'} }
+  .meta-value { font-weight: 500; overflow-wrap: anywhere; ${kitchen && !compactKitchen ? (ar ? 'grid-column:1;grid-row:1;text-align:right;' : 'text-align:left;') : 'text-align:end;'} }
   .meta-row.emphasis .meta-label, .meta-row.emphasis .meta-value { font-weight: 800; }
   .section {
     border-top: .25mm solid #111;
@@ -249,7 +284,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   }
   .items-head, .customer-item {
     display: grid;
-    grid-template-columns: 8mm minmax(0, 1fr) 19mm 23mm;
+    grid-template-columns: 19% minmax(0, 1fr) 32% 35%;
     gap: .8mm;
     align-items: start;
   }
@@ -269,10 +304,17 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
+  .items-head > div, .customer-item > div { min-width:0; }
   .items-head .qty, .customer-item .qty { text-align: center; }
+  .items-head { display:none; }
+  .customer-item { grid-template-columns: 1fr 1.25fr 1.35fr; gap: 1mm; }
+  .customer-item .item-name { grid-row: 1; grid-column: 1 / -1; }
+  .customer-item > :is(.qty,.unit-price,.line-total) { white-space: normal; overflow-wrap: anywhere; font-size: 9pt; }
+  .item-field-label { display:block; font: 700 8pt Arial,sans-serif; }
+  .customer-item bdi { direction:ltr; unicode-bidi:isolate; }
   .customer-item {
-    min-height: 9.5mm;
-    padding: 1.8mm 0;
+    min-height: ${compactCustomer ? '6mm' : '9.5mm'};
+    padding: ${compactCustomer ? '1mm 0' : '1.8mm 0'};
     font-size: 11.8pt;
     border-bottom: .16mm dotted #777;
   }
@@ -316,22 +358,20 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     padding: 2mm 2.2mm;
   }
   .total-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 2mm;
+    ${kitchen ? 'display:flex;justify-content:space-between;gap:2mm;' : 'display:grid;grid-template-columns:minmax(0,1fr) minmax(0,55%);gap:1mm;align-items:baseline;'}
     margin: 1mm 0;
     font-size: 12.5pt;
   }
-  .total-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .total-row > span:first-child { min-width: 0; overflow-wrap: ${kitchen ? 'anywhere' : 'normal'}; }
   .total-row > span:last-child {
-    flex: 0 0 auto;
+    ${kitchen ? 'flex:0 0 auto;' : 'min-width:0;'}
     direction: ltr;
     unicode-bidi: isolate;
-    white-space: nowrap;
+    ${kitchen ? 'white-space:nowrap;' : 'overflow-wrap:anywhere;'}
     font-variant-numeric: tabular-nums;
-    text-align: right;
+    text-align: ${!kitchen && ar ? 'left' : 'right'};
   }
-  .grand-total { font-size: 17.5pt; font-weight: 900; margin-top: 1.8mm; padding-top: 1.8mm; border-top: .45mm solid #000; }
+  .grand-total { font-size: ${kitchen ? '17.5pt' : width === 58 ? '11pt' : '13pt'}; font-weight: 900; margin-top: 1.8mm; padding-top: 1.8mm; border-top: .45mm solid #000; }
   .footer { text-align: center; margin-top: ${kitchen ? '3mm' : '5mm'}; }
   .footer-line { font-size: ${kitchen ? '11.5pt' : '12pt'}; margin: 1mm 0; }
   .kitchen-end { font-size: 13.5pt; font-weight: 900; margin-top: 1.2mm; }
@@ -340,8 +380,9 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
 </head>
 <body>
   <main class="receipt">
-    <div class="brand">${e(template.storeName || "JOHNA'S")}</div>
-    <div class="brand-sub">${e(template.storeSubtitle || 'RESTAURANT')}</div>
+    ${logo ? `<img class="brand-logo" src="${e(logo)}" alt="">` : ''}
+    <div class="brand">${e(template.storeName || (kitchen ? "JOHNA'S" : ''))}</div>
+    ${(template.storeSubtitle || kitchen) ? `<div class="brand-sub">${e(template.storeSubtitle || 'RESTAURANT')}</div>` : ''}
     <div class="title-row"><div class="title-rule"></div><div class="title">${e(template.title)}</div><div class="title-rule"></div></div>
     ${template.subtitle ? `<div class="subtitle">${e(template.subtitle)}</div>` : ''}
     ${template.slogan ? `<div class="slogan">${e(template.slogan)}</div>` : ''}
@@ -507,6 +548,20 @@ export function groupKitchenItemsByStation(items: KitchenSendItem[]): Record<str
   return groups;
 }
 
+export function normalizeKitchenHeading(value: unknown): string {
+  return safeText(value).replace(/\s+/g, ' ').slice(0, 80);
+}
+
+export function applyKitchenPrintDesign(
+  template: FixedThermalTemplate,
+  design?: KitchenPrintDesign | null,
+): FixedThermalTemplate {
+  if (template.kind !== 'kitchen' || !design) return template;
+  const paperWidthMm = design.width === 58 || design.width === 80 ? design.width : template.paperWidthMm;
+  const title = normalizeKitchenHeading(design.heading) || template.title;
+  return { ...template, paperWidthMm, title };
+}
+
 export function buildKitchenFixedTemplate(
   station: string,
   items: KitchenSendItem[],
@@ -521,7 +576,9 @@ export function buildKitchenFixedTemplate(
   if (ctx.tableName) meta.push({ label: ar ? 'الطاولة' : 'Table', value: safeText(ctx.tableName), emphasis: true });
   if (ctx.guestCount) meta.push({ label: ar ? 'عدد الأفراد' : 'Guests', value: String(ctx.guestCount) });
 
-  return {
+  if (ctx.orderNote) meta.push({ label: ar ? 'ملاحظة الطلب' : 'Order note', value: safeText(ctx.orderNote) });
+
+  return applyKitchenPrintDesign({
     version: 1,
     kind: 'kitchen',
     isAr: ar,
@@ -540,7 +597,7 @@ export function buildKitchenFixedTemplate(
       notes: item.notes?.trim() ? safeText(item.notes) : undefined,
     })),
     footerLines: [ar ? 'نهاية الطلب' : 'END OF ORDER'],
-  };
+  }, ctx.kitchenDesign);
 }
 
 export function buildStationTicketText(
@@ -552,7 +609,7 @@ export function buildStationTicketText(
   const divider = '--------------------------------';
   const lines: string[] = [];
 
-  lines.push(ar ? 'تذكرة المطبخ' : 'KITCHEN TICKET');
+  lines.push(normalizeKitchenHeading(ctx.kitchenDesign?.heading) || (ar ? 'تذكرة المطبخ' : 'KITCHEN TICKET'));
   lines.push(ar ? 'المحطة' : 'STATION');
   lines.push(safeText(station));
   lines.push(divider);
@@ -655,6 +712,21 @@ export async function executeSilentPrintDetailed(options: {
   if (!printerName) return { success: false, error: 'PRINTER_NAME_REQUIRED' };
 
   if (isRunningInElectron() && window.electronAPI) {
+    if (supportsNativeReceiptHtml() && (options.template?.kind === 'customer' || options.template?.kind === 'kitchen')) {
+      try {
+        const result = await window.electronAPI.printSilent({
+          printerName,
+          html: buildFixedThermalTemplateHtml(options.template),
+          copies: Math.max(1, Math.min(5, Number(options.copies || 1))),
+          paperWidthMm: options.template?.paperWidthMm || Number(options.paperWidthMm || 80),
+        });
+        return result?.success
+          ? { success: true }
+          : { success: false, error: safeText(result?.error) || 'NATIVE_RECEIPT_PRINT_FAILED' };
+      } catch {
+        return { success: false, error: 'NATIVE_RECEIPT_PRINT_UNCONFIRMED' };
+      }
+    }
     // Prefer the installed localhost renderer for fixed thermal templates.
     // That renderer consumes structured template v1 and produces the approved
     // receipt/kitchen form without ever exposing HTML/CSS to the printer.

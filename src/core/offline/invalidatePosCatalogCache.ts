@@ -1,12 +1,13 @@
-import { openOfflineDb } from './offlineStorage';
+import { saveOfflineCache } from './offlineStorage';
+import { signalPosCatalogInvalidation } from './posCatalogInvalidationSignal';
 
 const LOCAL_PRODUCT_PREFIX = 'pos_offline_products_cache_v1_';
 const LOCAL_CATEGORY_PREFIX = 'pos_offline_categories_cache_v1_';
 
 /**
  * Invalidate both POS catalog cache layers after catalog mutations.
- * IndexedDB catalog stores are global in the current offline schema, while
- * the legacy localStorage cache is branch-keyed.
+ * Both catalog caches support branch scope. An explicitly unscoped caller
+ * retains the legacy all-branches invalidation.
  */
 export async function invalidatePosCatalogCache(branchId?: string | null): Promise<void> {
   try {
@@ -30,17 +31,13 @@ export async function invalidatePosCatalogCache(branchId?: string | null): Promi
   }
 
   try {
-    const db = await openOfflineDb();
-    const stores = ['products', 'categories'].filter((name) => db.objectStoreNames.contains(name));
-    if (stores.length === 0) return;
-    const tx = db.transaction(stores, 'readwrite');
-    stores.forEach((name) => tx.objectStore(name).clear());
-    await new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
+    await Promise.all([
+      saveOfflineCache('products', [], branchId || undefined),
+      saveOfflineCache('categories', [], branchId || undefined),
+    ]);
   } catch (err) {
     console.warn('[POS cache] Failed to clear IndexedDB catalog cache', err);
+  } finally {
+    signalPosCatalogInvalidation(branchId);
   }
 }

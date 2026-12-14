@@ -26,10 +26,10 @@ import { localSaleDayBounds } from '../saleDateFilters';
 import { useBranches } from '@/hooks/useBranches';
 import type { BranchSettings, Customer, Settings } from '@/lib/types';
 import {
-  APPROVED_FIXED_THERMAL_WIDTH_MM,
+  customerReceiptWidthMm,
   ReceiptPrintApprovalError,
   buildReceiptHtml,
-  openPrintWindow,
+  sendAuthorizedCustomerReceipt,
   type ReceiptData,
 } from '@/features/pos/utils/printing';
 
@@ -57,8 +57,11 @@ interface SaleRow {
   is_archived: boolean;
   customer?: { name: string } | null;
   source_order?: { order_number: string } | null;
-  sale_items?: { id: string; product_id: string | null; unit_name: string; quantity: number; unit_price: number; discount_amount: number; refunded_quantity: number; refunded_amount: number; total: number; product?: { name: string } | null }[];
+  sale_items?: { id: string; product_id: string | null; product_name_snapshot: string | null; product_sku_snapshot: string | null; product_barcode_snapshot: string | null; unit_name: string; quantity: number; unit_price: number; discount_amount: number; refunded_quantity: number; refunded_amount: number; total: number; product?: { name: string } | null }[];
 }
+
+const saleItemHistoricalName = (item: NonNullable<SaleRow['sale_items']>[number], lang: string) =>
+  item.product_name_snapshot?.trim() || (lang === 'ar' ? 'اسم الصنف غير مسجل وقت البيع' : 'Item name was not recorded at sale time');
 
 export function SalesPage() {
   const { t, lang } = useLanguage();
@@ -83,7 +86,7 @@ export function SalesPage() {
   const dateBounds = localSaleDayBounds(displayDate || (displayStatus === 'today' ? today : ''));
   const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadSales } = usePaginatedRows<SaleRow>({
     table: 'sales',
-    select: 'id, invoice_number, source_order_id, subtotal, discount_amount, tax_amount, delivery_fee_amount, total, paid_amount, refunded_amount, payment_method, status, notes, created_at, customer_id, branch_id, order_type, guest_count, is_archived, customer:customers(name), source_order:orders!sales_source_order_id_fkey(order_number), sale_items(id, product_id, unit_name, quantity, unit_price, discount_amount, refunded_quantity, refunded_amount, total, product:products(name))',
+    select: 'id, invoice_number, source_order_id, subtotal, discount_amount, tax_amount, delivery_fee_amount, total, paid_amount, refunded_amount, payment_method, status, notes, created_at, customer_id, branch_id, order_type, guest_count, is_archived, customer:customers(name), source_order:orders!sales_source_order_id_fkey(order_number), sale_items(id, product_id, product_name_snapshot, product_sku_snapshot, product_barcode_snapshot, unit_name, quantity, unit_price, discount_amount, refunded_quantity, refunded_amount, total)',
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     enabled: canViewSales && !branchScope.loading && branchScope.selectedBranchIds.length > 0,
@@ -219,7 +222,7 @@ export function SalesPage() {
       saleId: sale.id,
       branchName: branchNameForSale(sale),
       items: (sale.sale_items || []).map((item) => ({
-        name: item.product?.name || item.unit_name || '-',
+        name: saleItemHistoricalName(item, lang),
         qty: Number(item.quantity || 0),
         price: Number(item.unit_price || 0),
         total: Number(item.total || 0),
@@ -277,9 +280,9 @@ export function SalesPage() {
       }
       const receipt = await buildSaleReceipt(sale);
       const html = await buildReceiptHtml(receipt, receiptSettings, lang, isAr);
-      const accepted = openPrintWindow(html, APPROVED_FIXED_THERMAL_WIDTH_MM);
-      if (!accepted) {
-        show(isAr ? 'تعذر فتح مسار الطباعة' : 'Could not open the receipt print path', 'error');
+      const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(receiptSettings));
+      if (!result.success) {
+        show(isAr ? `لم تتأكد طباعة الإيصال: ${result.error}` : `Receipt printing not confirmed: ${result.error}`, 'error');
         return;
       }
       show(isAr ? 'تم إرسال الشيك إلى مسار طباعة الكاشير.' : 'Receipt sent to the cashier print path.', 'success');
@@ -329,7 +332,7 @@ export function SalesPage() {
     setSourceLookup('loading');
     (async () => {
       const { data, error: lookupError } = await supabase.from('sales')
-        .select('id, invoice_number, source_order_id, subtotal, discount_amount, tax_amount, delivery_fee_amount, total, paid_amount, refunded_amount, payment_method, status, notes, created_at, customer_id, branch_id, order_type, guest_count, is_archived, customer:customers(name), source_order:orders!sales_source_order_id_fkey(order_number), sale_items(id, product_id, unit_name, quantity, unit_price, discount_amount, refunded_quantity, refunded_amount, total, product:products(name))')
+        .select('id, invoice_number, source_order_id, subtotal, discount_amount, tax_amount, delivery_fee_amount, total, paid_amount, refunded_amount, payment_method, status, notes, created_at, customer_id, branch_id, order_type, guest_count, is_archived, customer:customers(name), source_order:orders!sales_source_order_id_fkey(order_number), sale_items(id, product_id, product_name_snapshot, product_sku_snapshot, product_barcode_snapshot, unit_name, quantity, unit_price, discount_amount, refunded_quantity, refunded_amount, total)')
         .eq('id', requestedSaleId)
         .in('branch_id', branchScope.selectedBranchIds)
         .eq('is_archived', false)
@@ -417,7 +420,7 @@ export function SalesPage() {
       invoice: refundSale.invoice_number,
       branchName: branchNameForSale(refundSale),
       items: selected.map(({ item, qty }) => ({
-        name: item.product?.name || item.unit_name || '-',
+        name: saleItemHistoricalName(item, lang),
         qty,
         price: Number(item.unit_price || 0),
         total: refundLineTotal(item),
@@ -976,7 +979,7 @@ export function SalesPage() {
                     <tbody>
                       {viewSale.sale_items.map((item) => (
                         <tr key={item.id} className="border-b border-ui-border">
-                          <td className="px-3 py-2 text-ui-text">{item.product?.name || '-'}</td>
+                          <td className="px-3 py-2 text-ui-text">{saleItemHistoricalName(item, lang)}</td>
                           <td className="px-3 py-2 text-ui-muted">{item.quantity}</td>
                           <td className="px-3 py-2 text-ui-muted">{formatCurrency(item.unit_price, currency, lang)}</td>
                           <td className="px-3 py-2 font-medium text-ui-text">{formatCurrency(item.total, currency, lang)}</td>
@@ -1044,7 +1047,7 @@ export function SalesPage() {
                     return (
                       <tr key={item.id} className="border-b border-ui-border">
                         <td className="px-3 py-2">
-                          <p className="text-ui-text">{item.product?.name || '-'}</p>
+                          <p className="text-ui-text">{saleItemHistoricalName(item, lang)}</p>
                           <p className="text-xs text-ui-subtle">{isAr ? 'الكمية المبيعة' : 'Sold'}: {item.quantity}{item.refunded_quantity > 0 ? ` · ${isAr ? 'مرتجع' : 'refunded'}: ${item.refunded_quantity}` : ''}</p>
                         </td>
                         <td className="px-3 py-2">
