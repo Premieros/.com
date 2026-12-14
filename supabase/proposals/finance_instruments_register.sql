@@ -30,6 +30,35 @@ alter table private.finance_instruments enable row level security;
 alter table private.finance_instrument_events enable row level security;
 revoke all on private.finance_instruments, private.finance_instrument_events from public, anon, authenticated;
 
+-- A one-shot permit belongs to the exact trusted return transaction and
+-- recognition journal. It cannot be issued through a client RPC or a GUC.
+create table private.finance_instrument_reversal_permits (
+  recognition_journal_id uuid primary key references public.journal_entries(id),
+  transaction_id bigint not null,
+  actor_id uuid not null
+);
+alter table private.finance_instrument_reversal_permits enable row level security;
+revoke all on private.finance_instrument_reversal_permits from public,anon,authenticated,service_role;
+
+create function private.finance_instrument_require_atomic_reversal()
+returns trigger language plpgsql security definer set search_path='' as $
+begin
+  if new.reversal_of is null or not exists (
+    select 1 from private.finance_instruments i where i.recognition_journal_id=new.reversal_of
+  ) then return new; end if;
+
+  delete from private.finance_instrument_reversal_permits p
+    where p.recognition_journal_id=new.reversal_of and p.transaction_id=pg_catalog.txid_current()
+      and p.actor_id=auth.uid();
+  if not found then raise exception 'INSTRUMENT_REVERSAL_REQUIRES_ATOMIC_RETURN'; end if;
+  return new;
+end $;
+revoke all on function private.finance_instrument_require_atomic_reversal() from public,anon,authenticated,service_role;
+
+create trigger guard_finance_instrument_reversal
+before insert on public.journal_entries for each row
+when (new.reversal_of is not null) execute function private.finance_instrument_require_atomic_reversal();
+
 -- Use a caller-generated durable ID for safe draft retries.
 create function public.finance_instrument_save_draft(
   p_id uuid,p_branch uuid,p_kind text,p_number text,p_party uuid,p_document uuid,p_amount numeric,p_issue date,p_due date
@@ -156,9 +185,15 @@ begin
       and supplier_id=v.party_id for update;
   end if;
   if not found then raise exception 'DOCUMENT_SCOPE'; end if;
+  insert into private.finance_instrument_reversal_permits(recognition_journal_id,transaction_id,actor_id)
+    values(v.recognition_journal_id,pg_catalog.txid_current(),auth.uid());
   outcome:=public.reverse_journal_entry(v.recognition_journal_id,reason,p_date);
   if outcome->>'success' is distinct from 'true' or outcome->>'already_reversed'='true' then
     raise exception 'NATIVE_REVERSAL_REJECTED';
+  end if;
+  if exists(select 1 from private.finance_instrument_reversal_permits p
+    where p.recognition_journal_id=v.recognition_journal_id) then
+    raise exception 'INSTRUMENT_REVERSAL_PERMIT_NOT_CONSUMED';
   end if;
   reversal_id:=nullif(outcome->>'reversal_entry_id','')::uuid;
   -- A linkage rejection raises in the same transaction and undoes the reversal.
