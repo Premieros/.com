@@ -90,6 +90,28 @@ await one.query('begin');
 await one.query(`select finance_instrument_return_pending(${s(11)},${s(32)},'returned note','2026-12-14')`);
 const refund = two.query(`update purchases set returned_amount=1 where id=${s(5)}`);
 await locked(); await one.query('commit'); assert.equal((await refund).rowCount,1);
+
+await one.query(readFileSync('supabase/proposals/finance_instrument_read_adapter.sql','utf8'));
+await one.query(`alter table sales enable row level security;
+alter table purchases enable row level security;
+create policy fixture_sales on sales for select to authenticated using (coalesce(current_setting('proof.doc_visible',true),'yes')='yes');
+create policy fixture_purchases on purchases for select to authenticated using (coalesce(current_setting('proof.doc_visible',true),'yes')='yes');
+grant select on sales,purchases to authenticated;
+grant usage on schema auth to authenticated;`);
+const read=(side,branch,party,invoice)=>two.query(`select * from finance_instrument_read_invoice('${side}',${s(branch)},${s(party)},${s(invoice)})`);
+await two.query('set role authenticated');
+assert.equal((await read('ar',1,4,3)).rows[0].instrument_state,'pending');
+assert.equal((await read('ap',1,6,5)).rows[0].instrument_state,'returned');
+assert.equal((await read('ar',2,4,3)).rowCount,0);
+assert.equal((await read('ar',1,6,3)).rowCount,0);
+await two.query("set proof.doc_visible='no'");
+assert.equal((await read('ar',1,4,3)).rowCount,0);
+await two.query("reset proof.doc_visible; set proof.allowed='no'");
+assert.equal((await read('ar',1,4,3)).rowCount,0);
+await assert.rejects(two.query('select created_by from private.finance_instruments'),/permission denied/);
+await two.query('set role anon');
+await assert.rejects(read('ar',1,4,3),/permission denied/);
+console.log('PASS: authenticated native invoice read inherits source RLS, branch, party and role checks');
 console.log('PASS: 3 overlapping PostgreSQL sessions ordered via native row locks');
 } finally {
   await Promise.allSettled([one.end(),two.end(),inspector.end()]);

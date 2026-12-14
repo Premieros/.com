@@ -37,3 +37,6 @@ Canonical read surfaces that are intentionally unchanged pending backend reconci
 - Day close, treasury movement and bank reconciliation stay on recorded cash/bank/journal evidence. Outstanding and drawer cash are distinct. No existing invoice badge, totals, export, opening balance or read grants change here.
 
 Native PG17 three-session locking proof ran successfully on draft head 30a20c9 (Actions 49250345228).
+
+## Read-only authenticated adapter proposal
+The optional read uses SECURITY INVOKER and an authenticated-only execution grant in the disposable SQL. It takes exact side / branch / party / invoice, derives scope from existing sales.view or purchases.view and user_may_access_branch, and cannot read a source invoice hidden by the invoker's existing source-table RLS. Private register grants are column-limited, never actor, event journal, or write access; no service role needed. Routes normally inject no loader; when a session-bound loader is explicitly provided, missing RPC and any malformed/mismatched/late response fall back to native invoice display. No hosted access is added. Before activation, review the existing private schema USAGE effects, PostgREST exposed schemas and the complete canonical role/policy set; if unsafe, move read evidence into a dedicated restricted schema instead of expanding private USAGE.

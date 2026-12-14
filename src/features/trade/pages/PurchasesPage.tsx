@@ -1,3 +1,4 @@
+import { useInvoiceInstrumentRows, type InvoiceInstrumentLoader } from '@/features/accounting/services/invoiceInstrumentLoader';
 import { InvoiceInstrumentReadPanel, type InvoiceInstrumentRead } from '@/features/accounting/components/InvoiceInstrumentReadPanel';
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
@@ -49,7 +50,7 @@ type InlineRawUnit = { id: string; name: string; symbol?: string | null };
 
 const EMPTY_LINE: PurchaseFormItem = { line_type: 'product', product_id: '', raw_material_id: '', unit_name: 'piece', quantity: 1, unit_cost: 0 };
 
-export function PurchasesPage({ isolatedInstrumentFixtures }: { isolatedInstrumentFixtures?: InvoiceInstrumentRead[] } = {}) {
+export function PurchasesPage({ isolatedInstrumentFixtures, isolatedInstrumentLoader }: { isolatedInstrumentFixtures?: InvoiceInstrumentRead[]; isolatedInstrumentLoader?: InvoiceInstrumentLoader } = {}) {
   const { t, lang } = useLanguage();
   const { user } = useAuth();
   const branchFilter = useBranchFilter();
@@ -88,6 +89,12 @@ export function PurchasesPage({ isolatedInstrumentFixtures }: { isolatedInstrume
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [viewModal, setViewModal] = useState<Purchase | null>(null);
+  const loadedInstrumentRows=useInvoiceInstrumentRows(isolatedInstrumentLoader,
+    viewModal?.supplier_id && viewModal.branch_id && !branchScope.loading
+      && branchScope.selectedBranchIds.includes(viewModal.branch_id) && can('purchases.view') && viewModal.status === 'completed'
+      ? { side:'ap',branchId:viewModal.branch_id,partyId:viewModal.supplier_id,invoiceId:viewModal.id } : null);
+  const instrumentRows=isolatedInstrumentFixtures ?? loadedInstrumentRows;
+
   const [viewItems, setViewItems] = useState<{ name: string; quantity: number; unit_name: string; unit_cost: number; total: number }[]>([]);
   const [rawModalOpen, setRawModalOpen] = useState(false);
   const [rawTargetLine, setRawTargetLine] = useState<number | null>(null);
@@ -933,9 +940,9 @@ export function PurchasesPage({ isolatedInstrumentFixtures }: { isolatedInstrume
               <div><span className="text-ui-subtle">{t('date')}: </span><span className="font-medium">{formatDate(viewModal.created_at, lang)}</span></div>
               <div><span className="text-ui-subtle">{t('supplier')}: </span><span className="font-medium">{(viewModal as Purchase & { supplier?: Supplier }).supplier?.name || '-'}</span></div>
               <div><span className="text-ui-subtle">{t('paymentMethod')}: </span><span className="font-medium">{purchasePaymentLabel(viewModal.payment_method, lang as 'ar' | 'en')}</span></div>
-              {isolatedInstrumentFixtures?.length && viewModal.supplier_id && viewModal.branch_id && viewModal.status === 'completed'
+              {instrumentRows.length && viewModal.supplier_id && viewModal.branch_id && viewModal.status === 'completed'
                 && branchScope.selectedBranchIds.includes(viewModal.branch_id) ? (
-                <InvoiceInstrumentReadPanel lang={lang} currency={currency} entries={isolatedInstrumentFixtures}
+                <InvoiceInstrumentReadPanel lang={lang} currency={currency} entries={instrumentRows}
                   scope={{ side: 'ap', branchId: viewModal.branch_id, partyId: viewModal.supplier_id, invoiceId: viewModal.id,
                     total: Number(viewModal.total), posted: Number(viewModal.paid_amount ?? 0), returned: Number(viewModal.returned_amount ?? 0) }} />
               ) : null}

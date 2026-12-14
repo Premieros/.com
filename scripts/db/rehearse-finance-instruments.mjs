@@ -123,6 +123,34 @@ assert.equal((await db.query(`select finance_instrument_return_pending(${s(14)},
 await db.exec(`update purchases set returned_amount=31 where id=${s(5)}`);
 assert.equal((await db.query(`select returned_amount n from purchases where id=${s(5)}`)).rows[0].n,'31');
 
+
+await db.exec(readFileSync('supabase/proposals/finance_instrument_read_adapter.sql','utf8'));
+await db.exec(`
+alter table sales enable row level security;
+alter table purchases enable row level security;
+create policy fixture_sales on sales for select to authenticated using (coalesce(current_setting('proof.doc_visible',true),'yes')='yes');
+
+create policy fixture_purchases on purchases for select to authenticated using (coalesce(current_setting('proof.doc_visible',true),'yes')='yes');
+grant select on sales,purchases to authenticated;
+grant usage on schema auth to authenticated;
+`);
+const readInvoices=(side,branch,party,doc)=>db.query(`select * from finance_instrument_read_invoice('${side}',${s(branch)},${s(party)},${s(doc)})`);
+await db.exec('set role authenticated');
+assert.equal((await readInvoices('ar',1,4,3)).rows[0].instrument_state,'cleared');
+assert.equal((await readInvoices('ap',1,6,5)).rows.filter(r=>r.instrument_state==='returned').length,3);
+assert.equal((await readInvoices('ar',2,4,3)).rows.length,0);
+assert.equal((await readInvoices('ar',1,6,3)).rows.length,0);
+assert.equal((await readInvoices('ap',1,6,3)).rows.length,0);
+await db.exec("set proof.doc_visible='no'");
+assert.equal((await readInvoices('ar',1,4,3)).rows.length,0);
+await db.exec("reset proof.doc_visible; set proof.allowed='no'");
+assert.equal((await readInvoices('ar',1,4,3)).rows.length,0);
+await db.exec("reset proof.allowed");
+await assert.rejects(db.query('select created_by from private.finance_instruments'),/permission denied/);
+await db.exec('set role anon');
+await assert.rejects(readInvoices('ar',1,4,3),/permission denied/);
+await db.exec('reset role');
+
 await db.exec('set proof.allowed = \'no\'');
 await assert.rejects(db.query(`select * from finance_instrument_register(${s(1)})`),/NOT_ALLOWED/);
 await db.exec('set role authenticated');

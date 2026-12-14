@@ -1,3 +1,4 @@
+import { useInvoiceInstrumentRows, type InvoiceInstrumentLoader } from '@/features/accounting/services/invoiceInstrumentLoader';
 import { InvoiceInstrumentReadPanel, type InvoiceInstrumentRead } from '@/features/accounting/components/InvoiceInstrumentReadPanel';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState } from 'react';
@@ -64,7 +65,7 @@ interface SaleRow {
 const saleItemHistoricalName = (item: NonNullable<SaleRow['sale_items']>[number], lang: string) =>
   item.product_name_snapshot?.trim() || (lang === 'ar' ? 'اسم الصنف غير مسجل وقت البيع' : 'Item name was not recorded at sale time');
 
-export function SalesPage({ isolatedInstrumentFixtures }: { isolatedInstrumentFixtures?: InvoiceInstrumentRead[] } = {}) {
+export function SalesPage({ isolatedInstrumentFixtures, isolatedInstrumentLoader }: { isolatedInstrumentFixtures?: InvoiceInstrumentRead[]; isolatedInstrumentLoader?: InvoiceInstrumentLoader } = {}) {
   const { t, lang } = useLanguage();
   const [searchParams] = useSearchParams();
   const requestedSaleId = searchParams.get('saleId');
@@ -111,6 +112,12 @@ export function SalesPage({ isolatedInstrumentFixtures }: { isolatedInstrumentFi
   const { branches } = useBranches();
   const currency = effectiveSettings(branchScope.selectedBranchIds.length === 1 ? branchScope.selectedBranchIds[0] : branchFilter)?.currency || 'EGP';
   const [viewSale, setViewSale] = useState<SaleRow | null>(null);
+  const loadedInstrumentRows=useInvoiceInstrumentRows(isolatedInstrumentLoader,
+    viewSale?.customer_id && viewSale.branch_id && !branchScope.loading
+      && branchScope.selectedBranchIds.includes(viewSale.branch_id) && canViewSales && !viewSale.is_archived && viewSale.status !== 'returned'
+      ? { side:'ar',branchId:viewSale.branch_id,partyId:viewSale.customer_id,invoiceId:viewSale.id } : null);
+  const instrumentRows=isolatedInstrumentFixtures ?? loadedInstrumentRows;
+
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customersBranchId, setCustomersBranchId] = useState('');
   const [editForm, setEditForm] = useState({ customer_id: '', payment_method: '', status: '', notes: '' });
@@ -995,9 +1002,9 @@ export function SalesPage({ isolatedInstrumentFixtures }: { isolatedInstrumentFi
             <div className="bg-ui-page-alt rounded-lg p-4 space-y-2">
               <div className="flex justify-between text-sm"><span>{t('total')}</span><span className="font-bold text-brand-600">{formatCurrency(viewSale.total, currency, lang)}</span></div>
               <div className="flex justify-between text-sm"><span>{isAr ? 'المدفوع' : 'Paid'}</span><span>{formatCurrency(viewSale.paid_amount, currency, lang)}</span></div>
-              {isolatedInstrumentFixtures?.length && viewSale.customer_id && viewSale.branch_id && !viewSale.is_archived && viewSale.status !== 'returned'
+              {instrumentRows.length && viewSale.customer_id && viewSale.branch_id && !viewSale.is_archived && viewSale.status !== 'returned'
                 && branchScope.selectedBranchIds.includes(viewSale.branch_id) ? (
-                <InvoiceInstrumentReadPanel lang={lang} currency={currency} entries={isolatedInstrumentFixtures}
+                <InvoiceInstrumentReadPanel lang={lang} currency={currency} entries={instrumentRows}
                   scope={{ side: 'ar', branchId: viewSale.branch_id, partyId: viewSale.customer_id, invoiceId: viewSale.id,
                     total: Number(viewSale.total), posted: Number(viewSale.paid_amount), returned: Number(viewSale.refunded_amount ?? 0) }} />
               ) : null}
