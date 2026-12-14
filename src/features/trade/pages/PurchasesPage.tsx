@@ -1,3 +1,4 @@
+import { InvoiceInstrumentReadPanel, type InvoiceInstrumentRead } from '@/features/accounting/components/InvoiceInstrumentReadPanel';
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useEffect, useState, useMemo, useRef, type KeyboardEvent } from 'react';
@@ -48,7 +49,7 @@ type InlineRawUnit = { id: string; name: string; symbol?: string | null };
 
 const EMPTY_LINE: PurchaseFormItem = { line_type: 'product', product_id: '', raw_material_id: '', unit_name: 'piece', quantity: 1, unit_cost: 0 };
 
-export function PurchasesPage() {
+export function PurchasesPage({ isolatedInstrumentFixtures }: { isolatedInstrumentFixtures?: InvoiceInstrumentRead[] } = {}) {
   const { t, lang } = useLanguage();
   const { user } = useAuth();
   const branchFilter = useBranchFilter();
@@ -932,6 +933,12 @@ export function PurchasesPage() {
               <div><span className="text-ui-subtle">{t('date')}: </span><span className="font-medium">{formatDate(viewModal.created_at, lang)}</span></div>
               <div><span className="text-ui-subtle">{t('supplier')}: </span><span className="font-medium">{(viewModal as Purchase & { supplier?: Supplier }).supplier?.name || '-'}</span></div>
               <div><span className="text-ui-subtle">{t('paymentMethod')}: </span><span className="font-medium">{purchasePaymentLabel(viewModal.payment_method, lang as 'ar' | 'en')}</span></div>
+              {isolatedInstrumentFixtures?.length && viewModal.supplier_id && viewModal.branch_id && viewModal.status === 'completed'
+                && branchScope.selectedBranchIds.includes(viewModal.branch_id) ? (
+                <InvoiceInstrumentReadPanel lang={lang} currency={currency} entries={isolatedInstrumentFixtures}
+                  scope={{ side: 'ap', branchId: viewModal.branch_id, partyId: viewModal.supplier_id, invoiceId: viewModal.id,
+                    total: Number(viewModal.total), posted: Number(viewModal.paid_amount ?? 0), returned: Number(viewModal.returned_amount ?? 0) }} />
+              ) : null}
               <div><span className="text-ui-subtle">{lang === 'ar' ? 'مستحق للمورد' : 'Supplier outstanding'}: </span><span className="font-semibold">{formatCurrency(supplierOutstanding(viewModal.total, viewModal.paid_amount, viewModal.returned_amount), currency, lang)}</span></div>
               <div><span className="text-ui-subtle">{t('status')}: </span><span className={`font-semibold ${viewModal.status === 'returned' ? 'text-amber-700 dark:text-amber-300' : ''}`}>{purchaseStatusLabel(viewModal.status)}</span></div>
             </div>
