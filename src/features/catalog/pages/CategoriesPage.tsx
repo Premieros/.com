@@ -4,7 +4,7 @@ import { supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader } from '@/components/design/DesignSurface';
-import { DesignPanel } from '@/components/design/DesignPanel';
+import { DesignListPanel } from '@/components/design/DesignListPanel';
 import { DesignPagination } from '@/components/design/DesignPagination';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
@@ -103,20 +103,21 @@ export function CategoriesPage() {
       <DesignPageHeader title={t('categories')} actions={
         <>
           {selectedIds.size > 0 && can('categories.manage') && (
-            <Button variant="danger" size="sm" onClick={() => setDeleteSelectedConfirm(true)} data-testid="categories-delete-selected">
+            <Button variant="danger" size="sm" className="lg:min-h-11" onClick={() => setDeleteSelectedConfirm(true)} data-testid="categories-delete-selected">
               <Trash2 className="w-4 h-4" /> {t('deleteSelected')} ({selectedIds.size})
             </Button>
           )}
           {can('categories.manage') && (
-            <Button size="sm" onClick={openAdd} data-testid="categories-add"><Plus className="w-4 h-4" /> {t('add')}</Button>
+            <Button size="sm" className="lg:min-h-11" onClick={openAdd} data-testid="categories-add"><Plus className="w-4 h-4" /> {t('add')}</Button>
           )}
         </>
       } />
-      <DesignPanel testId="categories-table-panel">
+      <DesignListPanel testId="categories-table-panel" busy={loading || loadingMore} footer={
+        <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
+      }>
         <DataTable columns={columns} data={items} loading={loading} emptyMessage={t('noData')}
           onRowClick={can('categories.manage') ? openEdit : undefined} showCheckbox={can('categories.manage')} selectedIds={selectedIds} onSelectionChange={setSelectedIds} />
-        <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
-      </DesignPanel>
+      </DesignListPanel>
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? t('edit') : t('add')}>
         <div className="space-y-4">
           <Input label={t('name')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
