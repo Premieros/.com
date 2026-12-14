@@ -77,8 +77,8 @@ it('guards role and branch; freezes the recipe; atomically rolls back shortages 
  expect(replies.filter(r=>r.already_completed)).toHaveLength(1);
  expect(replies.every(r=>r.success===true)).toBe(true);
  await expect(invoke('complete',id,7,waste)).rejects.toThrow('CARTON_COMPLETION_ALREADY_POSTED');
- const movements=(await db.query<{amount:string,kind:string}>('select amount::text,kind from public.movements order by amount,kind')).rows;
- expect(movements.map(r=>[Number(r.amount),r.kind])).toEqual([[-20,'production'],[-10,'production'],[-2,'waste'],[8,'output']]);
+ const movements=(await db.query<{material:string,amount:string,kind:string}>('select material,amount::text,kind from public.movements order by public.movements.amount,kind,material')).rows;
+ expect(movements.map(r=>[r.material,Number(r.amount),r.kind])).toEqual([[raw1,-20,'production'],[raw2,-10,'production'],[raw1,-2,'waste'],[product,8,'output']]);
  expect((await db.query('select amount::int from public.posted_journals')).rows).toEqual([{amount:64}]);
  expect(await invoke('list')).toMatchObject({orders:[{phase:'completed',planned_quantity:10,actual_quantity:8,total_cost:64}]});
 },15000);
