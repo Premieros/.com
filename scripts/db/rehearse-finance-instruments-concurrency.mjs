@@ -102,11 +102,11 @@ insert into customers values (${s(4)},${s(1)},'customer');
 update chart_of_accounts set code=case id when ${s(50)} then '1100' when ${s(51)} then '1120' else 'other' end;
 insert into chart_of_accounts values(${s(70)},${s(1)},'asset',true,'1000');
 insert into treasury_accounts values(${s(70)},${s(1)},'cash');
-create function public.resolve_account_key(uuid,text,text) returns uuid language sql stable as $
+create function public.resolve_account_key(uuid,text,text) returns uuid language sql stable as $fixture$
  select id from public.chart_of_accounts where branch_id=$1
  and code=coalesce($3,case $2 when 'ar' then '1100' when 'cash' then '1000' end)
  limit 1
-$;
+$fixture$;
 insert into sales(id,branch_id,customer_id,total,paid_amount,refunded_amount) values(${s(7)},${s(1)},${s(4)},200,0,0);
 -- Keep unrelated earlier fixture receivable from competing in canonical FIFO.
 update sales set created_at=now()+interval '1 day' where id=${s(3)};
@@ -129,7 +129,7 @@ const result=await one.query(sqlReceived); const recognitionId=result.rows[0].id
 assert.equal((await one.query(sqlReceived)).rows[0].id,recognitionId);
 await assert.rejects(one.query(`select finance_instrument_receive_cheque(${s(60)},${s(62)})`),/INVALID_INSTRUMENT_TRANSITION/);
 const accounts=(await one.query('select a.code,l.debit,l.credit,l.customer_id from journal_entry_lines l join chart_of_accounts a on a.id=l.account_id where l.journal_entry_id=$1 order by a.code',[recognitionId])).rows;
-assert.deepEqual(accounts,[{code:'1100',debit:'0',credit:'125.00',customer_id:id(4)},{code:'1120',debit:'125.00',credit:'0',customer_id:null}]);
+assert.deepEqual(accounts.map(a=>({...a,debit:Number(a.debit),credit:Number(a.credit)})),[{code:'1100',debit:0,credit:125,customer_id:id(4)},{code:'1120',debit:125,credit:0,customer_id:null}]);
 const readPosition=async()=> (await one.query(`select private.finance_instrument_invoice_position(${s(60)}) v`)).rows[0].v;
 assert.equal((await readPosition()).open,75);
 assert.equal((await readPosition()).native_paid,0);
