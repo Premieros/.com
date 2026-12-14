@@ -7,7 +7,7 @@ vi.mock('@/api', () => ({ supabase: { from: m.from } }));
 
 const id = (n: string) => `12345678-1234-4123-8123-00000000000${n}`;
 const row: PartyStatementRow = {
-  line_id: id('1'), entry_date: '2026-12-12', entry_number: 'JE-1',
+  line_id: 86, entry_date: '2026-12-12', entry_number: 'JE-1',
   reference_type: 'sale', reference_number: '#101', description: null, debit: 0.1, credit: 0, balance: 0.1,
 };
 const target = { row, branchId: id('2'), customerId: id('3') };
@@ -40,7 +40,7 @@ describe('customer statement parity', () => {
     await expect(resolveCustomerInvoice(target)).resolves.toBe(id('4'));
     expect(m.from.mock.calls).toEqual([['journal_entry_lines'], ['sales']]);
     expect(m.eq.mock.calls).toEqual([
-      ['id', id('1')], ['customer_id', id('3')], ['entry.branch_id', id('2')],
+      ['id', '86'], ['customer_id', id('3')], ['entry.branch_id', id('2')],
       ['entry.entry_date', '2026-12-12'], ['entry.reference_type', 'sale'],
       ['id', id('4')], ['branch_id', id('2')], ['customer_id', id('3')], ['is_archived', false],
     ]);
@@ -57,6 +57,17 @@ describe('customer statement parity', () => {
     m.maybeSingle.mockResolvedValueOnce({ data: { entry: { reference_id: id('4') } }, error: null })
       .mockResolvedValueOnce({ data: null, error: null });
     await expect(resolveCustomerInvoice(target)).resolves.toBeNull();
+  });
+
+  it('accepts exact integer strings but rejects precision-lost JSON numbers and out-of-range IDs', async () => {
+    m.maybeSingle.mockResolvedValue({ data: null, error: null });
+    await resolveCustomerInvoice({ ...target, row: { ...row, line_id: '9223372036854775807' } });
+    expect(m.eq).toHaveBeenCalledWith('id', '9223372036854775807');
+    m.from.mockClear();
+    for (const line_id of [Number.MAX_SAFE_INTEGER + 1, '9223372036854775808', '0', -1, id('1')]) {
+      await expect(resolveCustomerInvoice({ ...target, row: { ...row, line_id } })).resolves.toBeNull();
+    }
+    expect(m.from).not.toHaveBeenCalled();
   });
 
   it('does not run a lookup for payments, malformed rows, or absent scope', async () => {

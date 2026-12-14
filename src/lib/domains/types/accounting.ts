@@ -401,7 +401,7 @@ export interface CashFlowRow {
 }
 
 export interface PartyStatementRow {
-  line_id: string;
+  line_id: string | number;
   entry_date: string;
   entry_number: string;
   reference_type: string;

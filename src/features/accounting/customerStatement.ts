@@ -3,8 +3,14 @@ import type { PartyStatementRow } from '@/lib/types';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function statementLineId(value: unknown): string | null {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0 ? String(value) : null;
+  if (typeof value !== 'string' || !/^[1-9][0-9]{0,18}$/.test(value)) return null;
+  return value.length < 19 || value <= '9223372036854775807' ? value : null;
+}
+
 export function isStatementInvoiceRow(row: PartyStatementRow): boolean {
-  return row.reference_type === 'sale' && UUID.test(row.line_id);
+  return row.reference_type === 'sale' && statementLineId(row.line_id) !== null;
 }
 
 export function dailyCustomerStatement(rows: PartyStatementRow[], opening: number) {
@@ -27,13 +33,14 @@ export async function resolveCustomerInvoice({ row, branchId, customerId }: {
   branchId: string;
   customerId: string;
 }): Promise<string | null> {
-  if (!isStatementInvoiceRow(row) || !UUID.test(branchId) || !UUID.test(customerId)) return null;
+  const lineId = statementLineId(row.line_id);
+  if (!lineId || row.reference_type !== 'sale' || !UUID.test(branchId) || !UUID.test(customerId)) return null;
 
   // The journal line is the statement row's durable ID. A display invoice
   // number is not unique across branches and may not identify legacy records.
   const entryResult = await supabase.from('journal_entry_lines')
     .select('entry:journal_entries!inner(reference_id)')
-    .eq('id', row.line_id)
+    .eq('id', lineId)
     .eq('customer_id', customerId)
     .eq('entry.branch_id', branchId)
     .eq('entry.entry_date', row.entry_date)
