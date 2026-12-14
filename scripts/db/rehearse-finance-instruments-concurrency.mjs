@@ -3,11 +3,21 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 const { Client } = require(process.env.PG_CLIENT_MODULE || 'pg');
-if (!process.env.FINANCE_TEST_SOCKET) throw new Error('Supply an isolated Unix-socket directory; never run against a linked database');
-const config = { host: process.env.FINANCE_TEST_SOCKET, user: process.env.USER || 'postgres', database:'postgres', port: Number(process.env.FINANCE_TEST_PORT || 5432) };
-if (!config.host.startsWith('/tmp/')) throw new Error('Disposable /tmp socket required');
+// TCP is allowed only for this fixed GitHub PR fixture. No external URI,
+ // linked database, or supplied production credential is accepted.
+const ci = !process.env.FINANCE_TEST_SOCKET && process.env.GITHUB_ACTIONS === 'true'
+  && process.env.GITHUB_EVENT_NAME === 'pull_request'
+  && process.env.GITHUB_HEAD_REF === 'work/premier-finance-instruments-contract'
+  && process.env.FINANCE_PR_DISPOSABLE_DB === '1';
+const socket = process.env.FINANCE_TEST_SOCKET;
+if (!ci && !socket?.startsWith('/tmp/')) throw new Error('Disposable /tmp socket or dedicated PR service required');
+const config = ci
+  ? { host: '127.0.0.1', user: 'postgres', password: 'finance_fixture_only', database: 'finance_fixture', port: 5432 }
+  : { host: socket, user: process.env.USER || 'postgres', database: 'postgres', port: Number(process.env.FINANCE_TEST_PORT || 5432) };
+Object.assign(config, { connectionTimeoutMillis: 5000, statement_timeout: 10000 });
 const open = async () => { const c = new Client(config); await c.connect(); return c; };
 const one = await open(); const two = await open(); const inspector = await open();
+try {
 const pid = Number((await two.query('select pg_backend_pid() pid')).rows[0].pid);
 const db = { exec: sql => one.query(sql) };
 const id=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -81,4 +91,6 @@ await one.query(`select finance_instrument_return_pending(${s(11)},${s(32)},'ret
 const refund = two.query(`update purchases set returned_amount=1 where id=${s(5)}`);
 await locked(); await one.query('commit'); assert.equal((await refund).rowCount,1);
 console.log('PASS: 3 overlapping PostgreSQL sessions ordered via native row locks');
-await Promise.all([one.end(),two.end(),inspector.end()]);
+} finally {
+  await Promise.allSettled([one.end(),two.end(),inspector.end()]);
+}
