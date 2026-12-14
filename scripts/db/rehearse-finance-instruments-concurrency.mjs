@@ -128,6 +128,20 @@ await assert.rejects(one.query(sqlReceived),/NOT_ALLOWED/);
 await one.query(`select finance_instrument_save_draft(${s(60)},${s(1)},'incoming_cheque','CHK-NO-CASH',${s(4)},${s(7)},125,current_date,current_date+15)`);
 const result=await one.query(sqlReceived); const recognitionId=result.rows[0].id;
 assert.equal((await one.query(sqlReceived)).rows[0].id,recognitionId);
+// Real PostgreSQL executes the generic native reversal RPC too. It must
+// reject the allocation-owned journal, while an unrelated posting can reverse.
+const reverseGeneric = async (entry) => (await one.query(
+  "select public.reverse_journal_entry($1,'generic finance proof',current_date) v",[entry])).rows[0].v;
+assert.deepEqual(await reverseGeneric(recognitionId), {
+  success:false,error:'TRANSACTION_FAILED',detail:'INSTRUMENT_REVERSAL_REQUIRES_ATOMIC_RETURN'
+});
+assert.equal((await one.query('select count(*)::int n from journal_entries where reversal_of=$1',[recognitionId])).rows[0].n,0);
+const ordinary = (await one.query(`select public._post_journal_entry(${s(1)},'ci_ordinary',${s(79)},'ORD','ordinary reconciliation',
+  jsonb_build_array(jsonb_build_object('account_code','1120','debit',5,'credit',0),
+    jsonb_build_object('account_code','1100','debit',0,'credit',5))) id`)).rows[0].id;
+assert.equal((await reverseGeneric(ordinary)).success,true);
+assert.equal((await one.query('select count(*)::int n from journal_entries where reversal_of=$1',[ordinary])).rows[0].n,1);
+
 await assert.rejects(one.query(`select finance_instrument_receive_cheque(${s(60)},${s(62)})`),/INVALID_INSTRUMENT_TRANSITION/);
 const accounts=(await one.query('select a.code,l.debit,l.credit,l.customer_id from journal_entry_lines l join chart_of_accounts a on a.id=l.account_id where l.journal_entry_id=$1 order by a.code',[recognitionId])).rows;
 assert.deepEqual(accounts.map(a=>({...a,debit:Number(a.debit),credit:Number(a.credit)})),[{code:'1100',debit:0,credit:125,customer_id:id(4)},{code:'1120',debit:125,credit:0,customer_id:null}]);
@@ -152,7 +166,8 @@ assert.equal((await readPosition()).open,125);
 assert.equal((await readPosition()).native_paid,75);
 assert.equal(await cashTotal(),beforeCash);
 assert.equal((await one.query('select count(*)::int n from journal_entries where reversal_of=$1',[recognitionId])).rows[0].n,1);
-console.log('PASS: actual canonical AR noncash recognition, cash receive, and idempotent return');
+assert.equal((await one.query('select count(*)::int n from private.finance_instrument_reversal_permits')).rows[0].n,0);
+console.log('PASS: ordinary native reversal, guarded instrument reversal, AR recognition, cash receive, and idempotent atomic return');
 await one.query(readFileSync('supabase/proposals/finance_instrument_read_adapter.sql','utf8'));
 await one.query(`alter table sales enable row level security;
 alter table purchases enable row level security;
