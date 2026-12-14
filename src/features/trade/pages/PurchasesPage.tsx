@@ -637,18 +637,18 @@ export function PurchasesPage() {
 
   const actors = useMovementActors('purchases', items);
   const columns: Column<Purchase>[] = [
-    actors.column('buyer_id', lang === 'ar' ? 'منفّذ الشراء' : 'Purchased by', lang === 'ar'),
-    actors.column('approved_by', lang === 'ar' ? 'اعتمد الشراء' : 'Approved by', lang === 'ar'),
-    { key: 'invoice_number', header: t('invoice'), render: (p) => <span className="font-medium text-ui-text">{p.invoice_number}</span> },
-    { key: 'supplier', header: t('supplier'), render: (p) => (p as Purchase & { supplier?: Supplier }).supplier?.name || '-' },
-    { key: 'branch', header: t('branch'), render: (p) => <BranchBadge name={branches.find((b) => b.id === p.branch_id)?.name || '-'} /> },
+    { key: 'invoice_number', mobilePriority: true, header: t('invoice'), render: (p) => <span className="font-medium text-ui-text">{p.invoice_number}</span> },
+    { key: 'supplier', mobilePriority: true, header: t('supplier'), render: (p) => (p as Purchase & { supplier?: Supplier }).supplier?.name || '-' },
     { key: 'created_at', header: t('date'), render: (p) => formatDate(p.created_at, lang) },
-    { key: 'total', header: t('total'), render: (p) => <span className="font-semibold text-ui-text">{formatCurrency(p.total, currency, lang)}</span> },
+    { key: 'total', mobilePriority: true, header: t('total'), render: (p) => <span className="font-semibold text-ui-text">{formatCurrency(p.total, currency, lang)}</span> },
     { key: 'supplier_outstanding', header: lang === 'ar' ? 'مستحق للمورد' : 'Supplier outstanding', render: (p) => {
       const outstanding = supplierOutstanding(p.total, p.paid_amount, p.returned_amount);
       return <span className={outstanding > 0 ? 'font-semibold text-ui-warning' : 'text-ui-subtle'}>{formatCurrency(outstanding, currency, lang)}</span>;
     }},
-    { key: 'status', header: t('status'), render: (p) => <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${p.status === 'returned' ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300' : 'bg-ui-success-soft text-ui-success'}`}>{purchaseStatusLabel(p.status)}</span> },
+    { key: 'status', mobilePriority: true, header: t('status'), render: (p) => <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${p.status === 'returned' ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300' : 'bg-ui-success-soft text-ui-success'}`}>{purchaseStatusLabel(p.status)}</span> },
+    { key: 'branch', header: t('branch'), render: (p) => <BranchBadge name={branches.find((b) => b.id === p.branch_id)?.name || '-'} /> },
+    { ...actors.column('buyer_id', lang === 'ar' ? 'منفّذ الشراء' : 'Purchased by', lang === 'ar'), mobilePriority: false },
+    { ...actors.column('approved_by', lang === 'ar' ? 'اعتمد الشراء' : 'Approved by', lang === 'ar'), mobilePriority: false },
     { key: 'actions', header: t('actions'), render: (p) => (
       <div className="flex items-center gap-1 justify-end">
         {p.status === 'draft' && can('purchases.manage') && (
@@ -690,7 +690,7 @@ export function PurchasesPage() {
             <RotateCcw className="w-4 h-4" />
           </button>
         )}
-        <button onClick={() => viewPurchase(p)} className="ui-icon-action ui-icon-action-info"><Eye className="w-4 h-4" /></button>
+        <button type="button" aria-label={lang === 'ar' ? 'عرض الفاتورة' : 'View invoice'} onClick={(event) => { event.stopPropagation(); void viewPurchase(p); }} className="ui-icon-action ui-icon-action-info"><Eye className="w-4 h-4" /></button>
       </div>
     )},
   ];
@@ -749,14 +749,20 @@ export function PurchasesPage() {
         />
       )}
 
-      <DesignPanel testId="purchases-table-panel" className="ui-accent-purchase">
-        <div data-testid="purchases-search-panel" className="mb-3">
-          <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="purchases-search" />
+      <DesignPanel testId="purchases-table-panel" className="ui-accent-purchase min-w-0 [&_thead_th]:border-y [&_thead_th]:border-ui-border-strong [&_thead_th]:bg-ui-page-alt">
+        <div role="group" aria-label={lang === 'ar' ? 'بحث وفلاتر المشتريات' : 'Purchase search and filters'}
+          data-testid="purchases-search-panel"
+          className="mb-2 flex min-w-0 flex-col items-stretch gap-1.5 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
+          <div className="min-w-0 flex-1 sm:min-w-56">
+            <DesignSearch value={search} onChange={setSearch}
+              label={lang === 'ar' ? 'ابحث برقم الفاتورة أو المورد' : 'Search by invoice number or supplier'}
+              placeholder={lang === 'ar' ? 'رقم الفاتورة أو المورد' : 'Invoice number or supplier'} testId="purchases-search" />
+          </div>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-ui-text">
+            <input type="checkbox" checked={showAuditRevisions} onChange={(event) => setShowAuditRevisions(event.target.checked)} className="h-4 w-4 shrink-0" />
+            {lang === 'ar' ? 'نسخ الفواتير السابقة للمراجعة فقط' : 'Audit revisions only'}
+          </label>
         </div>
-        <label className="mb-3 flex items-center gap-2 text-sm text-ui-muted">
-          <input type="checkbox" checked={showAuditRevisions} onChange={(event) => setShowAuditRevisions(event.target.checked)} />
-          {lang === 'ar' ? 'نسخ الفواتير السابقة للمراجعة فقط' : 'Audit revisions only'}
-        </label>
         <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} onRowClick={viewPurchase}
           columnTotals={!showAuditRevisions && branchScope.selectedBranchIds.length === 1 ? [
             { key: 'total', label: lang === 'ar' ? 'إجمالي المشتريات المعروضة' : 'Visible purchases total', value: (row) => Number(row.total), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
