@@ -58,6 +58,17 @@ const proposals = [
     await q("insert into public.chart_of_accounts(id,branch_id,code,name,account_type) values($1,$2,'CI-CHEQUE','CI cheque holding','asset')",[holding,branch]);
     await q("insert into private.finance_instrument_posting_accounts(branch_id,kind,party_account_id,holding_account_id) values($1,'incoming_cheque',public.resolve_account_key($1,'ar','1100'),$2)",[branch,holding]);
 
+    const ordinaryJournal = await scalar(`select public._post_journal_entry($1,'ci_unrelated_finance_proof',$2,$3,'CI ordinary journal',
+      jsonb_build_array(jsonb_build_object('account_code','CI-CHEQUE','debit',5,'credit',0),
+                        jsonb_build_object('account_key','ar','debit',0,'credit',5,'customer_id',$4))) result`,
+      [branch,randomUUID(),note+'-ORDINARY',customer]);
+    const genericReverse = (id: string) => scalar("select public.reverse_journal_entry($1,'CI generic reversal',current_date) result",[id]);
+    expect(await scalar("select has_table_privilege('authenticated','private.finance_instrument_reversal_permits','INSERT,DELETE') result")).toBe(false);
+    await q('SET LOCAL ROLE authenticated');
+    expect(await genericReverse(ordinaryJournal)).toMatchObject({success:true});
+    await q('RESET ROLE');
+    expect(await scalar('select count(*)::int result from public.journal_entries where reversal_of=$1',[ordinaryJournal])).toBe(1);
+
     const previousPeriod = await scalar("insert into public.accounting_periods(organization_id, period_start, period_end, name,status,closed_at) values($1, (date_trunc('month',current_date)-interval '1 month')::date,(date_trunc('month',current_date)-interval '1 day')::date,'CI closed prior period','CLOSED',transaction_timestamp()) returning id result",[org]);
     const closedSnapshot = () => scalar('select to_jsonb(p) result from public.accounting_periods p where id=$1',[previousPeriod]);
     const before = await closedSnapshot();
@@ -84,6 +95,12 @@ const proposals = [
     expect(journal).toMatch(/^[a-f0-9-]{36}$/);
     expect(await scalar(receiveSql,[draft,receipt])).toBe(journal);
     await rejects(receiveSql,[draft,randomUUID()],/INVALID_INSTRUMENT_TRANSITION/);
+    await q('SET LOCAL ROLE authenticated');
+    expect(await genericReverse(journal)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'INSTRUMENT_REVERSAL_REQUIRES_ATOMIC_RETURN'});
+    await q('RESET ROLE');
+    expect(await scalar('select count(*)::int result from public.journal_entries where reversal_of=$1',[journal])).toBe(0);
+    expect(await scalar('select posting_status result from public.journal_entries where id=$1',[journal])).toBe('POSTED');
+
     expect(await position()).toMatchObject({native_paid:0,instrument_paid:120,effective_paid:120,open:80});
     expect(await treasury()).toEqual(treasuryStart);
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(0);
@@ -112,6 +129,8 @@ const proposals = [
     expect(await position()).toMatchObject({native_paid:20,instrument_paid:0,effective_paid:20,open:180});
     expect(await treasury()).toEqual(tenderAfterCash);
     expect(await closedSnapshot()).toEqual(before);
+    expect(await scalar('select count(*)::int result from private.finance_instrument_reversal_permits')).toBe(0);
+
     expect(await scalar('select count(*)::int result from public.journal_entries where reference_type=$1 and reference_id=$2',['finance_instrument_recognition',draft])).toBe(1);
     expect(await scalar('select count(*)::int result from public.journal_entries where reversal_of=$1',[journal])).toBe(1);
     expect(await scalar("select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and action in ('receive','return')",[draft])).toBe(2);
