@@ -41,7 +41,7 @@ alter table private.finance_instrument_reversal_permits enable row level securit
 revoke all on private.finance_instrument_reversal_permits from public,anon,authenticated,service_role;
 
 create function private.finance_instrument_require_atomic_reversal()
-returns trigger language plpgsql security definer set search_path='' as $
+returns trigger language plpgsql security definer set search_path='' as $instrument_guard$
 begin
   if new.reversal_of is null or not exists (
     select 1 from private.finance_instruments i where i.recognition_journal_id=new.reversal_of
@@ -52,7 +52,7 @@ begin
       and p.actor_id=auth.uid();
   if not found then raise exception 'INSTRUMENT_REVERSAL_REQUIRES_ATOMIC_RETURN'; end if;
   return new;
-end $;
+end $instrument_guard$;
 revoke all on function private.finance_instrument_require_atomic_reversal() from public,anon,authenticated,service_role;
 
 create trigger guard_finance_instrument_reversal
