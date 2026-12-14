@@ -121,8 +121,8 @@ try {
   assert.deepEqual(await snapshot(),before);
   const rolesResult=await authRows(owner,branch);
   const foreignResult=await authRows(foreignManager,branch);
-  assert.deepEqual(rolesResult,{products:30,raw:12,customers:8,suppliers:5});
-  assert.deepEqual(foreignResult,{products:0,raw:0,customers:0,suppliers:0});
+  assert.deepEqual(rolesResult,{products:30,raw_materials:12,customers:8,suppliers:5});
+  assert.deepEqual(foreignResult,{products:0,raw_materials:0,customers:0,suppliers:0});
 
   await scenario(sql,/CRAFTY_TARGET_NOT_EMPTY/);
   assert.deepEqual(await check(standby,branch),expected);
