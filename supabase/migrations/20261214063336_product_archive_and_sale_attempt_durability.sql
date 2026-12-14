@@ -182,7 +182,7 @@ BEGIN
     WHERE pu.product_id = NEW.product_id AND pu.is_base = true
     ORDER BY pu.id LIMIT 1;
   ELSIF NEW.raw_material_id IS NOT NULL THEN
-    SELECT rm.name, rm.code, u.name, u.name_en
+    SELECT rm.name, rm.code, u.name, NULL::text
     INTO NEW.raw_material_name_snapshot, NEW.raw_material_code_snapshot,
          NEW.raw_material_unit_name_snapshot, NEW.raw_material_unit_name_en_snapshot
     FROM public.raw_materials rm LEFT JOIN public.units u ON u.id = rm.unit_id
