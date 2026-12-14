@@ -94,6 +94,7 @@ await locked(); await one.query('commit'); assert.equal((await refund).rowCount,
 
 await one.query("set timezone='Africa/Cairo'");
 await one.query(`
+alter table journal_entries alter column posting_status set default 'POSTED';
 alter table chart_of_accounts add column code text;
 alter table sales add column created_at timestamptz default now();
 create table customers(id uuid primary key,branch_id uuid,customer_type text);
