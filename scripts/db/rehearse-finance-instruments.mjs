@@ -5,7 +5,7 @@ const db=new PGlite();
 const id=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const s=(n)=>"'"+id(n)+"'";
 await db.exec(`
-create role anon; create role authenticated; create schema auth; create schema private;
+create role anon; create role authenticated; create role service_role; create schema auth; create schema private;
 create function auth.uid() returns uuid language sql stable as $$select ${s(9)}::uuid$$;
 create function public.can_permission(text) returns boolean language sql stable as $$select coalesce(current_setting('proof.allowed',true),'yes')='yes'$$;
 create function public.user_may_access_branch(uuid) returns boolean language sql stable as $$select $1=${s(1)}::uuid$$;
