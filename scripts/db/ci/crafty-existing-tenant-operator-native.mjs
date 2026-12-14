@@ -50,6 +50,16 @@ const authRows = async (user, scope) => {
       assert.ok(result.rows.every(({name}) => name.includes('تجريبي')), 'visible rows must carry the demo label: ' + rel);
       rows[rel] = result.rowCount;
     }
+    if (rows.raw_materials) {
+      const units = await db.query(`SELECT distinct m.symbol FROM public.raw_materials r
+        JOIN public.measurement_units m ON m.id=r.unit_id
+        WHERE r.branch_id=$1 AND m.is_active AND nullif(btrim(m.symbol),'') IS NOT NULL`,[scope]);
+      assert.equal(units.rowCount,1,'visible raw materials must resolve to their configured UI unit symbol');
+      const resolved = await db.query(`SELECT count(*)::int AS n FROM public.raw_materials r
+        JOIN public.measurement_units m ON m.id=r.unit_id
+        WHERE r.branch_id=$1 AND m.is_active AND nullif(btrim(m.symbol),'') IS NOT NULL`,[scope]);
+      assert.equal(resolved.rows[0].n,rows.raw_materials);
+    }
     return rows;
   } finally { await db.query('ROLLBACK'); }
 };
