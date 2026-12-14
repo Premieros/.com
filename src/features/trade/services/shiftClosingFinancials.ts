@@ -21,12 +21,12 @@ type SaleRow = {
   order_type: string;
   customer?: { employee_user_id?: string | null } | null;
   sale_items?: Array<{
-    product_id: string;
+    product_id: string | null;
+    product_name_snapshot?: string | null;
     unit_name?: string;
     quantity: number;
     unit_price: number;
     total: number;
-    product?: { name?: string; name_en?: string };
   }>;
 };
 
@@ -239,7 +239,7 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
   if (saleIds.length > 0) {
     const { data: saleItems, error: saleItemsError } = await supabase
       .from('sale_items')
-      .select('sale_id,product_id,unit_name,quantity,unit_price,total,refunded_quantity,refunded_amount,product:products(name,name_en)')
+      .select('sale_id,product_id,product_name_snapshot,unit_name,quantity,unit_price,total,refunded_quantity,refunded_amount')
       .in('sale_id', saleIds);
     if (saleItemsError) throw new Error(`SHIFT_REPORT_ITEMS_LOAD_FAILED: ${saleItemsError.message}`);
 
@@ -252,12 +252,12 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
       total: number;
       refunded_quantity?: number | null;
       refunded_amount?: number | null;
-      product?: { name?: string; name_en?: string } | null;
+      product_name_snapshot?: string | null;
     }>;
 
     for (const item of itemRows) {
       const productId = item.product_id || `unlinked:${item.unit_name || 'item'}`;
-      const productName = item.product?.name || item.product?.name_en || item.unit_name || 'منتج';
+      const productName = item.product_name_snapshot || 'اسم الصنف غير مسجل تاريخيًا';
       const current = productMap.get(productId) || {
         name: productName,
         quantity: 0,
@@ -400,7 +400,7 @@ export async function fetchShiftClosingDetailsSafe(shiftId: string, branchId?: s
   if (saleIds.length > 0) {
     const { data: sales, error: salesErr } = await supabase
       .from('sales')
-      .select('id,subtotal,discount_amount,tax_amount,total,paid_amount,refunded_amount,payment_method,order_type,customer:customers(employee_user_id),sale_items(product_id,unit_name,quantity,unit_price,total,product:products(name,name_en))')
+      .select('id,subtotal,discount_amount,tax_amount,total,paid_amount,refunded_amount,payment_method,order_type,customer:customers(employee_user_id),sale_items(product_id,product_name_snapshot,unit_name,quantity,unit_price,total)')
       .eq('branch_id', effectiveBranchId)
       .in('id', saleIds);
     if (salesErr) throw new Error(salesErr.message);
@@ -452,7 +452,7 @@ export async function fetchShiftClosingDetailsSafe(shiftId: string, branchId?: s
 
     for (const item of sale.sale_items || []) {
       const id = item.product_id || 'unknown';
-      const name = item.product?.name || item.product?.name_en || 'منتج';
+      const name = item.product_name_snapshot || 'اسم الصنف غير مسجل تاريخيًا';
       const current = productMap.get(id) || { name, quantity: 0, unitName: item.unit_name || 'قطعة', total: 0 };
       current.quantity += Number(item.quantity || 0);
       current.total += Number(item.total || item.quantity * item.unit_price || 0);

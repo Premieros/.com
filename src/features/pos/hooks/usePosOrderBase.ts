@@ -19,6 +19,7 @@ import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
 import { receiptPrintFailureMessage, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { processSaleForOrder, nextInvoiceNumber, fetchBranchWarehouseId, createSaleOperationKey, type ProcessSalePayload } from '../services/payment';
+import { browserCheckoutStorage, checkoutAttemptStorageKey, clearCheckoutAttempt, getOrCreateCheckoutAttempt } from '../services/checkoutAttempt';
 import type { KitchenSendItem, KitchenStationDispatchSummary, PosItemTransferResult } from '../types';
 
 export interface ActiveShiftInfo {
@@ -869,6 +870,8 @@ export function usePosOrder(input: UsePosOrderInput) {
         return false;
       }
       const previousAttempt = pendingCheckoutRef.current;
+      const attemptStorage = browserCheckoutStorage();
+      const attemptStorageKey = checkoutAttemptStorageKey(user?.id || 'unknown-user', branchId);
       const warehouseId = previousAttempt?.payload.p_warehouse_id ?? await fetchBranchWarehouseId(branchId, activeOrderId);
       const invoiceNumber = previousAttempt?.payload.p_invoice_number ?? await nextInvoiceNumber();
       const itemsPayload = cartToItems(cart);
@@ -880,8 +883,23 @@ export function usePosOrder(input: UsePosOrderInput) {
         activeTableId: activeTable?.id ?? null,
       });
 
+      let operationKey: string;
+      try {
+        operationKey = getOrCreateCheckoutAttempt(
+          attemptStorage,
+          attemptStorageKey,
+          fingerprint,
+          createSaleOperationKey,
+        ).operationKey;
+      } catch (error) {
+        show(error instanceof Error && error.message === 'POS_PENDING_ATTEMPT_UNRESOLVED'
+          ? (isAr ? 'هناك عملية بيع سابقة لم يتأكد حفظها. راجع الفواتير قبل تغيير الطلب أو إعادة المحاولة.' : 'A previous sale attempt is unresolved. Check invoices before changing the order or retrying.')
+          : (isAr ? 'تعذر استعادة محاولة البيع السابقة بأمان. راجع الفواتير قبل المتابعة.' : 'The previous sale attempt could not be restored safely. Check invoices before continuing.'), 'error');
+        return false;
+      }
+
       const payload: ProcessSalePayload = previousAttempt?.payload ?? {
-        p_client_operation_key: createSaleOperationKey(),
+        p_client_operation_key: operationKey,
         p_invoice_number: invoiceNumber,
         p_branch_id: branchId,
         p_shift_id: activeShift?.id || null,
@@ -905,10 +923,14 @@ export function usePosOrder(input: UsePosOrderInput) {
       };
       pendingCheckoutRef.current = { fingerprint, payload };
       const { result, error: saleError } = await processSaleForOrder(payload);
-      if (result && !result.success) pendingCheckoutRef.current = null;
+      if (result && !result.success) {
+        pendingCheckoutRef.current = null;
+        clearCheckoutAttempt(attemptStorage, attemptStorageKey, fingerprint, operationKey);
+      }
       if (saleError) { show(saleError, 'error'); return false; }
       if (!result?.success) { show(result?.detail || result?.error || t('error'), 'error'); return false; }
       pendingCheckoutRef.current = null;
+      clearCheckoutAttempt(attemptStorage, attemptStorageKey, fingerprint, operationKey);
       const saleId = result.sale_id || '';
 
       const confirmedInvoiceNumber = result.invoice_number || invoiceNumber;

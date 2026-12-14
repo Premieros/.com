@@ -8,7 +8,7 @@ export interface ModifierSaleLine extends SaleItemNumericLike {
  unit_name: string | null;
  modifier_option_ids: unknown;
  modifiers_snapshot: unknown;
- product: { name: string } | null;
+ product_name_snapshot: string | null;
  sale: { branch_id: string };
 }
 
@@ -18,7 +18,7 @@ const PAGE_SIZE = 500;
 export async function loadRecordedModifierSales(args: { branchIds: string[]; fromTs: string; toExclusiveTs: string; filters: ReportFilters }): Promise<ModifierSaleLine[]> {
  if (!args.branchIds.length) return [];
  const build = () => supabase.from('sale_items').select(
-  `id,product_id,unit_name,quantity,refunded_quantity,total,refunded_amount,modifier_option_ids,modifiers_snapshot,product:products${args.filters.category ? '!inner' : ''}(name,category_id),sale:sales!inner(branch_id,created_at,status,order_type,warehouse_id,cashier_id,customer_id,payment_method)`,
+  `id,product_id,product_name_snapshot,unit_name,quantity,refunded_quantity,total,refunded_amount,modifier_option_ids,modifiers_snapshot,sale:sales!inner(branch_id,created_at,status,order_type,warehouse_id,cashier_id,customer_id,payment_method)`,
  ).in('sale.branch_id', args.branchIds).gte('sale.created_at', args.fromTs).lt('sale.created_at', args.toExclusiveTs)
   .in('sale.status', ['completed','returned','refunded']).order('id');
 
@@ -61,7 +61,7 @@ export function summarizeRecordedModifierSales(lines: ModifierSaleLine[], lang: 
   const options=snapshot(line);
   const key=JSON.stringify([line.sale.branch_id,line.product_id||line.id,line.unit_name,options?.map(o=>[o.group_id,o.option_id,Number(o.price_delta),o.option_name,o.option_name_en||''])??null]);
   const existing=groups.get(key)||{
-   branchId:line.sale.branch_id,name:line.product?.name||(lang==='ar'?'غير معروف':'Unknown'),
+   branchId:line.sale.branch_id,name:line.product_name_snapshot||(lang==='ar'?'اسم الصنف غير مسجل تاريخيًا':'Historical item name not recorded'),
    unit:line.unit_name||'',options:options===null?(lang==='ar'?'الإضافات غير مسجلة':'Modifier details not recorded')
     :options.length?options.map(o=>lang==='en'?o.option_name_en||o.option_name:o.option_name).join('، '):(lang==='ar'?'لا توجد إضافات مسجلة':'No modifiers recorded'),
    quantity:0,total:0,

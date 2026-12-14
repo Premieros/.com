@@ -29,13 +29,11 @@ type ProductPeriod = {
 async function loadProductPeriodRows(args: ProductPeriod, salesRevenue: boolean): Promise<Record<string, unknown>[]> {
   // Revenue allocation needs every line of the included invoice as its denominator.
   // Quantity-only reports can filter products/categories before transferring rows.
-  const product = salesRevenue ? 'product:products(name,category_id)'
-    : args.filters.category ? 'product:products!inner(name)' : 'product:products(name)';
   const columns = salesRevenue
-    ? 'sale_id, product_id, quantity, refunded_quantity, total, refunded_amount'
-    : 'quantity, refunded_quantity';
+    ? 'sale_id, product_id, product_name_snapshot, product_category_id_snapshot, quantity, refunded_quantity, total, refunded_amount'
+    : 'product_id, product_name_snapshot, product_category_id_snapshot, quantity, refunded_quantity';
   const sale = 'sale:sales!inner(created_at, branch_id, status, order_type, warehouse_id, cashier_id, customer_id, payment_method, total, refunded_amount)';
-  let query = supabase.from('sale_items').select(`${columns}, ${product}, ${sale}`)
+  let query = supabase.from('sale_items').select(`${columns}, ${sale}`)
     .gte('sale.created_at', args.fromTs).lt('sale.created_at', args.toExclusiveTs)
     .order('id');
   if (args.branchIds?.length) query = query.in('sale.branch_id', args.branchIds);
@@ -94,15 +92,19 @@ export async function loadComponentConsumptionRows(args: {
 }): Promise<Record<string, unknown>[]> {
   let q = supabase
     .from('stock_transactions')
-    .select('branch_id, product_id, quantity, unit_cost, created_at, product:products(name), warehouse:warehouses(name)')
+    .select('branch_id, product_id, product_name_snapshot, product_category_id_snapshot, quantity, unit_cost, created_at, warehouse:warehouses(name)')
     .eq('component_flow', true)
     .eq('transaction_type', 'sale')
     .gte('created_at', args.fromTs)
     .lt('created_at', args.toExclusiveTs);
   if (args.branchIds?.length) q = q.in('branch_id', args.branchIds);
   else if (args.branchId) q = q.eq('branch_id', args.branchId);
-  q = filterQ(q, args.filters, applyProductScopedFilters);
-  return fetchRows<Record<string, unknown>>(q);
+  q = filterQ(q, { ...args.filters, category: undefined }, applyProductScopedFilters);
+  const rows = await fetchRows<Record<string, unknown>>(q);
+  if (args.filters.category && rows.some((row) => row.product_category_id_snapshot == null)) {
+    throw new Error('FINANCIAL_REPORT_INCOMPLETE:component_consumption:HISTORICAL_CATEGORY_NOT_RECORDED');
+  }
+  return args.filters.category ? rows.filter((row) => row.product_category_id_snapshot === args.filters.category) : rows;
 }
 
 export async function loadTopConsumedComponentRows(args: {
@@ -114,15 +116,19 @@ export async function loadTopConsumedComponentRows(args: {
 }): Promise<Record<string, unknown>[]> {
   let q = supabase
     .from('stock_transactions')
-    .select('branch_id, product_id, quantity, product:products(name)')
+    .select('branch_id, product_id, product_name_snapshot, product_category_id_snapshot, quantity')
     .eq('component_flow', true)
     .eq('transaction_type', 'sale')
     .gte('created_at', args.fromTs)
     .lt('created_at', args.toExclusiveTs);
   if (args.branchIds?.length) q = q.in('branch_id', args.branchIds);
   else if (args.branchId) q = q.eq('branch_id', args.branchId);
-  q = filterQ(q, args.filters, applyProductScopedFilters);
-  return fetchRows<Record<string, unknown>>(q);
+  q = filterQ(q, { ...args.filters, category: undefined }, applyProductScopedFilters);
+  const rows = await fetchRows<Record<string, unknown>>(q);
+  if (args.filters.category && rows.some((row) => row.product_category_id_snapshot == null)) {
+    throw new Error('FINANCIAL_REPORT_INCOMPLETE:top_consumed_components:HISTORICAL_CATEGORY_NOT_RECORDED');
+  }
+  return args.filters.category ? rows.filter((row) => row.product_category_id_snapshot === args.filters.category) : rows;
 }
 
 export async function loadProductBranchRows(productIds: string[]): Promise<Array<{ id: string; branch_id: string }>> {
@@ -172,7 +178,7 @@ export async function loadWasteRows(args: {
 }): Promise<Record<string, unknown>[]> {
   let q = supabase
     .from('waste_entries')
-    .select('id, branch_id, created_at, quantity, unit_cost, total_cost, reason, product:products(name), warehouse:warehouses(name)')
+    .select('id, branch_id, created_at, waste_type, quantity, unit_cost, total_cost, reason, product_name_snapshot, raw_material_name_snapshot, inventory_unit_name_snapshot, warehouse:warehouses(name)')
     .gte('created_at', args.fromTs)
     .lt('created_at', args.toExclusiveTs);
   if (args.branchIds?.length) q = q.in('branch_id', args.branchIds);

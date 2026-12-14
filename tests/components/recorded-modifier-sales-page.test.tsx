@@ -19,7 +19,7 @@ import { ReportsPage } from '@/features/reporting/pages/ReportsPage';
 describe('Sales by Product saved modifier view',()=>{
  it('runs from report filters and exports the displayed saved lines and their source',async()=>{
   const builder={select:vi.fn(),in:vi.fn(),gte:vi.fn(),lt:vi.fn(),order:vi.fn(),limit:vi.fn().mockResolvedValue({
-   error:null,data:[{id:'line',product_id:'product',unit_name:'piece',quantity:2,refunded_quantity:1,total:40,refunded_amount:20,product:{name:'Original line product'},sale:{branch_id:'branch'},modifier_option_ids:['option'],modifiers_snapshot:[{group_id:'group',option_id:'option',option_name:'Saved',option_name_en:'Saved cheese',price_delta:0}]}],
+   error:null,data:[{id:'line',product_id:'product',product_name_snapshot:'Original line product',unit_name:'piece',quantity:2,refunded_quantity:1,total:40,refunded_amount:20,sale:{branch_id:'branch'},modifier_option_ids:['option'],modifiers_snapshot:[{group_id:'group',option_id:'option',option_name:'Saved',option_name_en:'Saved cheese',price_delta:0}]}],
   })};
   for(const key of ['select','in','gte','lt','order'] as const) builder[key].mockReturnValue(builder);
   mocked.from.mockReturnValue(builder);

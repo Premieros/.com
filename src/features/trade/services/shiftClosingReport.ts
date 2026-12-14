@@ -152,7 +152,7 @@ export async function fetchShiftClosingDetails(shiftId: string, branchId?: strin
   // 3. Fetch all sales for this shift
   const { data: sales } = await supabase
     .from('sales')
-    .select('*, sale_items(*, product:products(*))')
+    .select('*, sale_items(*)')
     .eq('shift_id', shiftId);
 
   const salesList = (sales || []) as Array<{
@@ -165,12 +165,12 @@ export async function fetchShiftClosingDetails(shiftId: string, branchId?: strin
     payment_method: string;
     order_type: string;
     sale_items?: Array<{
-      product_id: string;
+      product_id: string | null;
+      product_name_snapshot?: string | null;
       unit_name?: string;
       quantity: number;
       unit_price: number;
       total: number;
-      product?: { name?: string; name_en?: string };
     }>;
   }>;
 
@@ -208,7 +208,7 @@ export async function fetchShiftClosingDetails(shiftId: string, branchId?: strin
     if (s.sale_items && Array.isArray(s.sale_items)) {
       for (const it of s.sale_items) {
         const pId = it.product_id || 'unknown';
-        const pName = it.product?.name || it.product?.name_en || 'منتج';
+        const pName = it.product_name_snapshot || 'اسم الصنف غير مسجل تاريخيًا';
         const currP = productMap.get(pId) || { name: pName, quantity: 0, unitName: it.unit_name || 'قطعة', total: 0 };
         currP.quantity += Number(it.quantity || 0);
         currP.total += Number(it.total || (it.quantity * it.unit_price) || 0);
@@ -217,48 +217,31 @@ export async function fetchShiftClosingDetails(shiftId: string, branchId?: strin
     }
   }
 
-  // 4. Fetch Recipes and calculate Raw Material / Ingredients Consumption
+  // 4. Read the inventory movements recorded for these sales. Recomputing
+  // consumption from today's recipe would rewrite the historical shift report.
   const ingredientsMap = new Map<string, { name: string; quantity: number; unit: string; estimatedCost: number }>();
-
-  if (productMap.size > 0 && effectiveBranchId) {
-    const productIds = Array.from(productMap.keys()).filter((id) => id !== 'unknown');
-    if (productIds.length > 0) {
-      const { data: recipes } = await supabase
-        .from('recipes')
-        .select('product_id, yield_quantity, recipe_items(raw_material_id, quantity, wastage_percent, raw_material:raw_materials(name, unit_id, default_cost, unit:units(name, name_en, symbol)))')
-        .in('product_id', productIds)
-        .eq('branch_id', effectiveBranchId);
-
-      if (recipes && Array.isArray(recipes)) {
-        for (const recipe of recipes) {
-          const soldProd = productMap.get(recipe.product_id);
-          if (!soldProd) continue;
-
-          const yieldQty = Number(recipe.yield_quantity) || 1;
-          const soldCount = soldProd.quantity;
-          const multiplier = soldCount / yieldQty;
-
-          if (recipe.recipe_items && Array.isArray(recipe.recipe_items)) {
-            for (const rItem of recipe.recipe_items) {
-              const raw = rItem.raw_material as { name?: string; default_cost?: number; unit?: { name?: string; symbol?: string } } | null;
-              const matId = rItem.raw_material_id;
-              const matName = raw?.name || 'مادة خام';
-              const unitStr = raw?.unit?.symbol || raw?.unit?.name || 'جرام/كجم';
-              const unitCost = Number(raw?.default_cost) || 0;
-
-              const baseQty = Number(rItem.quantity) * multiplier;
-              const wastagePct = Number(rItem.wastage_percent) || 0;
-              const totalConsumed = baseQty * (1 + wastagePct / 100);
-              const cost = totalConsumed * unitCost;
-
-              const currMat = ingredientsMap.get(matId) || { name: matName, quantity: 0, unit: unitStr, estimatedCost: 0 };
-              currMat.quantity += totalConsumed;
-              currMat.estimatedCost += cost;
-              ingredientsMap.set(matId, currMat);
-            }
-          }
-        }
-      }
+  const shiftSaleIds = salesList.map((sale) => sale.id).filter(Boolean);
+  if (shiftSaleIds.length) {
+    const { data: movements, error: movementError } = await supabase
+      .from('stock_transactions')
+      .select('id,product_id,product_name_snapshot,unit_name_snapshot,quantity,unit_cost,reference_id')
+      .eq('branch_id', effectiveBranchId)
+      .eq('reference_type', 'sale')
+      .eq('component_flow', true)
+      .in('reference_id', shiftSaleIds);
+    if (movementError) throw new Error(`SHIFT_REPORT_MOVEMENTS_LOAD_FAILED: ${movementError.message}`);
+    for (const movement of (movements || []) as Array<{ id: string; product_id: string; product_name_snapshot: string | null; unit_name_snapshot: string | null; quantity: number; unit_cost: number | null }>) {
+      const movementId = movement.product_id || movement.id;
+      const current = ingredientsMap.get(movementId) || {
+        name: movement.product_name_snapshot || 'اسم المكوّن غير مسجل تاريخيًا',
+        quantity: 0,
+        unit: movement.unit_name_snapshot || 'الوحدة غير مسجلة تاريخيًا',
+        estimatedCost: 0,
+      };
+      const quantity = Math.abs(Number(movement.quantity || 0));
+      current.quantity += quantity;
+      current.estimatedCost += quantity * Number(movement.unit_cost || 0);
+      ingredientsMap.set(movementId, current);
     }
   }
 
