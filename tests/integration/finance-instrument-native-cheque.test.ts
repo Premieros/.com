@@ -1,0 +1,268 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { Client } from 'pg';
+import { expect, it } from 'vitest';
+
+const url = process.env.SUPABASE_DB_URL;
+const local = !!url && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+const proposals = [
+  'finance_instruments_register.sql',
+  'finance_instrument_document_locking.sql',
+  'finance_instrument_cheque_write.sql',
+  'finance_instrument_cheque_clear.sql',
+  'finance_instrument_cleared_cheque_return.sql',
+];
+
+(local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
+  const db = new Client({ connectionString: url });
+  await db.connect();
+  const q = (sql: string, args: unknown[] = []) => db.query(sql, args);
+  const scalar = async (sql: string, args: unknown[] = []) => (await q(sql, args)).rows[0].result;
+  const useUser = async (id: string) => {
+    await q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)", [id, JSON.stringify({sub:id,role:'authenticated'})]);
+  };
+  const rejects = async (sql: string, args: unknown[], error: RegExp) => {
+    await q('SAVEPOINT negative_case');
+    try {
+      await expect(q(sql,args)).rejects.toThrow(error);
+    } finally {
+      await q('ROLLBACK TO SAVEPOINT negative_case');
+      await q('RELEASE SAVEPOINT negative_case');
+    }
+  };
+  try {
+    expect(await scalar('select auth.is_ci_stub() result')).toBe(true);
+    expect(await scalar("select to_regprocedure('public.finance_instrument_receive_cheque(uuid,uuid)') is null result")).toBe(true);
+    await q('BEGIN');
+    await q("SET LOCAL TIME ZONE 'Africa/Cairo'");
+    await q("SET LOCAL lock_timeout='5s'");
+    // Use the CI-replayed real schema and writer bodies. The proposed objects,
+    // temporary test identities, and all ledger rows are rolled back together.
+    for (const name of proposals) await q(readFileSync('supabase/proposals/'+name,'utf8'));
+    const [org, otherOrg, branch, otherBranch, user, viewer, customer, otherCustomer, sale, otherSale, draft, receipt, returned, holding] =
+      Array.from({ length:14 },()=>randomUUID());
+    const note = 'CI-'+draft.slice(0,8);
+    await q("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]','global',true) on conflict(role) do nothing");
+    await q("insert into public.organizations(id,name,slug,is_active,business_type) values($1,'CI cheque',$1::uuid::text,true,'restaurant'),($2,'CI other',$2::uuid::text,true,'restaurant')",[org,otherOrg]);
+    await q("insert into public.branches(id,name,organization_id,is_active) values($1,'CI cheque',$3,true),($2,'CI other',$4,true)",[branch,otherBranch,org,otherOrg]);
+    await q("select set_config('app.register_branch','on',true)");
+    for(const [person,role] of [[user,'super_admin'],[viewer,'cashier']]) {
+      await q("insert into auth.users(id,email) values($1,$2)",[person,person+'@ci.invalid']);
+      await q("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,'CI holder',$3,$4,true)",[person,person+'@ci.invalid',role,branch]);
+    }
+    await q("select set_config('app.register_branch','off',true)");
+    await useUser(user);
+    // The native POS fixture may use deferred credit only for an employee
+    // customer. Targeted collection still uses #486's generic invoice path.
+    await q("insert into public.customers(id,branch_id,name,customer_type) values($1,$2,'CI customer','employee'),($3,$4,'CI other','employee')",[customer,branch,otherCustomer,otherBranch]);
+    await q("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method) values($1,$2,$3,$7,200,200,0,0,'completed','credit'),($4,$5,$6,$8,200,200,0,0,'completed','credit')",[sale,branch,customer,otherSale,otherBranch,otherCustomer,note+'-A',note+'-B']);
+    await q('select public.seed_account_mappings($1)',[branch]);
+    await q("insert into public.chart_of_accounts(id,branch_id,code,name,account_type) values($1,$2,'CI-CHEQUE','CI cheque holding','asset')",[holding,branch]);
+    await q("insert into private.finance_instrument_posting_accounts(branch_id,kind,party_account_id,holding_account_id) values($1,'incoming_cheque',public.resolve_account_key($1,'ar','1100'),$2)",[branch,holding]);
+
+    const ordinaryJournal = await scalar(`select public._post_journal_entry($1,'ci_unrelated_finance_proof',$2,$3,'CI ordinary journal',
+      jsonb_build_array(jsonb_build_object('account_code','CI-CHEQUE','debit',5,'credit',0),
+                        jsonb_build_object('account_key','ar','debit',0,'credit',5,'customer_id',$4::uuid))) result`,
+      [branch,randomUUID(),note+'-ORDINARY',customer]);
+    const genericReverse = (id: string) => scalar("select public.reverse_journal_entry($1,'CI generic reversal',current_date) result",[id]);
+    expect(await scalar("select has_table_privilege('authenticated','private.finance_instrument_reversal_permits','INSERT,DELETE') result")).toBe(false);
+    await q('SET LOCAL ROLE authenticated');
+    expect(await genericReverse(ordinaryJournal)).toMatchObject({success:true});
+    await q('RESET ROLE');
+    expect(await scalar('select count(*)::int result from public.journal_entries where reversal_of=$1',[ordinaryJournal])).toBe(1);
+
+    const previousPeriod = await scalar("insert into public.accounting_periods(organization_id, period_start, period_end, name,status,closed_at) values($1, (date_trunc('month',current_date)-interval '1 month')::date,(date_trunc('month',current_date)-interval '1 day')::date,'CI closed prior period','CLOSED',transaction_timestamp()) returning id result",[org]);
+    const closedSnapshot = () => scalar('select to_jsonb(p) result from public.accounting_periods p where id=$1',[previousPeriod]);
+    const before = await closedSnapshot();
+    const treasury = () => scalar("select jsonb_build_object('transactions',(select count(*) from public.treasury_transactions where branch_id=$1),'tender_journal_lines',(select count(*) from public.journal_entry_lines l join public.journal_entries j on j.id=l.journal_entry_id where j.branch_id=$1 and l.account_id in (public.resolve_account_key($1,'cash'),public.resolve_account_key($1,'bank')))) result",[branch]);
+    const treasuryStart = await treasury();
+    const draftSql = "select public.finance_instrument_save_draft($1,$2,'incoming_cheque',$3,$4,$5,120,current_date,current_date+2) result";
+    // This release candidate intentionally rejects non-incoming instruments.
+    for (const kind of ['outgoing_cheque', 'note_payable']) {
+      await rejects("select public.finance_instrument_save_draft($1,$2,$3,$4,$5,$6,120,current_date,current_date+2) result", [randomUUID(),branch,kind,note,customer,sale], /INVALID_INSTRUMENT/);
+    }
+    await rejects(draftSql,[draft,branch,note,customer,otherSale],/DOCUMENT_SCOPE/);
+    expect(await scalar(draftSql,[draft,branch,note,customer,sale])).toBe(draft);
+    expect(await scalar(draftSql,[draft,branch,note,customer,sale])).toBe(draft);
+    const receiveSql = "select public.finance_instrument_receive_cheque($1,$2) result";
+    const returnSql = "select public.finance_instrument_return_pending($1,$2,$3,current_date) result";
+    const position = () => scalar('select private.finance_instrument_invoice_position($1) result',[draft]);
+    const cashSql = "select public.receive_payment($1,$2,$3,'cash',$4,null) result";
+    const cash = async (amount:number) => scalar(cashSql,[customer,branch,amount,sale]);
+
+    await useUser(viewer);
+    await rejects(receiveSql,[draft,receipt],/NOT_ALLOWED/);
+    await useUser(user);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(receiveSql,[draft,receipt],/permission denied/);
+    await q('RESET ROLE');
+
+    const journal = await scalar(receiveSql,[draft,receipt]);
+    expect(journal).toMatch(/^[a-f0-9-]{36}$/);
+    expect(await scalar(receiveSql,[draft,receipt])).toBe(journal);
+    await rejects(receiveSql,[draft,randomUUID()],/INVALID_INSTRUMENT_TRANSITION/);
+    await q('SET LOCAL ROLE authenticated');
+    expect(await genericReverse(journal)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'INSTRUMENT_REVERSAL_REQUIRES_ATOMIC_RETURN'});
+    await q('RESET ROLE');
+    expect(await scalar('select count(*)::int result from public.journal_entries where reversal_of=$1',[journal])).toBe(0);
+    expect(await scalar('select posting_status result from public.journal_entries where id=$1',[journal])).toBe('POSTED');
+
+    expect(await position()).toMatchObject({native_paid:0,instrument_paid:120,effective_paid:120,open:80});
+    expect(await treasury()).toEqual(treasuryStart);
+    expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(0);
+
+    await q('SET LOCAL ROLE authenticated');
+    expect(await cash(81)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'PAYMENT_EXCEEDS_AVAILABLE_INVOICE'});
+    expect(await cash(20)).toMatchObject({success:true,unapplied:0});
+    await q('RESET ROLE');
+    expect(await position()).toMatchObject({native_paid:20,instrument_paid:120,effective_paid:140,open:60});
+    expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
+    const tenderAfterCash = await treasury();
+
+    // Reversal cannot slip into a newly closed period. Roll back just the test's
+    // period closure before retrying against the original open period.
+    await q('SAVEPOINT simulate_close');
+    await q("update public.accounting_periods set status='CLOSED',closed_at=transaction_timestamp() where id=(select period_id from public.journal_entries where id=$1)",[journal]);
+    await rejects(returnSql,[draft,returned,'CI returned by bank'],/ACCOUNTING_PERIOD_CLOSED|NATIVE_REVERSAL_REJECTED/);
+    await q('ROLLBACK TO SAVEPOINT simulate_close');
+    await q('RELEASE SAVEPOINT simulate_close');
+    expect(await position()).toMatchObject({native_paid:20,instrument_paid:120,open:60});
+
+    expect(await scalar(returnSql,[draft,returned,'CI returned by bank'])).toBe('returned');
+    expect(await scalar(returnSql,[draft,returned,'CI returned by bank'])).toBe('returned');
+    await rejects(returnSql,[draft,returned,'Different reason'],/REQUEST_CONFLICT/);
+    await rejects(returnSql,[draft,randomUUID(),'CI returned by bank'],/INVALID_INSTRUMENT_TRANSITION/);
+    expect(await position()).toMatchObject({native_paid:20,instrument_paid:0,effective_paid:20,open:180});
+    expect(await treasury()).toEqual(tenderAfterCash);
+    expect(await closedSnapshot()).toEqual(before);
+    expect(await scalar('select count(*)::int result from private.finance_instrument_reversal_permits')).toBe(0);
+
+    expect(await scalar('select count(*)::int result from public.journal_entries where reference_type=$1 and reference_id=$2',['finance_instrument_recognition',draft])).toBe(1);
+    expect(await scalar('select count(*)::int result from public.journal_entries where reversal_of=$1',[journal])).toBe(1);
+    expect(await scalar("select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and action in ('receive','return')",[draft])).toBe(2);
+    const legs=await q(`select l.account_id,l.customer_id,l.debit::float8 debit,l.credit::float8 credit,
+      r.debit::float8 reverse_debit,r.credit::float8 reverse_credit
+      from public.journal_entry_lines l join public.journal_entries j on j.reversal_of=l.journal_entry_id
+      join public.journal_entry_lines r on r.journal_entry_id=j.id and r.account_id=l.account_id
+      and r.customer_id is not distinct from l.customer_id
+      where l.journal_entry_id=$1 order by l.debit desc`,[journal]);
+    expect(legs.rows).toEqual([
+      {account_id:holding,customer_id:null,debit:120,credit:0,reverse_debit:0,reverse_credit:120},
+      {account_id:await scalar("select public.resolve_account_key($1,'ar','1100') result",[branch]),customer_id:customer,
+        debit:0,credit:120,reverse_debit:120,reverse_credit:0},
+    ]);
+
+    // Settlement is a separate balanced bank/holding journal, not a new
+    // receipt or drawer movement; use the existing Treasury balance read.
+    const [clearDraft, clearRequest, bankId, wrongBranchBank] = Array.from({length:4},()=>randomUUID());
+    const seedBank = async (b:string, id:string, type:string, code:string) => {
+      const account = randomUUID();
+      await q("insert into public.chart_of_accounts(id,branch_id,code,name,account_type) values($1,$2,$3,$3,'asset')",[account,b,code]);
+      await q("insert into public.treasury_accounts(id,branch_id,account_id,account_type,account_name,scope) values($1,$2,$3,$4,$5,'branch')",[id,b,account,type,code]);
+      return account;
+    };
+    const bankLedger = await seedBank(branch,bankId,'bank','CI-BANK');
+    await seedBank(otherBranch,wrongBranchBank,'bank','CI-OTHERBANK');
+    await q('select public.seed_treasury_accounts($1)',[branch]);
+    const cashAccount = await scalar("select id result from public.treasury_accounts where branch_id=$1 and account_type='cash' limit 1",[branch]);
+    const bankBalance = () => scalar("select (x->>'balance')::float8 result from jsonb_array_elements(public.get_treasury_balances($1)) x where x->>'id'=$2",[branch,bankId]);
+    const draftForSettlement = draftSql.replace('120,current_date','70,current_date');
+    expect(await scalar(draftForSettlement,[clearDraft,branch,note+'-CLEAR',customer,sale])).toBe(clearDraft);
+    const recognizedForSettlement = await scalar(receiveSql,[clearDraft,randomUUID()]);
+    const effective = () => scalar('select private.finance_instrument_invoice_position($1) result',[clearDraft]);
+    expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
+    expect(await bankBalance()).toBe(0);
+    const clear = "select public.finance_instrument_clear_cheque($1,$2,$3) result";
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(clear,[clearDraft,clearRequest,bankId],/permission denied/);
+    await q('RESET ROLE');
+    await useUser(viewer);
+    await rejects(clear,[clearDraft,clearRequest,bankId],/NOT_ALLOWED/);
+    await useUser(user);
+    await rejects(clear,[clearDraft,clearRequest,cashAccount],/BANK_ACCOUNT_UNAVAILABLE/);
+    await rejects(clear,[clearDraft,clearRequest,wrongBranchBank],/BANK_ACCOUNT_UNAVAILABLE/);
+    await q('SAVEPOINT simulate_settlement_close');
+    await q("update public.accounting_periods set status='CLOSED',closed_at=transaction_timestamp() where id=(select period_id from public.journal_entries where id=$1)",[recognizedForSettlement]);
+    await rejects(clear,[clearDraft,clearRequest,bankId],/ACCOUNTING_PERIOD_CLOSED/);
+    await q('ROLLBACK TO SAVEPOINT simulate_settlement_close');
+    await q('RELEASE SAVEPOINT simulate_settlement_close');
+    expect(await bankBalance()).toBe(0);
+    const cleared = await scalar(clear,[clearDraft,clearRequest,bankId]);
+    expect(cleared).toMatch(/^[a-f0-9-]{36}$/);
+    expect(await bankBalance()).toBe(70);
+    expect(await scalar(clear,[clearDraft,clearRequest,bankId])).toBe(cleared);
+    await rejects(clear,[clearDraft,clearRequest,wrongBranchBank],/REQUEST_CONFLICT/);
+    await rejects(clear,[clearDraft,randomUUID(),bankId],/INVALID_INSTRUMENT_TRANSITION/);
+    await rejects(returnSql,[clearDraft,randomUUID(),'CI settled return'],/INVALID_INSTRUMENT_TRANSITION/);
+    await q('SET LOCAL ROLE authenticated');
+    expect(await genericReverse(cleared)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'INSTRUMENT_CLEARANCE_REQUIRES_BANK_RETURN'});
+    await q('RESET ROLE');
+    expect(await bankBalance()).toBe(70);
+    expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
+    expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
+    expect(await scalar('select count(*)::int result from public.treasury_transactions where branch_id=$1',[branch])).toBe(tenderAfterCash.transactions);
+    expect(await closedSnapshot()).toEqual(before);
+    expect((await q("select account_id,debit::float8 debit,credit::float8 credit from public.journal_entry_lines where journal_entry_id=$1 order by debit desc",[cleared])).rows)
+      .toEqual([{account_id:bankLedger,debit:70,credit:0},{account_id:holding,debit:0,credit:70}]);
+    expect(await scalar("select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and action='clear'",[clearDraft])).toBe(1);
+
+    const makeStatement = (b:string, bank:string, state:string) => scalar(
+      "insert into public.bank_reconciliations(branch_id,treasury_account_id,statement_date,statement_balance,status) values($1,$2,current_date,0,$3) returning id result",[b,bank,state]);
+    const makeLine = (statement:string, amount:number, label:string, match:string|null=null) => scalar(
+      "insert into public.bank_statement_lines(reconciliation_id,statement_date,amount,reference,matched_journal_entry_id) values($1,current_date,$2,$3,$4) returning id result",[statement,amount,label,match]);
+    const originalStatement = await makeStatement(branch,bankId,'completed');
+    const originalLine = await makeLine(originalStatement,70,'original',cleared);
+    const frozen = () => scalar("select jsonb_build_array(to_jsonb(j),to_jsonb(r),to_jsonb(l)) result from public.journal_entries j,public.bank_reconciliations r,public.bank_statement_lines l where j.id=$1 and r.id=$2 and l.id=$3",[cleared,originalStatement,originalLine]);
+    const originalEvidence = await frozen();
+    const returnStatement = await makeStatement(branch,bankId,'open');
+    const foreignStatement = await makeStatement(otherBranch,wrongBranchBank,'open');
+    const bankLine = await makeLine(returnStatement,-70,'bank debit');
+    const wrongAmount = await makeLine(returnStatement,-69,'wrong amount');
+    const foreignLine = await makeLine(foreignStatement,-70,'wrong branch');
+    const closedLine = await makeLine(originalStatement,-70,'closed statement');
+    const extraLine = await makeLine(returnStatement,-70,'another debit');
+    const afterBank = "select public.finance_instrument_return_cleared_cheque($1,$2,$3,$4) result";
+    const bankReturnRequest = randomUUID();
+    const returnedArgs = [clearDraft,bankReturnRequest,bankLine,'CI bank confirmed cheque return'];
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(afterBank,returnedArgs,/permission denied/);
+    await q('RESET ROLE');
+    await useUser(viewer);
+    await rejects(afterBank,returnedArgs,/NOT_ALLOWED/);
+    await useUser(user);
+    for(const wrongLine of [foreignLine, wrongAmount, closedLine, originalLine]){
+      await rejects(afterBank,[clearDraft,bankReturnRequest,wrongLine,returnedArgs[3]],/BANK_RETURN_EVIDENCE_REQUIRED/);
+    }
+    expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
+    await q('SAVEPOINT simulate_return_period_close');
+    await q("update public.accounting_periods set status='CLOSED',closed_at=transaction_timestamp() where id=(select period_id from public.journal_entries where id=$1)",[cleared]);
+    await rejects(afterBank,returnedArgs,/ACCOUNTING_PERIOD_CLOSED/);
+    await q('ROLLBACK TO SAVEPOINT simulate_return_period_close');
+    await q('RELEASE SAVEPOINT simulate_return_period_close');
+    expect(await scalar("select matched_journal_entry_id result from public.bank_statement_lines where id=$1",[bankLine])).toBeNull();
+    const returnJournal = await scalar(afterBank,returnedArgs);
+    expect(returnJournal).toMatch(/^[a-f0-9-]{36}$/);
+    expect(await scalar(afterBank,returnedArgs)).toBe(returnJournal);
+    await rejects(afterBank,[clearDraft,bankReturnRequest,bankLine,'changed reason'],/REQUEST_CONFLICT/);
+    await rejects(afterBank,[clearDraft,bankReturnRequest,extraLine,returnedArgs[3]],/REQUEST_CONFLICT/);
+    await rejects(afterBank,[clearDraft,randomUUID(),bankLine,returnedArgs[3]],/INVALID_INSTRUMENT_TRANSITION/);
+    expect(await effective()).toMatchObject({native_paid:20,instrument_paid:0,open:180});
+    expect(await bankBalance()).toBe(0);
+    expect(await frozen()).toEqual(originalEvidence);
+    expect(await closedSnapshot()).toEqual(before);
+    expect(await scalar("select matched_journal_entry_id result from public.bank_statement_lines where id=$1",[bankLine])).toBe(returnJournal);
+    expect(await scalar("select count(*)::int result from public.journal_entries where reference_id=$1 and reference_type='finance_instrument_bank_return'",[clearDraft])).toBe(1);
+    expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
+    expect(await scalar("select count(*)::int result from public.treasury_transactions where branch_id=$1",[branch])).toBe(tenderAfterCash.transactions);
+    await rejects('update public.bank_statement_lines set matched_journal_entry_id=$2 where id=$1',[extraLine,returnJournal],/INSTRUMENT_BANK_RETURN_MATCH_ALREADY_USED/);
+    await rejects('update public.bank_statement_lines set matched_journal_entry_id=null where id=$1',[bankLine],/INSTRUMENT_BANK_RETURN_EVIDENCE_IMMUTABLE/);
+    await q('SET LOCAL ROLE authenticated');
+    expect(await genericReverse(returnJournal)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'INSTRUMENT_BANK_RETURN_REVERSAL_NOT_SUPPORTED'});
+    await q('RESET ROLE');
+  } finally {
+    await q('ROLLBACK');
+    await db.end();
+  }
+}, 45000);
+
+
