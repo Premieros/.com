@@ -55,6 +55,20 @@ function productUnitsPayload(units: ProductUnit[]) {
   }));
 }
 
+function componentSignature<T>(rows: T[], key: (row: T) => string, values: (row: T) => number[]) {
+  return JSON.stringify(rows.map(row => [key(row), ...values(row)]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+}
+
+const rawSignature = (rows: OperationalIngredient[]) => componentSignature(
+  rows, row => row.raw_material_id, row => [row.quantity, row.wastage_percent],
+);
+const groupSignature = (rows: {unit_id: string; quantity: number}[]) => componentSignature(
+  rows, row => row.unit_id, row => [row.quantity],
+);
+const legacySignature = (rows: ProductComponentInput[]) => componentSignature(
+  rows, row => row.component_product_id, row => [row.quantity],
+);
+
 function parseBusinessAttributes(value: unknown, allowedKeys: ReadonlySet<string>): Record<string, unknown> {
   let parsed = value;
   if (typeof parsed === 'string') {
@@ -104,10 +118,12 @@ export function ProductsPage() {
     [runtime.runtimeFields],
   );
   const [search, setSearch] = useState('');
+  const [showInactive, setShowInactive] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 250);
   const { rows: products, loading, total, hasMore, loadMore, loadingMore, error: productListError, refresh: reloadProducts, fetchAll: fetchAllProducts } = usePaginatedRows<Product>({
     table: 'products',
-    filters: record.id ? [{ column: 'id', value: record.id }] : undefined,
+    filters: record.id ? [{ column: 'id', value: record.id }]
+      : showInactive ? undefined : [{ column: 'is_active', value: true }],
     select: '*',
     order: { column: 'created_at', ascending: false },
     branch_id: branchFilter,
@@ -238,6 +254,7 @@ export function ProductsPage() {
   }, [quickModalOpen, saving]);
   const openingProduct = useRef(false);
   const initialRecipeVersion = useRef<number | null>(null);
+  const initialRawSignature = useRef(rawSignature([]));
   const initialLinks = useRef<{ unit_id: string; quantity: number }[]>([]);
   const initialLegacy = useRef<ProductComponentInput[]>([]);
   const initialUnitPayload = useRef('[]');
@@ -417,6 +434,7 @@ export function ProductsPage() {
     }
     await stockComponentsPromise;
     setRecipeYield(currentYield);
+    initialRawSignature.current = rawSignature(recipeRows);
     setRecipeIngredients(recipeRows);
     setRawMaterialSel('');
     setRawMaterialQty(1);
@@ -463,11 +481,17 @@ export function ProductsPage() {
       show(lang === 'ar' ? 'تحقق من اختيار المكون والكمية والفرع قبل الحفظ.' : 'Check the selected component, quantity and branch before saving.', 'error');
       return;
     }
-    if (!validComponentRows(rawRows, row => row.raw_material_id) || !validComponentRows(unitRows, row => row.unit_id) || !validComponentRows(legacyRows, row => row.component_product_id) || rawRows.some(row => !Number.isFinite(row.wastage_percent) || row.wastage_percent < 0)) { show(lang === 'ar' ? 'تحقق من كميات المكونات وعدم تكرارها.' : 'Check component quantities and duplicates.', 'error'); return; }
+    // Metadata edits must not revalidate or rewrite unchanged legacy
+    // compositions (which can refer to currently inactive catalog entries).
+    const editRaw = !editing || rawSignature(rawRows) !== initialRawSignature.current;
+    const editGroups = !editing || groupSignature(unitRows) !== groupSignature(initialLinks.current);
+    const editLegacy = !editing || legacySignature(legacyRows) !== legacySignature(initialLegacy.current);
+    const editComposition = editRaw || editGroups || editLegacy;
+    if ((editRaw && (!validComponentRows(rawRows, row => row.raw_material_id) || rawRows.some(row => !Number.isFinite(row.wastage_percent) || row.wastage_percent < 0))) || (editGroups && !validComponentRows(unitRows, row => row.unit_id)) || (editLegacy && !validComponentRows(legacyRows, row => row.component_product_id))) { show(lang === 'ar' ? 'تحقق من كميات المكونات وعدم تكرارها.' : 'Check component quantities and duplicates.', 'error'); return; }
     const hasComponents = rawRows.length > 0 || unitRows.length > 0 || legacyRows.length > 0;
     const productType = hasComponents ? 'manufactured' as const : form.product_type;
-    if (supportsComposition && productType === 'manufactured' && !hasComponents) { show(t('manufacturedRequiresComponents'), 'error'); return; }
-    if (legacyRows.length > 0 && (rawRows.length > 0 || unitRows.length > 0)) {
+    if (editComposition && supportsComposition && productType === 'manufactured' && !hasComponents) { show(t('manufacturedRequiresComponents'), 'error'); return; }
+    if (editComposition && legacyRows.length > 0 && (rawRows.length > 0 || unitRows.length > 0)) {
       show(lang === 'ar' ? 'راجع مكونات المنتجات المخزنية القديمة قبل خلطها بالخامات والمصنّعات.' : 'Review legacy stock-product components before mixing them with raw materials and manufactured groups.', 'error'); return;
     }
     setRecipeIngredients(rawRows);
@@ -477,8 +501,8 @@ export function ProductsPage() {
     setRawMaterialSel('');
     setLinkedUnitSel('');
     setForm(current => ({ ...current, product_type: productType }));
-    if (supportsComponentGroups && unitRows.some((row) => row.quantity <= 0 || !manufacturedInventoryUnits.some((unit) => unit.id === row.unit_id && unit.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من مجموعات المكونات وكمياتها للفرع الحالي' : 'Check component groups and quantities for the current branch', 'error'); return; }
-    if (supportsRawComposition && canManageRecipes && rawRows.some((row) => row.quantity <= 0 || row.wastage_percent < 0 || !rawMaterialOptions.some((material) => material.id === row.raw_material_id && material.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من الخامات المباشرة وكمياتها للفرع الحالي' : 'Check direct raw materials and quantities for the current branch', 'error'); return; }
+    if (editGroups && supportsComponentGroups && unitRows.some((row) => row.quantity <= 0 || !manufacturedInventoryUnits.some((unit) => unit.id === row.unit_id && unit.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من مجموعات المكونات وكمياتها للفرع الحالي' : 'Check component groups and quantities for the current branch', 'error'); return; }
+    if (editRaw && supportsRawComposition && canManageRecipes && rawRows.some((row) => row.quantity <= 0 || row.wastage_percent < 0 || !rawMaterialOptions.some((material) => material.id === row.raw_material_id && material.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من الخامات المباشرة وكمياتها للفرع الحالي' : 'Check direct raw materials and quantities for the current branch', 'error'); return; }
     if (!editing && supportsRawComposition && rawRows.length > 0 && !can('recipes.manage')) { show(lang === 'ar' ? 'لا تملك صلاحية إدارة الخامات المباشرة للمنتج.' : 'You do not have permission to manage direct product raw materials.', 'error'); return; }
     const payload = { ...form, barcode: form.barcode.trim() || null, sku: form.sku.trim() || null, product_type: productType, category_id: form.category_id || null, branch_id: effectiveBranch, business_attributes: businessAttributes };
     const unitPayload = productUnitsPayload(units);
@@ -488,10 +512,10 @@ export function ProductsPage() {
         p_expected_version: initialRecipeVersion.current, p_expected_links: initialLinks.current,
         // Do not revalidate or replace unchanged sales units during a barcode-only edit.
         p_product: payload, p_units: unitPayload.length > 0 && JSON.stringify(unitPayload) !== initialUnitPayload.current ? unitPayload : null,
-        p_items: supportsRawComposition && canManageRecipes ? rawRows.map(({raw_material_id,quantity,wastage_percent}) => ({raw_material_id,quantity,wastage_percent})) : null,
-        p_links: supportsComponentGroups ? unitRows.map(({unit_id,quantity}) => ({unit_id,quantity})) : null,
-        p_expected_legacy: supportsComposition ? initialLegacy.current : null,
-        p_legacy: supportsComposition ? legacyRows : null,
+        p_items: editRaw && supportsRawComposition && canManageRecipes ? rawRows.map(({raw_material_id,quantity,wastage_percent}) => ({raw_material_id,quantity,wastage_percent})) : null,
+        p_links: editGroups && supportsComponentGroups ? unitRows.map(({unit_id,quantity}) => ({unit_id,quantity})) : null,
+        p_expected_legacy: editLegacy && supportsComposition ? initialLegacy.current : null,
+        p_legacy: editLegacy && supportsComposition ? legacyRows : null,
       });
       if (error || !data?.success || data.product_id !== editing.id) { show(error?.message || data?.detail || data?.error || 'PRODUCT_NOT_SAVED', 'error'); return; }
       await logAudit('update', 'products', editing.id, { name: form.name });
@@ -615,7 +639,7 @@ export function ProductsPage() {
       return;
     }
     if (outcome.action === 'archived') {
-      show(lang === 'ar' ? 'الصنف مرتبط بعمليات سابقة؛ تم تعطيله مع الاحتفاظ بسجلاته.' : 'Used in historical records; deactivated instead of deleting.', 'success');
+      show(lang === 'ar' ? 'تمت إزالة الصنف من الكتالوج النشط. الفواتير والحركات السابقة محفوظة.' : 'Removed from the active catalog. Historical invoices and movements are preserved.', 'success');
       await logAudit('update', 'products', id, { is_active: false, reason: 'referenced_record_archived' });
     } else {
       show(t('deleteSuccess'), 'success');
@@ -790,14 +814,14 @@ export function ProductsPage() {
             {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
           </select>
         </label>
-        {(search || categoryFilter !== 'all' || composedOnly || sortBy !== 'newest') && (
+        {(search || categoryFilter !== 'all' || composedOnly || showInactive || sortBy !== 'newest') && (
           <button type="button" className="min-h-11 rounded-lg px-2 text-xs font-semibold text-ui-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring"
-            onClick={() => { setSearch(''); setCategoryFilter('all'); setComposedOnly(false); setSortBy('newest'); }}>
+            onClick={() => { setSearch(''); setCategoryFilter('all'); setComposedOnly(false); setShowInactive(false); setSortBy('newest'); }}>
             {lang === 'ar' ? 'مسح الفلاتر' : 'Clear filters'}
           </button>
         )}
       </div></WorkspaceControls>
-      <WorkspaceControls filters active={composedOnly || sortBy !== 'newest'}>
+      <WorkspaceControls filters active={composedOnly || showInactive || sortBy !== 'newest'}>
         <div className="grid gap-2 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2">
           <label className="grid gap-1 text-sm font-medium text-ui-text">
             {lang === 'ar' ? 'الترتيب' : 'Sort by'}
@@ -813,6 +837,10 @@ export function ProductsPage() {
                 <option value="price-asc">{lang === 'ar' ? 'الأقل سعراً' : 'Price: Low–High'}</option>
               </select>
           </label>
+          {!record.id && <label className="flex min-h-11 items-center gap-2 text-sm text-ui-text">
+            <input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)} />
+            {lang === 'ar' ? 'إظهار الأصناف غير النشطة' : 'Show inactive items'}
+          </label>}
           {supportsComposition && <label className="flex min-h-11 items-center gap-2 text-sm text-ui-text">
             <input type="checkbox" checked={composedOnly} onChange={event => setComposedOnly(event.target.checked)} />
             {lang === 'ar' ? 'أصناف بمكونات فقط' : 'Items with components only'}
