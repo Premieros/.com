@@ -70,6 +70,7 @@ const SPLIT_TENDER_ARM_TTL_MS = 15_000;
 
 let armedManualPayment: ManualPaymentApproval | null = null;
 let armedManualPaymentAt = 0;
+const pendingManualPaymentByOperationKey = new Map<string, ManualPaymentApproval>();
 const MANUAL_PAYMENT_ARM_TTL_MS = 60_000;
 
 export function armSplitTender(payments: SplitTenderInput[]): void {
@@ -92,6 +93,7 @@ export function armManualPaymentApproval(approval: ManualPaymentApproval): void 
 export function clearArmedManualPaymentApproval(): void {
   armedManualPayment = null;
   armedManualPaymentAt = 0;
+  pendingManualPaymentByOperationKey.clear();
 }
 
 function consumeArmedManualPayment(): ManualPaymentApproval | null {
@@ -413,15 +415,18 @@ export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ resu
       return { result: null, error: 'Manual transfer confirmation requires an online connection.' };
     }
 
-    const approval = consumeArmedManualPayment();
+    const operationKey = settlementPayloadBase.p_client_operation_key?.trim() || createSaleOperationKey();
+    const approval = pendingManualPaymentByOperationKey.get(operationKey) || consumeArmedManualPayment();
     if (!approval) {
       return { result: null, error: 'PAYMENT_APPROVAL_REQUIRED' };
     }
+    pendingManualPaymentByOperationKey.set(operationKey, approval);
 
     if (
       approval.method !== settlementPayloadBase.p_payment_method
       || Math.abs(Number(approval.amount) - Number(settlementPayloadBase.p_paid_amount || settlementPayloadBase.p_total)) > 0.01
     ) {
+      pendingManualPaymentByOperationKey.delete(operationKey);
       return { result: null, error: 'PAYMENT_APPROVAL_SCOPE_MISMATCH' };
     }
 
@@ -430,15 +435,17 @@ export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ resu
       void _paidAmount;
       const { data, error } = await posApi.processSaleManualPaymentIdempotent({
         ...manualPayload,
-        p_client_operation_key: settlementPayloadBase.p_client_operation_key?.trim() || createSaleOperationKey(),
+        p_client_operation_key: operationKey,
         p_approval_request_id: approval.requestId,
         p_manual_reference: approval.reference,
         p_payment_method: approval.method,
       });
       const result = data as RpcResult | null;
       if (error || !result?.success) {
+        if (!error) pendingManualPaymentByOperationKey.delete(operationKey);
         return { result, error: error?.message || result?.detail || result?.error || 'Manual payment sale failed' };
       }
+      pendingManualPaymentByOperationKey.delete(operationKey);
 
       // The server transaction is already committed. IndexedDB is a
       // best-effort synced projection, never part of payment confirmation.

@@ -116,6 +116,32 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
     expect(mocks.recordLocalMovement).toHaveBeenCalledTimes(1);
   });
 
+  it('retries a manager-approved manual transfer with the same approval and operation key after a lost RPC response', async () => {
+    armManualPaymentApproval({
+      requestId: 'approved-retry', method: 'bank_transfer', amount: 100, reference: 'REF-RETRY',
+    });
+    mocks.processSaleManualPaymentIdempotent
+      .mockResolvedValueOnce({ data: null, error: { message: 'network timeout' } })
+      .mockResolvedValueOnce({ data: { success: true, sale_id: 'sale-retry', invoice_number: 'INV-123' }, error: null });
+
+    const first = await processSaleForOrder({ ...payload, p_payment_method: 'bank_transfer' });
+    const retry = await processSaleForOrder({ ...payload, p_payment_method: 'bank_transfer' });
+
+    expect(first.result).toBeNull();
+    expect(first.error).toContain('network timeout');
+    expect(retry.error).toBeNull();
+    expect(retry.result?.sale_id).toBe('sale-retry');
+    expect(mocks.processSaleManualPaymentIdempotent).toHaveBeenCalledTimes(2);
+    expect(mocks.processSaleManualPaymentIdempotent.mock.calls.map(([call]) => ({
+      key: call.p_client_operation_key,
+      approval: call.p_approval_request_id,
+      reference: call.p_manual_reference,
+    }))).toEqual([
+      { key: 'operation-a', approval: 'approved-retry', reference: 'REF-RETRY' },
+      { key: 'operation-a', approval: 'approved-retry', reference: 'REF-RETRY' },
+    ]);
+  });
+
   it('keeps an offline sale pending after its outbox commit even when stock cache fails', async () => {
     vi.stubGlobal('navigator', { onLine: false });
     const { result, error } = await processSaleForOrder(payload);
