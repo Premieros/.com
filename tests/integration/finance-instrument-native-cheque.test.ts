@@ -60,7 +60,7 @@ const proposals = [
 
     const ordinaryJournal = await scalar(`select public._post_journal_entry($1,'ci_unrelated_finance_proof',$2,$3,'CI ordinary journal',
       jsonb_build_array(jsonb_build_object('account_code','CI-CHEQUE','debit',5,'credit',0),
-                        jsonb_build_object('account_key','ar','debit',0,'credit',5,'customer_id',$4))) result`,
+                        jsonb_build_object('account_key','ar','debit',0,'credit',5,'customer_id',$4::uuid))) result`,
       [branch,randomUUID(),note+'-ORDINARY',customer]);
     const genericReverse = (id: string) => scalar("select public.reverse_journal_entry($1,'CI generic reversal',current_date) result",[id]);
     expect(await scalar("select has_table_privilege('authenticated','private.finance_instrument_reversal_permits','INSERT,DELETE') result")).toBe(false);
