@@ -125,6 +125,11 @@ jobs:
           else
             npm run test:integration 2>&1 | tee integration-test.log
           fi
+      - name: Rehearse exact CRAFTY commit SQL on native disposable baseline
+        if: matrix.schema == 'baseline'
+        env:
+          CRAFTY_OPERATOR_DISPOSABLE_CI: 'true'
+        run: node scripts/db/ci/crafty-existing-tenant-operator-native.mjs
       - name: Upload integration failure log
         if: always()
         uses: actions/upload-artifact@v4
