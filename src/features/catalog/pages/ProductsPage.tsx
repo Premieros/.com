@@ -11,7 +11,8 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader } from '@/components/design/DesignSurface';
 import { DesignSearch } from '@/components/design/DesignSearch';
-import { DesignPanel } from '@/components/design/DesignPanel';
+import { DesignListPanel } from '@/components/design/DesignListPanel';
+import { needsListViewport } from '@/components/design/designListViewport';
 import { DesignPagination } from '@/components/design/DesignPagination';
 import { WorkspaceMeter } from '@/components/design/WorkspaceIndicators';
 import { DataTable, type Column } from '@/components/DataTable';
@@ -760,15 +761,15 @@ export function ProductsPage() {
             <Button variant="outline" size="sm" onClick={() => setCatalogToolsOpen(true)} data-testid="products-tools"><SlidersHorizontal className="w-4 h-4" /> {lang === 'ar' ? 'أدوات الأصناف' : 'Catalog tools'}</Button>}
         </>}
       />
-      <WorkspaceControls><div data-testid="products-search-panel" className="flex min-w-0 flex-wrap items-center gap-2">
-            <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="products-search" className="w-full sm:w-60" />
+      <WorkspaceControls><div data-testid="products-search-panel" className="flex w-full min-w-0 flex-wrap items-center gap-2 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2 sm:w-auto">
+            <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="products-search" className="w-full sm:w-56 [&_input]:min-h-11" />
             <div className="inline-flex items-center gap-1 rounded-full border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة العرض' : 'View mode'}>
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
                 aria-pressed={viewMode === 'grid'}
                 title={lang === 'ar' ? 'عرض الشبكة' : 'Grid view'}
-                className={`grid h-8 w-8 place-items-center rounded-full transition-all ${viewMode === 'grid' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
+                className={`grid h-11 w-11 place-items-center rounded-full transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring ${viewMode === 'grid' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
               >
                 <LayoutGrid className="h-4 w-4" />
               </button>
@@ -777,34 +778,34 @@ export function ProductsPage() {
                 onClick={() => setViewMode('list')}
                 aria-pressed={viewMode === 'list'}
                 title={lang === 'ar' ? 'عرض الجدول' : 'List view'}
-                className={`grid h-8 w-8 place-items-center rounded-full transition-all ${viewMode === 'list' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
+                className={`grid h-11 w-11 place-items-center rounded-full transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring ${viewMode === 'list' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}
               >
                 <List className="h-4 w-4" />
               </button>
             </div>
-        <label className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-2.5 text-xs text-ui-text">
+        <label className="inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-xl border border-ui-border-strong bg-ui-surface px-2.5 text-xs text-ui-text">
           <span>{t('category')}</span>
-          <select aria-label={t('category')} className="min-w-0 max-w-36 bg-ui-surface text-ui-text" value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
+          <select aria-label={t('category')} className="min-h-11 min-w-0 max-w-36 bg-ui-surface text-ui-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring" value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
             <option value="all">{t('all')}</option>
             {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
           </select>
         </label>
         {(search || categoryFilter !== 'all' || composedOnly || sortBy !== 'newest') && (
-          <button type="button" className="min-h-10 px-2 text-xs font-semibold text-ui-primary"
+          <button type="button" className="min-h-11 rounded-lg px-2 text-xs font-semibold text-ui-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring"
             onClick={() => { setSearch(''); setCategoryFilter('all'); setComposedOnly(false); setSortBy('newest'); }}>
             {lang === 'ar' ? 'مسح الفلاتر' : 'Clear filters'}
           </button>
         )}
       </div></WorkspaceControls>
       <WorkspaceControls filters active={composedOnly || sortBy !== 'newest'}>
-        <div className="grid gap-3">
+        <div className="grid gap-2 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2">
           <label className="grid gap-1 text-sm font-medium text-ui-text">
             {lang === 'ar' ? 'الترتيب' : 'Sort by'}
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as 'newest' | 'name' | 'price-desc' | 'price-asc')}
                 aria-label={lang === 'ar' ? 'ترتيب المنتجات' : 'Sort products'}
-                className="w-full rounded-lg border border-ui-border bg-ui-surface p-2 text-sm text-ui-text"
+                className="min-h-11 w-full min-w-0 rounded-lg border border-ui-border-strong bg-ui-surface px-2 text-sm text-ui-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring"
               >
                 <option value="newest">{lang === 'ar' ? 'الأحدث' : 'Newest'}</option>
                 <option value="name">{lang === 'ar' ? 'الاسم أ-ي' : 'Name A–Z'}</option>
@@ -812,7 +813,7 @@ export function ProductsPage() {
                 <option value="price-asc">{lang === 'ar' ? 'الأقل سعراً' : 'Price: Low–High'}</option>
               </select>
           </label>
-          {supportsComposition && <label className="flex items-center gap-2 text-sm text-ui-text">
+          {supportsComposition && <label className="flex min-h-11 items-center gap-2 text-sm text-ui-text">
             <input type="checkbox" checked={composedOnly} onChange={event => setComposedOnly(event.target.checked)} />
             {lang === 'ar' ? 'أصناف بمكونات فقط' : 'Items with components only'}
           </label>}
@@ -845,7 +846,9 @@ export function ProductsPage() {
           color="amber"
         />
       </section>
-      <DesignPanel testId="products-table-panel" bodyClassName="p-4 sm:p-5">
+      <DesignListPanel testId="products-table-panel" busy={loading || loadingMore} footer={
+        <DesignPagination loaded={products.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
+      }>
         {productListError && <p role="alert" className="mb-3 text-sm text-ui-danger">{lang === 'ar' ? 'تعذّر تحديث قائمة الأصناف:' : 'Could not refresh the product list:'} {productListError}</p>}
         {viewMode === 'grid' ? (
           loading ? (
@@ -942,10 +945,13 @@ export function ProductsPage() {
             </div>
           )
         ) : (
-          <DataTable columns={columns} data={displayedProducts} loading={loading} emptyMessage={t('noData')} onRowClick={p => navigate(detailPath(p.id))} />
+          <div className="min-w-0 [&_thead_th]:border-b [&_thead_th]:border-ui-border-strong [&_thead_th]:bg-ui-primary-soft [&_tbody]:divide-ui-border-strong">
+            <DataTable columns={columns} data={displayedProducts} loading={loading} emptyMessage={t('noData')}
+              internalScroll={needsListViewport({ rowCount: displayedProducts.length, hasMore, busy: loading || loadingMore })}
+              onRowClick={p => navigate(detailPath(p.id))} />
+          </div>
         )}
-        <DesignPagination loaded={products.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
-      </DesignPanel>
+      </DesignListPanel>
       <Modal open={quickModalOpen} onClose={() => setQuickModalOpen(false)}
         title={editing ? (lang === 'ar' ? 'تعديل المنتج' : 'Edit product') : (lang === 'ar' ? 'منتج جديد' : 'New product')} size="md">
         <div className="space-y-4" data-testid="product-quick-editor" ref={quickEditorRef}>
