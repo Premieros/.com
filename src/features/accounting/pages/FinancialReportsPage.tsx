@@ -143,7 +143,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     ? dailyCustomerStatement(partyStmt.rows, partyStmt.opening) : [];
   const openCustomerInvoice = async (row: PartyStatementResult['rows'][number]) => {
     if (!canOpenCustomerInvoices || !effectiveBranchFilter || !isStatementInvoiceRow(row)) return;
-    setInvoiceLookup({ key: statementScope, id: row.line_id, pending: true });
+    setInvoiceLookup({ key: statementScope, id: String(row.line_id), pending: true });
     let id: string | null = null;
     try {
       id = await resolveCustomerInvoice({ row, branchId: effectiveBranchFilter, customerId: partyId });
@@ -151,7 +151,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
       // Missing, denied, or archived invoices all fail closed.
     }
     if (currentStatementScope.current !== statementScope) return;
-    setInvoiceLookup(id ? null : { key: statementScope, id: row.line_id, pending: false });
+    setInvoiceLookup(id ? null : { key: statementScope, id: String(row.line_id), pending: false });
     if (id) navigate(APP_ROUTES.sales + '?' + new URLSearchParams({ saleId: id }).toString());
   };
   const [treasuryStmt, setTreasuryStmt] = useState<TreasuryStatementResult | null>(null);
@@ -1216,7 +1216,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
                               <button type="button" className="text-ui-primary underline" disabled={invoiceLookup?.key === statementScope && invoiceLookup.pending} onClick={() => void openCustomerInvoice(r)}>
                                 {isAr ? 'فتح الفاتورة' : 'Open invoice'} {r.reference_number || ''}
                               </button>
-                              {invoiceLookup?.key === statementScope && invoiceLookup.id === r.line_id && (
+                              {invoiceLookup?.key === statementScope && invoiceLookup.id === String(r.line_id) && (
                                 <p role="status">{invoiceLookup.pending
                                   ? (isAr ? 'جاري التحقق…' : 'Checking…')
                                   : (isAr ? 'الفاتورة غير متاحة لهذه الحركة.' : 'Invoice unavailable for this movement.')}</p>

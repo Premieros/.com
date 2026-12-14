@@ -7,7 +7,7 @@ const customer = '00000000-0000-4000-8000-000000000083';
 const otherBranchCustomer = '00000000-0000-0000-0000-000000000084';
 const label = 'Statement Fixture Customer';
 const invoice = '12345678-0000-4000-8000-000000000085';
-const line = '00000000-0000-4000-8000-000000000086';
+const line = 86;
 const ledgerDate = '2026-12-01';
 
 async function login(page: Page, financial = true, restaurant = false, withInvoice = false) {
