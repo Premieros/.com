@@ -10,3 +10,8 @@ Add private instrument and append-only event relations in a separately reviewed 
 
 ## Test gate before exposing a screen
 Replay in isolated Postgres: preconditions, each balanced direction, no bank effect before clearing, idempotent repeated submissions under concurrency, bank reconciliation, closed-period rejection, cross-branch and cross-tenant denials, failed posting atomicity, and reversal with original journal evidence. Test Finance Center -> scoped register -> record/settle/return and validate the existing ledger/reconciliation balances. No posting, table grants, or UI routes are introduced in this initial draft.
+
+## Required accounting decision: when does an instrument settle its invoice?
+Choose one policy before implementing native posting: **(A) reserved and still unpaid until bank settlement** (recommended safe default) or **(B) treated as paid at issue/receipt by reclassifying the obligation to instruments in transit**. The two policies differ for AR/AP aging, customer receipts, open invoice amounts and reversal. Premier's existing money writers update paid balances and move cash/bank together, so neither can be called as a noncash issue/receipt. Policy A requires existing settlement writers to see the reservation and refuse competing collections, including POS. Policy B requires balanced noncash allocation records and native reversal of both invoice paid state and the journal. Until this is chosen, do not hardcode either or mutate paid balances.
+
+The private allocation preflight verifies scoped native invoice amounts, refunds/returns, competing pending instruments, and explicit non-treasury branch mappings on disposable PGlite. This validation is not an allocation, posting, or reservation against other payment paths.

@@ -155,3 +155,62 @@ begin
 end $$;
 
 revoke all on function public.finance_instrument_return_pending(uuid,uuid,text,date) from public,anon,authenticated;
+
+-- Preflight for future atomic recognition/settlement. Only internal callers may
+-- call it; the selected invoice row remains locked through the transaction.
+-- This does not reserve debt against existing POS/treasury writers.
+create table private.finance_instrument_posting_accounts (
+  branch_id uuid not null references public.branches(id),
+  kind text not null check(kind in ('incoming_cheque','outgoing_cheque','note_payable')),
+  party_account_id uuid not null references public.chart_of_accounts(id),
+  holding_account_id uuid not null references public.chart_of_accounts(id),
+  primary key(branch_id,kind),
+  check(party_account_id<>holding_account_id)
+);
+alter table private.finance_instrument_posting_accounts enable row level security;
+revoke all on private.finance_instrument_posting_accounts from public,anon,authenticated;
+
+create function private.finance_instrument_allocation_preflight(p_instrument_id uuid)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare
+  v private.finance_instruments%rowtype;
+  cfg private.finance_instrument_posting_accounts%rowtype;
+  open_amount numeric;
+  competing_pending numeric;
+begin
+  if auth.uid() is null or public.can_permission('accounting.reconciliation.manage') is not true then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  select * into v from private.finance_instruments where id=p_instrument_id for update;
+  if not found or public.user_may_access_branch(v.branch_id) is not true then raise exception 'NOT_ALLOWED'; end if;
+  if v.state not in ('draft','pending') then raise exception 'INVALID_INSTRUMENT_TRANSITION'; end if;
+
+  if v.kind='incoming_cheque' then
+    select round(s.total-coalesce(s.paid_amount,0)-coalesce(s.refunded_amount,0),2)
+      into open_amount from public.sales s where s.id=v.document_id and s.customer_id=v.party_id and s.branch_id=v.branch_id
+      and s.status<>'returned' and s.is_archived=false for update;
+  else
+    select round(p.total-coalesce(p.paid_amount,0)-coalesce(p.returned_amount,0),2)
+      into open_amount from public.purchases p where p.id=v.document_id and p.supplier_id=v.party_id and p.branch_id=v.branch_id
+      and p.status='completed' for update;
+  end if;
+  if not found or open_amount is null then raise exception 'DOCUMENT_SCOPE'; end if;
+  select coalesce(sum(i.amount),0) into competing_pending
+    from private.finance_instruments i where i.branch_id=v.branch_id and i.party_id=v.party_id
+      and i.document_id=v.document_id and (i.kind='incoming_cheque')=(v.kind='incoming_cheque')
+      and i.state='pending' and i.id<>v.id;
+  if v.amount > greatest(open_amount-competing_pending,0) then raise exception 'PAYMENT_EXCEEDS_AVAILABLE_INVOICE'; end if;
+
+  select * into cfg from private.finance_instrument_posting_accounts where branch_id=v.branch_id and kind=v.kind;
+  if not found or not exists(
+    select 1 from public.chart_of_accounts a join public.chart_of_accounts h on h.id=cfg.holding_account_id
+      where a.id=cfg.party_account_id and a.branch_id=v.branch_id and h.branch_id=v.branch_id
+        and a.is_active and h.is_active and a.account_type=case when v.kind='incoming_cheque' then 'asset' else 'liability' end
+        and h.account_type=a.account_type
+      ) or exists (select 1 from public.treasury_accounts t where t.account_id in (cfg.holding_account_id,cfg.party_account_id))
+  then raise exception 'ACCOUNT_MAPPING_REQUIRED'; end if;
+  return jsonb_build_object('document_id',v.document_id,'amount',v.amount,'open_before',open_amount,
+    'competing_pending',competing_pending,'party_account_id',cfg.party_account_id,'holding_account_id',cfg.holding_account_id);
+end $$;
+
+revoke all on function private.finance_instrument_allocation_preflight(uuid) from public,anon,authenticated;
