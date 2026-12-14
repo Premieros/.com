@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { renderCraftyDemoCommit } from '../release-review/render-crafty-demo-commit.mjs';
 
@@ -30,7 +31,7 @@ const scenario = async (statement, error) => {
   await db.query('ROLLBACK');
 };
 const snapshot = async () => {
-  const tables = ['inventory','inventory_movements','raw_material_movements','sales','purchases','journal_entries','supplier_payments'];
+  const tables = ['inventory','inventory_batches','inventory_movements','raw_material_inventory','raw_material_batches','raw_material_movements','sales','purchases','journal_entries','journal_entry_lines','supplier_payments'];
   return (await Promise.all(tables.map(async (rel) => {
     if (!(await standby.query('SELECT to_regclass($1) AS id',['public.' + rel])).rows[0].id) return [rel,null];
     const c = await standby.query('SELECT count(*)::int AS n FROM public.' + rel);
@@ -77,6 +78,19 @@ try {
   assert.deepEqual(await check(standby,other),empty);
   const before = await snapshot();
 
+  // Fail closed if schema drift makes scope FK enforcement deferrable/absent.
+  // This is transactional CI-only DDL, not a live release step.
+  const fkResult = await db.query(`SELECT conname FROM pg_constraint
+     WHERE conrelid='public.customers'::regclass AND confrelid='public.branches'::regclass
+       AND contype='f' AND cardinality(conkey)=1 AND pg_get_constraintdef(oid) LIKE 'FOREIGN KEY (branch_id)%'`);
+  assert.equal(fkResult.rowCount,1);
+  const fk = '"' + fkResult.rows[0].conname.replaceAll('"','""') + '"';
+  for (const change of ['ALTER CONSTRAINT ' + fk + ' DEFERRABLE INITIALLY DEFERRED', 'DROP CONSTRAINT ' + fk]) {
+    await db.query('BEGIN');
+    await db.query('ALTER TABLE public.customers ' + change);
+    await scenario(sql,/CRAFTY_MISSING_IMMEDIATE_SCOPE_FK: (?:public\.)?customers\.branch_id/);
+  }
+
   // An ordinary writer (not sharing our advisory lock) has looked up the parent
   // branch FK in an open transaction. Refuse import, never wait or mix data.
   await standby.query('BEGIN');
@@ -103,6 +117,8 @@ try {
   await scenario(sql,/CRAFTY_TARGET_NOT_EMPTY/);
   assert.deepEqual(await check(standby,branch),expected);
   assert.deepEqual(await snapshot(),before);
+  const template = readFileSync(new URL('../release-review/crafty-existing-tenant-commit.template.sql',import.meta.url));
+  console.log('CRAFTY reviewed operator template SHA-256:',createHash('sha256').update(template).digest('hex'));
   console.log('CRAFTY exact operator SQL SHA-256:',createHash('sha256').update(sql).digest('hex'));
   console.log('CRAFTY native persistence checked:', JSON.stringify({expected,rolesResult,foreignResult,unchanged:before.map(([table])=>table)}));
 } finally {
