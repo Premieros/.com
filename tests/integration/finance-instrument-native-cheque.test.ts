@@ -9,9 +9,10 @@ const proposals = [
   'finance_instruments_register.sql',
   'finance_instrument_document_locking.sql',
   'finance_instrument_cheque_write.sql',
+  'finance_instrument_cheque_clear.sql',
 ];
 
-(local ? it : it.skip)('rehearses incoming cheque receipt and exact return on the full Premier baseline without opening production grants', async () => {
+(local ? it : it.skip)('rehearses incoming cheque receipt, return and bank clearance on the full Premier baseline without opening production grants', async () => {
   const db = new Client({ connectionString: url });
   await db.connect();
   const q = (sql: string, args: unknown[] = []) => db.query(sql, args);
@@ -145,8 +146,63 @@ const proposals = [
       {account_id:await scalar("select public.resolve_account_key($1,'ar','1100') result",[branch]),customer_id:customer,
         debit:0,credit:120,reverse_debit:120,reverse_credit:0},
     ]);
+
+    // Settlement is a separate balanced bank/holding journal, not a new
+    // receipt or drawer movement; use the existing Treasury balance read.
+    const [clearDraft, clearRequest, bankId, wrongBranchBank] = Array.from({length:4},()=>randomUUID());
+    const seedBank = async (b:string, id:string, type:string, code:string) => {
+      const account = randomUUID();
+      await q("insert into public.chart_of_accounts(id,branch_id,code,name,account_type) values($1,$2,$3,$3,'asset')",[account,b,code]);
+      await q("insert into public.treasury_accounts(id,branch_id,account_id,account_type,account_name,scope) values($1,$2,$3,$4,$5,'branch')",[id,b,account,type,code]);
+      return account;
+    };
+    const bankLedger = await seedBank(branch,bankId,'bank','CI-BANK');
+    await seedBank(otherBranch,wrongBranchBank,'bank','CI-OTHERBANK');
+    await q('select public.seed_treasury_accounts($1)',[branch]);
+    const cashAccount = await scalar("select id result from public.treasury_accounts where branch_id=$1 and account_type='cash' limit 1",[branch]);
+    const bankBalance = () => scalar("select (x->>'balance')::float8 result from jsonb_array_elements(public.get_treasury_balances($1)) x where x->>'id'=$2",[branch,bankId]);
+    const draftForSettlement = draftSql.replace('120,current_date','70,current_date');
+    expect(await scalar(draftForSettlement,[clearDraft,branch,note+'-CLEAR',customer,sale])).toBe(clearDraft);
+    const recognizedForSettlement = await scalar(receiveSql,[clearDraft,randomUUID()]);
+    const effective = () => scalar('select private.finance_instrument_invoice_position($1) result',[clearDraft]);
+    expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
+    expect(await bankBalance()).toBe(0);
+    const clear = "select public.finance_instrument_clear_cheque($1,$2,$3) result";
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(clear,[clearDraft,clearRequest,bankId],/permission denied/);
+    await q('RESET ROLE');
+    await useUser(viewer);
+    await rejects(clear,[clearDraft,clearRequest,bankId],/NOT_ALLOWED/);
+    await useUser(user);
+    await rejects(clear,[clearDraft,clearRequest,cashAccount],/BANK_ACCOUNT_UNAVAILABLE/);
+    await rejects(clear,[clearDraft,clearRequest,wrongBranchBank],/BANK_ACCOUNT_UNAVAILABLE/);
+    await q('SAVEPOINT simulate_settlement_close');
+    await q("update public.accounting_periods set status='CLOSED',closed_at=transaction_timestamp() where id=(select period_id from public.journal_entries where id=$1)",[recognizedForSettlement]);
+    await rejects(clear,[clearDraft,clearRequest,bankId],/ACCOUNTING_PERIOD_CLOSED/);
+    await q('ROLLBACK TO SAVEPOINT simulate_settlement_close');
+    await q('RELEASE SAVEPOINT simulate_settlement_close');
+    expect(await bankBalance()).toBe(0);
+    const cleared = await scalar(clear,[clearDraft,clearRequest,bankId]);
+    expect(cleared).toMatch(/^[a-f0-9-]{36}$/);
+    expect(await bankBalance()).toBe(70);
+    expect(await scalar(clear,[clearDraft,clearRequest,bankId])).toBe(cleared);
+    await rejects(clear,[clearDraft,clearRequest,wrongBranchBank],/REQUEST_CONFLICT/);
+    await rejects(clear,[clearDraft,randomUUID(),bankId],/INVALID_INSTRUMENT_TRANSITION/);
+    await rejects(returnSql,[clearDraft,randomUUID(),'CI settled return'],/INVALID_INSTRUMENT_TRANSITION/);
+    await q('SET LOCAL ROLE authenticated');
+    expect(await genericReverse(cleared)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'INSTRUMENT_CLEARANCE_REQUIRES_BANK_RETURN'});
+    await q('RESET ROLE');
+    expect(await bankBalance()).toBe(70);
+    expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
+    expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
+    expect(await scalar('select count(*)::int result from public.treasury_transactions where branch_id=$1',[branch])).toBe(tenderAfterCash.transactions);
+    expect(await closedSnapshot()).toEqual(before);
+    expect((await q("select account_id,debit::float8 debit,credit::float8 credit from public.journal_entry_lines where journal_entry_id=$1 order by debit desc",[cleared])).rows)
+      .toEqual([{account_id:bankLedger,debit:70,credit:0},{account_id:holding,debit:0,credit:70}]);
+    expect(await scalar("select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and action='clear'",[clearDraft])).toBe(1);
   } finally {
     await q('ROLLBACK');
     await db.end();
   }
 }, 45000);
+
