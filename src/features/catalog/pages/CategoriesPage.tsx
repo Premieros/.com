@@ -103,12 +103,12 @@ export function CategoriesPage() {
       <DesignPageHeader title={t('categories')} actions={
         <>
           {selectedIds.size > 0 && can('categories.manage') && (
-            <Button variant="danger" size="sm" className="min-h-11" onClick={() => setDeleteSelectedConfirm(true)} data-testid="categories-delete-selected">
+            <Button variant="danger" size="sm" className="lg:min-h-11" onClick={() => setDeleteSelectedConfirm(true)} data-testid="categories-delete-selected">
               <Trash2 className="w-4 h-4" /> {t('deleteSelected')} ({selectedIds.size})
             </Button>
           )}
           {can('categories.manage') && (
-            <Button size="sm" className="min-h-11" onClick={openAdd} data-testid="categories-add"><Plus className="w-4 h-4" /> {t('add')}</Button>
+            <Button size="sm" className="lg:min-h-11" onClick={openAdd} data-testid="categories-add"><Plus className="w-4 h-4" /> {t('add')}</Button>
           )}
         </>
       } />
