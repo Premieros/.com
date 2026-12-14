@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   price: vi.fn(), process: vi.fn(), show: vi.fn(), allowPrice: true,
-  filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(),
+  filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), includePurchase: false,
 }));
 vi.mock('@/api', () => {
   const fixtures = {
@@ -44,7 +44,7 @@ vi.mock('@/api', () => {
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'ar', t: (key: string) => key }) }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'operator', branch_id: 'branch-a' } }) }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => null }));
-vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [], selectedBranchIds: ['branch-a'] }) }));
+vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [], selectedBranchIds: ['branch-a'], selectedBranchSet: new Set(['branch-a']) }) }));
 vi.mock('@/lib/useHistoryAccess', () => ({ useHistoryAccess: () => ({ minIso: null }) }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mocks.show }) }));
 vi.mock('@/lib/audit', () => ({ logAudit: async () => {} }));
@@ -52,7 +52,8 @@ vi.mock('@/lib/permissions', () => ({ useCan: () => (key: string) => key === 'pu
 vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }) }));
 vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: [{ id: 'branch-a', name: 'A' }, { id: 'branch-b', name: 'B' }] }) }));
 vi.mock('@/hooks/usePaginatedRows', () => ({ usePaginatedRows: () => ({
-  rows: [], loading: false, error: null, total: 0, hasMore: false, refresh: () => {}, fetchAll: async () => [],
+  rows: mocks.includePurchase ? [{id:'layout-purchase',invoice_number:'PUR-LAYOUT',supplier:{name:'Vendor'},branch_id:'branch-a',status:'completed',created_at:'2026-12-14T12:00:00Z',total:250,paid_amount:50,returned_amount:0}] : [],
+  loading: false, error: null, total: 0, hasMore: false, refresh: () => {}, fetchAll: async () => [],
 }) }));
 vi.mock('@/core/guard', () => ({
   useOperationalGuard: () => ({ guardPurchase: () => true }),
@@ -76,6 +77,7 @@ async function openInvoice() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.allowPrice = true;
+  mocks.includePurchase = false;
   mocks.price.mockReset().mockImplementation(async (_branch: string, raw: string) => ({
     data: raw === 'sugar' ? null : { unit_cost: raw === 'rice' ? '12.5' : '0' }, error: null,
   }));
@@ -188,4 +190,22 @@ describe('Premier purchase quick entry', () => {
     fireEvent.click(invoice.getByRole('button', { name: 'save' }));
     await waitFor(() => expect(mocks.process).toHaveBeenCalledWith(expect.objectContaining({ p_total: 0 })));
   });
+});
+
+it('groups purchase search with audit filters and prioritizes invoice fields on small screens', async () => {
+  mocks.includePurchase = true;
+  render(<MemoryRouter><PurchasesPage /></MemoryRouter>);
+  const panel = await screen.findByTestId('purchases-table-panel');
+  const filters = within(panel).getByRole('group', { name: 'بحث وفلاتر المشتريات' });
+  expect(within(filters).getByRole('searchbox', { name: 'ابحث برقم الفاتورة أو المورد' })).toBeInTheDocument();
+  expect(within(filters).getByRole('checkbox', { name: 'نسخ الفواتير السابقة للمراجعة فقط' })).not.toBeChecked();
+  const headers = Array.from(panel.querySelectorAll('thead th')).map(node => node.textContent?.trim());
+  expect(headers.slice(0,2)).toEqual(['invoice','supplier']);
+  const mobileRecord = within(panel).getAllByText('PUR-LAYOUT').map(el => el.closest('dd')).find(Boolean);
+  expect(mobileRecord).toBeTruthy();
+  const summary = mobileRecord?.closest('dl');
+  expect(summary?.textContent).toMatch(/invoice.*supplier.*total.*status/);
+  expect(summary?.textContent).not.toContain('منفّذ الشراء');
+  expect(panel.querySelector('tfoot')).toHaveTextContent(/250.*200/);
+  expect(mocks.process).not.toHaveBeenCalled();
 });

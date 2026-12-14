@@ -23,6 +23,7 @@ test('Premier purchase invoices: search by code and fill two editable approved p
     suppliers: [{ id: trader, name: 'Test Supplier', branch_id: branch, is_active: true }],
     warehouses: [{ id: stock, name: 'Test Warehouse', branch_id: branch, is_active: true }],
     products: [],
+    purchases: [{ id: 'purchase-layout', invoice_number: 'PUR-LAYOUT-01', branch_id: branch, status: 'completed', created_at: new Date().toISOString(), supplier: { name: 'Test Supplier' }, total: 250, paid_amount: 50, returned_amount: 0, is_superseded_purchase_revision: false }],
     raw_materials: [
       { id: 'rice-a', code: 'RICE-01', name: 'Rice', unit: { symbol: 'kg' }, default_cost: 99, branch_id: branch, is_active: true },
       { id: 'salt-a', code: 'SALT-02', name: 'Salt', unit: { symbol: 'g' }, default_cost: 99, branch_id: branch, is_active: true },
@@ -56,6 +57,27 @@ test('Premier purchase invoices: search by code and fill two editable approved p
   await expect(page).toHaveURL(/#\/dashboard$/);
   await page.goto('/#/purchases');
   await expect(page.getByTestId('purchases-page')).toBeVisible();
+  const searchPanel = page.getByTestId('purchases-search-panel');
+  const listSearch = searchPanel.getByRole('searchbox');
+  const audit = searchPanel.getByRole('checkbox');
+  await expect(listSearch).toBeVisible();
+  await expect(audit).toBeVisible();
+  const table = page.getByTestId('data-table-scroll');
+  await expect(table.getByRole('row').filter({ hasText: 'PUR-LAYOUT-01' })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(table).toBeHidden();
+  const mobileRecord = page.getByTestId('purchases-table-panel').locator('dl').filter({ hasText: 'PUR-LAYOUT-01' });
+  await expect(mobileRecord).toBeVisible();
+  await expect(mobileRecord).toContainText('Test Supplier');
+  await expect(mobileRecord).toContainText(/250/);
+  const dimensions = await searchPanel.evaluate(el => ({
+    width: el.getBoundingClientRect().width, scroll: el.scrollWidth, viewport: document.documentElement.clientWidth,
+  }));
+  expect(dimensions.width).toBeLessThanOrEqual(dimensions.viewport);
+  expect(dimensions.scroll).toBeLessThanOrEqual(Math.ceil(dimensions.width));
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   const addPurchase = page.getByTestId('page-top-controls').getByTestId('workspace-primary-target')
     .getByRole('button', { name: /^(إضافة|Add)$/ });
   await expect(addPurchase).toBeVisible();
