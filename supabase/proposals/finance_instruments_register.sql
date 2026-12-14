@@ -214,3 +214,45 @@ begin
 end $$;
 
 revoke all on function private.finance_instrument_allocation_preflight(uuid) from public,anon,authenticated;
+
+-- Option B projection for review: settlement state is not physical tender.
+-- Does not change sealed closing rows or legacy invoice paid_amount.
+create function private.finance_instrument_invoice_position(p_instrument_id uuid)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare
+  v private.finance_instruments%rowtype;
+  face numeric;
+  native_paid numeric;
+  contra numeric;
+  allocated numeric;
+  open_amount numeric;
+begin
+  if auth.uid() is null or public.can_permission('accounting.reconciliation.manage') is not true then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  select * into v from private.finance_instruments where id=p_instrument_id;
+  if not found or public.user_may_access_branch(v.branch_id) is not true then raise exception 'NOT_ALLOWED'; end if;
+  if v.kind='incoming_cheque' then
+    select s.total,coalesce(s.paid_amount,0),coalesce(s.refunded_amount,0)
+    into face,native_paid,contra from public.sales s where s.id=v.document_id and s.branch_id=v.branch_id
+      and s.customer_id=v.party_id and s.status<>'returned' and s.is_archived=false;
+  else
+    select p.total,coalesce(p.paid_amount,0),coalesce(p.returned_amount,0)
+    into face,native_paid,contra from public.purchases p where p.id=v.document_id and p.branch_id=v.branch_id
+      and p.supplier_id=v.party_id and p.status='completed';
+  end if;
+  if not found then raise exception 'DOCUMENT_SCOPE'; end if;
+  select coalesce(sum(i.amount),0) into allocated
+    from private.finance_instruments i
+    where i.branch_id=v.branch_id and i.party_id=v.party_id and i.document_id=v.document_id
+      and (i.kind='incoming_cheque')=(v.kind='incoming_cheque')
+      and i.state in ('pending','cleared','paid') and i.recognition_journal_id is not null;
+  open_amount:=greatest(face-native_paid-contra,0);
+  -- Fail rather than hide a legacy writer collecting against an allocation.
+  if allocated>open_amount then raise exception 'COMPETING_LEGACY_PAYMENT'; end if;
+  return jsonb_build_object('native_paid',native_paid,'instrument_paid',allocated,
+    'effective_paid',native_paid+allocated,'open',open_amount-allocated,
+    'settlement_state',case when open_amount=allocated then 'paid'
+      when allocated+native_paid>0 then 'partial' else 'unpaid' end);
+end $$;
+revoke all on function private.finance_instrument_invoice_position(uuid) from public,anon,authenticated;
