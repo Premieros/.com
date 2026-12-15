@@ -281,7 +281,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
     }
   };
   const handoffQueueJobToManual = async (job: CloudPrintQueueRow) => {
-    if (!selectedBranchId || job.branch_id !== selectedBranchId || job.kind !== 'kitchen' || job.status !== 'pending') {
+    if (!selectedBranchId || job.branch_id !== selectedBranchId || job.kind !== 'kitchen' || !['pending','failed'].includes(job.status)) {
       show(isAr ? 'هذه التذكرة غير متاحة للتحويل اليدوي.' : 'This job is not eligible for manual handoff.', 'error');
       return;
     }
@@ -642,7 +642,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
                       <Copy className="h-3.5 w-3.5" />{isAr ? 'نسخ' : 'Copy'}
                     </button></td>
                     <td className="px-3 py-2">
-                      {job.kind === 'kitchen' && job.status === 'pending' && can('pos.print_kitchen') && getDesktopConnectionState().kind !== 'ready' ? (
+                      {job.kind === 'kitchen' && can('pos.print_kitchen') && (job.status === 'failed' || (job.status === 'pending' && getDesktopConnectionState().kind !== 'ready')) ? (
                         <button type="button" disabled={manualHandoffJobId === job.id} onClick={() => void handoffQueueJobToManual(job)}
                           className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-2 py-1 font-bold text-amber-800 disabled:opacity-50">
                           <Printer className="h-3.5 w-3.5" />{manualHandoffJobId === job.id ? (isAr ? 'جارٍ السحب...' : 'Withdrawing...') : (isAr ? 'طباعة يدوية' : 'Manual print')}
