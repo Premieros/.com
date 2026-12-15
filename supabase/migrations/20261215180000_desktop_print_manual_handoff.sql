@@ -52,7 +52,8 @@ BEGIN
   FROM premier_native_print.tickets t
   WHERE t.job_id=p_ticket_id AND t.branch_id=p_branch_id
   FOR UPDATE;
-  IF NOT FOUND OR v_ticket.outcome IS NOT NULL OR v_ticket.claim_id IS NOT NULL
+  IF NOT FOUND OR (v_ticket.outcome IS NULL AND v_ticket.claim_id IS NOT NULL)
+     OR (v_ticket.outcome IS NOT NULL AND v_ticket.outcome<>'failed')
      OR NOT premier_native_print.station_permission(v_ticket.station)
   THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_OUTCOME_UNKNOWN' USING ERRCODE='55000'; END IF;
 
@@ -60,7 +61,7 @@ BEGIN
   FROM public.cloud_print_jobs j
   WHERE j.id=p_ticket_id AND j.branch_id=p_branch_id AND j.kind='kitchen'
   FOR UPDATE;
-  IF NOT FOUND OR v_job.status<>'pending' OR v_job.claimed_agent_id IS NOT NULL
+  IF NOT FOUND OR v_job.status NOT IN ('pending','failed') OR v_job.claimed_agent_id IS NOT NULL
      OR v_job.claimed_by_user IS NOT NULL OR v_job.claimed_at IS NOT NULL
      OR v_job.submitted_at IS NOT NULL OR v_job.printed_at IS NOT NULL
   THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_OUTCOME_UNKNOWN' USING ERRCODE='55000'; END IF;
