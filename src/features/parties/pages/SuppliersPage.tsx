@@ -1,4 +1,4 @@
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -46,8 +46,7 @@ export function SuppliersPage() {
   const { guidedContext, completePrerequisiteAndReturn } = useGuidedWorkflow();
   const canViewSuppliers = can('suppliers.view');
   const canViewStatement = can('purchases.view') || can('accounts.view');
-  const [search, setSearch] = useState('');
-  const searchTerm = useDebouncedValue(search, 250);
+  const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
   const { rows: items, loading, total, hasMore, loadMore, loadingMore, refresh: reloadSuppliers, fetchAll: fetchAllSuppliers } = usePaginatedRows<Supplier>({
     table: 'suppliers',
     filters: record.id ? [{ column: 'id', value: record.id }] : undefined,
@@ -285,7 +284,7 @@ export function SuppliersPage() {
                 })}
               </div>
               <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 sm:flex-initial">
-                <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="suppliers-search" className="min-w-0 w-full sm:w-56 xl:w-64" />
+                <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} placeholder={t('search')} label={t('search')} testId="suppliers-search" className="min-w-0 w-full sm:w-56 xl:w-64" />
                 <label className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-muted shadow-ui-sm">
                   <ArrowUpDown className="h-3.5 w-3.5 text-ui-subtle" />
                   <select
