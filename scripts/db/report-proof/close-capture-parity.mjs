@@ -12,7 +12,7 @@ let connect;
   };
 }
 const db=await connect();
-const identity=await db.query("SELECT current_user.current_database,current_setting('server_version_num')::int AS version");
+const identity=await db.query("SELECT current_user AS current_user,current_database() AS current_database,current_setting('server_version_num')::int AS version");
 assert.deepEqual(identity.rows.map(r=>[r.current_user,r.current_database,Math.floor(r.version/10000)]),[['fixture_owner','postgres',17]]);
 async function competingWrite(sql,params,expected) {
   if (!connect) return db.query(sql,params);
