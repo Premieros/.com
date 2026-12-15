@@ -2,14 +2,15 @@ import type { ReactNode } from 'react';
 import { DesignPanel } from './DesignPanel';
 
 /** Opt-in list layout for back-office pages; does not restyle existing panels. */
-export function DesignListPanel({ children, footer, busy = false, testId }: {
+export function DesignListPanel({ children, footer, busy = false, testId, className }: {
   children: ReactNode;
   footer?: ReactNode;
   busy?: boolean;
   testId: string;
+  className?: string;
 }) {
   return (
-    <DesignPanel testId={testId} bodyClassName="min-w-0">
+    <DesignPanel testId={testId} className={className} bodyClassName="min-w-0">
       <div aria-busy={busy} className="min-w-0 px-3 py-3 sm:px-4">
         {children}
       </div>
