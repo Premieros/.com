@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Cloud, Coffee, Copy, Printer, Receipt, RefreshCw, Save, TestTube2, UtensilsCrossed, WalletCards } from 'lucide-react';
 import { supabase } from '@/api';
-import { desktopStationTestFailureMessage, getDesktopConnectionState, handoffDesktopPrintJob, printDesktopStationTest, resolveNativeStationForTest, supportsDesktopQueue } from '../../services/desktopPrint';
+import { desktopStationTestFailureMessage, getDesktopConnectionState, handoffDesktopPrintJob, markDesktopPrintManualStarted, printDesktopStationTest, resolveNativeStationForTest, supportsDesktopQueue } from '../../services/desktopPrint';
 import { DesktopPrintEnrollment } from './DesktopPrintEnrollment';
 import { catalog } from '@/api/domains/catalog';
 import { Button } from '@/components/Button';
@@ -259,13 +259,14 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
   ), [queueJobs, queueJobsBranchId, selectedBranchId, canManagePrinters]);
 
   const queueCounts = useMemo(() => {
-    const counts = { pending: 0, active: 0, submitted: 0, failed: 0, stale: 0 };
+    const counts = { pending: 0, active: 0, submitted: 0, failed: 0, manual: 0, stale: 0 };
     for (const job of scopedQueueJobs) {
       if (isStalePrintJob(job)) counts.stale += 1;
       if (job.status === 'pending') counts.pending += 1;
       else if (job.status === 'claimed' || job.status === 'printing') counts.active += 1;
       else if (job.status === 'submitted') counts.submitted += 1;
       else if (job.status === 'failed') counts.failed += 1;
+      else if (job.status === 'manual') counts.manual += 1;
     }
     return counts;
   }, [scopedQueueJobs]);
@@ -281,17 +282,26 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
     }
   };
   const handoffQueueJobToManual = async (job: CloudPrintQueueRow) => {
-    if (!selectedBranchId || job.branch_id !== selectedBranchId || job.kind !== 'kitchen' || !['pending','failed'].includes(job.status)) {
-      show(isAr ? 'هذه التذكرة غير متاحة للتحويل اليدوي.' : 'This job is not eligible for manual handoff.', 'error');
+    const isCashier = job.kind === 'receipt';
+    const canResume = job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF';
+    const supportedKind = job.kind === 'kitchen' || isCashier;
+    if (!selectedBranchId || job.branch_id !== selectedBranchId || !supportedKind
+      || !(canResume || ['pending','failed'].includes(job.status))) {
+      show(isAr ? 'هذه العملية غير متاحة للتحويل أو الاستئناف اليدوي.' : 'This job is not eligible for manual handoff or resume.', 'error');
       return;
     }
-    if (!can('pos.view') || !can('pos.print_kitchen')) {
-      show(isAr ? 'لا تملك صلاحية طباعة تذاكر المطبخ لهذا الفرع.' : 'You do not have kitchen print permission for this branch.', 'error');
+    const printPermission = isCashier ? 'pos.receipt.print' : 'pos.print_kitchen';
+    if (!can('pos.view') || !can(printPermission)) {
+      show(isAr ? 'لا تملك صلاحية طباعة هذا المستند لهذا الفرع.' : 'You do not have permission to print this document for this branch.', 'error');
       return;
     }
     const connection = getDesktopConnectionState();
-    if (connection.kind === 'ready' && connection.branchId === selectedBranchId) {
+    if (!canResume && connection.kind === 'ready' && connection.branchId === selectedBranchId) {
       show(isAr ? 'F2 متصل؛ اتركه يستلم التذكرة. لا تحوّلها يدويًا الآن.' : 'F2 is connected; let it claim this ticket instead of switching paths.', 'info');
+      return;
+    }
+    if (job.status === 'manual' && job.last_error === 'MANUAL_PRINT_STARTED') {
+      show(isAr ? 'راجع الطابعة وسجل الطباعة قبل أي إعادة.' : 'Check the printer and print log before any retry.', 'error');
       return;
     }
     const printWindow = window.open('about:blank', '_blank');
@@ -318,10 +328,23 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
       printWindow.document.close();
       printWindow.document.title = 'Premier — ' + job.station_code + ' — ' + (result.printerName || '');
       window.setTimeout(() => {
-        if (!printWindow.closed) {
-          printWindow.focus();
-          printWindow.print();
-        }
+        if (printWindow.closed) return;
+        void markDesktopPrintManualStarted(selectedBranchId, job.id).then((started) => {
+          if (!started.success) {
+            printWindow.close();
+            show(
+              isAr ? 'لم أفتح نافذة الطباعة لأن بدايتها غير مؤكدة. راجع الطابعة والسجل قبل أي إعادة.'
+                : 'The print dialog was not opened because its start could not be confirmed. Check the printer and print log before retrying.',
+              'error',
+            );
+            void loadPrintQueue();
+            return;
+          }
+          if (!printWindow.closed) {
+            printWindow.focus();
+            printWindow.print();
+          }
+        });
       }, 300);
       show(
         isAr
@@ -584,6 +607,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
         {queueCounts.stale > 0 && <div className="mt-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft p-3 text-xs text-ui-warning" role="status">{isAr ? 'توجد تذاكر طباعة نشطة منذ أكثر من 10 دقائق. تحقق من اتصال وكيل الطباعة والطابعة قبل اتخاذ إجراء؛ لا تعِد إرسال الطلب تلقائيًا.' : 'Active print jobs older than ten minutes. Check the print agent and printer before taking action; do not resend automatically.'}</div>}
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" onClick={() => setQueueFilter('stale')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'stale' ? 'border-brand-500 bg-brand-500/10' : 'border-ui-border text-ui-muted'}`}>{isAr ? 'متأخرة' : 'Stale'} ({queueCounts.stale})</button>
+          <button type="button" onClick={() => setQueueFilter('manual')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'manual' ? 'border-brand-500 bg-brand-500/10' : 'border-ui-border text-ui-muted'}`}>{isAr ? 'يدوي' : 'Manual'} ({queueCounts.manual})</button>
           <button type="button" onClick={() => setQueueFilter('all')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'all' ? 'border-brand-500 bg-brand-500/10 text-brand-700' : 'border-ui-border text-ui-muted'}`}>
             {isAr ? 'الكل' : 'All'} ({scopedQueueJobs.length})
           </button>
@@ -642,10 +666,10 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
                       <Copy className="h-3.5 w-3.5" />{isAr ? 'نسخ' : 'Copy'}
                     </button></td>
                     <td className="px-3 py-2">
-                      {job.kind === 'kitchen' && can('pos.print_kitchen') && (job.status === 'failed' || (job.status === 'pending' && getDesktopConnectionState().kind !== 'ready')) ? (
+                      {(job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && (job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF' || job.status === 'failed' || (job.status === 'pending' && getDesktopConnectionState().kind !== 'ready')) ? (
                         <button type="button" disabled={manualHandoffJobId === job.id} onClick={() => void handoffQueueJobToManual(job)}
                           className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-2 py-1 font-bold text-amber-800 disabled:opacity-50">
-                          <Printer className="h-3.5 w-3.5" />{manualHandoffJobId === job.id ? (isAr ? 'جارٍ السحب...' : 'Withdrawing...') : (isAr ? 'طباعة يدوية' : 'Manual print')}
+                          <Printer className="h-3.5 w-3.5" />{manualHandoffJobId === job.id ? (isAr ? 'جارٍ السحب...' : 'Withdrawing...') : (job.status === 'manual' ? (isAr ? 'استئناف الطباعة' : 'Resume manual') : (isAr ? 'طباعة يدوية' : 'Manual print'))}
                         </button>
                       ) : '—'}
                     </td>
