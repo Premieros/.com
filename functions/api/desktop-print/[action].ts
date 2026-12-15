@@ -64,7 +64,8 @@ export async function onRequest({ request, params }: { request: Request; params:
     args.p_ticket_id=body.ticketId;
   }
   try {
-    const upstream = await fetch(supabase+'/rest/v1/rpc/desktop_print_'+action,{
+    const functionName = action==='manual' ? 'desktop_print_handoff_manual' : 'desktop_print_'+action;
+    const upstream = await fetch(supabase+'/rest/v1/rpc/'+functionName,{
       method:'POST', redirect:'error', signal:AbortSignal.timeout(8000),
       headers:{apikey:publishableKey,Authorization:authorization,'Content-Type':'application/json'},
       body:JSON.stringify(args),
