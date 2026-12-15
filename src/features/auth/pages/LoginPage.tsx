@@ -45,6 +45,7 @@ export function LoginPage() {
     } finally { setLoading(false); }
   };
 
+  const focusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffa77a]';
   const inputClass = '!border-white/20 !bg-white/10 !text-white !rounded-2xl !min-h-12 placeholder:!text-slate-400';
 
   return (
@@ -54,21 +55,21 @@ export function LoginPage() {
           <header className="flex items-center justify-between gap-4">
             <Logo variant="horizontal" size={44} tone="white" showTagline={false} />
             <button data-testid="login-language-toggle" type="button" onClick={() => setLang(isAr ? 'en' : 'ar')}
-              className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10">
+              className={`min-h-11 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10 ${focusClass}`}>
               {isAr ? 'English' : 'العربية'}
             </button>
           </header>
-          <section aria-labelledby="premier-login-title" className="mx-auto my-auto w-full max-w-sm py-8 sm:py-12">
-            <h1 id="premier-login-title" className="mb-6 text-2xl font-semibold leading-snug">
+          <section aria-labelledby="premier-login-title" className="mx-auto my-auto w-full max-w-sm py-7 sm:py-10">
+            <h1 id="premier-login-title" className="mb-5 text-2xl font-bold leading-snug sm:text-3xl">
               {isAr ? 'تسجيل الدخول إلى Premier' : 'Sign in to Premier'}
             </h1>
             <div data-testid="login-mode-toggle" className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-white/10 p-1">
               <button type="button" aria-pressed={mode === 'pin'} onClick={() => setMode('pin')}
-                className={'rounded-xl px-2 py-2.5 text-sm font-semibold transition ' + (mode === 'pin' ? 'bg-white text-[#18201b]' : 'text-[#a8b4ad] hover:text-white')}>
+                className={`min-h-11 rounded-xl px-2 py-2.5 text-sm font-semibold ${focusClass} ` + (mode === 'pin' ? 'bg-white text-[#18201b]' : 'text-[#a8b4ad] hover:text-white')}>
                 {t('loginWithPin')}
               </button>
               <button type="button" aria-pressed={mode === 'password'} onClick={() => setMode('password')}
-                className={'rounded-xl px-2 py-2.5 text-sm font-semibold transition ' + (mode === 'password' ? 'bg-white text-[#18201b]' : 'text-[#a8b4ad] hover:text-white')}>
+                className={`min-h-11 rounded-xl px-2 py-2.5 text-sm font-semibold ${focusClass} ` + (mode === 'password' ? 'bg-white text-[#18201b]' : 'text-[#a8b4ad] hover:text-white')}>
                 {t('loginWithEmail')}
               </button>
             </div>
@@ -106,7 +107,7 @@ export function LoginPage() {
             </Link>
           </section>
         </main>
-        <div className="relative hidden overflow-hidden lg:block [&_.premier-motion-scene]:px-8 [&_.premier-motion-scene]:py-6 [&_.premier-motion-video-frame]:w-full">
+        <div className="hidden min-w-0 lg:block">
           <AntigravityLoginHero isAr={isAr} />
         </div>
       </div>

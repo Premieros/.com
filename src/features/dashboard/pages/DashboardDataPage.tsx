@@ -755,7 +755,7 @@ export function DashboardDataPage() {
         <Link
           to={APP_ROUTES.pos}
           aria-label={ar ? 'نقطة البيع' : 'Open POS'}
-          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ui-primary px-3 text-xs font-bold text-ui-primary-fg shadow-ui-sm transition hover:opacity-95 sm:h-10 sm:px-4 sm:text-sm"
+          className="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-ui-primary px-3 text-xs font-bold text-ui-primary-fg shadow-ui-sm hover:opacity-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-primary sm:px-4 sm:text-sm"
         >
           <ShoppingCart className="h-4 w-4" />
           <span className="hidden min-[440px]:inline">{ar ? 'نقطة البيع' : 'Open POS'}</span>
@@ -763,14 +763,14 @@ export function DashboardDataPage() {
       ) : undefined}
       actions={(
         <div className="flex flex-wrap items-center gap-1 sm:gap-2" data-testid="dashboard-period-tools">
-          <div role="group" aria-label={ar ? 'فترة لوحة التحكم' : 'Dashboard period'} className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-ui-border bg-ui-surface p-0.5">
+          <div role="group" aria-label={ar ? 'فترة لوحة التحكم' : 'Dashboard period'} className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-ui-border-strong bg-ui-page-alt p-0.5">
             {(Object.keys(rangeLabels) as Range[]).map((item) => (
               <button
                 key={item}
                 type="button"
                 aria-pressed={range === item}
                 onClick={() => updateView('range', item)}
-                className={`min-h-10 rounded-lg px-2 text-xs font-semibold transition-colors sm:px-3 sm:text-[13px] ${range === item ? 'bg-ui-primary-soft text-ui-primary' : 'text-ui-muted hover:text-ui-text'}`}
+                className={`min-h-11 min-w-11 rounded-lg px-2 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-primary sm:px-3 sm:text-[13px] ${range === item ? 'bg-ui-primary-soft text-ui-primary ring-1 ring-inset ring-ui-primary/30' : 'text-ui-muted hover:text-ui-text'}`}
               >
                 {rangeLabels[item][ar ? 0 : 1]}
               </button>
@@ -780,10 +780,10 @@ export function DashboardDataPage() {
             <button
               type="button"
               onClick={() => { void load(); setPriorityRefresh(value => value + 1); }}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-ui-border bg-ui-surface text-ui-muted shadow-ui-sm transition hover:border-ui-border-strong hover:text-ui-text"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-ui-border-strong bg-ui-surface text-ui-muted shadow-ui-sm hover:text-ui-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-primary"
               aria-label={ar ? 'تحديث' : 'Refresh'}
             >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
             </button>
             {!canViewSales && can('sales.view') && canAccessPath(APP_ROUTES.sales) && (
               <Link to={APP_ROUTES.sales} className="text-xs font-semibold text-ui-primary underline-offset-4 hover:underline">
