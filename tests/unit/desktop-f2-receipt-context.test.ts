@@ -20,10 +20,8 @@ describe('F2 station test and startup recovery',()=>{
       text:'test only',copies:1,paperWidthMm:80,testId:'one'});
   });
   it('passes the configured branch to F2 and preserves its authorization refusal',async()=>{
-    const send=vi.fn();
-    Object.defineProperty(window,'electronAPI',{configurable:true,value:{supportsPrintQueue:true,printStationTest:send,
-      
-    }});
+    const send=vi.fn().mockResolvedValue({success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'});
+    Object.defineProperty(window,'electronAPI',{configurable:true,value:{supportsPrintQueue:true,printStationTest:send}});
     expect(await printDesktopStationTest({branchId:'A',stationCode:'kit',printerName:'XP-80',text:'test',paperWidthMm:80,testId:'two'}))
       .toMatchObject({success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'});
     expect(send).toHaveBeenCalledExactlyOnceWith({branchId:'A',station:'kitchen',printerName:'XP-80',text:'test',copies:1,paperWidthMm:80,testId:'two'});
