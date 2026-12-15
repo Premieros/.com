@@ -28,16 +28,12 @@ export async function printDesktopStationTest(input:{branchId:string;stationCode
   const station=resolveNativeStationForTest(input.stationCode);
   if (!station) return {success:false,state:'failed',error:'NATIVE_STATION_ROUTE_UNSUPPORTED'};
   const f2=window.electronAPI;
-  if (!f2?.supportsPrintQueue||!f2.getPrintQueueStatus) return {success:false,state:'failed',error:'NATIVE_PRINT_UPGRADE_REQUIRED'};
-  let status;
-  try { status=await f2.getPrintQueueStatus(); }
-  catch { return {success:false,state:'failed',error:'PRINT_CONTEXT_NOT_AUTHORIZED'}; }
-  if (!status?.active||status.branchId!==input.branchId) {
-    return {success:false,state:'failed',error:status?.lastError||'PRINT_CONTEXT_NOT_AUTHORIZED'};
-  }
+  if (!f2?.supportsPrintQueue||!f2.printStationTest) return {success:false,state:'failed',error:'NATIVE_PRINT_UPGRADE_REQUIRED'};
   try {
-    const result=await f2.printSilent({branchId:input.branchId,station,printerName:input.printerName,
-      ticketId:'settings-test:'+input.testId,text:input.text,copies:1,paperWidthMm:input.paperWidthMm});
+    const result=await f2.printStationTest({
+      branchId:input.branchId,station,printerName:input.printerName,
+      text:input.text,copies:1,paperWidthMm:input.paperWidthMm,testId:input.testId,
+    } as Parameters<NonNullable<typeof f2.printStationTest>>[0]);
     if (result?.success&&result.state==='accepted') return result;
     if (result?.state==='unknown') return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'};
     return {success:false,state:'failed',error:result?.error||'NATIVE_STATION_TEST_FAILED'};
