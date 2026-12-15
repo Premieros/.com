@@ -64,6 +64,9 @@ BEGIN
      OR v_job.claimed_by_user IS NOT NULL OR v_job.claimed_at IS NOT NULL
      OR v_job.submitted_at IS NOT NULL OR v_job.printed_at IS NOT NULL
   THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_OUTCOME_UNKNOWN' USING ERRCODE='55000'; END IF;
+  IF jsonb_typeof(v_job.payload->'template')<>'object'
+     OR v_job.payload->'template'->>'kind'<>'kitchen'
+  THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_UNAVAILABLE' USING ERRCODE='55000'; END IF;
 
   SELECT r.* INTO v_route FROM premier_native_print.routes r
   WHERE r.branch_id=p_branch_id AND r.station=v_ticket.station
@@ -83,7 +86,10 @@ BEGIN
   RETURN jsonb_build_object(
     'success',true,'ticketId',p_ticket_id,'station',v_ticket.station,
     'printerName',v_route.printer_name,'paperWidthMm',v_route.paper_width_mm,
-    'payload',v_job.payload
+    'payload',v_job.payload || jsonb_build_object(
+      'paperWidthMm',v_route.paper_width_mm,'copies',1,
+      'template',(v_job.payload->'template') || jsonb_build_object('station',v_ticket.station,'paperWidthMm',v_route.paper_width_mm)
+    )
   );
 END
 $function$;
