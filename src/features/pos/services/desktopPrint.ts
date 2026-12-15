@@ -30,12 +30,24 @@ export async function printDesktopStationTest(input:{branchId:string;stationCode
   const station=resolveNativeStationForTest(input.stationCode);
   if (!station) return {success:false,state:'failed',error:'NATIVE_STATION_ROUTE_UNSUPPORTED'};
   const f2=window.electronAPI;
-  if (!f2?.supportsPrintQueue||!f2.printStationTest) return {success:false,state:'failed',error:'NATIVE_PRINT_UPGRADE_REQUIRED'};
+  if (!f2?.supportsPrintQueue) return {success:false,state:'failed',error:'NATIVE_PRINT_UPGRADE_REQUIRED'};
+  const job = {branchId:input.branchId,station,printerName:input.printerName,
+    text:input.text,copies:1,paperWidthMm:input.paperWidthMm};
+  // Devices may still be on F2 1.1.2 when the website deploys. Keep their
+  // previous authorized route; only 1.1.3 supports the local station test.
+  if (!f2.printStationTest) {
+    if (!f2.getPrintQueueStatus || !f2.printSilent) return {success:false,state:'failed',error:'NATIVE_PRINT_UPGRADE_REQUIRED'};
+    let status;
+    try { status=await f2.getPrintQueueStatus(); }
+    catch { return {success:false,state:'failed',error:'PRINT_CONTEXT_NOT_AUTHORIZED'}; }
+    if (!status?.active || status.branchId !== input.branchId) {
+      return {success:false,state:'failed',error:status?.lastError||'PRINT_CONTEXT_NOT_AUTHORIZED'};
+    }
+  }
   try {
-    const result=await f2.printStationTest({
-      branchId:input.branchId,station,printerName:input.printerName,
-      text:input.text,copies:1,paperWidthMm:input.paperWidthMm,testId:input.testId,
-    } as Parameters<NonNullable<typeof f2.printStationTest>>[0]);
+    const result = f2.printStationTest
+      ? await f2.printStationTest({...job,testId:input.testId})
+      : await f2.printSilent({...job,ticketId:'settings-test:'+input.testId});
     if (result?.success&&result.state==='accepted') return result;
     if (result?.state==='unknown') return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'};
     return {success:false,state:'failed',error:result?.error||'NATIVE_STATION_TEST_FAILED'};
