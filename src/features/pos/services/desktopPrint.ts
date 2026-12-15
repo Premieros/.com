@@ -179,6 +179,28 @@ export async function handoffDesktopPrintJob(branchId:string,ticketId:string):Pr
   }
 }
 
+/** Records that the manual print dialog is about to launch. Once this commits,
+ * retries require a physical printer check and cannot reopen automatically. */
+export async function markDesktopPrintManualStarted(branchId:string,ticketId:string):Promise<{success:boolean;error?:string;traceId?:string}> {
+  if (typeof window==='undefined') return {success:false,error:'MANUAL_PRINT_UNAVAILABLE'};
+  try {
+    const {data,error}=await supabase.auth.getSession();
+    const token=data.session?.access_token;
+    if(error||!token) return {success:false,error:'PRINT_SESSION_REQUIRED'};
+    const response=await fetch('/api/desktop-print/manual-start',{
+      method:'POST',cache:'no-store',
+      headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+      body:JSON.stringify({branchId,ticketId}),
+    });
+    const result=await response.json().catch(()=>null) as {success?:boolean;error?:string;traceId?:string}|null;
+    const traceId=response.headers.get('X-Print-Trace-Id')||result?.traceId;
+    if(!response.ok||!result?.success) return {success:false,error:result?.error||'MANUAL_PRINT_START_UNCONFIRMED',traceId};
+    return {success:true,traceId};
+  } catch {
+    return {success:false,error:'MANUAL_PRINT_START_UNCONFIRMED'};
+  }
+}
+
 export type DesktopConnectionState = { kind:'off'|'starting'|'ready'|'error'; branchId?:string; error?:string };
 let connection:DesktopConnectionState={kind:'off'};
 const subscribers=new Set<()=>void>();
