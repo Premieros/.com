@@ -666,10 +666,15 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
                       <Copy className="h-3.5 w-3.5" />{isAr ? 'نسخ' : 'Copy'}
                     </button></td>
                     <td className="px-3 py-2">
-                      {(job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && (job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF' || job.status === 'failed' || (job.status === 'pending' && getDesktopConnectionState().kind !== 'ready')) ? (
+                      {(job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && job.status === 'manual' && job.last_error === 'MANUAL_PRINT_STARTED' ? (
+                        <span className="inline-flex max-w-[220px] items-center gap-1 text-amber-800" role="status">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          {isAr ? 'راجع الطابعة والسجل قبل أي إعادة.' : 'Check printer and log before retrying.'}
+                        </span>
+                      ) : (job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && (job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF' || job.status === 'failed' || (job.status === 'pending' && getDesktopConnectionState().kind !== 'ready')) ? (
                         <button type="button" disabled={manualHandoffJobId === job.id} onClick={() => void handoffQueueJobToManual(job)}
                           className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-2 py-1 font-bold text-amber-800 disabled:opacity-50">
-                          <Printer className="h-3.5 w-3.5" />{manualHandoffJobId === job.id ? (isAr ? 'جارٍ السحب...' : 'Withdrawing...') : (job.status === 'manual' ? (isAr ? 'استئناف الطباعة' : 'Resume manual') : (isAr ? 'طباعة يدوية' : 'Manual print'))}
+                          <Printer className="h-3.5 w-3.5" />{manualHandoffJobId === job.id ? (isAr ? 'جارٍ السحب...' : 'Withdrawing...') : (job.status === 'manual' ? (isAr ? 'استئناف نفس الطباعة' : 'Resume same print') : (isAr ? 'طباعة يدوية' : 'Manual print'))}
                         </button>
                       ) : '—'}
                     </td>
