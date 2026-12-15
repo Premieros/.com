@@ -1,4 +1,5 @@
 import { rpc } from '@/api/rpc';
+import { supabase } from '@/api';
 
 export type NativePrintReply = {
   success: boolean; state?: 'accepted' | 'failed' | 'unknown'; error?: string; duplicate?: boolean;
@@ -141,6 +142,40 @@ export async function printAuthorizedDesktopReceipt(input: {
     if (!done.data?.success || !done.data.recorded || done.error) throw Error();
     return sent;
   } catch { return {success:false,state:'unknown',error:'PRINT_SUBMITTED_RECORD_FAILED'}; }
+}
+
+export type ManualPrintHandoff = {
+  success: boolean;
+  error?: string;
+  traceId?: string;
+  station?: string;
+  printerName?: string;
+  paperWidthMm?: 58|80;
+  payload?: { text?: string; html?: string; template?: FixedThermalTemplate };
+};
+
+/** Atomically removes a not-yet-claimed kitchen ticket from F2 before opening a manual print view. */
+export async function handoffDesktopPrintJob(branchId:string,ticketId:string):Promise<ManualPrintHandoff> {
+  if (typeof window==='undefined') return {success:false,error:'MANUAL_PRINT_UNAVAILABLE'};
+  try {
+    const {data,error}=await supabase.auth.getSession();
+    const token=data.session?.access_token;
+    if(error||!token) return {success:false,error:'PRINT_SESSION_REQUIRED'};
+    const response=await fetch('/api/desktop-print/manual',{
+      method:'POST',cache:'no-store',
+      headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+      body:JSON.stringify({branchId,deviceId:'00000000-0000-4000-8000-000000000000',ticketId}),
+    });
+    const result=await response.json().catch(()=>null) as ManualPrintHandoff|null;
+    const traceId=response.headers.get('X-Print-Trace-Id')||result?.traceId;
+    if(!response.ok||!result?.success) return {
+      success:false,error:result?.error||'MANUAL_PRINT_UNAVAILABLE',traceId,
+    };
+    return {...result,traceId};
+  } catch {
+    // The handoff may have committed before the response was lost. Never retry or open a second copy automatically.
+    return {success:false,error:'MANUAL_HANDOFF_RESULT_UNKNOWN'};
+  }
 }
 
 export type DesktopConnectionState = { kind:'off'|'starting'|'ready'|'error'; branchId?:string; error?:string };
