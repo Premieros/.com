@@ -29,6 +29,20 @@ BEGIN
     OR NOT COALESCE(premier_native_print.may_use_branch(p_branch_id),false)
   THEN RAISE EXCEPTION 'DESKTOP_PRINT_FORBIDDEN' USING ERRCODE='42501'; END IF;
 
+  -- Read the immutable route key without locking the ticket, then take the
+  -- same device advisory lock as F2 claim before any ticket row lock.
+  SELECT j.* INTO v_job FROM public.cloud_print_jobs j
+    WHERE j.id=p_ticket_id AND j.branch_id=p_branch_id;
+  IF NOT FOUND OR v_job.kind NOT IN ('kitchen','receipt') THEN
+    RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_UNAVAILABLE' USING ERRCODE='55000';
+  END IF;
+  IF v_job.kind='kitchen' THEN
+    SELECT t.station,t.device_id INTO v_station,v_device_id FROM premier_native_print.tickets t
+      WHERE t.job_id=p_ticket_id AND t.branch_id=p_branch_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_UNAVAILABLE' USING ERRCODE='55000'; END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('native-print:'||p_branch_id::text||':'||v_device_id::text,0));
+  END IF;
+
   PERFORM 1 FROM public.branches b WHERE b.id=p_branch_id FOR UPDATE;
   SELECT j.* INTO v_job FROM public.cloud_print_jobs j
     WHERE j.id=p_ticket_id AND j.branch_id=p_branch_id FOR UPDATE;
@@ -68,12 +82,6 @@ BEGIN
     THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_OUTCOME_UNKNOWN' USING ERRCODE='55000'; END IF;
     v_station:=v_ticket.station;
     v_device_id:=v_ticket.device_id;
-    PERFORM pg_advisory_xact_lock(hashtextextended('native-print:'||p_branch_id::text||':'||v_device_id::text,0));
-    SELECT t.* INTO v_ticket FROM premier_native_print.tickets t
-      WHERE t.job_id=p_ticket_id AND t.branch_id=p_branch_id FOR UPDATE;
-    IF NOT FOUND OR (v_ticket.outcome IS NULL AND v_ticket.claim_id IS NOT NULL)
-      OR (v_ticket.outcome IS NOT NULL AND v_ticket.outcome<>'failed')
-    THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_OUTCOME_UNKNOWN' USING ERRCODE='55000'; END IF;
     SELECT r.* INTO v_route FROM premier_native_print.routes r
       WHERE r.branch_id=p_branch_id AND r.station=v_ticket.station
         AND r.device_id=v_ticket.device_id AND r.staff_id=v_ticket.owner_staff_id FOR UPDATE;
@@ -83,7 +91,9 @@ BEGIN
     IF v_job.station_code NOT IN ('cashier','receipt')
        OR NOT premier_native_print.station_permission('cashier')
        OR NOT (v_job.payload ? 'template' OR coalesce(v_job.payload->>'html',v_job.payload->>'text','')<>'')
-    THEN RAISE EXCEPTION 'DESKTOP_PRINT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+       OR (v_job.status='failed' AND coalesce(v_job.last_error,'') NOT IN
+         ('PRINTER_NOT_FOUND','PRINTER_MISMATCH','PRINTER_NOT_CONFIGURED','INVALID_PRINTER_SETTINGS','NO_CONTENT_TO_PRINT'))
+    THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_OUTCOME_UNKNOWN' USING ERRCODE='55000'; END IF;
     SELECT r.* INTO v_route FROM premier_native_print.routes r
       WHERE r.branch_id=p_branch_id AND r.station='cashier' AND r.staff_id=auth.uid()
       FOR UPDATE;
