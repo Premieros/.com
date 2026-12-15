@@ -3,7 +3,7 @@ import type { KitchenSendItem } from '../types';
 import { escapeHtml } from '@/lib/format';
 import { supabase } from '@/api';
 import { enqueueCloudReceiptPrint } from '../services/cloudPrint';
-import { printAuthorizedDesktopReceipt, printDesktopReceipt, snapshotTicketId, supportsDesktopQueue } from '../services/desktopPrint';
+import { printAuthorizedDesktopReceipt, printDesktopReceipt, reserveDirectManualReceipt, snapshotTicketId, startDirectManualReceipt, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { openBrowserPrintDocument } from '../services/browserPrint';
 import {
@@ -473,11 +473,40 @@ export async function sendAuthorizedCustomerReceipt(html: string, widthMm: numbe
       return { success: false, error: 'PRINT_AUTHORIZATION_NUMBER_REQUIRED' };
     }
     pendingReceiptPrints.delete(token);
-    return printAuthorizedDesktopReceipt({
+    const request = {
       branchId: authorization.branchId, saleId: authorization.saleId,
       printNumber: Number(printNumber), approvalRequestId: authorization.approvalRequestId,
-      html: buildFixedThermalTemplateHtml(pending.template), paperWidthMm: widthMm,
+    };
+    const native = await printAuthorizedDesktopReceipt({
+      ...request, html: buildFixedThermalTemplateHtml(pending.template), paperWidthMm: widthMm,
     });
+    if (!native.manualEligible) return native;
+    const printWindow = window.open('about:blank','_blank');
+    if (!printWindow) return {success:false,error:'BROWSER_PRINT_BLOCKED'};
+    try {
+      const manual = await reserveDirectManualReceipt({...request,template:pending.template,text:pending.plainText});
+      if (!manual.success || !manual.ticketId || !manual.payload?.template) {
+        printWindow.close();
+        return {success:false,error:manual.error || 'MANUAL_PRINT_RESERVE_UNCONFIRMED'};
+      }
+      if (printWindow.closed) return {success:false,error:'MANUAL_PRINT_RESUME_FROM_HISTORY'};
+      printWindow.document.open();
+      printWindow.document.write(buildFixedThermalTemplateHtml(manual.payload.template));
+      printWindow.document.close();
+      printWindow.document.title = 'Premier — ' + (manual.printerName || 'Cashier');
+      if (printWindow.closed) return {success:false,error:'MANUAL_PRINT_RESUME_FROM_HISTORY'};
+      const started = await startDirectManualReceipt(request.branchId,manual.ticketId);
+      if (!started.success || printWindow.closed) {
+        printWindow.close();
+        return {success:false,error:'MANUAL_PRINT_START_UNCONFIRMED'};
+      }
+      printWindow.focus();
+      printWindow.print();
+      return {success:true};
+    } catch {
+      printWindow.close();
+      return {success:false,error:'MANUAL_PRINT_START_UNCONFIRMED'};
+    }
   }
   const routes = getLocalPrinterRoutes();
   const printerName = routes.cashier || routes.receipt || '';

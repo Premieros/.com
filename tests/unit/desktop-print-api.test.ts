@@ -22,7 +22,8 @@ describe('F2 Pages protocol boundary',()=>{
     const context={authorized:true,branchId,deviceId,printers:{kitchen:{printerName:'Xprinter XP-80',paperWidthMm:80}}};
     const fetcher=vi.fn().mockResolvedValueOnce(Response.json(context));vi.stubGlobal('fetch',fetcher);
     const result=await post('context',{branchId,deviceId,printerName:'attacker-controlled',actor:'other'});
-    expect(await result.json()).toEqual(context);
+    expect(await result.json()).toMatchObject(context);
+    expect(result.headers.get('X-Print-Trace-Id')).toMatch(/^[0-9a-f-]{36}$/);
     expect(result.headers.get('Cache-Control')).toBe('no-store');
     expect(fetcher).toHaveBeenCalledOnce();
     const [upstream,init]=fetcher.mock.calls[0];
@@ -35,6 +36,6 @@ describe('F2 Pages protocol boundary',()=>{
     vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json({message:'database data'}, {status:403})));
     const result=await post('claim',{branchId,deviceId});
     expect(result.status).toBe(403);
-    expect(await result.json()).toEqual({error:'DESKTOP_PRINT_NOT_AUTHORIZED'});
+    expect(await result.json()).toMatchObject({error:'DESKTOP_PRINT_NOT_AUTHORIZED',traceId:expect.any(String)});
   });
 });

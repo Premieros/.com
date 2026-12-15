@@ -10,24 +10,34 @@ describe('F2 station test and startup recovery',()=>{
   afterEach(()=>Reflect.deleteProperty(window,'electronAPI'));
   it('maps La Grill kit to the enrolled kitchen route and sends one scoped test',async()=>{
     const send=vi.fn().mockResolvedValue({success:true,state:'accepted'});
-    Object.defineProperty(window,'electronAPI',{configurable:true,value:{supportsPrintQueue:true,printSilent:send,
+    Object.defineProperty(window,'electronAPI',{configurable:true,value:{supportsPrintQueue:true,printStationTest:send,
       getPrintQueueStatus:async()=>({active:true,branchId:'A',deviceId:'test'}),
     }});
     expect(resolveNativeStationForTest('kit')).toBe('kitchen');
     expect(await printDesktopStationTest({branchId:'A',stationCode:'kit',printerName:'Xprinter XP-80',text:'test only',paperWidthMm:80,testId:'one'}))
       .toMatchObject({success:true,state:'accepted'});
     expect(send).toHaveBeenCalledExactlyOnceWith({branchId:'A',station:'kitchen',printerName:'Xprinter XP-80',
-      ticketId:'settings-test:one',text:'test only',copies:1,paperWidthMm:80});
+      text:'test only',copies:1,paperWidthMm:80,testId:'one'});
   });
-  it('does not print for an inactive or different-branch context and never falls back',async()=>{
-    const send=vi.fn();
-    Object.defineProperty(window,'electronAPI',{configurable:true,value:{supportsPrintQueue:true,printSilent:send,
-      getPrintQueueStatus:async()=>({active:false,branchId:'B',deviceId:'test'}),
-    }});
+  it('passes the configured branch to F2 and preserves its authorization refusal',async()=>{
+    const send=vi.fn().mockResolvedValue({success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'});
+    Object.defineProperty(window,'electronAPI',{configurable:true,value:{supportsPrintQueue:true,printStationTest:send}});
     expect(await printDesktopStationTest({branchId:'A',stationCode:'kit',printerName:'XP-80',text:'test',paperWidthMm:80,testId:'two'}))
       .toMatchObject({success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'});
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledExactlyOnceWith({branchId:'A',station:'kitchen',printerName:'XP-80',text:'test',copies:1,paperWidthMm:80,testId:'two'});
     expect(resolveNativeStationForTest('unknown-station')).toBeNull();
+  });
+  it('preserves the authorized 1.1.2 fallback during a mixed-version deployment',async()=>{
+    const printSilent=vi.fn().mockResolvedValue({success:true,state:'accepted'});
+    const getPrintQueueStatus=vi.fn().mockResolvedValue({active:true,branchId:'A',deviceId:'test'});
+    Object.defineProperty(window,'electronAPI',{configurable:true,value:{supportsPrintQueue:true,printSilent,getPrintQueueStatus}});
+    const test={branchId:'A',stationCode:'kit',printerName:'XP-80',text:'test',paperWidthMm:80,testId:'old'};
+    expect(await printDesktopStationTest(test)).toMatchObject({success:true,state:'accepted'});
+    expect(printSilent).toHaveBeenCalledExactlyOnceWith({branchId:'A',station:'kitchen',printerName:'XP-80',
+      text:'test',copies:1,paperWidthMm:80,ticketId:'settings-test:old'});
+    getPrintQueueStatus.mockResolvedValueOnce({active:true,branchId:'B',deviceId:'test'});
+    expect(await printDesktopStationTest(test)).toMatchObject({success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'});
+    expect(printSilent).toHaveBeenCalledTimes(1);
   });
   it('retries only transient context startup failures',()=>{
     expect(shouldRetryDesktopQueueStart('PRINT_API_CONTEXT_HTTP_502')).toBe(true);

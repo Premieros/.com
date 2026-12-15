@@ -1,6 +1,6 @@
 import type { CloudPrintQueueRow } from './cloudPrint';
 
-export type PrintQueueFilter = 'all' | 'pending' | 'active' | 'submitted' | 'failed' | 'stale';
+export type PrintQueueFilter = 'all' | 'pending' | 'active' | 'submitted' | 'failed' | 'manual' | 'stale';
 
 export function isStalePrintJob(job: CloudPrintQueueRow, now = Date.now()): boolean {
   const createdAt = Date.parse(job.created_at);
