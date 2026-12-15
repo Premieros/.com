@@ -1,4 +1,4 @@
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { CustomerSupportInbox } from '@/features/support/CustomerSupportInbox';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -109,8 +109,7 @@ export function CustomersPage() {
   };
   const statementLabel = lang === 'ar' ? 'كشف حساب العميل' : 'Customer statement';
 
-  const [search, setSearch] = useState('');
-  const searchTerm = useDebouncedValue(search, 250);
+  const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
   const { rows: items, loading, total, hasMore, loadMore, loadingMore, refresh: reloadCustomers, fetchAll: fetchAllCustomers } = usePaginatedRows<Customer>({
     table: 'customers',
     filters: record.id ? [{ column: 'id', value: record.id }] : undefined,
@@ -442,7 +441,7 @@ export function CustomersPage() {
             })}
           </div>
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 sm:flex-initial">
-            <DesignSearch value={search} onChange={setSearch}
+            <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch}
               placeholder={ar ? 'بحث بالاسم أو الهاتف…' : 'Name, phone or city…'}
               label={t('search')} testId="customers-search" className="min-w-0 w-full sm:w-56 xl:w-64" />
             <label className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-muted shadow-ui-sm">
