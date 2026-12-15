@@ -84,6 +84,7 @@ declare global {
       stopPrintQueue?: () => Promise<{ success: boolean; error?: string }>;
       getPrintQueueStatus?: () => Promise<{ active: boolean; branchId: string | null; deviceId: string; lastError?: string } | null>;
       getPrinters: () => Promise<Array<{ name: string; displayName?: string; isDefault?: boolean; status?: number }>>;
+      printStationTest?: (input: { branchId: string; station: 'cashier' | 'kitchen' | 'bar'; printerName: string; paperWidthMm: number; text: string; testId: string }) => Promise<{ success: boolean; state?: 'accepted' | 'failed' | 'unknown'; error?: string; duplicate?: boolean }>;
       printSilent: (options: { html?: string; text?: string; printerName?: string; copies?: number; paperWidthMm?: number; branchId?: string; station?: 'cashier' | 'kitchen' | 'bar'; ticketId?: string }) => Promise<{ success: boolean; error?: string; state?: 'accepted' | 'failed' | 'unknown'; duplicate?: boolean }>;
       kickDrawer: (printerName?: string) => Promise<{ success: boolean; error?: string }>;
       getSystemInfo: () => Promise<{ isElectron: boolean; platform: string; hostname: string }>;
