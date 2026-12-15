@@ -164,7 +164,7 @@ export async function handoffDesktopPrintJob(branchId:string,ticketId:string):Pr
     const response=await fetch('/api/desktop-print/manual',{
       method:'POST',cache:'no-store',
       headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
-      body:JSON.stringify({branchId,deviceId:'00000000-0000-4000-8000-000000000000',ticketId}),
+      body:JSON.stringify({branchId,ticketId}),
     });
     const result=await response.json().catch(()=>null) as ManualPrintHandoff|null;
     const traceId=response.headers.get('X-Print-Trace-Id')||result?.traceId;
