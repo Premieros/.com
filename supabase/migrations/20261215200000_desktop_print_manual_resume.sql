@@ -149,6 +149,10 @@ BEGIN
   IF auth.uid() IS NULL OR p_ticket_id IS NULL
     OR NOT COALESCE(premier_native_print.may_use_branch(p_branch_id),false)
   THEN RAISE EXCEPTION 'DESKTOP_PRINT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+  -- Lock the queue job before its handoff row, matching the resume transaction.
+  PERFORM 1 FROM public.cloud_print_jobs j
+    WHERE j.id=p_ticket_id AND j.branch_id=p_branch_id AND j.status='manual' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_UNAVAILABLE' USING ERRCODE='55000'; END IF;
   SELECT h.* INTO v_handoff FROM premier_native_print.manual_handoffs h
     WHERE h.job_id=p_ticket_id AND h.branch_id=p_branch_id FOR UPDATE;
   IF NOT FOUND OR NOT premier_native_print.station_permission(v_handoff.station)
