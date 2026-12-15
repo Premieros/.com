@@ -1,7 +1,7 @@
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Pencil, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -61,8 +61,7 @@ export function ExpensesPage() {
   const { show } = useToast();
   const can = useCan();
   const history = useHistoryAccess();
-  const [search, setSearch] = useState('');
-  const searchTerm = useDebouncedValue(search, 250);
+  const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
   const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadExpenses, fetchAll: fetchAllExpenses } = usePaginatedRows<Expense>({
     table: 'expenses',
     order: { column: 'created_at', ascending: false },
@@ -523,7 +522,7 @@ export function ExpensesPage() {
       />
       <DesignPanel testId="expenses-table-panel">
         <div data-testid="expenses-search-panel" className="mb-3">
-          <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="expenses-search" />
+          <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} label={t('search')} placeholder={t('search')} testId="expenses-search" />
         </div>
         <div className="mb-3 rounded-lg border border-ui-border bg-ui-page-alt p-3 text-sm text-ui-text">
           {isAr

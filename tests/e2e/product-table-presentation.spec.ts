@@ -16,8 +16,9 @@ const units = [
   { id: '00000000-0000-4000-8000-000000000807', product_id: productId, unit_name: 'حزمة', unit_name_en: 'Bundle', conversion_factor: 12, sale_price: 500, barcode: null, is_base: false, is_active: true },
 ];
 
-async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark') {
+async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark', manufacturing = false) {
   const email = 'product-fixture@example.test';
+  const organization = '00000000-0000-4000-8000-000000000809';
   const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
   const base64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -42,7 +43,11 @@ async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark')
     if (url.pathname.endsWith('/get_login_email')) return route.fulfill({ json: { success: true, email } });
     if (url.pathname.endsWith('/record_login_success')) return route.fulfill({ json: { success: true } });
     if (url.pathname.endsWith('/users')) return route.fulfill({ json: [{ id: uid, email, full_name: 'Catalog Fixture', role: 'super_admin', is_active: true, branch_id: branch }] });
-    if (url.pathname.endsWith('/branches')) return route.fulfill({ json: [{ id: branch, name: 'Catalog Fixture', is_active: true }] });
+    if (url.pathname.endsWith('/branches')) return route.fulfill({ json: [{ id: branch, name: 'Catalog Fixture', is_active: true, ...(manufacturing ? { organization_id: organization } : {}) }] });
+    if (manufacturing && url.pathname.endsWith('/organizations')) return route.fulfill({ json: {
+      name: 'Manufacturing Fixture', business_type: 'food_manufacturing',
+      business_profile: { capabilities: ['inventory', 'raw_materials', 'stock_counts'] },
+    } });
     if (url.pathname.endsWith('/categories')) return route.fulfill({ json: [{ id: category, branch_id: branch, name: 'تغليف', is_active: true }] });
     if (url.pathname.endsWith('/products')) {
       reads.push(url);
@@ -140,21 +145,27 @@ test('products submit barcode search immediately and load label tools only when 
   }
 });
 
-for (const [route, column, relation] of [
-  ['customers', 'phone', undefined],
-  ['suppliers', 'phone', undefined],
-  ['warehouses', 'address', 'search_branch.or'],
-  ['purchases', 'invoice_number', 'search_supplier.or'],
+for (const [route, table, searchId, column, relations] of [
+  ['customers', 'customers', 'customers-search', 'phone', []],
+  ['suppliers', 'suppliers', 'suppliers-search', 'phone', []],
+  ['warehouses', 'warehouses', 'warehouses-search', 'address', ['search_branch.or']],
+  ['purchases', 'purchases', 'purchases-search', 'invoice_number', ['search_supplier.or']],
+  ['raw-materials', 'raw_materials', 'raw-materials-search', 'code', []],
+  ['stock-counts', 'stock_counts', 'stock-counts-search', 'count_number', ['search_branch.or', 'search_warehouse.or']],
+  ['expenses', 'expenses', 'expenses-search', 'description', []],
+  ['purchases/requests', 'purchase_requests', 'purchase-requests-search', 'request_number', ['search_supplier.or']],
+  ['purchases/rfqs', 'rfqs', 'rfqs-search', 'rfq_number', []],
 ] as const) {
   test(`shared search on ${route} keeps its original fields and filters`, async ({ page }) => {
-    await fixture(page, 'en', 'light');
+    await fixture(page, 'en', 'light', route === 'raw-materials' || route === 'stock-counts');
     const baseRequest = page.waitForRequest(request => {
       const url = new URL(request.url());
-      return url.origin === project && url.pathname.endsWith('/rest/v1/' + route) && url.searchParams.has('offset');
+      return url.origin === project && url.pathname.endsWith('/rest/v1/' + table) && url.searchParams.has('offset');
     });
     await page.evaluate(name => { window.location.hash = '#/' + name; }, route);
     const baseUrl = new URL((await baseRequest).url());
-    const search = page.getByTestId(route + '-search');
+    if (route === 'stock-counts') await page.getByTestId('workspace-filters').locator('summary').click();
+    const search = page.getByTestId(searchId);
     await expect(search).toBeVisible();
     await page.clock.install({ time: new Date('2026-12-15T12:00:00Z') });
     await page.clock.pauseAt(new Date('2026-12-15T12:00:01Z'));
@@ -162,7 +173,7 @@ for (const [route, column, relation] of [
       const term = 'central-00123';
       const matchedRequest = page.waitForRequest(request => {
         const url = new URL(request.url());
-        return url.origin === project && url.pathname.endsWith('/rest/v1/' + route) &&
+        return url.origin === project && url.pathname.endsWith('/rest/v1/' + table) &&
           Boolean(url.searchParams.getAll('or').some(expr => expr.includes(`${column}.ilike.*${term}*`)));
       });
       await search.fill(term);
@@ -171,7 +182,8 @@ for (const [route, column, relation] of [
       const query = new URL(request.url()).searchParams;
       expect(request.method()).toBe('GET');
       expect(query.getAll('branch_id')).toEqual(baseUrl.searchParams.getAll('branch_id'));
-      if (relation) expect(query.get(relation)).toContain(`name.ilike.*${term}*`);
+      expect(query.getAll('or').filter(expr => !expr.includes(term))).toEqual(baseUrl.searchParams.getAll('or'));
+      for (const relation of relations) expect(query.get(relation)).toContain(`name.ilike.*${term}*`);
       if (route === 'purchases') expect(query.get('is_superseded_purchase_revision')).toBe('eq.false');
     } finally {
       await page.clock.resume();
