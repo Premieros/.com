@@ -63,6 +63,7 @@ export interface KitchenSendResult {
   product_id?: string | null;
   product_name?: string | null;
   error?: string;
+  permission?: string;
   detail?: string;
   dispatch?: KitchenStationDispatchSummary;
 }

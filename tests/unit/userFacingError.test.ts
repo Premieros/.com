@@ -15,6 +15,27 @@ describe('actionable operation errors', () => {
     expect(userFacingErrorMessage({ error: 'SPLIT_PAYMENT_TOTAL_MISMATCH' })).toContain('راجع قيمة كل وسيلة دفع');
   });
 
+  it('shows the kitchen routing cause instead of the generic outcome warning', () => {
+    const failure = { error: 'KITCHEN_STATION_NOT_CONFIGURED', detail: 'internal deployment detail' };
+    expect(userFacingErrorMessage(failure, 'ar')).toContain('محطة تحضير صالحة');
+    expect(userFacingErrorMessage(failure, 'en')).toContain('no valid prep station');
+    expect(userFacingErrorMessage(failure, 'en')).not.toContain('internal deployment detail');
+  });
+
+  it('distinguishes a branch warehouse error and a print-service failure', () => {
+    expect(userFacingErrorMessage({ error: 'WAREHOUSE_NOT_FOUND' }, 'en')).toContain('no active warehouse');
+    expect(userFacingErrorMessage('PRINT_API_CONTEXT_HTTP_502', 'ar')).toContain('502');
+    expect(userFacingErrorMessage({ code: 'P0001', detail: 'KITCHEN_PRINT_ENQUEUE_FAILED: RESTRICTED' }, 'en'))
+      .toContain('print queue');
+  });
+
+  it('does not disclose unmapped kitchen database diagnostics', () => {
+    const failure = { error: 'KITCHEN_SEND_FAILED', detail: 'internal_private_marker and sensitive database detail' };
+    const text = userFacingErrorMessage(failure, 'en');
+    expect(text).toContain('could not be confirmed');
+    expect(text).not.toContain('internal_private_marker');
+  });
+
   it('uses structured error codes even when their messages do not contain the code', () => {
     expect(userFacingErrorMessage({ code: 'PGRST202', message: 'Could not find the function', details: 'internal procedure' }))
       .toContain('حدّث الصفحة');

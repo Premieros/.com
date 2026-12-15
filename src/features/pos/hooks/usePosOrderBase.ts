@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/Toast';
 import { computePosTotals, computeLineDiscount, type PosPaymentMethod } from '@/lib/posMath';
 import { logAudit } from '@/lib/audit';
+import { userFacingErrorMessage } from '@/lib/userFacingError';
 import type { CartItem, Customer, DiningTable, Order, OrderItem, OrderType, Product, RpcResult, Settings } from '@/lib/types';
 import { ORDER_TYPE_KEY } from '../utils/orderTypes';
 import { resolveOrderBindingForSave } from '../utils/orderBinding';
@@ -735,10 +736,10 @@ export function usePosOrder(input: UsePosOrderInput) {
               : 'This order belongs to another operator. Transfer the order to the correct user, then send it to the kitchen again.',
             'error',
           );
-        } else if (res.error === 'PERMISSION_DENIED' && res.detail?.includes('pos.send_kitchen')) {
+        } else if (res.error === 'PERMISSION_DENIED' && (res.permission === 'pos.send_kitchen' || res.detail?.includes('pos.send_kitchen'))) {
           show(isAr ? 'لا توجد صلاحية إرسال للمطبخ لهذا المستخدم.' : 'This user does not have Send to Kitchen permission.', 'error');
         } else {
-          show(res.detail || res.error || t('error'), 'error');
+          show(userFacingErrorMessage({ error: res.error, detail: res.detail, permission: res.permission }, isAr ? 'ar' : 'en'), 'error');
         }
         return false;
       }
