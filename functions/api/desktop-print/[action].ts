@@ -9,7 +9,8 @@ const response = (body: object, status = 200) => Response.json(body, {
 });
 
 export async function onRequest({ request, params }: { request: Request; params: { action?: string } }): Promise<Response> {
-  const action = params.action || '';
+  const rawAction = params.action || '';
+  const action = /^[a-z]{1,16}$/.test(rawAction) ? rawAction : 'unknown';
   const traceId = crypto.randomUUID();
   const log = (event: string, fields: Record<string, unknown> = {}) =>
     console.info(JSON.stringify({ service:'desktop-print-pages', event, traceId, action, ...fields }));
@@ -64,6 +65,7 @@ export async function onRequest({ request, params }: { request: Request; params:
     if (!validId(body.ticketId)) return reply({error:'INVALID_MANUAL_HANDOFF'},400);
     args.p_ticket_id=body.ticketId;
   }
+  log('supabase_request_started');
   try {
     const functionName = action==='manual' ? 'desktop_print_handoff_manual' : 'desktop_print_'+action;
     const upstream = await fetch(supabase+'/rest/v1/rpc/'+functionName,{
