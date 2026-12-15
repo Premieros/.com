@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
 const branch = '00000000-0000-0000-0000-000000000002';
@@ -6,7 +6,11 @@ const trader = '00000000-0000-0000-0000-000000000003';
 const stock = '00000000-0000-0000-0000-000000000004';
 const uid = '00000000-0000-0000-0000-000000000001';
 
-test('Premier purchase invoices: search by code and fill two editable approved prices without a purchase write', async ({ page }) => {
+async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en') {
+  await page.addInitScript(lang => {
+    localStorage.setItem('pos_lang', lang);
+    localStorage.setItem('pos_lang_preference_locked', '1');
+  }, language);
   const priceReads: URL[] = [];
   const outboundWrites: string[] = [];
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -57,6 +61,10 @@ test('Premier purchase invoices: search by code and fill two editable approved p
   await expect(page).toHaveURL(/#\/dashboard$/);
   await page.goto('/#/purchases');
   await expect(page.getByTestId('purchases-page')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
+  const listPanel = page.getByTestId('purchases-table-panel');
+  await expect(listPanel.getByTestId('design-pagination')).toBeAttached();
+  await expect(listPanel.locator('[aria-busy=false]')).not.toHaveCount(0);
   const searchPanel = page.getByTestId('purchases-search-panel');
   const listSearch = searchPanel.getByRole('searchbox');
   const audit = searchPanel.getByRole('checkbox');
@@ -107,4 +115,8 @@ test('Premier purchase invoices: search by code and fill two editable approved p
   expect(priceReads.map((url) => url.searchParams.get('branch_id'))).toEqual([`eq.${branch}`, `eq.${branch}`]);
   expect(priceReads.map((url) => url.searchParams.get('limit'))).toEqual(['1', '1']);
   expect(outboundWrites).toEqual([]);
-});
+}
+
+for (const language of ['ar', 'en'] as const) {
+  test(`Premier purchase layout and quick entry (${language}): no purchase write`, ({ page }) => verifyPurchaseLayout(page, language));
+}
