@@ -1,4 +1,4 @@
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -35,8 +35,7 @@ export function WarehousesPage() {
   const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
   const { guidedContext, completePrerequisiteAndReturn } = useGuidedWorkflow();
-  const [search, setSearch] = useState('');
-  const searchTerm = useDebouncedValue(search, 250);
+  const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
   const { rows: items, loading, total, hasMore, loadMore, loadingMore, refresh: reloadWarehouses } = usePaginatedRows<Warehouse>({
     table: 'warehouses',
     select: '*, branch:branches(*), search_branch:branches()',
@@ -192,7 +191,7 @@ export function WarehousesPage() {
             })}
           </div>
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 sm:flex-initial">
-            <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="warehouses-search" className="min-w-0 w-full sm:w-64" />
+            <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} placeholder={t('search')} label={t('search')} testId="warehouses-search" className="min-w-0 w-full sm:w-64" />
             <div className="inline-flex shrink-0 items-center gap-1 rounded-full border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={ar ? 'طريقة العرض' : 'View mode'}>
               <button type="button" onClick={() => setViewMode('cards')} aria-pressed={viewMode === 'cards'} title={ar ? 'عرض البطاقات' : 'Cards view'} className={`grid h-8 w-8 place-items-center rounded-full transition-all ${viewMode === 'cards' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}>
                 <LayoutGrid className="h-4 w-4" />
