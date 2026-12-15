@@ -2,9 +2,41 @@
 import { afterEach,describe,expect,it,vi } from 'vitest';
 const request=vi.hoisted(()=>vi.fn());
 vi.mock('@/api/rpc',()=>({rpc:request}));
-import { printAuthorizedDesktopReceipt, printDesktopReceipt } from '@/features/pos/services/desktopPrint';
+import { printAuthorizedDesktopReceipt, printDesktopReceipt, printDesktopStationTest, resolveNativeStationForTest, shouldRetryDesktopQueueStart } from '@/features/pos/services/desktopPrint';
 
 const receipt = { branchId:'A',ticketId:'receipt:sale:1',html:'<b>فاتورة</b>',paperWidthMm:80 };
+
+describe('F2 station test and startup recovery',()=>{
+  afterEach(()=>Reflect.deleteProperty(window,'electronAPI'));
+  it('maps La Grill kit to the enrolled kitchen route and sends one scoped test',async()=>{
+    const send=vi.fn().mockResolvedValue({success:true,state:'accepted'});
+    Object.defineProperty(window,'electronAPI',{configurable:true,value:{supportsPrintQueue:true,printSilent:send,
+      getPrintQueueStatus:async()=>({active:true,branchId:'A',deviceId:'test'}),
+    }});
+    expect(resolveNativeStationForTest('kit')).toBe('kitchen');
+    expect(await printDesktopStationTest({branchId:'A',stationCode:'kit',printerName:'Xprinter XP-80',text:'test only',paperWidthMm:80,testId:'one'}))
+      .toMatchObject({success:true,state:'accepted'});
+    expect(send).toHaveBeenCalledExactlyOnceWith({branchId:'A',station:'kitchen',printerName:'Xprinter XP-80',
+      ticketId:'settings-test:one',text:'test only',copies:1,paperWidthMm:80});
+  });
+  it('does not print for an inactive or different-branch context and never falls back',async()=>{
+    const send=vi.fn();
+    Object.defineProperty(window,'electronAPI',{configurable:true,value:{supportsPrintQueue:true,printSilent:send,
+      getPrintQueueStatus:async()=>({active:false,branchId:'B',deviceId:'test'}),
+    }});
+    expect(await printDesktopStationTest({branchId:'A',stationCode:'kit',printerName:'XP-80',text:'test',paperWidthMm:80,testId:'two'}))
+      .toMatchObject({success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'});
+    expect(send).not.toHaveBeenCalled();
+    expect(resolveNativeStationForTest('unknown-station')).toBeNull();
+  });
+  it('retries only transient context startup failures',()=>{
+    expect(shouldRetryDesktopQueueStart('PRINT_API_CONTEXT_HTTP_502')).toBe(true);
+    expect(shouldRetryDesktopQueueStart('PRINT_API_CONTEXT_HTTP_503')).toBe(true);
+    expect(shouldRetryDesktopQueueStart('PRINT_CONTEXT_UNAVAILABLE')).toBe(true);
+    expect(shouldRetryDesktopQueueStart('PRINT_API_CONTEXT_HTTP_403')).toBe(false);
+    expect(shouldRetryDesktopQueueStart('DEVICE_BRANCH_NOT_CONFIGURED_OR_MISMATCH')).toBe(false);
+  });
+});
 
 describe('F2 direct receipt contract',()=>{
   afterEach(()=>{ Reflect.deleteProperty(window,'electronAPI');request.mockReset(); });
