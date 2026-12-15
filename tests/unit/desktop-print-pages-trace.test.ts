@@ -30,7 +30,7 @@ describe('desktop print Pages trace contract', () => {
     expect(traceId).toMatch(/^[0-9a-f-]{36}$/i);
     expect(await result.json()).toMatchObject({ authorized: true, traceId });
     const entries = log.mock.calls.map(([line]) => JSON.parse(String(line)));
-    expect(entries.map((entry) => entry.event)).toEqual(['request_received', 'supabase_response']);
+    expect(entries.map((entry) => entry.event)).toEqual(['request_received', 'supabase_request_started', 'supabase_response']);
     expect(entries.every((entry) => entry.traceId === traceId)).toBe(true);
     expect(JSON.stringify(entries)).not.toContain(token);
     expect(JSON.stringify(entries)).not.toContain(body);
