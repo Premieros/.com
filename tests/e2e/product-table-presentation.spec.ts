@@ -139,3 +139,42 @@ test('products submit barcode search immediately and load label tools only when 
     await context.close();
   }
 });
+
+for (const [route, column, relation] of [
+  ['customers', 'phone', undefined],
+  ['suppliers', 'phone', undefined],
+  ['warehouses', 'address', 'search_branch.or'],
+  ['purchases', 'invoice_number', 'search_supplier.or'],
+] as const) {
+  test(`shared search on ${route} keeps its original fields and filters`, async ({ page }) => {
+    await fixture(page, 'en', 'light');
+    const baseRequest = page.waitForRequest(request => {
+      const url = new URL(request.url());
+      return url.origin === project && url.pathname.endsWith('/rest/v1/' + route) && url.searchParams.has('offset');
+    });
+    await page.evaluate(name => { window.location.hash = '#/' + name; }, route);
+    const baseUrl = new URL((await baseRequest).url());
+    const search = page.getByTestId(route + '-search');
+    await expect(search).toBeVisible();
+    await page.clock.install({ time: new Date('2026-12-15T12:00:00Z') });
+    await page.clock.pauseAt(new Date('2026-12-15T12:00:01Z'));
+    try {
+      const term = 'central-00123';
+      const matchedRequest = page.waitForRequest(request => {
+        const url = new URL(request.url());
+        return url.origin === project && url.pathname.endsWith('/rest/v1/' + route) &&
+          Boolean(url.searchParams.getAll('or').some(expr => expr.includes(`${column}.ilike.*${term}*`)));
+      });
+      await search.fill(term);
+      await search.press('Enter');
+      const request = await matchedRequest;
+      const query = new URL(request.url()).searchParams;
+      expect(request.method()).toBe('GET');
+      expect(query.getAll('branch_id')).toEqual(baseUrl.searchParams.getAll('branch_id'));
+      if (relation) expect(query.get(relation)).toContain(`name.ilike.*${term}*`);
+      if (route === 'purchases') expect(query.get('is_superseded_purchase_revision')).toBe('eq.false');
+    } finally {
+      await page.clock.resume();
+    }
+  });
+}

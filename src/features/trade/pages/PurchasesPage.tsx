@@ -1,5 +1,5 @@
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { useEffect, useState, useMemo, useRef, type KeyboardEvent } from 'react';
 import { Plus, Trash2, Eye, Download, Send, Check, X, PackageOpen, RotateCcw, Edit2 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -57,9 +57,8 @@ export function PurchasesPage() {
   const { show } = useToast();
   const can = useCan();
   const navigate = useNavigate();
-  const [search, setSearch] = useState('');
+  const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
   const [showAuditRevisions, setShowAuditRevisions] = useState(false);
-  const searchTerm = useDebouncedValue(search, 250);
   const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadPurchases, fetchAll: fetchAllPurchases } = usePaginatedRows<Purchase>({
     table: 'purchases',
     select: '*, supplier:suppliers(*), search_supplier:suppliers()',
@@ -754,7 +753,7 @@ export function PurchasesPage() {
           data-testid="purchases-search-panel"
           className="mb-2 flex min-w-0 flex-col items-stretch gap-1.5 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
           <div className="min-w-0 flex-1 sm:min-w-56">
-            <DesignSearch value={search} onChange={setSearch}
+            <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch}
               label={lang === 'ar' ? 'ابحث برقم الفاتورة أو المورد' : 'Search by invoice number or supplier'}
               placeholder={lang === 'ar' ? 'رقم الفاتورة أو المورد' : 'Invoice number or supplier'} testId="purchases-search" />
           </div>
