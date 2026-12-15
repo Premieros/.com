@@ -1,5 +1,6 @@
 import { rpc } from '@/api/rpc';
 import { supabase } from '@/api';
+import type { FixedThermalTemplate } from './localPrintAgent';
 
 export type NativePrintReply = {
   success: boolean; state?: 'accepted' | 'failed' | 'unknown'; error?: string; duplicate?: boolean;
