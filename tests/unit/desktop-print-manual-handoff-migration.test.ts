@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const migration = readFileSync('supabase/migrations/20261215180000_desktop_print_manual_handoff.sql', 'utf8');
+const migration = readFileSync('supabase/migrations/20261215201833_desktop_print_manual_handoff.sql', 'utf8');
 
 describe('manual print handoff database contract', () => {
   it('serializes against F2 claims and requires an unclaimed or explicitly failed ticket', () => {
