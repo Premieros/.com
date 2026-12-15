@@ -22,7 +22,7 @@ describe('manual print handoff database contract', () => {
     expect(markJob).toBeGreaterThan(markTicket);
     expect(audit).toBeGreaterThan(markJob);
     expect(returned).toBeGreaterThan(audit);
-    expect(migration).toContain('PRIMARY KEY (job_id)');
+    expect(migration).toContain('job_id uuid PRIMARY KEY REFERENCES public.cloud_print_jobs(id) ON DELETE RESTRICT');
     expect(migration).toContain("premier_native_print.station_permission(v_ticket.station)");
     expect(migration).toContain('GRANT EXECUTE ON FUNCTION public.desktop_print_handoff_manual(uuid,uuid) TO authenticated');
   });
