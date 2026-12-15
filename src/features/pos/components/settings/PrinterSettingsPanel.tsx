@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Cloud, Coffee, Copy, Printer, Receipt, RefreshCw, Save, TestTube2, UtensilsCrossed, WalletCards } from 'lucide-react';
 import { supabase } from '@/api';
-import { supportsDesktopQueue } from '../../services/desktopPrint';
+import { desktopConnectionLabel, getDesktopConnectionState, printDesktopStationTest, resolveNativeStationForTest, supportsDesktopQueue } from '../../services/desktopPrint';
 import { DesktopPrintEnrollment } from './DesktopPrintEnrollment';
 import { catalog } from '@/api/domains/catalog';
 import { Button } from '@/components/Button';
@@ -385,18 +385,43 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
     }
     setTestingStation(station);
     try {
-      const result = await executeSilentPrintDetailed({
-        printerName,
-        text: [
-          '================================',
-          'PREMIER PRINT AGENT - TEST',
-          `Station: ${station}`,
-          `Printer: ${printerName}`,
-          selectedBranch?.name ? `Branch: ${selectedBranch.name}` : branchName ? `Branch: ${branchName}` : '',
-          new Date().toLocaleString(isAr ? 'ar-EG' : 'en-US'),
-          '================================', '', '',
-        ].filter(Boolean).join('\r\n'),
-      });
+      const text = [
+        '================================',
+        'PREMIER PRINT AGENT - TEST',
+        `Station: ${station}`,
+        `Printer: ${printerName}`,
+        selectedBranch?.name ? `Branch: ${selectedBranch.name}` : branchName ? `Branch: ${branchName}` : '',
+        new Date().toLocaleString(isAr ? 'ar-EG' : 'en-US'),
+        '================================', '', '',
+      ].filter(Boolean).join('\\r\\n');
+
+      if (supportsDesktopQueue()) {
+        const connection = getDesktopConnectionState();
+        if (!selectedBranchId || connection.kind !== 'ready' || connection.branchId !== selectedBranchId) {
+          show(desktopConnectionLabel(connection, isAr), 'error');
+          return;
+        }
+        if (!resolveNativeStationForTest(station)) {
+          show(isAr
+            ? 'نوع محطة F2 لهذا الرمز غير محدد. اختبرها من تسجيل محطة ويندوز.'
+            : 'This station code has no F2 route type. Test it from Windows station enrollment.', 'error');
+          return;
+        }
+        const testId = globalThis.crypto?.randomUUID?.()
+          || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const result = await printDesktopStationTest({
+          branchId: selectedBranchId, stationCode: station, printerName, text, paperWidthMm: 80, testId,
+        });
+        show(
+          result.success
+            ? (isAr ? `قَبِل F2 إرسال ورقة اختبار إلى ${printerName}. تحقّق من خروج الورقة.` : `F2 accepted the test sheet for ${printerName}. Check the paper.`)
+            : friendlyPrintError(result.error || 'PRINT_FAILED', isAr),
+          result.success ? 'success' : 'error',
+        );
+        return;
+      }
+
+      const result = await executeSilentPrintDetailed({printerName,text});
       show(
         result.success
           ? (isAr ? `تم إرسال الاختبار إلى ${printerName}` : `Test submitted to ${printerName}`)
