@@ -19,7 +19,7 @@ export function resolveNativeStationForTest(code:string):NativeStation|null {
 /** Retry startup only for transient transport/server failures. Permission and branch
  * mismatches need operator action and must remain visible without retry noise. */
 export function shouldRetryDesktopQueueStart(error:string|undefined):boolean {
-  return /PRINT_API_CONTEXT_HTTP_(408|425|429|5\\d\\d)|PRINT_CONTEXT_UNAVAILABLE|PRINT_API_CONTEXT_UNAVAILABLE/i.test(error||'');
+  return /PRINT_API_CONTEXT_HTTP_(408|425|429|5\d\d)|PRINT_CONTEXT_UNAVAILABLE|PRINT_API_CONTEXT_UNAVAILABLE/i.test(error||'');
 }
 
 /** F2 test prints use the same branch-scoped named route as station work. A unique
