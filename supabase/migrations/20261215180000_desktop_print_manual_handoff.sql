@@ -65,8 +65,8 @@ BEGIN
      OR v_job.claimed_by_user IS NOT NULL OR v_job.claimed_at IS NOT NULL
      OR v_job.submitted_at IS NOT NULL OR v_job.printed_at IS NOT NULL
   THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_OUTCOME_UNKNOWN' USING ERRCODE='55000'; END IF;
-  IF jsonb_typeof(v_job.payload->'template')<>'object'
-     OR v_job.payload->'template'->>'kind'<>'kitchen'
+  IF jsonb_typeof(v_job.payload->'template') IS DISTINCT FROM 'object'
+     OR v_job.payload->'template'->>'kind' IS DISTINCT FROM 'kitchen'
   THEN RAISE EXCEPTION 'DESKTOP_PRINT_MANUAL_UNAVAILABLE' USING ERRCODE='55000'; END IF;
 
   SELECT r.* INTO v_route FROM premier_native_print.routes r
