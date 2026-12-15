@@ -60,7 +60,7 @@ export function desktopStationTestFailureMessage(error:string|undefined,ar:boole
     return ar?'لم تبدأ الطباعة: الطابعة المحددة غير موجودة في Windows أو اسمها لا يطابق إعداد الفرع.':'Printing did not start: the selected printer is missing in Windows or its name does not match the branch setting.';
   if (/INVALID_PRINTER_SETTINGS|PRINT_CALLBACK_TIMEOUT|PRINT_LOAD_TIMEOUT|NO_CONTENT_TO_PRINT/.test(code))
     return ar?'وصل الاختبار إلى F2 لكن الطباعة تعثرت في إعدادات برنامج تشغيل الطابعة أو تجهيز محتوى الاختبار. راجع تعريف الطابعة ثم جرّب مرة واحدة.':'F2 received the test, but the printer driver or test content could not be prepared. Check the driver, then retry once.';
-  if (/PRINT_API_CONTEXT_HTTP_(408|425|429|5\\d\\d)|PRINT_CONTEXT_UNAVAILABLE|PRINT_API_CONTEXT_UNAVAILABLE/.test(code))
+  if (/PRINT_API_CONTEXT_HTTP_(408|425|429|5\d\d)|PRINT_CONTEXT_UNAVAILABLE|PRINT_API_CONTEXT_UNAVAILABLE/.test(code))
     return ar?'لم يبدأ الاختبار: خدمة الطباعة لم ترد أو الاتصال انقطع. انتظر حتى يعود اتصال F2 ثم افحص السجل قبل إعادة المحاولة.':'Test did not start: the print service did not respond or the connection was interrupted. Wait for F2 to reconnect and check the log before retrying.';
   return ar?'تعذّر إرسال اختبار الطباعة لسبب غير مصنف. افتح سجل الطباعة وانسخ تشخيص المحاولة ووقتها للدعم.':'The test could not be submitted for an unclassified reason. Open the print log and share its diagnostic and attempt time with support.';
 }
