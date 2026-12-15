@@ -3,7 +3,7 @@
 const supabase = 'https://hvqlkapynjfjikqithvd.supabase.co';
 const publishableKey = 'sb_publishable_9W6651rcdIsyBoegwGe_qw_MvCPRIPK';
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-const own = new Set(['context','claim','ack']);
+const own = new Set(['context','claim','ack','manual']);
 const response = (body: object, status = 200) => Response.json(body, {
   status, headers: { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff' },
 });
@@ -59,6 +59,9 @@ export async function onRequest({ request, params }: { request: Request; params:
     args.p_claim_id=body.claimId;
     args.p_state=body.state;
     args.p_error=body.error ?? null;
+  } else if (action === 'manual') {
+    if (!validId(body.ticketId)) return reply({error:'INVALID_MANUAL_HANDOFF'},400);
+    args.p_ticket_id=body.ticketId;
   }
   try {
     const upstream = await fetch(supabase+'/rest/v1/rpc/desktop_print_'+action,{
