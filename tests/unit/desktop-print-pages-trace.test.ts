@@ -37,6 +37,32 @@ describe('desktop print Pages trace contract', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+
+  it('routes manual handoff through the audited RPC without requiring a device ID', async () => {
+    let target = '';
+    let body = '';
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      target = String(url);
+      body = String(init?.body || '');
+      return new Response(JSON.stringify({ success: true, station: 'kitchen' }), { status: 200 });
+    }));
+    const result = await onRequest({
+      request: new Request('https://premieros.pages.dev/api/desktop-print/manual', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branchId: '11111111-1111-4111-8111-111111111111', ticketId: '33333333-3333-4333-8333-333333333333' }),
+      }),
+      params: { action: 'manual' },
+    });
+    expect(target).toContain('/rpc/desktop_print_handoff_manual');
+    expect(JSON.parse(body)).toEqual({
+      p_branch_id: '11111111-1111-4111-8111-111111111111',
+      p_ticket_id: '33333333-3333-4333-8333-333333333333',
+    });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ success: true, traceId: result.headers.get('X-Print-Trace-Id') });
+  });
+
   it('distinguishes a Supabase timeout from an HTTP error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('timed out', 'TimeoutError')));
     const log = vi.spyOn(console, 'info').mockImplementation(() => {});
