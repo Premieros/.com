@@ -1,0 +1,33 @@
+name: Isolated historical read proof
+on:
+  push:
+    branches: [work/historical-dashboard-read-proof]
+    paths: ['scripts/db/report-proof/**', '.github/workflows/native-historical-read-proof.yml']
+permissions:
+  contents: read
+jobs:
+  postgres-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture_owner
+          POSTGRES_PASSWORD: dedicated_test_only
+        ports: ['55473:5432']
+        options: >-
+          --health-cmd "pg_isready -U fixture_owner"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit
+      - run: node scripts/db/report-proof/close-capture-parity.mjs
