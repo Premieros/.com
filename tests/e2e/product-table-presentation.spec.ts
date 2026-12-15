@@ -100,3 +100,42 @@ for (const mode of [
     await info.attach('product-detail', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
   });
 }
+
+test('products submit barcode search immediately and load label tools only when opened', async ({ browser }) => {
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage();
+    const labelResponses: Promise<number>[] = [];
+    page.on('response', response => {
+      if (/\/assets\/barcode-[\w-]+\.js$/.test(new URL(response.url()).pathname))
+        labelResponses.push(response.body().then(body => body.byteLength).catch(() => 0));
+    });
+    const reads = await fixture(page, 'en', 'light');
+    await page.evaluate(() => { window.location.hash = '#/products'; });
+    const panel = page.getByTestId('products-table-panel');
+    await expect(panel.getByText('ورق حماية', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    const search = page.getByTestId('products-search');
+    await page.clock.install({ time: new Date('2026-12-15T12:00:00Z') });
+    await page.clock.pauseAt(new Date('2026-12-15T12:00:01Z'));
+    await search.fill(barcode);
+    await search.press('Enter');
+    await expect.poll(() => reads.filter(url => url.searchParams.get('or')?.includes(barcode)).length).toBe(1);
+    await expect(panel.getByText('ورق حماية', { exact: true }).filter({ visible: true })).toHaveCount(0);
+    await page.clock.runFor(300);
+    expect(reads.filter(url => url.searchParams.get('or')?.includes(barcode))).toHaveLength(1);
+    await page.clock.resume();
+    // Ignore the small Lucide icon module sharing the barcode chunk prefix.
+    const labelScripts = async () => (await Promise.all(labelResponses)).filter(bytes => bytes > 5000).length;
+    expect(await labelScripts()).toBe(0);
+    await panel.getByTitle('Barcode', { exact: true }).filter({ visible: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('canvas')).toBeVisible();
+    await expect.poll(labelScripts).toBeGreaterThan(0);
+    await expect.poll(() => dialog.locator('canvas').evaluate(el => (el as HTMLCanvasElement).height)).toBeGreaterThan(60);
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await panel.getByTitle('Generate QR', { exact: true }).filter({ visible: true }).first().click();
+    await expect(dialog.getByRole('img', { name: 'QR Code' })).toHaveAttribute('src', /^data:image\/png;base64,/);
+  } finally {
+    await context.close();
+  }
+});
