@@ -4,6 +4,46 @@ export type NativePrintReply = {
   success: boolean; state?: 'accepted' | 'failed' | 'unknown'; error?: string; duplicate?: boolean;
 };
 
+
+export type NativeStation = 'cashier'|'kitchen'|'bar';
+
+/** Resolve only known station codes; unknown dynamic stations fail closed. */
+export function resolveNativeStationForTest(code:string):NativeStation|null {
+  const value=String(code||'').trim().toLowerCase();
+  if (value==='cashier'||value==='receipt') return 'cashier';
+  if (/(bar|drink|beverage|barista|بار|قهوة|مشروب)/i.test(value)) return 'bar';
+  if (/^(kit|kitchen|main|grill|salad|dessert|fryer)$/.test(value)||/(مطبخ|قلي|سلطة|حلويات)/i.test(value)) return 'kitchen';
+  return null;
+}
+
+/** Retry startup only for transient transport/server failures. Permission and branch
+ * mismatches need operator action and must remain visible without retry noise. */
+export function shouldRetryDesktopQueueStart(error:string|undefined):boolean {
+  return /PRINT_API_CONTEXT_HTTP_(408|425|429|5\\d\\d)|PRINT_CONTEXT_UNAVAILABLE|PRINT_API_CONTEXT_UNAVAILABLE/i.test(error||'');
+}
+
+/** F2 test prints use the same branch-scoped named route as station work. A unique
+ * local ledger key prevents an IPC retry from creating a second test sheet. */
+export async function printDesktopStationTest(input:{branchId:string;stationCode:string;printerName:string;text:string;paperWidthMm:number;testId:string}):Promise<NativePrintReply> {
+  const station=resolveNativeStationForTest(input.stationCode);
+  if (!station) return {success:false,state:'failed',error:'NATIVE_STATION_ROUTE_UNSUPPORTED'};
+  const f2=window.electronAPI;
+  if (!f2?.supportsPrintQueue||!f2.getPrintQueueStatus) return {success:false,state:'failed',error:'NATIVE_PRINT_UPGRADE_REQUIRED'};
+  let status;
+  try { status=await f2.getPrintQueueStatus(); }
+  catch { return {success:false,state:'failed',error:'PRINT_CONTEXT_NOT_AUTHORIZED'}; }
+  if (!status?.active||status.branchId!==input.branchId) {
+    return {success:false,state:'failed',error:status?.lastError||'PRINT_CONTEXT_NOT_AUTHORIZED'};
+  }
+  try {
+    const result=await f2.printSilent({branchId:input.branchId,station,printerName:input.printerName,
+      ticketId:'settings-test:'+input.testId,text:input.text,copies:1,paperWidthMm:input.paperWidthMm});
+    if (result?.success&&result.state==='accepted') return result;
+    if (result?.state==='unknown') return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'};
+    return {success:false,state:'failed',error:result?.error||'NATIVE_STATION_TEST_FAILED'};
+  } catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
+}
+
 export function supportsDesktopQueue(): boolean {
   return typeof window !== 'undefined' && window.electronAPI?.supportsPrintQueue === true;
 }
