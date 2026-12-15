@@ -4,8 +4,9 @@ import { mergeEffectiveSettings } from '@/context/SettingsContext';
 import { buildReceiptHtml, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
 import { buildFixedThermalTemplateHtml, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
 
-const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), desktopRpc: vi.fn() }));
 vi.mock('@/api', () => ({ supabase: db }));
+vi.mock('@/api/rpc', () => ({ rpc: db.desktopRpc }));
 
 const name = 'La Grill';
 const branchLogo = 'data:image/png;base64,aGVsbG8=';
@@ -23,6 +24,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   db.from.mockReset();
   db.rpc.mockReset();
+  db.desktopRpc.mockReset();
 });
 describe('customer thermal receipts', () => {
   it('retains existing kitchen paper width, padding, metadata, and no customer image', () => {
@@ -77,7 +79,7 @@ describe('paid receipt authorization through native F2', () => {
       maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'sale-1', branch_id: 'branch-1' }, error: null }),
     };
     db.from.mockReturnValue(query);
-    db.rpc.mockResolvedValue({ data: {success:true}, error:null });
+    db.rpc.mockResolvedValue({ data: {success:true,print_number:1}, error:null });
     window.electronAPI = { isElectron: true, supportsReceiptHtml: true, printSilent } as unknown as NonNullable<Window['electronAPI']>;
     if (withPrinter) window.localStorage.setItem('johns_pos_printer_routes', JSON.stringify({cashier:'Xprinter XP-80'}));
     return buildReceiptHtml({
@@ -114,4 +116,53 @@ describe('paid receipt authorization through native F2', () => {
     expect(db.rpc).toHaveBeenCalledTimes(1);
     expect(open).not.toHaveBeenCalled();
   });
+  async function prepareOffline(status: object) {
+    const send = vi.fn();
+    const html = await prepare(send, false);
+    Object.assign(window.electronAPI!, { supportsPrintQueue:true, getPrintQueueStatus:async()=>status });
+    return {html,send};
+  }
+  function popup() {
+    const win = {
+      closed:false, close:vi.fn(), focus:vi.fn(), print:vi.fn(),
+      document:{open:vi.fn(),write:vi.fn(),close:vi.fn(),title:''},
+    };
+    const open = vi.spyOn(window,'open').mockReturnValue(win as unknown as Window);
+    return {win,open};
+  }
+  it('opens the authorized manual receipt only after the saved attempt starts', async () => {
+    const {html,send} = await prepareOffline({active:false,branchId:null,deviceId:'device'});
+    const {win} = popup();
+    db.desktopRpc
+      .mockImplementationOnce((_name,args)=>Promise.resolve({data:{success:true,ticketId:'manual-1',printerName:'XP-80',payload:{template:args.p_template}}}))
+      .mockResolvedValueOnce({data:{success:true}});
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toEqual({success:true});
+    expect(db.desktopRpc.mock.calls.map(([name])=>name)).toEqual(['desktop_print_reserve_manual_receipt','desktop_print_manual_started']);
+    expect(win.document.write).toHaveBeenCalledWith(expect.stringContaining(branchLogo));
+    expect(win.print).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('does not launch Printing if the manual start result is lost', async () => {
+    const {html,send} = await prepareOffline({active:false,branchId:null,deviceId:'device'});
+    const {win} = popup();
+    db.desktopRpc
+      .mockImplementationOnce((_name,args)=>Promise.resolve({data:{success:true,ticketId:'manual-1',payload:{template:args.p_template}}}))
+      .mockRejectedValueOnce(new Error('connection lost'));
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toEqual({success:false,error:'MANUAL_PRINT_START_UNCONFIRMED'});
+    expect(win.print).not.toHaveBeenCalled();
+    expect(win.close).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+  it.each([
+    {active:false,branchId:null,deviceId:'device',lastError:'PRINT_API_CONTEXT_HTTP_403'},
+    {active:true,branchId:'different-branch',deviceId:'device'},
+  ])('does not change routes on authorization or branch refusal', async (status) => {
+    const {html,send} = await prepareOffline(status);
+    const {open} = popup();
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toMatchObject({success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'});
+    expect(open).not.toHaveBeenCalled();
+    expect(db.desktopRpc).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
 });

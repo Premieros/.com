@@ -3,7 +3,7 @@ import { supabase } from '@/api';
 import type { FixedThermalTemplate } from './localPrintAgent';
 
 export type NativePrintReply = {
-  success: boolean; state?: 'accepted' | 'failed' | 'unknown'; error?: string; duplicate?: boolean;
+  success: boolean; state?: 'accepted' | 'failed' | 'unknown'; error?: string; duplicate?: boolean; manualEligible?: boolean;
 };
 
 
@@ -111,6 +111,10 @@ export function receiptPrintFailureMessage(error: string | undefined, ar: boolea
     return ar ? 'الطباعة لم تبدأ. راجع اسم طابعة الكاشير المحدد في إعدادات الفرع.'
       : 'Print did not start. Check the exact cashier printer name in branch settings.';
   }
+  if (reason === 'MANUAL_PRINT_RESUME_FROM_HISTORY') {
+    return ar ? 'نافذة الطباعة اتقفلت قبل بدء الطباعة. افتح نفس العملية من سجل الطباعة.'
+      : 'The window closed before printing started. Resume this attempt from the print log.';
+  }
   if (/UNCONFIRMED|OUTCOME_UNKNOWN|RECORD_FAILED/.test(reason)) {
     return ar ? 'قد تكون الورقة خرجت. راجع الطابعة قبل أي إعادة طباعة.'
       : 'The receipt may have printed. Check the printer before any reprint.';
@@ -124,13 +128,29 @@ export async function printAuthorizedDesktopReceipt(input: {
   let status;
   try { status = await window.electronAPI?.getPrintQueueStatus?.(); }
   catch { return {success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'}; }
-  if (!status?.active || status.branchId!==input.branchId) return {success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'};
+  if (!status?.active || status.branchId!==input.branchId) {
+    const state = getDesktopConnectionState();
+    // Fallback is eligible only before authorizing or invoking native printing.
+    // Do not convert permission, wrong branch, a missing bridge, or a busy startup
+    // into permission to print via an alternate route.
+    const sameBranch = !state.branchId || state.branchId === input.branchId;
+    const offline = state.kind === 'off' || (state.kind === 'error' && shouldRetryDesktopQueueStart(state.error));
+    const reason = status?.lastError;
+    if (status?.active === false && (!status.branchId || status.branchId === input.branchId)
+        && sameBranch && offline && (!reason || shouldRetryDesktopQueueStart(reason))) {
+      return {success:false,error:'PRINT_CONTEXT_UNAVAILABLE',manualEligible:true};
+    }
+    return {success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'};
+  }
   const args = {
     p_branch_id:input.branchId, p_device_id:status.deviceId, p_sale_id:input.saleId,
     p_print_number:input.printNumber,p_approval_request_id:input.approvalRequestId,
   };
   try {
     const start = await rpc<{success?:boolean;recorded?:boolean}>('desktop_print_authorize_receipt',{...args,p_record:false});
+    if (start.error?.message === 'DESKTOP_MANUAL_RECEIPT_RESERVED') {
+      return {success:false,error:'DESKTOP_MANUAL_RECEIPT_RESERVED',manualEligible:true};
+    }
     if (start.error || !start.data?.success) return {success:false,error:start.error?.message||'PRINT_NOT_AUTHORIZED'};
     if (start.data.recorded) return {success:true,state:'accepted',duplicate:true};
   } catch { return {success:false,error:'PRINT_AUTHORIZATION_UNAVAILABLE'}; }
@@ -149,11 +169,36 @@ export type ManualPrintHandoff = {
   success: boolean;
   error?: string;
   traceId?: string;
+  ticketId?: string;
   station?: string;
   printerName?: string;
   paperWidthMm?: 58|80;
   payload?: { text?: string; html?: string; template?: FixedThermalTemplate };
 };
+
+/** Reserve and start the same manual receipt transaction using the staff's
+ * existing session. This path still works when the Pages proxy is down. */
+export async function reserveDirectManualReceipt(input: {
+  branchId:string; saleId:string; printNumber:number; approvalRequestId:string|null; template:FixedThermalTemplate; text:string;
+}): Promise<ManualPrintHandoff> {
+  try {
+    const {data,error}=await rpc<ManualPrintHandoff>('desktop_print_reserve_manual_receipt',{
+      p_branch_id:input.branchId,p_sale_id:input.saleId,p_print_number:input.printNumber,
+      p_approval_request_id:input.approvalRequestId,p_template:input.template,p_text:input.text,
+    });
+    return error || !data?.success ? {success:false,error:error?.message || 'MANUAL_PRINT_RESERVE_UNCONFIRMED'} : data;
+  } catch { return {success:false,error:'MANUAL_PRINT_RESERVE_UNCONFIRMED'}; }
+}
+
+export async function startDirectManualReceipt(branchId:string,ticketId:string):Promise<NativePrintReply> {
+  try {
+    const {data,error}=await rpc<NativePrintReply>('desktop_print_manual_started',{
+      p_branch_id:branchId,p_ticket_id:ticketId,
+    });
+    return error || !data?.success
+      ? {success:false,state:'unknown',error:'MANUAL_PRINT_START_UNCONFIRMED'} : {success:true};
+  } catch { return {success:false,state:'unknown',error:'MANUAL_PRINT_START_UNCONFIRMED'}; }
+}
 
 /** Atomically removes a not-yet-claimed kitchen ticket from F2 before opening a manual print view. */
 export async function handoffDesktopPrintJob(branchId:string,ticketId:string):Promise<ManualPrintHandoff> {
