@@ -31,3 +31,60 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(page.getByTestId('login-submit')).toBeInViewport();
   });
 }
+
+test('login does not download the customer QR page or the showcase video on arrival', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const requests: string[] = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  await page.route('**/*', route => {
+    const { hostname } = new URL(route.request().url());
+    return hostname === '127.0.0.1' || hostname === 'localhost' ? route.continue() : route.abort();
+  });
+  let releaseVideo!: () => void;
+  const videoPaused = new Promise<void>(resolve => { releaseVideo = resolve; });
+  await page.route('**/auth/premier-login-motion.mp4', async route => {
+    await videoPaused;
+    await route.abort().catch(() => {});
+  });
+  await page.goto('/#/login');
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  const preview = page.getByTestId('login-video-frame');
+  await expect(preview).toBeVisible();
+  await expect(preview.locator('video')).toHaveCount(0);
+  expect(requests.some(path => /GuestEntryGate|premier-login-motion\.mp4/.test(path))).toBe(false);
+  const tour = preview.getByRole('button');
+  const videoRequest = page.waitForRequest(request => request.url().endsWith('/auth/premier-login-motion.mp4'));
+  await tour.click();
+  await videoRequest;
+  await expect(tour).toHaveAttribute('aria-expanded', 'true');
+  await tour.click();
+  await expect(preview.locator('video')).toHaveCount(0);
+  await expect(tour).toBeFocused();
+  releaseVideo();
+  await context.close();
+});
+
+
+test('customer QR opens its own entry without loading the staff login', async ({ browser }) => {
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const token = 'a'.repeat(64);
+  const requests: string[] = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  await page.route('**/*', route => {
+    const { hostname, pathname } = new URL(route.request().url());
+    if (hostname === '127.0.0.1' || hostname === 'localhost') return route.continue();
+    if (pathname.endsWith('/qr_guest_entry')) {
+      expect(route.request().postDataJSON().p_token).toBe(token);
+      return route.fulfill({ json: { enabled: true, closed: true, branch_name: 'Demo restaurant' } });
+    }
+    return route.abort();
+  });
+  await page.goto(`/#/qr/${token}`);
+  await expect(page.getByText('Demo restaurant')).toBeVisible();
+  await expect(page.locator('#login-username')).toHaveCount(0);
+  expect(requests.some(path => /GuestEntryGate-/.test(path))).toBe(true);
+  expect(requests.some(path => /LoginPage-/.test(path))).toBe(false);
+  await context.close();
+});

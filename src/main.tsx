@@ -1,12 +1,13 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { GuestEntryGate } from './features/qr/GuestEntryGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { EntryLoading } from './components/EntryLoading';
 import { BUNKER_PUBLIC_ORIGIN } from './lib/publicOrigins';
 import './index.css';
 import './mobile-layer-fix.css';
 
 const App = lazy(() => import('./app/App'));
+const GuestEntryGate = lazy(() => import('./features/qr/GuestEntryGate').then(module => ({ default: module.GuestEntryGate })));
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
@@ -23,14 +24,16 @@ const redirectToBunker = isBunkerQr && new URLSearchParams(window.location.searc
 if (redirectToBunker) {
   window.location.replace(BUNKER_PUBLIC_ORIGIN);
 } else {
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      {window.location.hash.startsWith('#/qr/')
-        ? <GuestEntryGate key={window.location.hash.slice(5)} token={window.location.hash.slice(5)} />
-        : <Suspense fallback={<div role="status">جارٍ التحميل…</div>}><App /></Suspense>}
-    </ErrorBoundary>
-  </StrictMode>
-);
-
+  const hash = window.location.hash;
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <Suspense fallback={<EntryLoading />}>
+          {hash.startsWith('#/qr/')
+            ? <GuestEntryGate key={hash.slice(5)} token={hash.slice(5)} />
+            : <App />}
+        </Suspense>
+      </ErrorBoundary>
+    </StrictMode>,
+  );
 }
