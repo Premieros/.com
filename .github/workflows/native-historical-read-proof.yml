@@ -31,3 +31,4 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
       - run: node scripts/db/report-proof/close-capture-parity.mjs
+      - run: node scripts/db/report-proof/writer-boundary-proof.mjs
