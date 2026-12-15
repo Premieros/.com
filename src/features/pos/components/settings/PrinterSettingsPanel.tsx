@@ -296,7 +296,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
       return;
     }
     const connection = getDesktopConnectionState();
-    if (!canResume && connection.kind === 'ready' && connection.branchId === selectedBranchId) {
+    if (!canResume && job.status === 'pending' && connection.kind === 'ready' && connection.branchId === selectedBranchId) {
       show(isAr ? 'F2 متصل؛ اتركه يستلم التذكرة. لا تحوّلها يدويًا الآن.' : 'F2 is connected; let it claim this ticket instead of switching paths.', 'info');
       return;
     }
