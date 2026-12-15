@@ -47,8 +47,9 @@ export async function onRequest({ request, params }: { request: Request; params:
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error();
   } catch { return reply({error:'INVALID_JSON'},400); }
   const validId = (x: unknown): x is string => typeof x === 'string' && uuid.test(x);
-  if (!validId(body.branchId) || !validId(body.deviceId)) return reply({error:'INVALID_BRANCH_DEVICE_SCOPE'},400);
-  const args: Record<string, unknown> = {p_branch_id:body.branchId,p_device_id:body.deviceId};
+  if (!validId(body.branchId) || (action !== 'manual' && !validId(body.deviceId))) return reply({error:'INVALID_BRANCH_DEVICE_SCOPE'},400);
+  const args: Record<string, unknown> = {p_branch_id:body.branchId};
+  if (action !== 'manual') args.p_device_id=body.deviceId;
   if (action === 'ack') {
     if (!validId(body.ticketId) || !validId(body.claimId) ||
       (body.state !== 'accepted' && body.state !== 'failed' && body.state !== 'unknown') ||
