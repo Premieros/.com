@@ -58,7 +58,7 @@ export function DesktopPrintLifecycle() {
           || publicPath.test(path) || (routeBranch && routeBranch!==branchId)) return;
         if (!branchId) { setDesktopConnectionState({kind:'error',error:'LOCAL_BRANCH_REQUIRED'}); return; }
         setDesktopConnectionState({kind:'starting',branchId});
-        let result;
+        let result: {success?:boolean;error?:string}|undefined;
         try { result=await f2.startPrintQueue?.({branchId,accessToken:token}); }
         catch {
           const reason='PRINT_CONTEXT_UNAVAILABLE';
