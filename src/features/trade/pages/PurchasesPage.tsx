@@ -15,7 +15,8 @@ import { purchaseReturnFailureMessage } from '@/features/trade/utils/purchaseRet
 import { convertPurchaseLineUnit } from '../services/purchasePriceUnits';
 import { createPurchasePriceLookup } from '../services/purchaseRawApprovedPrice';
 import { PurchaseRawQuickPicker } from '../components/PurchaseRawQuickPicker';
-import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel, DesignPagination } from '@/components/design';
+import { DesignSurface, DesignPageHeader, DesignSearch, DesignPagination } from '@/components/design';
+import { DesignListPanel } from '@/components/design/DesignListPanel';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
@@ -748,7 +749,9 @@ export function PurchasesPage() {
         />
       )}
 
-      <DesignPanel testId="purchases-table-panel" className="ui-accent-purchase min-w-0 [&_thead_th]:border-y [&_thead_th]:border-ui-border-strong [&_thead_th]:bg-ui-page-alt">
+      <DesignListPanel testId="purchases-table-panel" busy={loading || loadingMore}
+        className="ui-accent-purchase min-w-0 [&_thead_th]:border-y [&_thead_th]:border-ui-border-strong [&_thead_th]:bg-ui-page-alt"
+        footer={<DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />}>
         <div role="group" aria-label={lang === 'ar' ? 'بحث وفلاتر المشتريات' : 'Purchase search and filters'}
           data-testid="purchases-search-panel"
           className="mb-2 flex min-w-0 flex-col items-stretch gap-1.5 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
@@ -767,8 +770,7 @@ export function PurchasesPage() {
             { key: 'total', label: lang === 'ar' ? 'إجمالي المشتريات المعروضة' : 'Visible purchases total', value: (row) => Number(row.total), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
             { key: 'supplier_outstanding', label: lang === 'ar' ? 'إجمالي المستحق للموردين' : 'Visible supplier outstanding', value: (row) => supplierOutstanding(row.total, row.paid_amount, row.returned_amount), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
           ] : undefined} />
-        <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
-      </DesignPanel>
+      </DesignListPanel>
 
       {/* Add / Edit Purchase Modal */}
       <Modal
