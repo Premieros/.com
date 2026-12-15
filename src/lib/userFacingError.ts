@@ -172,6 +172,30 @@ const messages: Record<string, { ar: string; en: string }> = {
     ar: 'يجب اختيار فرع واحد على الأقل للمستخدم.',
     en: 'Select at least one branch for the user.',
   },
+  KITCHEN_STATION_NOT_CONFIGURED: {
+    ar: 'الطلب ما اتبعتش للمطبخ لأن فيه صنف من غير محطة تحضير صالحة. لو الصنف للتحضير، راجع ربط فئته بمحطة نشطة في الفرع. لو للبيع فقط، ما تبعتوش للمطبخ.',
+    en: 'The order was not sent to the kitchen because an item has no valid prep station. For prep items, link the category to an active station in this branch. Retail-only items do not belong in the kitchen.',
+  },
+  WAREHOUSE_NOT_FOUND: {
+    ar: 'الطلب ما اتبعتش للمطبخ لأن مفيش مخزن نشط للفرع. اطلب من مسؤول الفرع مراجعة إعدادات المخزن.',
+    en: 'The order was not sent to the kitchen because the branch has no active warehouse. Ask the branch administrator to check warehouse settings.',
+  },
+  KITCHEN_PRINT_SCOPE_DENIED: {
+    ar: 'تعذّر إرسال الطلب للطباعة بسبب صلاحية الإرسال أو نطاق الفرع. راجع الفرع المختار وصلاحية إرسال الطلب للمطبخ.',
+    en: 'The order could not be sent to the print queue because of branch access or kitchen-send permissions. Check the selected branch and your permissions.',
+  },
+  KITCHEN_PRINT_DELTA_IDENTITY_MISSING: {
+    ar: 'بريمير ما قدرش يربط تذكرة المطبخ بحركة الأصناف عشان يمنع التكرار. ما تعيدش الإرسال قبل ما تراجع حالة الطلب مع الدعم.',
+    en: 'Premier could not link the kitchen ticket to the item movement and prevent duplicates. Check the order with support before resending.',
+  },
+  KITCHEN_PRINT_ENQUEUE_FAILED: {
+    ar: 'بريمير ما قدرش يضيف تذكرة المطبخ لطابور الطباعة. راجع حالة إرسال الطلب قبل ما تعيد المحاولة.',
+    en: 'Premier could not add the kitchen ticket to the print queue. Check the order’s send status before retrying.',
+  },
+  PRINT_API_CONTEXT_HTTP_502: {
+    ar: 'خدمة الطباعة لم تستجب (502). ده خطأ في اتصال بريمير بالخدمة، مش رسالة إن اسم الطابعة غلط. راجع حالة الطلب قبل التكرار.',
+    en: 'The print service did not respond (502). This is a service connection error, not a printer name error. Check the order before retrying.',
+  },
   WAREHOUSE_BRANCH_MISMATCH: {
     ar: 'المستودع المحدد لا يتبع الفرع المختار. اختر مستودعًا من نفس الفرع.',
     en: 'The selected warehouse does not belong to the selected branch.',

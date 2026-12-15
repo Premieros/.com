@@ -25,16 +25,16 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
   try {
     const isAr = typeof document === 'undefined' || document.documentElement.dir === 'rtl' || document.documentElement.lang.startsWith('ar');
     const rpcRes = await rpc<{
-      success: boolean; error?: string; detail?: string; order_id?: string; order_number?: string | null;
+      success: boolean; error?: string; detail?: string; permission?: string; order_id?: string; order_number?: string | null;
       table_name?: string | null; order_type?: string | null; guest_count?: number | null; warehouse_id?: string | null;
       sent?: KitchenSendItem[]; items_sent_count?: number; items_processed?: number; all_sent?: boolean;
       inventory_deducted?: boolean; product_id?: string | null; product_name?: string | null;
       branch_print_handled?: boolean; branch_print_stations?: KitchenStationDispatchSummary['stations'];
     }>('send_to_kitchen_with_branch_print', { p_order_id: orderId, p_sent_by: p.p_sent_by || null, p_is_ar: isAr });
 
-    if (rpcRes.error) return { success: false, error: 'KITCHEN_SEND_FAILED', detail: rpcRes.error.message };
+    if (rpcRes.error) return { success: false, error: rpcRes.error.code || 'KITCHEN_SEND_FAILED', detail: rpcRes.error.message };
     const result = rpcRes.data;
-    if (!result?.success) return { success: false, error: result?.error || 'KITCHEN_SEND_FAILED', detail: result?.detail || result?.error || 'Kitchen send failed' };
+    if (!result?.success) return { success: false, error: result?.error || 'KITCHEN_SEND_FAILED', permission: result?.permission, detail: result?.detail || result?.error || 'Kitchen send failed' };
 
     const rawSentItems = result.sent || [];
     let dispatch: KitchenStationDispatchSummary | undefined;
