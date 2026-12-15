@@ -393,7 +393,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
         selectedBranch?.name ? `Branch: ${selectedBranch.name}` : branchName ? `Branch: ${branchName}` : '',
         new Date().toLocaleString(isAr ? 'ar-EG' : 'en-US'),
         '================================', '', '',
-      ].filter(Boolean).join('\\r\\n');
+      ].filter(Boolean).join('\r\n');
 
       if (supportsDesktopQueue()) {
         const connection = getDesktopConnectionState();
