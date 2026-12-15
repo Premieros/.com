@@ -30,6 +30,7 @@ import { useCan } from '@/lib/permissions';
 import { useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { invalidatePosCatalogCache } from '@/core/offline/invalidatePosCatalogCache';
 import { BarcodeProductImportDialog } from '@/features/catalog/components/BarcodeProductImportDialog';
 import { ProductImage } from '@/features/catalog/components/ProductImage';
@@ -115,14 +116,8 @@ export function ProductsPage() {
     () => new Set(runtime.runtimeFields.filter((field) => field.entity === 'product').map((field) => field.key)),
     [runtime.runtimeFields],
   );
-  const [search, setSearch] = useState('');
+  const { search, setSearch, searchTerm, submitSearch, clearSearch } = useServerListSearch();
   const [showInactive, setShowInactive] = useState(false);
-  const [querySearch, setQuerySearch] = useState('');
-  useEffect(() => {
-    if (search === querySearch) return;
-    const timer = window.setTimeout(() => setQuerySearch(search), 250);
-    return () => window.clearTimeout(timer);
-  }, [search, querySearch]);
   const { rows: products, loading, total, hasMore, loadMore, loadingMore, error: productListError, refresh: reloadProducts, fetchAll: fetchAllProducts } = usePaginatedRows<Product>({
     table: 'products',
     filters: record.id ? [{ column: 'id', value: record.id }]
@@ -131,7 +126,7 @@ export function ProductsPage() {
     order: { column: 'created_at', ascending: false },
     branch_id: branchFilter,
     enabled: can('products.view') && (!record.id || Boolean(branchFilter)),
-    search: { term: record.id ? '' : querySearch, columns: ['name', 'name_en', 'barcode', 'sku'] },
+    search: { term: record.id ? '' : searchTerm, columns: ['name', 'name_en', 'barcode', 'sku'] },
     pageSize: 100,
   });
   const [categories, setCategories] = useState<Category[]>([]);
@@ -815,7 +810,7 @@ export function ProductsPage() {
         </>}
       />
       <WorkspaceControls><div data-testid="products-search-panel" className="flex w-full min-w-0 flex-wrap items-center gap-2 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2 sm:w-auto">
-            <DesignSearch value={search} onChange={setSearch} onSubmitSearch={setQuerySearch} placeholder={t('search')} label={t('search')} testId="products-search" className="w-full sm:w-56 [&_input]:min-h-11" />
+            <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} placeholder={t('search')} label={t('search')} testId="products-search" className="w-full sm:w-56 [&_input]:min-h-11" />
             <div className="inline-flex items-center gap-1 rounded-full border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة العرض' : 'View mode'}>
               <button
                 type="button"
@@ -845,7 +840,7 @@ export function ProductsPage() {
         </label>
         {(search || categoryFilter !== 'all' || composedOnly || showInactive || sortBy !== 'newest') && (
           <button type="button" className="min-h-11 rounded-lg px-2 text-xs font-semibold text-ui-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring"
-            onClick={() => { setSearch(''); setQuerySearch(''); setCategoryFilter('all'); setComposedOnly(false); setShowInactive(false); setSortBy('newest'); }}>
+            onClick={() => { clearSearch(); setCategoryFilter('all'); setComposedOnly(false); setShowInactive(false); setSortBy('newest'); }}>
             {lang === 'ar' ? 'مسح الفلاتر' : 'Clear filters'}
           </button>
         )}
