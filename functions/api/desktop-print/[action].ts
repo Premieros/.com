@@ -3,7 +3,7 @@
 const supabase = 'https://hvqlkapynjfjikqithvd.supabase.co';
 const publishableKey = 'sb_publishable_9W6651rcdIsyBoegwGe_qw_MvCPRIPK';
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-const own = new Set(['context','claim','ack','manual']);
+const own = new Set(['context','claim','ack','manual','manual-start']);
 const response = (body: object, status = 200) => Response.json(body, {
   status, headers: { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff' },
 });
@@ -50,7 +50,7 @@ export async function onRequest({ request, params }: { request: Request; params:
   const validId = (x: unknown): x is string => typeof x === 'string' && uuid.test(x);
   if (!validId(body.branchId) || (action !== 'manual' && !validId(body.deviceId))) return reply({error:'INVALID_BRANCH_DEVICE_SCOPE'},400);
   const args: Record<string, unknown> = {p_branch_id:body.branchId};
-  if (action !== 'manual') args.p_device_id=body.deviceId;
+  if (action !== 'manual' && action !== 'manual-start') args.p_device_id=body.deviceId;
   if (action === 'ack') {
     if (!validId(body.ticketId) || !validId(body.claimId) ||
       (body.state !== 'accepted' && body.state !== 'failed' && body.state !== 'unknown') ||
@@ -61,13 +61,13 @@ export async function onRequest({ request, params }: { request: Request; params:
     args.p_claim_id=body.claimId;
     args.p_state=body.state;
     args.p_error=body.error ?? null;
-  } else if (action === 'manual') {
+  } else if (action === 'manual' || action === 'manual-start') {
     if (!validId(body.ticketId)) return reply({error:'INVALID_MANUAL_HANDOFF'},400);
     args.p_ticket_id=body.ticketId;
   }
   log('supabase_request_started');
   try {
-    const functionName = action==='manual' ? 'desktop_print_handoff_manual' : 'desktop_print_'+action;
+    const functionName = action==='manual' ? 'desktop_print_handoff_manual' : action==='manual-start' ? 'desktop_print_manual_started' : 'desktop_print_'+action;
     const upstream = await fetch(supabase+'/rest/v1/rpc/'+functionName,{
       method:'POST', redirect:'error', signal:AbortSignal.timeout(8000),
       headers:{apikey:publishableKey,Authorization:authorization,'Content-Type':'application/json'},
