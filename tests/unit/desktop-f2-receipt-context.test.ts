@@ -2,7 +2,7 @@
 import { afterEach,describe,expect,it,vi } from 'vitest';
 const request=vi.hoisted(()=>vi.fn());
 vi.mock('@/api/rpc',()=>({rpc:request}));
-import { printAuthorizedDesktopReceipt, printDesktopReceipt, printDesktopStationTest, resolveNativeStationForTest, shouldRetryDesktopQueueStart } from '@/features/pos/services/desktopPrint';
+import { desktopStationTestFailureMessage, printAuthorizedDesktopReceipt, printDesktopReceipt, printDesktopStationTest, resolveNativeStationForTest, shouldRetryDesktopQueueStart } from '@/features/pos/services/desktopPrint';
 
 const receipt = { branchId:'A',ticketId:'receipt:sale:1',html:'<b>فاتورة</b>',paperWidthMm:80 };
 
@@ -35,6 +35,26 @@ describe('F2 station test and startup recovery',()=>{
     expect(shouldRetryDesktopQueueStart('PRINT_CONTEXT_UNAVAILABLE')).toBe(true);
     expect(shouldRetryDesktopQueueStart('PRINT_API_CONTEXT_HTTP_403')).toBe(false);
     expect(shouldRetryDesktopQueueStart('DEVICE_BRANCH_NOT_CONFIGURED_OR_MISMATCH')).toBe(false);
+  });
+});
+
+describe('F2 website test error messages',()=>{
+  it('explains a missing Premier staff session',()=>{
+    expect(desktopStationTestFailureMessage('PRINT_API_CONTEXT_HTTP_401',true)).toContain('جلسة Premier غير متاحة');
+  });
+  it('explains branch or device authorization failures',()=>{
+    expect(desktopStationTestFailureMessage('DEVICE_BRANCH_NOT_CONFIGURED_OR_MISMATCH',true)).toContain('الفرع أو حساب الموظف أو الجهاز غير مصرح');
+  });
+  it('treats 502 as temporary service unavailability, not a printer failure',()=>{
+    expect(desktopStationTestFailureMessage('PRINT_API_CONTEXT_HTTP_502',true)).toContain('خدمة الطباعة لم ترد');
+  });
+  it('warns not to retry when the print outcome is unknown',()=>{
+    expect(desktopStationTestFailureMessage('PRINT_OUTCOME_UNKNOWN',true)).toContain('افحص الورقة وسجل الطباعة قبل إعادة المحاولة');
+  });
+  it('does not expose unknown backend details in the user message',()=>{
+    const message=desktopStationTestFailureMessage('internal secret database error',true);
+    expect(message).toContain('سبب غير مصنف');
+    expect(message).not.toContain('secret');
   });
 });
 
