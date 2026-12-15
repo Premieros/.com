@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Cloud, Coffee, Copy, Printer, Receipt, RefreshCw, Save, TestTube2, UtensilsCrossed, WalletCards } from 'lucide-react';
 import { supabase } from '@/api';
-import { desktopConnectionLabel, desktopStationTestFailureMessage, getDesktopConnectionState, handoffDesktopPrintJob, printDesktopStationTest, resolveNativeStationForTest, supportsDesktopQueue } from '../../services/desktopPrint';
+import { desktopStationTestFailureMessage, getDesktopConnectionState, handoffDesktopPrintJob, printDesktopStationTest, resolveNativeStationForTest, supportsDesktopQueue } from '../../services/desktopPrint';
 import { DesktopPrintEnrollment } from './DesktopPrintEnrollment';
 import { catalog } from '@/api/domains/catalog';
 import { Button } from '@/components/Button';
