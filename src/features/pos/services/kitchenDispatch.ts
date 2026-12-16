@@ -1,6 +1,8 @@
 import type { KitchenSendItem, KitchenStationDispatchSummary } from '../types';
 import { enqueueCloudKitchenPrintJobs } from './cloudPrint';
 import { isCloudPrintConfiguredForBranch } from './printMode';
+import { isPortableDesktop, printPortableDocument } from './portablePrint';
+import { resolveNativeStationForTest, snapshotTicketId } from './desktopPrint';
 import { openBrowserPrintDocument } from './browserPrint';
 import {
   groupKitchenItemsByStation,
@@ -23,6 +25,27 @@ export async function dispatchKitchenStations(params: {
 
   if (params.items.length === 0) {
     return { status: 'not_needed', stations: [], failed_stations: [], missing_station_items: 0 };
+  }
+
+  if (isPortableDesktop()) {
+    const branchId=String(params.branchId||'');
+    const results=await Promise.all(allStations.map(async station=>{
+      const items=stationGroups[station]||[];
+      const nativeStation=resolveNativeStationForTest(station);
+      const identities=items.map(i=>[i.send_id||i.order_item_id,i.current_quantity]);
+      if(!branchId||!nativeStation||identities.some(i=>!i[0]||i[1]==null)) {
+        return {station_code:station,item_count:items.length,state:'failed' as const,detail:'PRINT_SCOPE_OR_IDENTITY_MISSING'};
+      }
+      const key=await snapshotTicketId(params.orderId,{station,events:identities.sort((a,b)=>String(a[0]).localeCompare(String(b[0])))});
+      const template=buildKitchenFixedTemplate(station,items,params.context);
+      const result=await printPortableDocument({branchId,station:nativeStation,key,html:buildFixedThermalTemplateHtml(template)});
+      return {station_code:station,item_count:items.length,
+        state:result.success?(result.state==='manual_requested'?'browser_requested' as const:'local_printed' as const):'failed' as const,
+        detail:result.success?undefined:result.error};
+    }));
+    const failed=results.filter(r=>r.state==='failed').map(r=>r.station_code);
+    return {status:failed.length?(failed.length===results.length?'failed':'partial'):'complete',
+      stations:results,failed_stations:failed,missing_station_items:missingStationItems};
   }
 
   const cloudQueuedStations = new Set<string>();
