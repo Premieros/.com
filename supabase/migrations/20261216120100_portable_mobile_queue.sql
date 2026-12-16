@@ -5,6 +5,7 @@ CREATE TABLE premier_native_print.portable_mobile_claims (
   job_id uuid PRIMARY KEY REFERENCES public.cloud_print_jobs(id),
   branch_id uuid NOT NULL REFERENCES public.branches(id),
   staff_id uuid NOT NULL REFERENCES public.users(id),
+  station text NOT NULL CHECK (station IN ('kitchen','bar')),
   claim_id uuid NOT NULL UNIQUE,
   outcome text CHECK (outcome IN ('accepted','unknown','failed')),
   created_at timestamptz NOT NULL DEFAULT now()
@@ -55,8 +56,8 @@ BEGIN
   IF jsonb_typeof(v_job.payload->'template') IS DISTINCT FROM 'object'
      OR v_job.payload->'template'->>'kind' IS DISTINCT FROM 'kitchen'
     THEN RAISE EXCEPTION 'INVALID_PRINT_CONTENT' USING ERRCODE='22023'; END IF;
-  INSERT INTO premier_native_print.portable_mobile_claims(job_id,branch_id,staff_id,claim_id)
-    VALUES(v_id,p_branch_id,auth.uid(),v_claim);
+  INSERT INTO premier_native_print.portable_mobile_claims(job_id,branch_id,staff_id,station,claim_id)
+    VALUES(v_id,p_branch_id,auth.uid(),p_station,v_claim);
   UPDATE public.cloud_print_jobs SET status='printing',claimed_agent_id=v_claim,claimed_by_user=auth.uid(),
     claimed_at=now(),lease_expires_at=NULL,attempts=greatest(attempts,5),last_error='PORTABLE_CLAIMED',updated_at=now()
     WHERE id=v_id;
@@ -71,11 +72,12 @@ BEGIN
   IF p_outcome NOT IN ('accepted','unknown','failed') OR p_outcome IS NULL
     THEN RAISE EXCEPTION 'INVALID_OUTCOME' USING ERRCODE='22023'; END IF;
   IF NOT coalesce(premier_native_print.may_use_branch(p_branch_id),false)
-     OR NOT coalesce(premier_native_print.station_permission('kitchen'),false)
     THEN RAISE EXCEPTION 'PRINT_FORBIDDEN' USING ERRCODE='42501'; END IF;
   SELECT * INTO v_claim FROM premier_native_print.portable_mobile_claims
     WHERE job_id=p_job_id AND branch_id=p_branch_id AND staff_id=auth.uid() AND claim_id=p_claim_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'PRINT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+  IF NOT coalesce(premier_native_print.station_permission(v_claim.station),false)
+    THEN RAISE EXCEPTION 'PRINT_FORBIDDEN' USING ERRCODE='42501'; END IF;
   IF v_claim.outcome IS NOT NULL THEN
     IF v_claim.outcome=p_outcome THEN RETURN jsonb_build_object('success',true); END IF;
     RAISE EXCEPTION 'PRINT_OUTCOME_UNKNOWN' USING ERRCODE='55000';
