@@ -4,7 +4,7 @@ const mocks=vi.hoisted(()=>({rpc:vi.fn(),session:vi.fn()}));
 vi.mock('@/lib/activeBranch',()=>({getActiveBranchId:()=> '11111111-1111-4111-8111-111111111111'}));
 vi.mock('@/api/rpc',()=>({rpc:mocks.rpc}));
 vi.mock('@/api',()=>({supabase:{auth:{getSession:mocks.session}}}));
-import { printPortableDocument } from '@/features/pos/services/portablePrint';
+import { printPortableDocument, withPortableInvoiceBarcode } from '@/features/pos/services/portablePrint';
 
 const job={branchId:'11111111-1111-4111-8111-111111111111',station:'kitchen' as const,key:'order:1',html:'<body dir="rtl">اختبار</body>'};
 afterEach(()=>{
@@ -53,4 +53,9 @@ describe('portable printing',()=>{
     expect(printSpy).toHaveBeenCalledTimes(1);
     expect(mocks.rpc.mock.calls[1][1].p_next).toBe('manual_started');
   });
+});
+
+it('embeds a local Code 128 barcode in the receipt',()=>{
+  const html=withPortableInvoiceBarcode('<html><body>فاتورة</body></html>','#101');
+  expect(html).toContain('<svg');expect(html).toContain('فاتورة');
 });
