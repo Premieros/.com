@@ -1,6 +1,16 @@
 -- Mobile and tablet sends retain the cloud queue. The open Windows session
 -- claims only kitchen jobs for its active branch and never recycles an
 -- uncertain submission. Existing native claims remain protected.
+-- Do not consume the pre-existing queue when a portable client first opens.
+-- This boundary is recorded once at installation, not reset by device restarts.
+CREATE TABLE premier_native_print.portable_mobile_cutover (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  eligible_from timestamptz NOT NULL
+);
+ALTER TABLE premier_native_print.portable_mobile_cutover ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON premier_native_print.portable_mobile_cutover FROM PUBLIC,anon,authenticated;
+INSERT INTO premier_native_print.portable_mobile_cutover(eligible_from) VALUES(clock_timestamp());
+
 CREATE TABLE premier_native_print.portable_mobile_claims (
   job_id uuid PRIMARY KEY REFERENCES public.cloud_print_jobs(id),
   branch_id uuid NOT NULL REFERENCES public.branches(id),
@@ -26,18 +36,19 @@ $f$;
 
 CREATE FUNCTION public.desktop_portable_mobile_claim(p_branch_id uuid,p_station text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
-DECLARE v_id uuid; v_claim uuid:=gen_random_uuid(); v_job public.cloud_print_jobs%ROWTYPE;
+DECLARE v_id uuid; v_claim uuid:=gen_random_uuid(); v_job public.cloud_print_jobs%ROWTYPE; v_cutover timestamptz;
 BEGIN
   IF p_station NOT IN ('kitchen','bar') OR p_station IS NULL
     THEN RAISE EXCEPTION 'INVALID_STATION' USING ERRCODE='22023'; END IF;
   PERFORM public.desktop_portable_print_context(p_branch_id,p_station,false);
+  SELECT eligible_from INTO STRICT v_cutover FROM premier_native_print.portable_mobile_cutover WHERE singleton;
   -- Serialize with manual handoff and branch route changes.
   PERFORM 1 FROM public.branches WHERE id=p_branch_id FOR UPDATE;
   -- Take the native ticket lock first, as the existing F2 claim does.
   SELECT t.job_id INTO v_id FROM premier_native_print.tickets t
     JOIN public.cloud_print_jobs j ON j.id=t.job_id
     WHERE t.branch_id=p_branch_id AND t.outcome IS NULL AND t.claim_id IS NULL
-      AND j.kind='kitchen' AND j.status='pending'
+      AND j.kind='kitchen' AND j.status='pending' AND j.created_at >= v_cutover
       AND premier_native_print.portable_station(j.station_code)=p_station
     ORDER BY j.created_at,j.id LIMIT 1 FOR UPDATE OF t SKIP LOCKED;
   IF FOUND THEN
@@ -46,7 +57,7 @@ BEGIN
     UPDATE premier_native_print.tickets SET outcome='portable',error='PORTABLE_CLAIMED' WHERE job_id=v_id;
   ELSE
     SELECT j.id INTO v_id FROM public.cloud_print_jobs j
-      WHERE j.branch_id=p_branch_id AND j.kind='kitchen' AND j.status='pending'
+      WHERE j.branch_id=p_branch_id AND j.kind='kitchen' AND j.status='pending' AND j.created_at >= v_cutover
         AND premier_native_print.portable_station(j.station_code)=p_station
         AND NOT EXISTS (SELECT FROM premier_native_print.tickets t WHERE t.job_id=j.id)
       ORDER BY j.created_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED;

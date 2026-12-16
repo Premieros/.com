@@ -8,7 +8,7 @@ const local=!!url&&['127.0.0.1','localhost','[::1]'].includes(new URL(url).hostn
   it('isolates branches, reserves once and never reclaims an uncertain mobile ticket',async()=>{
     const db=new Client({connectionString:url});await db.connect();
     const q=(sql:string,p:unknown[]=[])=>db.query(sql,p);
-    const [org,orgB,branch,other,staff,foreign,job]=Array.from({length:7},()=>randomUUID());
+    const [org,orgB,branch,other,staff,foreign,job,oldJob]=Array.from({length:8},()=>randomUUID());
     const auth=(id:string)=>q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[id,JSON.stringify({sub:id,role:'authenticated'})]);
     const reject=async(fn:()=>Promise<unknown>,message:RegExp)=>{
       await q('savepoint reject_print');await expect(fn()).rejects.toThrow(message);
@@ -28,6 +28,7 @@ const local=!!url&&['127.0.0.1','localhost','[::1]'].includes(new URL(url).hostn
       await q("select set_config('app.register_branch','off',true)");
       await q(`update public.roles set permissions=coalesce(permissions,'[]'::jsonb)||'["pos.view","pos.print_kitchen","pos.receipt.print"]'::jsonb where role='cashier'`);
       await q("insert into public.cloud_print_jobs(id,branch_id,requested_by,kind,station_code,payload,idempotency_key) values($1,$2,$3,'kitchen','kit','{\"template\":{\"kind\":\"kitchen\"}}','ci-portable')",[job,branch,staff]);
+      await q("insert into public.cloud_print_jobs(id,branch_id,requested_by,kind,station_code,payload,idempotency_key,created_at) values($1,$2,$3,'kitchen','kit','{\"template\":{\"kind\":\"kitchen\"}}','ci-old-portable',(select eligible_from - interval '1 second' from premier_native_print.portable_mobile_cutover where singleton))",[oldJob,branch,staff]);
       await auth(staff);await q('set local role authenticated');
       const reserve=async()=> (await q("select public.desktop_portable_print_reserve($1,'kitchen','direct:ci') r",[branch])).rows[0].r;
       const first=await reserve();expect(first).toMatchObject({success:true,state:'reserved'});
@@ -40,7 +41,9 @@ const local=!!url&&['127.0.0.1','localhost','[::1]'].includes(new URL(url).hostn
       expect(await claim()).toBeNull();
       const ack=()=>q("select public.desktop_portable_mobile_ack($1,$2,$3,'unknown')",[branch,job,claimed.claimId]);
       await ack();await ack();expect(await claim()).toBeNull();
-      await q('reset role');await auth(foreign);await q('set local role authenticated');
+      await q('reset role');
+      expect((await q('select status,attempts from public.cloud_print_jobs where id=$1',[oldJob])).rows[0]).toMatchObject({status:'pending',attempts:0});
+      await auth(foreign);await q('set local role authenticated');
       await reject(()=>q("select public.desktop_portable_print_context($1,'kitchen')",[branch]),/PRINT_FORBIDDEN/);
       await reject(()=>q("select public.desktop_portable_mobile_ack($1,$2,$3,'accepted')",[branch,job,claimed.claimId]),/PRINT_FORBIDDEN/);
     } finally {await q('rollback');await db.end();}
