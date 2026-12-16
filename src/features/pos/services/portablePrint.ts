@@ -1,3 +1,6 @@
+// jsbarcode is used only to render a local SVG for the confirmed receipt.
+// @ts-ignore The package does not provide declarations in all installations.
+import JsBarcode from 'jsbarcode';
 import { rpc } from '@/api/rpc';
 import { supabase } from '@/api';
 import type { NativeStation } from './desktopPrint';
@@ -120,4 +123,13 @@ export async function printPortableDocument(job:Job):Promise<PrintResult> {
     return manualDialog(job,attemptId,result.error||'PRINTER_NOT_FOUND');
   }
   return {success:false,state:'unknown',error:result.error||'PRINT_OUTCOME_UNKNOWN'};
+}
+
+/** Render an invoice identifier without sending it to an external service. */
+export function withPortableInvoiceBarcode(html:string,invoice:string):string {
+  if(!invoice||invoice.length>40||!/^[\x20-\x7e]+$/.test(invoice)) return html;
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  JsBarcode(svg,invoice,{format:'CODE128',displayValue:false,margin:4,width:2,height:45});
+  const block='<div style="text-align:center;margin:2mm auto;direction:ltr">'+svg.outerHTML+'</div>';
+  return /<\/body>/i.test(html)?html.replace(/<\/body>/i,block+'</body>'):html+block;
 }
