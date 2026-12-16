@@ -13,7 +13,7 @@ type Bridge = {
   saveRoute: (scope: Scope & {route:Route}) => Promise<Reply>;
   resolve: (scope: Scope) => Promise<Reply & {route?:Route}>;
   onTestProgress?: (callback:(data:{ticketId:string;stage:string})=>void)=>()=>void;
-  print: (scope: Scope & {ticketId:string;printerName:string;html:string}) => Promise<Reply>;
+  print: (scope: Scope & {ticketId:string;printerName:string;html:string;nativeProgressUi?:boolean}) => Promise<Reply>;
 };
 export function portableBridge(): Bridge | undefined {
   return typeof window === 'undefined' ? undefined : (window as Window & {premierPortable?:Bridge}).premierPortable;
@@ -119,7 +119,7 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
     if(onStage && job.key.startsWith('test:')) unsubscribe=bridge.onTestProgress?.(event=>{
       if(event.ticketId===job.key) onStage(event.stage);
     });
-    result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html});
+    result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html,nativeProgressUi:onStage?false:undefined});
   } catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
   finally {unsubscribe?.();}
   if(result.success && result.state==='accepted') {
