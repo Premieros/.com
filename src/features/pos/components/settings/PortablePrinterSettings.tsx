@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
 import { useLanguage } from '@/context/LanguageContext';
-import { portableBridge, portableScope } from '../../services/portablePrint';
+import { portableBridge, portableScope, printPortableDocument } from '../../services/portablePrint';
 import type { NativeStation } from '../../services/desktopPrint';
 
 const stations:NativeStation[]=['cashier','kitchen','bar'];
@@ -41,6 +41,22 @@ export function PortablePrinterSettings() {
     }catch(e){setMessage(e instanceof Error?e.message:'SAVE_FAILED');}
     finally{setBusy(false);}
   };
+  const test=async(station:NativeStation)=>{
+    if(!branch||!bridge)return;
+    setBusy(true);setMessage('');
+    try {
+      const result=await printPortableDocument({
+        branchId:branch,station,key:'test:'+crypto.randomUUID(),
+        html:'<!doctype html><html dir="rtl"><meta charset="utf-8"><body style="font-family:Arial;text-align:center"><h2>Premier</h2><p>اختبار طباعة تجريبي</p><p>'+labels[station]+'</p><p>1234567890</p></body></html>',
+      });
+      setMessage(result.state==='accepted'
+        ? (ar?'أُرسل الاختبار إلى ويندوز. تحقق من خروج الورقة.':'Windows accepted the test. Check the paper.')
+        : result.state==='manual_requested' ? (ar?'فُتحت الطباعة اليدوية.':'Manual printing was opened.')
+        : result.state==='unknown' ? (ar?'راجع الطابعة والسجل قبل إعادة الطباعة.':'Check the printer and log before retrying.')
+        : (result.error||'PRINT_FAILED'));
+    } catch {setMessage(ar?'تعذر تأكيد الاختبار. راجع سجل الطباعة.':'The test could not be confirmed. Check the print log.');}
+    finally {setBusy(false);}
+  };
   return <section className="space-y-3 rounded-2xl border border-ui-border bg-ui-surface p-4">
     <h2 className="font-bold">{ar?'طابعات هذا الجهاز':'Printers on this device'}</h2>
     {!bridge&&<p role="status">{ar?'افتح Premier Print Portable على ويندوز لإعداد الطابعات.':'Open Premier Print Portable on Windows to configure printers.'}</p>}
@@ -54,6 +70,7 @@ export function PortablePrinterSettings() {
         <option value={58}>58 mm</option><option value={80}>80 mm</option>
       </select>
       <button type="button" disabled={busy||!routes[station]?.name} onClick={()=>void save(station)}>{ar?'حفظ':'Save'}</button>
+      <button type="button" disabled={busy} onClick={()=>void test(station)}>{ar?'اختبار الطباعة المحفوظة':'Test saved printer'}</button>
     </div>)}
     {message&&<p role="status">{message}</p>}
   </section>;
