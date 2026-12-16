@@ -474,7 +474,7 @@ export async function sendAuthorizedCustomerReceipt(html: string, widthMm: numbe
     pendingReceiptPrints.delete(token);
     return printPortableDocument({branchId:a.branchId,station:'cashier',key:'receipt:'+a.saleId+':'+a.printNumber,
       saleId:a.saleId,printNumber:Number(a.printNumber),approvalId:a.approvalRequestId,
-      html:withPortableInvoiceBarcode(buildFixedThermalTemplateHtml(pending.template),pending.template.meta[0]?.value||'')});
+      html:await withPortableInvoiceBarcode(buildFixedThermalTemplateHtml(pending.template),pending.template.meta[0]?.value||'')});
   }
   if (!isRunningInElectron()) {
     return openPrintWindow(html, widthMm) ? { success: true } : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
