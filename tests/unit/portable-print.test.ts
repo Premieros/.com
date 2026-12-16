@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const mocks=vi.hoisted(()=>({rpc:vi.fn(),session:vi.fn()}));
+vi.mock('@/lib/activeBranch',()=>({getActiveBranchId:()=> '11111111-1111-4111-8111-111111111111'}));
 vi.mock('@/api/rpc',()=>({rpc:mocks.rpc}));
 vi.mock('@/api',()=>({supabase:{auth:{getSession:mocks.session}}}));
 import { printPortableDocument } from '@/features/pos/services/portablePrint';
