@@ -1,7 +1,7 @@
 declare module 'jsbarcode' {
   export default function JsBarcode(
-    element: SVGSVGElement,
+    element: SVGSVGElement | HTMLCanvasElement,
     value: string,
-    options: { format: 'CODE128'; displayValue: boolean; margin: number; width: number; height: number },
-  ): SVGSVGElement;
+    options: { format: string; displayValue: boolean; margin: number; width: number; height: number; fontSize?: number },
+  ): void;
 }
