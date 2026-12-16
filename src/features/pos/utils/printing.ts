@@ -5,7 +5,7 @@ import { supabase } from '@/api';
 import { enqueueCloudReceiptPrint } from '../services/cloudPrint';
 import { printAuthorizedDesktopReceipt, printDesktopReceipt, reserveDirectManualReceipt, snapshotTicketId, startDirectManualReceipt, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
-import { isPortableDesktop, printPortableDocument } from '../services/portablePrint';
+import { isPortableDesktop, printPortableDocument, withPortableInvoiceBarcode } from '../services/portablePrint';
 import { openBrowserPrintDocument } from '../services/browserPrint';
 import {
   buildFixedThermalTemplateHtml,
@@ -474,7 +474,7 @@ export async function sendAuthorizedCustomerReceipt(html: string, widthMm: numbe
     pendingReceiptPrints.delete(token);
     return printPortableDocument({branchId:a.branchId,station:'cashier',key:'receipt:'+a.saleId+':'+a.printNumber,
       saleId:a.saleId,printNumber:Number(a.printNumber),approvalId:a.approvalRequestId,
-      html:buildFixedThermalTemplateHtml(pending.template)});
+      html:withPortableInvoiceBarcode(buildFixedThermalTemplateHtml(pending.template),pending.template.meta[0]?.value||'')});
   }
   if (!isRunningInElectron()) {
     return openPrintWindow(html, widthMm) ? { success: true } : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
