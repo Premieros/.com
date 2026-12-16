@@ -55,7 +55,7 @@ describe('portable printing',()=>{
   });
 });
 
-it('embeds a local Code 128 barcode in the receipt',()=>{
-  const html=withPortableInvoiceBarcode('<html><body>فاتورة</body></html>','#101');
+it('embeds a local Code 128 barcode in the receipt',async()=>{
+  const html=await withPortableInvoiceBarcode('<html><body>فاتورة</body></html>','#101');
   expect(html).toContain('<svg');expect(html).toContain('فاتورة');
 });
