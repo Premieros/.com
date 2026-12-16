@@ -1,0 +1,55 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+const mocks=vi.hoisted(()=>({rpc:vi.fn(),session:vi.fn()}));
+vi.mock('@/api/rpc',()=>({rpc:mocks.rpc}));
+vi.mock('@/api',()=>({supabase:{auth:{getSession:mocks.session}}}));
+import { printPortableDocument } from '@/features/pos/services/portablePrint';
+
+const job={branchId:'11111111-1111-4111-8111-111111111111',station:'kitchen' as const,key:'order:1',html:'<body dir="rtl">اختبار</body>'};
+afterEach(()=>{
+  delete (window as Window & {premierPortable?:unknown}).premierPortable;
+  document.body.innerHTML='';vi.clearAllMocks();
+});
+function bridge(print:ReturnType<typeof vi.fn>,resolve=vi.fn().mockResolvedValue({success:true,route:{name:'XP-80',width:80}})) {
+  (window as Window & {premierPortable?:unknown}).premierPortable={version:1,resolve,print};
+}
+describe('portable printing',()=>{
+  it('reserves, marks started, sends exact printer and records acceptance once',async()=>{
+    mocks.rpc.mockResolvedValueOnce({data:{success:true,attemptId:'attempt'}})
+      .mockResolvedValue({data:{success:true}});
+    mocks.session.mockResolvedValue({data:{session:{access_token:'staff'}}});
+    const print=vi.fn().mockResolvedValue({success:true,state:'accepted'});bridge(print);
+    expect(await printPortableDocument(job)).toMatchObject({success:true,state:'accepted'});
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(print).toHaveBeenCalledWith(expect.objectContaining({printerName:'XP-80',ticketId:'order:1',branchId:job.branchId}));
+    expect(mocks.rpc.mock.calls.map(c=>c[0])).toEqual(['desktop_portable_print_reserve','desktop_portable_print_transition','desktop_portable_print_transition']);
+    expect(mocks.rpc.mock.calls[1][1].p_next).toBe('started');
+    expect(mocks.rpc.mock.calls[2][1].p_next).toBe('accepted');
+  });
+  it('never opens manual printing after an ambiguous IPC result',async()=>{
+    mocks.rpc.mockResolvedValue({data:{success:true,attemptId:'attempt'}});
+    mocks.session.mockResolvedValue({data:{session:{access_token:'staff'}}});
+    bridge(vi.fn().mockRejectedValue(Error('IPC disconnected')));
+    expect(await printPortableDocument(job)).toMatchObject({success:false,state:'unknown'});
+    expect(document.querySelector('[role=dialog]')).toBeNull();
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+  });
+  it('does not invoke the bridge when the reservation is already started',async()=>{
+    mocks.rpc.mockResolvedValue({data:{success:false,state:'started',error:'PRINT_ALREADY_STARTED'}});
+    const print=vi.fn();bridge(print);
+    expect(await printPortableDocument(job)).toMatchObject({success:false,state:'unknown'});
+    expect(print).not.toHaveBeenCalled();
+  });
+  it('offers a manual dialog when the program is absent and records the choice',async()=>{
+    mocks.rpc.mockResolvedValue({data:{success:true,attemptId:'attempt'}});
+    const pending=printPortableDocument(job);
+    await vi.waitFor(()=>expect(document.querySelector('[role=dialog]')).not.toBeNull());
+    const frame=document.querySelector('iframe')!;
+    frame.dispatchEvent(new Event('load'));
+    const printSpy=vi.spyOn(frame.contentWindow!,'print').mockImplementation(()=>{});
+    (document.querySelector('[role=dialog] button') as HTMLButtonElement).click();
+    expect(await pending).toMatchObject({success:true,state:'manual_requested'});
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc.mock.calls[1][1].p_next).toBe('manual_started');
+  });
+});
