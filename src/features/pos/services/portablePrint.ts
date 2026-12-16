@@ -1,6 +1,7 @@
 import { rpc } from '@/api/rpc';
 import { supabase } from '@/api';
 import type { NativeStation } from './desktopPrint';
+import { getActiveBranchId } from '@/lib/activeBranch';
 
 type Route = { name: string; width: 58 | 80 };
 type Reply = { success: boolean; error?: string; state?: string };
@@ -62,6 +63,7 @@ function manualDialog(job:Job,attemptId:string,reason:string):Promise<PrintResul
     box.append(title,info,frame,print,close);overlay.append(box);document.body.append(overlay);
     close.onclick=()=>{overlay.remove();resolve({success:false,state:'failed',error:'MANUAL_PRINT_CANCELLED'});};
     print.onclick=async()=>{
+      if(getActiveBranchId()!==job.branchId){info.textContent=ar?'تغير الفرع النشط.':'The active branch changed.';return;}
       print.disabled=true;close.disabled=true;
       try {
         await transition(job,attemptId,'manual_started');
@@ -77,7 +79,7 @@ function manualDialog(job:Job,attemptId:string,reason:string):Promise<PrintResul
   });
 }
 export async function printPortableDocument(job:Job):Promise<PrintResult> {
-  if(!job.branchId||!job.key||!job.html) return {success:false,state:'failed',error:'INVALID_PRINT_REQUEST'};
+  if(!job.branchId||getActiveBranchId()!==job.branchId||!job.key||!job.html) return {success:false,state:'failed',error:'INVALID_PRINT_REQUEST'};
   let attemptId:string;
   try {
     const {data,error}=await rpc<{success:boolean;attemptId?:string;state?:string;error?:string}>('desktop_portable_print_reserve',{
@@ -101,9 +103,11 @@ export async function printPortableDocument(job:Job):Promise<PrintResult> {
     }
     route=resolved.route;
   } catch { return manualDialog(job,attemptId,'PREMIER_PORTABLE_UNAVAILABLE'); }
+  if(getActiveBranchId()!==job.branchId) return {success:false,state:'failed',error:'PRINT_BRANCH_CHANGED'};
   try { await transition(job,attemptId,'started'); }
   catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
   let result:Reply;
+  if(getActiveBranchId()!==job.branchId) return {success:false,state:'unknown',error:'PRINT_BRANCH_CHANGED'};
   try { result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html}); }
   catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
   if(result.success && result.state==='accepted') {
