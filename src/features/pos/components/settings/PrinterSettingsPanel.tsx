@@ -3,6 +3,8 @@ import { AlertTriangle, Cloud, Coffee, Copy, Printer, Receipt, RefreshCw, Save, 
 import { supabase } from '@/api';
 import { desktopStationTestFailureMessage, getDesktopConnectionState, handoffDesktopPrintJob, markDesktopPrintManualStarted, printDesktopStationTest, resolveNativeStationForTest, supportsDesktopQueue } from '../../services/desktopPrint';
 import { DesktopPrintEnrollment } from './DesktopPrintEnrollment';
+import { PortablePrinterSettings } from './PortablePrinterSettings';
+import { isPortableDesktop } from '../../services/portablePrint';
 import { catalog } from '@/api/domains/catalog';
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
@@ -86,7 +88,11 @@ function friendlyPrintError(error:string,isAr:boolean):string {
   return desktopStationTestFailureMessage(error,isAr);
 }
 
-export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPanelProps) {
+export function PrinterSettingsPanel(props: PrinterSettingsPanelProps) {
+  return isPortableDesktop() ? <PortablePrinterSettings /> : <LegacyPrinterSettingsPanel {...props} />;
+}
+
+function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPanelProps) {
   const can = useCan();
   const canManagePrinters = can('settings.manage');
   const { branches } = useBranches();
