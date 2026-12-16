@@ -17,7 +17,7 @@ const local=!!url&&['127.0.0.1','localhost','[::1]'].includes(new URL(url).hostn
     await q('begin');
     try {
       expect((await q('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
-      await q("insert into public.organizations(id,name,slug) values($1,'Print A',$1::text),($2,'Print B',$2::text)",[org,orgB]);
+      await q("insert into public.organizations(id,name,slug) values($1::uuid,'Print A',$1::uuid::text),($2::uuid,'Print B',$2::uuid::text)",[org,orgB]);
       await q("insert into public.branches(id,name,is_active,organization_id) values($1,'A',true,$3),($2,'B',true,$4)",[branch,other,org,orgB]);
       await q("select set_config('app.register_branch','on',true)");
       for(const [id,b] of [[staff,branch],[foreign,other]]) {
