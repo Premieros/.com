@@ -1,5 +1,4 @@
 // jsbarcode is used only to render a local SVG for the confirmed receipt.
-// @ts-ignore The package does not provide declarations in all installations.
 import JsBarcode from 'jsbarcode';
 import { rpc } from '@/api/rpc';
 import { supabase } from '@/api';
