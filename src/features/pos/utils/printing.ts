@@ -5,6 +5,7 @@ import { supabase } from '@/api';
 import { enqueueCloudReceiptPrint } from '../services/cloudPrint';
 import { printAuthorizedDesktopReceipt, printDesktopReceipt, reserveDirectManualReceipt, snapshotTicketId, startDirectManualReceipt, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
+import { isPortableDesktop, printPortableDocument } from '../services/portablePrint';
 import { openBrowserPrintDocument } from '../services/browserPrint';
 import {
   buildFixedThermalTemplateHtml,
@@ -211,6 +212,12 @@ export async function printOpenReceiptLocally(
   scope?: { branchId: string; orderId: string },
 ): Promise<{ success: boolean; error?: string }> {
   const width = customerReceiptWidthMm(settings);
+  if (isPortableDesktop()) {
+    if (!scope?.branchId || !scope.orderId) return {success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'};
+    const template=buildReceiptFixedTemplate(receipt,settings,lang,isAr);
+    const key=await snapshotTicketId(scope.orderId,{...template,meta:template.meta.filter(row=>row.label!=='Date'&&row.label!=='التاريخ')});
+    return printPortableDocument({branchId:scope.branchId,station:'cashier',key,html:buildFixedThermalTemplateHtml(template)});
+  }
   if (supportsDesktopQueue()) {
     if (!scope?.branchId || !scope.orderId) return { success: false, error: 'PRINT_CONTEXT_NOT_AUTHORIZED' };
     const template = buildReceiptFixedTemplate(receipt, settings, lang, isAr);
@@ -458,6 +465,17 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
 }
 
 export async function sendAuthorizedCustomerReceipt(html: string, widthMm: number): Promise<{ success: boolean; error?: string }> {
+  if (isPortableDesktop()) {
+    const token=receiptPrintToken(html);
+    const pending=token?pendingReceiptPrints.get(token):null;
+    if(!token||!pending) return {success:false,error:'PRINT_AUTHORIZATION_EXPIRED'};
+    const a=pending.authorization;
+    if(!Number.isSafeInteger(a.printNumber)||Number(a.printNumber)<1) return {success:false,error:'PRINT_AUTHORIZATION_NUMBER_REQUIRED'};
+    pendingReceiptPrints.delete(token);
+    return printPortableDocument({branchId:a.branchId,station:'cashier',key:'receipt:'+a.saleId+':'+a.printNumber,
+      saleId:a.saleId,printNumber:Number(a.printNumber),approvalId:a.approvalRequestId,
+      html:buildFixedThermalTemplateHtml(pending.template)});
+  }
   if (!isRunningInElectron()) {
     return openPrintWindow(html, widthMm) ? { success: true } : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
   }
