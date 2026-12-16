@@ -19,3 +19,9 @@ export function renderBarcode(canvas: HTMLCanvasElement, value: string): void {
 export async function generateQRCodeDataURL(value: string): Promise<string> {
   return QRCode.toDataURL(value, { width: 200, margin: 1 });
 }
+
+export function renderBarcodeSvg(value:string):SVGSVGElement {
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  JsBarcode(svg,value,{format:'CODE128',displayValue:false,margin:4,width:2,height:45});
+  return svg;
+}
