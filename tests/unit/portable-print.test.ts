@@ -59,3 +59,26 @@ it('embeds a local Code 128 barcode in the receipt',async()=>{
   const html=await withPortableInvoiceBarcode('<html><body>فاتورة</body></html>','#101');
   expect(html).toContain('<svg');expect(html).toContain('فاتورة');
 });
+
+it('reports diagnostics without retry or manual fallback when Windows did not confirm',async()=>{
+  mocks.rpc.mockResolvedValue({data:{success:true,attemptId:'attempt'}});
+  mocks.session.mockResolvedValue({data:{session:{access_token:'staff'}}});
+  const key='test:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const remove=vi.fn();
+  const stage=vi.fn();
+  let emit:(event:{ticketId:string;stage:string})=>void=()=>{};
+  const print=vi.fn().mockImplementation(async()=>{
+    emit({ticketId:'test:other',stage:'render'});
+    emit({ticketId:key,stage:'windows'});
+    return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN',stage:'windows',diagnostic:'Invalid printer settings'};
+  });
+  bridge(print);
+  Object.assign((window as Window & {premierPortable?:unknown}).premierPortable as object,{
+    onTestProgress:(fn:typeof emit)=>{emit=fn;return remove;},
+  });
+  expect(await printPortableDocument({...job,key},stage)).toMatchObject({state:'unknown',stage:'windows',diagnostic:'Invalid printer settings'});
+  expect(stage.mock.calls.flat()).toEqual(['reserve','route','start','send','windows']);
+  expect(remove).toHaveBeenCalledOnce();
+  expect(print).toHaveBeenCalledOnce();
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+});

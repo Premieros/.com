@@ -4,7 +4,7 @@ import type { NativeStation } from './desktopPrint';
 import { getActiveBranchId } from '@/lib/activeBranch';
 
 type Route = { name: string; width: 58 | 80 };
-type Reply = { success: boolean; error?: string; state?: string };
+type Reply = { success: boolean; error?: string; state?: string; stage?:string; diagnostic?:string };
 type Scope = { branchId: string; station: NativeStation; token: string };
 type Bridge = {
   version: number;
@@ -12,6 +12,7 @@ type Bridge = {
   routes: (scope: Scope) => Promise<Reply & { routes?: Partial<Record<NativeStation,Route>> }>;
   saveRoute: (scope: Scope & {route:Route}) => Promise<Reply>;
   resolve: (scope: Scope) => Promise<Reply & {route?:Route}>;
+  onTestProgress?: (callback:(data:{ticketId:string;stage:string})=>void)=>()=>void;
   print: (scope: Scope & {ticketId:string;printerName:string;html:string}) => Promise<Reply>;
 };
 export function portableBridge(): Bridge | undefined {
@@ -28,7 +29,7 @@ export async function portableScope(branchId:string,station:NativeStation):Promi
 }
 type Job = { branchId:string; station:NativeStation; key:string; html:string;
   saleId?:string; printNumber?:number; approvalId?:string|null };
-type PrintResult = {success:boolean; state:'accepted'|'manual_requested'|'unknown'|'failed'; error?:string};
+type PrintResult = {success:boolean; state:'accepted'|'manual_requested'|'unknown'|'failed'; error?:string; stage?:string; diagnostic?:string};
 
 async function transition(job:Job,attemptId:string,next:string) {
   const {data,error}=await rpc<{success:boolean}>('desktop_portable_print_transition',{
@@ -78,8 +79,10 @@ function manualDialog(job:Job,attemptId:string,reason:string):Promise<PrintResul
     };
   });
 }
-export async function printPortableDocument(job:Job):Promise<PrintResult> {
+export async function printPortableDocument(job:Job,onStage?: (stage:string)=>void):Promise<PrintResult> {
   if(!job.branchId||getActiveBranchId()!==job.branchId||!job.key||!job.html) return {success:false,state:'failed',error:'INVALID_PRINT_REQUEST'};
+  const manual=(id:string,reason:string)=>{onStage?.('manual');return manualDialog(job,id,reason);};
+  onStage?.('reserve');
   let attemptId:string;
   try {
     const {data,error}=await rpc<{success:boolean;attemptId?:string;state?:string;error?:string}>('desktop_portable_print_reserve',{
@@ -90,36 +93,46 @@ export async function printPortableDocument(job:Job):Promise<PrintResult> {
     attemptId=data.attemptId;
   } catch { return {success:false,state:'unknown',error:'PRINT_RESERVATION_UNCONFIRMED'}; }
   const bridge=portableBridge();
-  if(!bridge) return manualDialog(job,attemptId,'PREMIER_PORTABLE_UNAVAILABLE');
+  if(!bridge) return manual(attemptId,'PREMIER_PORTABLE_UNAVAILABLE');
   let scope:Scope;
   let route:Route;
   try {
+    onStage?.('route');
     scope=await portableScope(job.branchId,job.station);
     const resolved=await bridge.resolve(scope);
     if(!resolved.success||!resolved.route) {
       const error=resolved.error||'PRINTER_NOT_CONFIGURED';
-      if(/^(PRINTER_NOT_CONFIGURED|PRINTER_NOT_FOUND|PRINTER_MISMATCH)/.test(error)) return manualDialog(job,attemptId,error);
+      if(/^(PRINTER_NOT_CONFIGURED|PRINTER_NOT_FOUND|PRINTER_MISMATCH)/.test(error)) return manual(attemptId,error);
       return {success:false,state:'failed',error};
     }
     route=resolved.route;
-  } catch { return manualDialog(job,attemptId,'PREMIER_PORTABLE_UNAVAILABLE'); }
+  } catch { return manual(attemptId,'PREMIER_PORTABLE_UNAVAILABLE'); }
   if(getActiveBranchId()!==job.branchId) return {success:false,state:'failed',error:'PRINT_BRANCH_CHANGED'};
+  onStage?.('start');
   try { await transition(job,attemptId,'started'); }
   catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
   let result:Reply;
   if(getActiveBranchId()!==job.branchId) return {success:false,state:'unknown',error:'PRINT_BRANCH_CHANGED'};
-  try { result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html}); }
-  catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
+  onStage?.('send');
+  let unsubscribe:(()=>void)|undefined;
+  try {
+    if(onStage && job.key.startsWith('test:')) unsubscribe=bridge.onTestProgress?.(event=>{
+      if(event.ticketId===job.key) onStage(event.stage);
+    });
+    result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html});
+  } catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
+  finally {unsubscribe?.();}
   if(result.success && result.state==='accepted') {
+    onStage?.('confirm');
     try { await transition(job,attemptId,'accepted');return {success:true,state:'accepted'}; }
     catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
   }
   if(result.state==='failed' && /^(PRINTER_NOT_CONFIGURED|PRINTER_NOT_FOUND|PRINTER_MISMATCH|INVALID_PRINT_CONTENT)/.test(result.error||'')) {
     try { await transition(job,attemptId,'reserved'); }
     catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
-    return manualDialog(job,attemptId,result.error||'PRINTER_NOT_FOUND');
+    return manual(attemptId,result.error||'PRINTER_NOT_FOUND');
   }
-  return {success:false,state:'unknown',error:result.error||'PRINT_OUTCOME_UNKNOWN'};
+  return {success:false,state:'unknown',error:result.error||'PRINT_OUTCOME_UNKNOWN',stage:result.stage,diagnostic:result.diagnostic};
 }
 
 /** Render an invoice identifier without sending it to an external service. */

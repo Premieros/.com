@@ -1,20 +1,29 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Printer } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { Modal } from '@/components/Modal';
 import { useLanguage } from '@/context/LanguageContext';
 import { useCan } from '@/lib/permissions';
 import { APP_ROUTES } from '@/core/navigation/routes';
+import { portableBridge } from '../../services/portablePrint';
 import { PrinterSettingsPanel } from './PrinterSettingsPanel';
 
 export function PrinterSettingsLauncher({ inline = false }: { inline?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
+  const [params,setParams] = useSearchParams();
   const { lang } = useLanguage();
   const can = useCan();
   const isAr = lang === 'ar';
 
-  if (!pathname.startsWith(APP_ROUTES.settings) || !can('settings.manage')) return null;
+  const allowed=pathname.startsWith(APP_ROUTES.settings) && can('settings.manage');
+  useEffect(()=>{
+    if(allowed && portableBridge() && params.get('portablePrinters')==='1') {
+      setOpen(true);
+      setParams(previous=>{const next=new URLSearchParams(previous);next.delete('portablePrinters');return next;},{replace:true});
+    }
+  },[allowed,params,setParams]);
+  if (!allowed) return null;
 
   return (
     <>
