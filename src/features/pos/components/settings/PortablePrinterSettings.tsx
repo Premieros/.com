@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { supabase } from '@/api';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
 import { useLanguage } from '@/context/LanguageContext';
@@ -38,6 +39,20 @@ export function PortablePrinterSettings() {
     try {
       const result=await bridge.saveRoute({...await portableScope(branch,station),route:routes[station]!});
       if(!result.success)throw Error(result.error||'SAVE_FAILED');
+      if(station==='kitchen'){
+        try {
+          const {data,error}=await supabase.from('branch_settings')
+            .upsert({branch_id:branch,remote_kitchen_print_enabled:true},{onConflict:'branch_id'})
+            .select('remote_kitchen_print_enabled').single();
+          if(error||data?.remote_kitchen_print_enabled!==true)
+            throw Error(error?.code||'REMOTE_KITCHEN_PRINT_NOT_ENABLED');
+          setMessage(ar?'تم حفظ طابعة المطبخ وتفعيل الطباعة من الهاتف لهذا الفرع.':'Kitchen printer saved. Phone printing is enabled for this branch.');
+        }catch(e){
+          const code=e instanceof Error?e.message:'REMOTE_KITCHEN_PRINT_NOT_ENABLED';
+          setMessage(ar?'تم حفظ الطابعة، لكن تفعيل الطباعة من الهاتف لم يتأكد. احفظ مرة أخرى. ('+code+')':'Printer saved, but phone printing could not be confirmed. Save again. ('+code+')');
+        }
+        return;
+      }
       setMessage(ar?'تم حفظ طابعة المحطة على هذا الجهاز للفرع النشط.':'Printer saved on this device for the active branch.');
     }catch(e){setMessage(e instanceof Error?e.message:'SAVE_FAILED');}
     finally{setBusy(false);}
