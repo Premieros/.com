@@ -29,6 +29,7 @@ export interface ReceiptData {
   invoice: string;
   saleId?: string;
   branchName: string;
+  branchContact?: { address: string | null; phone: string | null };
   items: { name: string; qty: number; price: number; total: number }[];
   subtotal: number;
   discount: number;
@@ -328,13 +329,19 @@ export function buildReceiptFixedTemplate(
 ): FixedThermalTemplate {
   const currency = safeThermalText(s.currency || 'EGP');
   const width = customerReceiptWidthMm(s);
-  const meta: Array<{ label: string; value: string; emphasis?: boolean }> = [];
+  const meta: FixedThermalTemplate['meta'] = [];
+  const invoice = safeThermalText(receipt.invoice);
+  const order = safeThermalText(receipt.orderNumber);
 
   meta.push({
     label: receipt.isOpenOrder ? (isAr ? 'رقم الطلب' : 'Order') : (isAr ? 'رقم الفاتورة' : 'Invoice'),
-    value: safeThermalText(receipt.invoice),
+    value: invoice,
     emphasis: true,
+    receiptReference: !order || invoice === order || Boolean(receipt.isOpenOrder),
   });
+  if (order && order !== invoice && !receipt.isOpenOrder) {
+    meta.push({ label: isAr ? 'رقم الطلب' : 'Order', value: order, emphasis: true, receiptReference: true });
+  }
   meta.push({ label: isAr ? 'التاريخ' : 'Date', value: thermalDateTime(receipt.date) });
   if (receipt.orderTypeLabel) meta.push({ label: isAr ? 'النوع' : 'Type', value: safeThermalText(receipt.orderTypeLabel) });
   if (receipt.tableName) meta.push({ label: isAr ? 'الطاولة' : 'Table', value: safeThermalText(receipt.tableName), emphasis: true });
@@ -361,8 +368,10 @@ export function buildReceiptFixedTemplate(
   const configuredFooter = safeThermalText(s.receipt_footer);
   const defaultThanks = isAr ? 'شكراً لزيارتكم' : 'Thank you for visiting';
   const footerLines: string[] = [];
-  if (s.store_address) footerLines.push(safeThermalText(s.store_address));
-  if (s.store_phone) footerLines.push(`${isAr ? 'هاتف' : 'Tel'}: ${safeThermalText(s.store_phone)}`);
+  footerLines.push(`${isAr ? 'عدد الأصناف' : 'Item lines'}: ${receipt.items.length}`);
+  const { address, phone } = receipt.branchContact ?? { address: s.store_address, phone: s.store_phone };
+  if (safeThermalText(address)) footerLines.push(safeThermalText(address));
+  if (safeThermalText(phone)) footerLines.push(`${isAr ? 'هاتف' : 'Tel'}: ${safeThermalText(phone)}`);
   if (configuredFooter && configuredFooter.toLocaleLowerCase() !== defaultThanks.toLocaleLowerCase()) {
     footerLines.push(configuredFooter);
   }
@@ -371,6 +380,13 @@ export function buildReceiptFixedTemplate(
   return {
     version: 1,
     kind: 'customer',
+    registrationLines: [
+      [isAr ? 'السجل التجاري' : 'Commercial reg.', s.receiptCommercialRegistration],
+      [isAr ? 'التسجيل الضريبي' : 'Tax registration', s.receiptTaxRegistration],
+    ].flatMap(([label, number]) => {
+      const value = safeThermalText(number);
+      return value ? [{ label: label || '', value }] : [];
+    }),
     customerLayout: s.customerReceiptLayout === 'compact' ? 'compact' : 'standard',
     isAr,
     paperWidthMm: width,
@@ -412,6 +428,8 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
 
   const storeName = safeThermalText(receipt.branchName);
   if (storeName) lines.push(heading(storeName.toUpperCase()));
+  if (safeThermalText(s.receiptCommercialRegistration)) row(isAr ? 'السجل التجاري' : 'Commercial reg.', s.receiptCommercialRegistration);
+  if (safeThermalText(s.receiptTaxRegistration)) row(isAr ? 'التسجيل الضريبي' : 'Tax registration', s.receiptTaxRegistration);
   lines.push(heading(safeThermalText(receipt.documentTitle) || (receipt.isOpenOrder
     ? (isAr ? 'حساب مبدئي' : 'OPEN CHECK')
     : (isAr ? 'إيصال العميل' : 'CUSTOMER RECEIPT'))));
@@ -458,6 +476,10 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
   }
 
   lines.push(divider);
+  row(isAr ? 'عدد الأصناف' : 'Item lines', receipt.items.length);
+  const { address, phone } = receipt.branchContact ?? { address: s.store_address, phone: s.store_phone };
+  if (safeThermalText(address)) lines.push(heading(address));
+  if (safeThermalText(phone)) row(isAr ? 'هاتف' : 'Tel', phone);
   if (s.receipt_footer) lines.push(heading(s.receipt_footer));
   lines.push(heading(isAr ? 'شكراً لزيارتكم' : 'Thank you for visiting'));
   const one = `${lines.join('\r\n')}\r\n\r\n`;

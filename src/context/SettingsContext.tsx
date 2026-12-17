@@ -12,7 +12,8 @@ import { SettingsRepository } from '@/core/repositories';
 export type EffectiveSettings = Settings;
 
 export function mergeEffectiveSettings(global: Settings, branch?: BranchSettings | null): Settings {
-  if (!branch) return { ...global, receiptLogoSrc: null, customerReceiptWidthOverride: null,
+  if (!branch) return { ...global, receiptLogoSrc: null,
+    receiptCommercialRegistration: null, receiptTaxRegistration: null, customerReceiptWidthOverride: null,
     customerReceiptLayout: null, kitchenReceiptWidthOverride: null, kitchenReceiptHeading: null };
   return {
     ...global,
@@ -23,6 +24,8 @@ export function mergeEffectiveSettings(global: Settings, branch?: BranchSettings
     receipt_footer: branch.receipt_footer ?? global.receipt_footer,
     logo_url: branch.logo_url ?? global.logo_url,
     receiptLogoSrc: branch.logo_url ?? null,
+    receiptCommercialRegistration: branch.receipt_commercial_registration ?? null,
+    receiptTaxRegistration: branch.receipt_tax_registration ?? null,
     customerReceiptWidthOverride: branch.customer_receipt_width_mm ?? null,
     customerReceiptLayout: branch.customer_receipt_layout ?? null,
     kitchenReceiptWidthOverride: branch.kitchen_receipt_width_mm ?? null,
@@ -297,7 +300,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const query = existing
       ? supabase.from('branch_settings').update(payload).eq('branch_id', branchId)
       : supabase.from('branch_settings').insert({ branch_id: branchId, ...payload });
-    const verifyReceiptDesign = ['customer_receipt_width_mm', 'customer_receipt_layout', 'kitchen_receipt_width_mm', 'kitchen_receipt_heading']
+    const verifyReceiptDesign = ['customer_receipt_width_mm', 'customer_receipt_layout', 'kitchen_receipt_width_mm', 'kitchen_receipt_heading', 'receipt_commercial_registration', 'receipt_tax_registration']
       .some((key) => Object.prototype.hasOwnProperty.call(patch, key));
     const result = verifyReceiptDesign
       ? await query.select('branch_id').maybeSingle()

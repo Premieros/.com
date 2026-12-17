@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BranchSettings, Settings } from '@/lib/types';
 import { mergeEffectiveSettings } from '@/context/SettingsContext';
-import { buildReceiptHtml, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
+import { buildReceiptFixedTemplate, buildReceiptThermalText, buildReceiptHtml, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
 import { buildFixedThermalTemplateHtml, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
 
 const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), desktopRpc: vi.fn() }));
@@ -44,6 +44,50 @@ describe('customer thermal receipts', () => {
     expect(html).toContain(branchLogo);
     expect(html).not.toContain('JOHNA');
     expect(html).not.toContain(global.logo_url);
+  });
+  it('puts the order reference in the box, retains the invoice number and uses only that branch’s details', () => {
+    const a = mergeEffectiveSettings({ ...global, store_address: 'GLOBAL ADDRESS', store_phone: 'GLOBAL PHONE' }, {
+      logo_url: branchLogo,
+      receipt_commercial_registration: '000123',
+      receipt_tax_registration: '<test>&42',
+    } as BranchSettings);
+    const data = {
+      ...receipt, isOpenOrder: false, invoice: '#155', orderNumber: 'POS-055',
+      orderTypeLabel: 'صالة', tableName: '14', customerName: 'عميل تجريبي',
+      branchContact: { address: 'عنوان الفرع', phone: null },
+    };
+    const html = buildFixedThermalTemplateHtml(buildReceiptFixedTemplate(data, a, 'ar', true));
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(doc.querySelector('.receipt-reference bdi')?.textContent).toBe('POS-055');
+    expect(doc.querySelector('.meta')?.textContent).toContain('#155');
+    expect(doc.querySelector('.meta')?.textContent).toContain('عميل تجريبي');
+    expect(doc.querySelector('.meta')?.textContent).toContain('صالة');
+    expect(doc.querySelector('.meta')?.textContent).toContain('14');
+    expect(doc.querySelectorAll('.registration-line bdi')[0]?.textContent).toBe('000123');
+    expect(doc.querySelectorAll('.registration-line bdi')[1]?.textContent).toBe('<test>&42');
+    expect(doc.querySelector('test')).toBeNull();
+    expect(doc.querySelector('footer')?.textContent).toContain('عدد الأصناف: 1');
+    expect(doc.querySelector('footer')?.textContent).toContain('عنوان الفرع');
+    expect(html).not.toContain('GLOBAL');
+    const plain = buildReceiptThermalText(data, a, 'ar', true);
+    expect(plain).toContain('000123');
+    expect(plain).toContain('عنوان الفرع');
+    const other = mergeEffectiveSettings(a, { logo_url: null } as BranchSettings);
+    const otherHtml = buildFixedThermalTemplateHtml(buildReceiptFixedTemplate(data, other, 'en', false));
+    expect(otherHtml).not.toContain('000123');
+    expect(otherHtml).not.toContain('Tax registration');
+    expect(otherHtml).not.toContain(branchLogo);
+  });
+  it('marks an open check as unpaid and does not repeat its order reference or display payments', () => {
+    const data = { ...receipt, orderNumber: receipt.invoice, payments: [{ method: 'cash', amount: 10 }] };
+    const doc = new DOMParser().parseFromString(buildFixedThermalTemplateHtml(
+      buildReceiptFixedTemplate(data, settings(58), 'en', false),
+    ), 'text/html');
+    expect(doc.querySelector('.receipt-reference bdi')?.textContent).toBe(receipt.invoice);
+    expect(doc.querySelector('.meta')?.textContent).not.toContain(receipt.invoice);
+    expect(doc.querySelector('.subtitle')?.textContent).toBe('NOT PAID');
+    expect(doc.querySelector('.totals')?.textContent).not.toContain('Paid');
+    expect(doc.querySelector('.totals')?.textContent).not.toContain('Cash');
   });
   it('never displays the global logo when the current branch has no uploaded logo', async () => {
     const html = await buildReceiptHtml(receipt, mergeEffectiveSettings(global, null), 'en', false, { authorize: false });

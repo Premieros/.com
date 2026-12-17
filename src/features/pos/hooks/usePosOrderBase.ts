@@ -33,6 +33,7 @@ export interface ActiveShiftInfo {
 export interface UsePosOrderInput {
   branchId: string;
   branchName: string;
+  branchContact?: ReceiptData['branchContact'];
   orderId: string | null;
   customers: Customer[];
   effSettings: Settings | null;
@@ -55,7 +56,7 @@ const EMPTY_CART: CartItem[] = [];
 const VALID_PAYMENT_METHODS: PosPaymentMethod[] = ['cash', 'card', 'transfer', 'instapay', 'bank_transfer', 'credit'];
 
 export function usePosOrder(input: UsePosOrderInput) {
-  const { branchId, branchName, orderId, customers, effSettings, activeShift, stockMap, rawShortageOnly = {}, onInventoryChanged } = input;
+  const { branchId, branchName, branchContact, orderId, customers, effSettings, activeShift, stockMap, rawShortageOnly = {}, onInventoryChanged } = input;
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
   const { user } = useAuth();
@@ -941,6 +942,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         invoice: confirmedInvoiceNumber,
         saleId,
         branchName,
+        branchContact,
         items: cart.map((i) => ({ name: [i.product.name, i.modifiers?.map((m) => m.name).join(' · ')].filter(Boolean).join(' — '), qty: i.quantity, price: i.unit_price, total: i.quantity * i.unit_price - i.discount_amount })),
         subtotal, discount: discountValue, tax: taxAmount, total,
         paid: paidAmountToUse, change, date: new Date().toISOString(),
@@ -997,7 +999,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       mutationLockRef.current = false;
       setCompleting(false);
     }
-  }, [cart, completing, branchId, branchName, activeShift, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user]);
+  }, [cart, completing, branchId, branchName, branchContact, activeShift, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user]);
 
   const printReceipt = useCallback(async () => {
     if (orderLoading || mutationLockRef.current) {
@@ -1016,6 +1018,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         const openOrderReceipt: ReceiptData = {
           invoice: persisted.orderNumber || activeOrderNumber || `ORDER-${Date.now()}`,
           branchName,
+          branchContact,
           items: cart.map((i) => ({
             name: [i.product.name, i.modifiers?.map((m) => m.name).join(' · ')].filter(Boolean).join(' — '),
             qty: i.quantity,
@@ -1075,7 +1078,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     } catch (error) {
       showReceiptPrintError(error);
     }
-  }, [cart, lastReceipt, effSettings, activeOrderNumber, branchId, branchName, subtotal, discountValue, taxAmount, total, customers, customerId, activeTable, orderType, guestCount, user, t, lang, isAr, showReceiptPrintError, persistCart, show, orderLoading]);
+  }, [cart, lastReceipt, effSettings, activeOrderNumber, branchId, branchName, branchContact, subtotal, discountValue, taxAmount, total, customers, customerId, activeTable, orderType, guestCount, user, t, lang, isAr, showReceiptPrintError, persistCart, show, orderLoading]);
 
   const closeReceipt = useCallback(() => setReceiptSaleId(null), []);
 

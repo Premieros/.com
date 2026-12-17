@@ -165,7 +165,8 @@ export function PosWorkspacePage() {
   // POS catalog is intentionally stock-agnostic. Kitchen send is the
   // authoritative inventory deduction point and may drive raw stock negative.
   // Do not preflight product/recipe stock from the workspace.
-  const currentBranchName = branches.find((b) => b.id === effectiveBranch)?.name || effectiveBranch;
+  const currentBranch = branches.find((b) => b.id === effectiveBranch);
+  const currentBranchName = currentBranch?.name || effectiveBranch;
   const [liveStockMap, setLiveStockMap] = useState<Record<string, number>>(EMPTY_POS_STOCK_MAP);
 
   const refreshLiveStockMap = useCallback(async () => {
@@ -240,6 +241,7 @@ export function PosWorkspacePage() {
   const pos = usePosOrder({
     branchId: effectiveBranch,
     branchName: currentBranchName,
+    branchContact: currentBranch ?? { address: null, phone: null },
     orderId: orderIdParam || null,
     customers,
     effSettings,

@@ -157,8 +157,8 @@ export function SalesPage() {
       i.status?.toLowerCase().includes(term);
   });
 
-  const branchNameForSale = (sale: SaleRow) =>
-    branches.find((branch) => branch.id === sale.branch_id)?.name || (isAr ? 'الفرع' : 'Branch');
+  const branchForSale = (sale: SaleRow) => branches.find((branch) => branch.id === sale.branch_id);
+  const branchNameForSale = (sale: SaleRow) => branchForSale(sale)?.name || (isAr ? 'الفرع' : 'Branch');
 
   const orderTypeLabelForSale = (orderType: string) => {
     const labels: Record<string, [string, string]> = {
@@ -221,6 +221,8 @@ export function SalesPage() {
       invoice: sale.invoice_number,
       saleId: sale.id,
       branchName: branchNameForSale(sale),
+      branchContact: branchForSale(sale) ?? { address: null, phone: null },
+      orderNumber: sale.source_order?.order_number,
       items: (sale.sale_items || []).map((item) => ({
         name: saleItemHistoricalName(item, lang),
         qty: Number(item.quantity || 0),
@@ -419,6 +421,7 @@ export function SalesPage() {
     const receipt: ReceiptData = {
       invoice: refundSale.invoice_number,
       branchName: branchNameForSale(refundSale),
+      branchContact: branchForSale(refundSale) ?? { address: null, phone: null },
       items: selected.map(({ item, qty }) => ({
         name: saleItemHistoricalName(item, lang),
         qty,
