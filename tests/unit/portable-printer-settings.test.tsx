@@ -2,22 +2,24 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const m=vi.hoisted(()=>({
-  branch:'branch-a', can:()=>true, printers:vi.fn(), routes:vi.fn(), saveRoute:vi.fn(),
+  rpc:vi.fn(), branch:'branch-a', can:()=>true, printers:vi.fn(), routes:vi.fn(), saveRoute:vi.fn(),
   from:vi.fn(), upsert:vi.fn(), select:vi.fn(), single:vi.fn(),
   bridge: null as null | object,
 }));
 vi.mock('@/lib/useBranchFilter',()=>({useBranchFilter:()=>m.branch}));
 vi.mock('@/lib/permissions',()=>({useCan:()=>m.can}));
 vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'en'})}));
+vi.mock('@/api/rpc',()=>({rpc:m.rpc}));
 vi.mock('@/api',()=>({supabase:{from:m.from}}));
 vi.mock('@/features/pos/services/portablePrint',()=>({
   portableBridge:()=>m.bridge,
-  portableScope:async(branchId:string,station:string)=>({branchId,station}),
+  portableScope:async(branchId:string,station:string,stationId?:string)=>({branchId,station,...(stationId?{stationId}:{})}),
   printPortableDocument:vi.fn(),
 }));
 import { PortablePrinterSettings } from '@/features/pos/components/settings/PortablePrinterSettings';
 beforeEach(()=>{
   vi.resetAllMocks();
+  m.rpc.mockResolvedValue({data:null,error:{code:'PGRST202'}});
   m.bridge={printers:m.printers,routes:m.routes,saveRoute:m.saveRoute};
   m.printers.mockResolvedValue({success:true,printers:[{name:'Printer 1'}]});
   m.routes.mockResolvedValue({success:true,routes:{
@@ -62,4 +64,22 @@ describe('automatic remote kitchen printing',()=>{
     await save('Kitchen');await screen.findByText(/Phone printing could not be confirmed/i);
     expect(m.saveRoute).toHaveBeenCalledOnce();
   });
+});
+
+it('shows separate real station names and saves the selected station UUID on bridge v3',async()=>{
+  const grill='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const prep='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  Object.assign(m.bridge!,{version:3});
+  m.rpc.mockResolvedValueOnce({data:{version:1,enabled:false,stations:[
+    {id:grill,station:'kitchen',code:'grill',nameEn:'Grill',nameAr:'المشويات'},
+    {id:prep,station:'kitchen',code:'kit',nameEn:'Prep',nameAr:'المطبخ'},
+  ]},error:null}).mockResolvedValue({data:{success:true},error:null});
+  render(<PortablePrinterSettings />);
+  const field=await screen.findByLabelText('Grill');
+  expect(await screen.findByLabelText('Prep')).toBeTruthy();
+  fireEvent.change(field,{target:{value:'Printer 1'}});
+  fireEvent.click(within(field.parentElement!).getByRole('button',{name:'Save'}));
+  await screen.findByText(/Station printer saved/);
+  expect(m.saveRoute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({branchId:'branch-a',station:'kitchen',stationId:grill}));
+  expect(m.rpc).toHaveBeenCalledWith('desktop_portable_enable_exact_station',{p_branch_id:'branch-a',p_station_id:grill});
 });

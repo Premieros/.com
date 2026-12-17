@@ -7,9 +7,11 @@ import { useToast } from '@/components/Toast';
 import { rpc } from '@/api/rpc';
 import { getActiveBranchId } from '@/lib/activeBranch';
 import { portableBridge, portableScope, printPortableDocument } from '../../services/portablePrint';
+import { fetchExactStations,type ExactStationConfig } from '../../services/exactPortableStations';
 import { buildFixedThermalTemplateHtml, type FixedThermalTemplate } from '../../services/localPrintAgent';
 
 type MobileJob={id:string;branchId:string;claimId:string;stationCode:string;template:FixedThermalTemplate};
+type ExactJob={id:string;branchId:string;stationId:string;claimId:string;template:FixedThermalTemplate};
 const staffPath=/^\/(?:pos|dashboard|floor-plan|tables|order-board|sales|settings|admin|kitchen|kds|delivery|shifts)(?:\/|$)/;
 const publicPath=/(?:^|\/)(?:qr|public|menu|guest|customer|order-online)(?:\/|$)/i;
 
@@ -22,10 +24,52 @@ export function PortableMobilePrintLifecycle() {
   useEffect(()=>{
     if(!bridge||!branch||!user?.id||!session?.access_token||!can('pos.view')||!can('pos.print_kitchen')
       ||!staffPath.test(location.pathname)||publicPath.test(location.pathname))return;
-    let stopped=false,timer=0;
+    let stopped=false,timer=0,checkedAt=0;
+    let config:ExactStationConfig|null=null;
+    const invalidate=()=>{checkedAt=0;};
+    window.addEventListener('premier-exact-print-routes-changed',invalidate);
     const current=()=>!stopped&&getActiveBranchId()===branch;
     async function poll() {
       try {
+        if(bridge!.version>=3&&Date.now()-checkedAt>20000){
+          config=await fetchExactStations(branch!);checkedAt=Date.now();
+        }
+        if(config?.enabled){
+          if(!current())return;
+          const prepared=new Map<string,{scope:Awaited<ReturnType<typeof portableScope>>;printerName:string}>();
+          const saved=await bridge!.configuredStationIds?.(await portableScope(branch!,'kitchen'));
+          if(!saved?.success)return;
+          const known=new Set(saved.stationIds||[]);
+          const entries=config.stations.filter(s=>known.has(s.id.toLowerCase()));
+          for(const station of entries){
+            if(!current())return;
+            const scope=await portableScope(branch!,station.station,station.id);
+            const verified=await bridge!.resolve(scope);
+            if(verified.success&&verified.route)prepared.set(station.id,{scope,printerName:verified.route.name});
+          }
+          if(!prepared.size||!current())return;
+          const {data,error}=await rpc<{success:boolean;job:ExactJob|null}>('desktop_portable_exact_station_claim',{
+            p_branch_id:branch,p_station_ids:[...prepared.keys()],
+          });
+          if(error||!data?.job)return;
+          const job=data.job;
+          const target=prepared.get(job.stationId);
+          let outcome:'accepted'|'failed'|'unknown'='unknown';
+          if(current()&&job.branchId===branch&&target&&job.template?.kind==='kitchen'){
+            try {
+              const result=await bridge!.print({...target.scope,printerName:target.printerName,
+                ticketId:'exact-mobile:'+job.id,html:buildFixedThermalTemplateHtml(job.template)});
+              outcome=result.success&&result.state==='accepted'?'accepted':result.state==='failed'?'failed':'unknown';
+            } catch { /* A lost response never requeues an exact job. */ }
+          }
+          const ack=await rpc<{success:boolean}>('desktop_portable_exact_station_ack',{
+            p_branch_id:branch,p_job_id:job.id,p_claim_id:job.claimId,p_outcome:outcome,
+          });
+          if(outcome!=='accepted'||ack.error||!ack.data?.success)show(document.documentElement.dir==='rtl'
+            ? 'تذكرة المحطة لم تتأكد. راجع الطابعة قبل أي إعادة.'
+            : 'Station ticket not confirmed. Check the printer before retrying.','error');
+          return;
+        }
         for(const station of ['kitchen','bar'] as const) {
           if(!current())break;
           // Do not claim anything while its exact local printer is unavailable.
@@ -58,7 +102,7 @@ export function PortableMobilePrintLifecycle() {
       }
     }
     void poll();
-    return ()=>{stopped=true;window.clearTimeout(timer);};
+    return ()=>{stopped=true;window.clearTimeout(timer);window.removeEventListener('premier-exact-print-routes-changed',invalidate);}
   },[bridge,branch,user?.id,session?.access_token,can,location.pathname,show]);
   return null;
 }
