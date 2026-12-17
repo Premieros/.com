@@ -1,5 +1,7 @@
 import { BarChart3, BookOpenText, Calculator, CircleDollarSign, ClipboardList, Landmark, ReceiptText, Scale, WalletCards } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
+import { IncomingChequeRegister } from '../components/IncomingChequeRegister';
+import type { IncomingChequeLoader } from '../services/incomingChequeRead';
 import { ErpAgentReadinessPanel } from '../components/ErpAgentReadinessPanel';
 import { CenterGrid, type CenterTileItem } from '@/components/design/CenterTile';
 import { useLanguage } from '@/context/LanguageContext';
@@ -8,7 +10,7 @@ import { moduleForRoute } from '@/core/modules/module.config';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 
-export function FinanceCenterPage() {
+export function FinanceCenterPage({ isolatedIncomingChequeLoader }: { isolatedIncomingChequeLoader?: IncomingChequeLoader } = {}) {
   const { lang } = useLanguage();
   const can = useCan();
   const { runtime, canAccessPath, canAccessModule } = useOrganizationModules();
@@ -36,6 +38,7 @@ export function FinanceCenterPage() {
     <div className="space-y-6">
       <PageHeader title={runtime.navigation.menuLabels['finance-center']?.[ar ? 'ar' : 'en'] || (ar ? 'المركز المالي' : 'Finance Center')} subtitle={ar ? `الحسابات والتدفقات المالية المرتبطة بنشاط ${runtime.title.ar}.` : `Finance and accounting flows for the active ${runtime.title.en} profile.`} />
       <CenterGrid items={actions} testIdPrefix="finance-center" columns={4} />
+      {isolatedIncomingChequeLoader && canOpenPayments && <IncomingChequeRegister load={isolatedIncomingChequeLoader} />}
       <ErpAgentReadinessPanel />
     </div>
   );

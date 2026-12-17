@@ -1,0 +1,71 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/context/AuthContext';
+import { useCan } from '@/lib/permissions';
+import { useLanguage } from '@/context/LanguageContext';
+import { useBranchScope } from '@/lib/branchScope';
+import { DesignPanel } from '@/components/design/DesignPanel';
+import { Button } from '@/components/Button';
+import { parseIncomingChequePage, type IncomingChequeLoader, type IncomingChequePage } from '../services/incomingChequeRead';
+
+export function IncomingChequeRegister({ load }: { load: IncomingChequeLoader }) {
+  const { user, session, loading } = useAuth();
+  const { lang } = useLanguage();
+  const can = useCan();
+  const scope = useBranchScope();
+  if (loading || scope.loading || !user?.id || session?.user.id !== user.id ||
+      !can('accounts.view') || !can('sales.view') || !can('customers.view') ||
+      !can('accounting.reconciliation.manage')) return null;
+  const branch = scope.actionBranchId;
+  if (!branch || !scope.selectedBranchSet.has(branch)) return null;
+  return <ScopedRegister key={JSON.stringify([user.id, branch])} branch={branch} ar={lang === 'ar'} load={load} />;
+}
+
+function ScopedRegister({ branch, ar, load }: { branch: string; ar: boolean; load: IncomingChequeLoader }) {
+  const [page, setPage] = useState<IncomingChequePage | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const generation = useRef(0);
+  const refresh = useCallback(async () => {
+    const request = ++generation.current;
+    setPage(null); setBusy(true); setFailed(false);
+    try {
+      const response = parseIncomingChequePage(await load(branch), branch);
+      if (request !== generation.current) return;
+      if (!response) setFailed(true);
+      else setPage(response);
+    } catch {
+      if (request === generation.current) setFailed(true);
+    } finally {
+      if (request === generation.current) setBusy(false);
+    }
+  }, [branch, load]);
+  useEffect(() => {
+    void refresh();
+    return () => { generation.current++; };
+  }, [refresh]);
+  const labels = ar ? {
+    pending: 'تحت التحصيل', cleared: 'تم التحصيل', returned: 'مرتد',
+  } : { pending: 'Pending clearance', cleared: 'Cleared', returned: 'Returned' };
+  const headings = ar ? ['رقم الشيك', 'العميل', 'الفاتورة', 'المبلغ (عملة الفرع)', 'تاريخ الإصدار', 'الاستحقاق', 'الحالة']
+    : ['Cheque number', 'Customer', 'Invoice', 'Amount (branch currency)', 'Issue date', 'Due date', 'Status'];
+  return <DesignPanel title={ar ? 'الشيكات الواردة' : 'Incoming cheques'}
+    description={ar ? 'معاينة قراءة فقط للفرع النشط؛ التسجيل والتسوية غير مفعّلين.' : 'Read-only pilot for the active branch; receipt and settlement are disabled.'}
+    testId="incoming-cheque-register"
+    actions={<Button size="sm" variant="outline" disabled={busy} onClick={() => void refresh()}>{ar ? 'تحديث' : 'Refresh'}</Button>}>
+    {busy && <p role="status">{ar ? 'جاري تحميل الشيكات...' : 'Loading cheques...'}</p>}
+    {failed && <p role="alert" className="text-ui-danger">{ar ? 'تعذر التحقق من سجل الشيكات لهذا الفرع.' : 'Could not verify the cheque register for this branch.'}</p>}
+    {page && page.rows.length === 0 && <p>{ar ? 'لا توجد شيكات ضمن نطاق العرض المسموح.' : 'No cheques in the permitted scope.'}</p>}
+    {page && page.rows.length > 0 && <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr>{headings.map(h => <th scope="col" key={h} className="p-2 text-start text-ui-muted">{h}</th>)}</tr></thead>
+        <tbody>{page.rows.map(row => <tr key={row.id} className="border-t border-ui-border">
+          <td className="p-2">{row.instrument_number}</td><td className="p-2">{row.customer_name}</td>
+          <td className="p-2">{row.invoice_number}</td><td className="p-2 tabular-nums">{row.amount}</td>
+          <td className="p-2">{row.issued_on}</td><td className="p-2">{row.due_on}</td>
+          <td className="p-2">{labels[row.state]}{row.overdue ? (ar ? ' — متأخر' : ' — Overdue') : ''}</td>
+        </tr>)}</tbody>
+      </table>
+      {page.has_more && <p className="mt-3 text-ui-muted">{ar ? 'تم عرض أول 100 شيك فقط؛ هذه ليست إجماليات الفرع.' : 'Showing the first 100 cheques only; this is not a branch total.'}</p>}
+    </div>}
+  </DesignPanel>;
+}
