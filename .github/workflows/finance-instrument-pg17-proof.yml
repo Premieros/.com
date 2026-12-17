@@ -1,0 +1,50 @@
+name: Finance instrument PG17 locking proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+    paths:
+      - .github/workflows/finance-instrument-pg17-proof.yml
+      - scripts/db/rehearse-finance-instruments-concurrency.mjs
+      - supabase/proposals/finance_instrument_document_locking.sql
+      - supabase/proposals/finance_instruments_register.sql
+      - supabase/proposals/finance_instrument_read_adapter.sql
+      - supabase/proposals/finance_instrument_cheque_write.sql
+      - supabase/migrations/026_d8_audit.sql
+      - supabase/migrations/20261027191000_enforce_financial_rpc_branch_authorization.sql
+      - supabase/migrations/20261011063245_phase5b_period_lock_and_journal_reversal.sql
+
+permissions:
+  contents: read
+
+jobs:
+  pg17-concurrency:
+    if: github.event.pull_request.number == 480 && github.event.pull_request.head.repo.full_name == 'Premieros/.com' && github.head_ref == 'work/premier-finance-instruments-contract'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: finance_fixture
+          POSTGRES_PASSWORD: finance_fixture_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d finance_fixture"
+          --health-interval 5s
+          --health-timeout 4s
+          --health-retries 10
+    env:
+      FINANCE_PR_DISPOSABLE_DB: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verify actual cross-session document blocking and resulting journals
+        run: node scripts/db/rehearse-finance-instruments-concurrency.mjs
