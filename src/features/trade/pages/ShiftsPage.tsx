@@ -1,3 +1,4 @@
+import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useMemo, useState } from 'react';
 import { Timer, Play, Square, Printer, FileText, CalendarCheck, AlertTriangle } from 'lucide-react';
@@ -326,7 +327,7 @@ export function ShiftsPage() {
 
       const html = buildA4ZReportHtml(summary, currency, lang);
       const w = window.open('', '_blank', 'width=900,height=800');
-      if (w) { w.document.write(html); w.document.close(); }
+      if (w) { w.document.write(html); w.document.close(); addPrintPreviewExit(w); }
     } catch (err: unknown) {
       show(err instanceof Error ? err.message : 'Error generating report', 'error');
     } finally {
@@ -351,7 +352,7 @@ export function ShiftsPage() {
       const report = await fetchDayClosingReportServer(targetBranchId, reportDate);
       const html = buildA4DayClosingReportHtml(report, currency, lang);
       const w = window.open('', '_blank', 'width=1000,height=850');
-      if (w) { w.document.write(html); w.document.close(); }
+      if (w) { w.document.write(html); w.document.close(); addPrintPreviewExit(w); }
     } catch (err: unknown) {
       show(err instanceof Error ? err.message : (isAr ? 'تعذر تحميل تقرير اليوم' : 'Could not load day report'), 'error');
     }
