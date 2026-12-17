@@ -22,6 +22,8 @@ export type ThermalMediaWidth = 58 | 80;
 export type CustomerReceiptLayout = 'standard' | 'compact';
 
 export interface BranchSettings {
+  receipt_commercial_registration?: string | null;
+  receipt_tax_registration?: string | null;
   customer_receipt_width_mm?: ThermalMediaWidth | null;
   customer_receipt_layout?: CustomerReceiptLayout | null;
   kitchen_receipt_width_mm?: ThermalMediaWidth | null;
@@ -51,6 +53,8 @@ export interface Settings {
   id: string;
   /** Runtime branch-only receipt branding; never written to global settings. */
   receiptLogoSrc?: string | null;
+  receiptCommercialRegistration?: string | null;
+  receiptTaxRegistration?: string | null;
   customerReceiptWidthOverride?: ThermalMediaWidth | null;
   customerReceiptLayout?: CustomerReceiptLayout | null;
   kitchenReceiptWidthOverride?: ThermalMediaWidth | null;

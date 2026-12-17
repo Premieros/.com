@@ -114,6 +114,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     invoice,
     saleId,
     branchName: input.branchName,
+    branchContact: input.branchContact,
     items: settlementItems(preview),
     subtotal: preview.subtotal,
     discount: preview.discount_amount,
@@ -133,7 +134,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       method: payment.payment_method,
       amount: Number(payment.amount || 0),
     })),
-  }), [base.activeOrderNumber, base.activeTable?.name, base.customerId, base.guestCount, base.orderType, settlementItems, input.branchName, input.customers, t]);
+  }), [base.activeOrderNumber, base.activeTable?.name, base.customerId, base.guestCount, base.orderType, settlementItems, input.branchName, input.branchContact, input.customers, t]);
 
   const saveOpenOrderSnapshot = useCallback(async (): Promise<boolean> => {
     if (!base.activeOrderId || !perms.canEditOrder) return true;

@@ -167,6 +167,8 @@ export function SettingsControlCenterPage() {
         branch_id: targetBranchId,
         receipt_header: row?.receipt_header ?? '',
         receipt_footer: row?.receipt_footer ?? '',
+        receipt_commercial_registration: row?.receipt_commercial_registration ?? '',
+        receipt_tax_registration: row?.receipt_tax_registration ?? '',
         logo_url: row?.logo_url ?? '',
         customer_receipt_width_mm: row?.customer_receipt_width_mm ?? null,
         customer_receipt_layout: row?.customer_receipt_layout ?? null,
@@ -236,6 +238,8 @@ export function SettingsControlCenterPage() {
     const patch: Partial<BranchSettings> = {
       ...(section === 'branch_profile' ? {
         customer_receipt_width_mm: branchForm.customer_receipt_width_mm ?? null,
+        receipt_commercial_registration: branchForm.receipt_commercial_registration?.trim() || null,
+        receipt_tax_registration: branchForm.receipt_tax_registration?.trim() || null,
         customer_receipt_layout: branchForm.customer_receipt_layout || null,
         kitchen_receipt_width_mm: branchForm.kitchen_receipt_width_mm ?? null,
         kitchen_receipt_heading: normalizeKitchenHeading(branchForm.kitchen_receipt_heading) || null,
@@ -432,6 +436,14 @@ export function SettingsControlCenterPage() {
                     onChange={(e) => setBranchForm({ ...branchForm, receipt_header: e.target.value })}
                   />
                 </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input label={isAr ? 'رقم السجل التجاري' : 'Commercial registration number'} dir="ltr" maxLength={48}
+                    value={branchForm.receipt_commercial_registration || ''}
+                    onChange={(e) => setBranchForm((previous) => ({ ...previous, receipt_commercial_registration: e.target.value }))} />
+                  <Input label={isAr ? 'رقم التسجيل الضريبي' : 'Tax registration number'} dir="ltr" maxLength={48}
+                    value={branchForm.receipt_tax_registration || ''}
+                    onChange={(e) => setBranchForm((previous) => ({ ...previous, receipt_tax_registration: e.target.value }))} />
+                </div>
                 <div className="sm:col-span-2">
                   <Textarea
                     label={isAr ? 'تذييل إيصال الفرع (Footer)' : 'Branch Receipt Footer'}
@@ -447,6 +459,7 @@ export function SettingsControlCenterPage() {
                   {settings && targetBranchId && branchForm.branch_id === targetBranchId && <ThermalPrintDesignPreview
                     kind="customer" settings={settings} branchForm={branchForm}
                     branchName={branches.find((branch) => branch.id === targetBranchId)?.name || ''}
+                    branchContact={branches.find((branch) => branch.id === targetBranchId) ?? { address: null, phone: null }}
                   />}
                 </section>
                 <section className="space-y-4 rounded-xl border border-ui-border p-3">

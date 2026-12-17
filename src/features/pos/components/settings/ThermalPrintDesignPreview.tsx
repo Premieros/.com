@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Select } from '@/components/Input';
 import { useLanguage } from '@/context/LanguageContext';
 import { mergeEffectiveSettings } from '@/context/SettingsContext';
-import type { BranchSettings, Settings } from '@/lib/types';
+import type { Branch, BranchSettings, Settings } from '@/lib/types';
 import type { KitchenSendItem } from '../../types';
 import { buildFixedThermalTemplateHtml, buildKitchenFixedTemplate } from '../../services/localPrintAgent';
 import { buildReceiptFixedTemplate } from '../../utils/printing';
@@ -13,6 +13,7 @@ export function buildThermalDesignSample(
   branchForm: Partial<BranchSettings>,
   branchName: string,
   isAr: boolean,
+  branchContact?: Pick<Branch, 'address' | 'phone'>,
 ) {
   // The branch-bound draft is passed explicitly. The sample never authorizes,
   // enqueues, saves, or sends a print, and never includes operational receipts.
@@ -24,7 +25,8 @@ export function buildThermalDesignSample(
   const settings = mergeEffectiveSettings(global, branch);
   if (kind === 'customer') {
     return buildReceiptFixedTemplate({
-      invoice: '#101', branchName, items: [{ name: isAr ? 'صنف تجريبي طويل الاسم' : 'Sample product with a long name', qty: 2, price: 50, total: 100 }],
+      invoice: '#101', branchName, branchContact, orderNumber: 'POS-00101',
+      tableName: isAr ? 'طاولة ١٤' : 'Table 14', orderTypeLabel: isAr ? 'صالة' : 'Dine-in', items: [{ name: isAr ? 'صنف تجريبي طويل الاسم' : 'Sample product with a long name', qty: 2, price: 50, total: 100 }],
       subtotal: 100, discount: 0, tax: 14, total: 114, paid: 114, change: 0,
       date: '2026-01-05T10:00:00Z', customerName: '', payments: [{ method: 'cash', amount: 114 }],
     }, settings, isAr ? 'ar' : 'en', isAr);
@@ -41,15 +43,15 @@ export function buildThermalDesignSample(
   });
 }
 
-export function ThermalPrintDesignPreview({ kind, settings, branchForm, branchName }: {
-  kind: 'kitchen' | 'customer'; settings: Settings; branchForm: Partial<BranchSettings>; branchName: string;
+export function ThermalPrintDesignPreview({ kind, settings, branchForm, branchName, branchContact }: {
+  kind: 'kitchen' | 'customer'; settings: Settings; branchForm: Partial<BranchSettings>; branchName: string; branchContact?: Pick<Branch, 'address' | 'phone'>;
 }) {
   const { lang } = useLanguage();
   const [previewLanguage, setPreviewLanguage] = useState(lang === 'ar' ? 'ar' : 'en');
   const isAr = lang === 'ar';
   const sample = useMemo(
-    () => buildThermalDesignSample(kind, settings, branchForm, branchName, previewLanguage === 'ar'),
-    [kind, settings, branchForm, branchName, previewLanguage],
+    () => buildThermalDesignSample(kind, settings, branchForm, branchName, previewLanguage === 'ar', branchContact),
+    [kind, settings, branchForm, branchName, previewLanguage, branchContact],
   );
   const html = useMemo(() => buildFixedThermalTemplateHtml(sample), [sample]);
   const label = kind === 'customer' ? (isAr ? 'معاينة إيصال العميل' : 'Customer receipt preview') : (isAr ? 'معاينة تذكرة المطبخ' : 'Kitchen ticket preview');
