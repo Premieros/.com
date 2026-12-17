@@ -102,7 +102,7 @@ export function PosOrderHeaderBar({
             <span>{orderTypeLabel(t, orderType)}</span>
           </div>
         )}
-        <div className="flex items-center gap-1 text-ui-text font-black">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-ui-text font-black">
           <span>{orderNumber ? `#${orderNumber}` : t('newOrder')}</span>
         </div>
         <span className="text-ui-muted">·</span>
@@ -110,7 +110,7 @@ export function PosOrderHeaderBar({
         <span className="text-ui-muted">·</span>
         <span className="text-ui-text font-black tabular-nums">{formatCurrency(total, currency, lang)}</span>
         {elapsedText && <><span className="text-ui-muted">·</span><span className="flex items-center gap-1 text-ui-subtle font-semibold"><Clock className="h-3 w-3" />{elapsedText}</span></>}
-        {operatorName && <><span className="text-ui-muted">·</span><span className="flex min-w-0 items-center gap-1 font-bold text-ui-muted"><User className="h-3 w-3 shrink-0" /><span className="max-w-[140px] truncate">{operatorName}</span></span></>}
+        {operatorName && <><span className="text-ui-muted">·</span><span className="flex min-w-0 items-center gap-1 font-bold text-ui-muted"><User className="h-3 w-3 shrink-0" /><span className="max-w-[min(140px,38vw)] truncate">{operatorName}</span></span></>}
         {branchName && (
           <span className="max-w-[12rem] truncate rounded-lg border border-ui-border px-2 py-0.5 font-semibold text-ui-muted"
             title={branchName}>{isAr ? 'الفرع' : 'Branch'}: {branchName}</span>
@@ -150,7 +150,7 @@ export function PosOrderHeaderBar({
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+      <div className="grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(86px,1fr))] gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:shrink-0 [&>button]:min-h-11 [&>button]:min-w-0 [&>button]:justify-center sm:[&>button]:min-h-0">
         {perms.canManageCustomer && canModifyOrder && (
           <button
             data-testid="pos-top-action-customer"
@@ -159,7 +159,7 @@ export function PosOrderHeaderBar({
             className="flex items-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2.5 py-1.5 font-black text-ui-text hover:border-ui-primary hover:text-ui-primary hover:bg-ui-primary-soft transition active:scale-95 shadow-ui-xs"
           >
             <UserPlus className="h-3.5 w-3.5 text-ui-primary" />
-            <span className="max-w-[140px] truncate">{customerName || (isAr ? 'إضافة عميل' : 'Customer')}</span>
+            <span className="max-w-[min(140px,38vw)] truncate">{customerName || (isAr ? 'إضافة عميل' : 'Customer')}</span>
           </button>
         )}
 
@@ -172,7 +172,7 @@ export function PosOrderHeaderBar({
             className="flex items-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2.5 py-1.5 font-black text-ui-text hover:border-ui-primary hover:text-ui-primary hover:bg-ui-primary-soft transition active:scale-95 shadow-ui-xs"
           >
             <ArrowRightLeft className="h-3.5 w-3.5 text-ui-primary" />
-            <span className="hidden sm:inline">{isAr ? 'دمج / نقل' : 'Merge / Transfer'}</span>
+            <span className="inline">{isAr ? 'دمج / نقل' : 'Merge / Transfer'}</span>
           </button>
         )}
 
@@ -185,7 +185,7 @@ export function PosOrderHeaderBar({
             className="flex items-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2.5 py-1.5 font-black text-ui-text hover:bg-ui-page-alt transition active:scale-95 shadow-ui-xs"
           >
             <Printer className="h-3.5 w-3.5 text-ui-primary" />
-            <span className="hidden sm:inline">{isAr ? 'طباعة' : 'Print'}</span>
+            <span className="inline">{isAr ? 'طباعة' : 'Print'}</span>
           </button>
         )}
 
@@ -198,7 +198,7 @@ export function PosOrderHeaderBar({
             className="flex items-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2.5 py-1.5 font-black text-ui-text hover:bg-ui-page-alt transition active:scale-95 shadow-ui-xs"
           >
             <Pause className="h-3.5 w-3.5 text-amber-600" />
-            <span className="hidden sm:inline">{isAr ? 'تعليق' : 'Hold'}</span>
+            <span className="inline">{isAr ? 'تعليق' : 'Hold'}</span>
           </button>
         )}
 
