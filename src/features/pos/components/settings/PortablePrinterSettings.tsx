@@ -4,7 +4,7 @@ import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
 import { useLanguage } from '@/context/LanguageContext';
 import { portableBridge, portableScope, printPortableDocument } from '../../services/portablePrint';
-import { rpc } from '@/api/rpc';
+import { exactPrint } from '@/api/domains/exactPrint';
 import { exactRouteKey, fetchExactStations, type ExactStationConfig } from '../../services/exactPortableStations';
 import type { NativeStation } from '../../services/desktopPrint';
 
@@ -50,7 +50,7 @@ export function PortablePrinterSettings() {
       const result=await bridge.saveRoute({...await portableScope(branch,station,id),route:routes[key]!});
       if(!result.success)throw Error(result.error||'SAVE_FAILED');
       if(id){
-        const {data,error}=await rpc<{success:boolean}>('desktop_portable_enable_exact_station',{
+        const {data,error}=await exactPrint.enable({
           p_branch_id:branch,p_station_id:id,
         });
         if(error||!data?.success) throw Error(error?.code||'EXACT_STATION_ACTIVATION_UNCONFIRMED');

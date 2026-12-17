@@ -5,13 +5,13 @@ import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
 import { useToast } from '@/components/Toast';
 import { rpc } from '@/api/rpc';
+import { exactPrint } from '@/api/domains/exactPrint';
 import { getActiveBranchId } from '@/lib/activeBranch';
 import { portableBridge, portableScope, printPortableDocument } from '../../services/portablePrint';
 import { fetchExactStations,type ExactStationConfig } from '../../services/exactPortableStations';
 import { buildFixedThermalTemplateHtml, type FixedThermalTemplate } from '../../services/localPrintAgent';
 
 type MobileJob={id:string;branchId:string;claimId:string;stationCode:string;template:FixedThermalTemplate};
-type ExactJob={id:string;branchId:string;stationId:string;claimId:string;template:FixedThermalTemplate};
 const staffPath=/^\/(?:pos|dashboard|floor-plan|tables|order-board|sales|settings|admin|kitchen|kds|delivery|shifts)(?:\/|$)/;
 const publicPath=/(?:^|\/)(?:qr|public|menu|guest|customer|order-online)(?:\/|$)/i;
 
@@ -48,7 +48,7 @@ export function PortableMobilePrintLifecycle() {
             if(verified.success&&verified.route)prepared.set(station.id,{scope,printerName:verified.route.name});
           }
           if(!prepared.size||!current())return;
-          const {data,error}=await rpc<{success:boolean;job:ExactJob|null}>('desktop_portable_exact_station_claim',{
+          const {data,error}=await exactPrint.claim({
             p_branch_id:branch,p_station_ids:[...prepared.keys()],
           });
           if(error||!data?.job)return;
@@ -62,7 +62,7 @@ export function PortableMobilePrintLifecycle() {
               outcome=result.success&&result.state==='accepted'?'accepted':result.state==='failed'?'failed':'unknown';
             } catch { /* A lost response never requeues an exact job. */ }
           }
-          const ack=await rpc<{success:boolean}>('desktop_portable_exact_station_ack',{
+          const ack=await exactPrint.ack({
             p_branch_id:branch,p_job_id:job.id,p_claim_id:job.claimId,p_outcome:outcome,
           });
           if(outcome!=='accepted'||ack.error||!ack.data?.success)show(document.documentElement.dir==='rtl'
