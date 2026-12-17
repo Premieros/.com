@@ -3,13 +3,14 @@ import { supabase } from '@/api';
 import type { NativeStation } from './desktopPrint';
 import { getActiveBranchId } from '@/lib/activeBranch';
 
-type Route = { name: string; width: 58 | 80 };
+export type Route = { name: string; width: 58 | 80 };
 type Reply = { success: boolean; error?: string; state?: string; stage?:string; diagnostic?:string };
-type Scope = { branchId: string; station: NativeStation; token: string };
+type Scope = { branchId: string; station: NativeStation; token: string; stationId?:string };
 type Bridge = {
   version: number;
   printers: (scope: Scope) => Promise<Reply & { printers?: Array<{name:string;displayName?:string}> }>;
-  routes: (scope: Scope) => Promise<Reply & { routes?: Partial<Record<NativeStation,Route>> }>;
+  configuredStationIds?: (scope:Scope) => Promise<Reply & { stationIds?: string[] }>;
+  routes: (scope: Scope) => Promise<Reply & { routes?: Record<string,Route> | Partial<Record<string,Route>> }>;
   saveRoute: (scope: Scope & {route:Route}) => Promise<Reply>;
   resolve: (scope: Scope) => Promise<Reply & {route?:Route}>;
   onTestProgress?: (callback:(data:{ticketId:string;stage:string})=>void)=>()=>void;
@@ -22,12 +23,12 @@ export function isPortableDesktop(): boolean {
   if (typeof window === 'undefined') return false;
   return !!portableBridge() || (/Windows/i.test(navigator.userAgent) && !window.electronAPI?.isElectron);
 }
-export async function portableScope(branchId:string,station:NativeStation):Promise<Scope> {
+export async function portableScope(branchId:string,station:NativeStation,stationId?:string):Promise<Scope> {
   const {data,error}=await supabase.auth.getSession();
   if(error||!data.session?.access_token) throw Error('PRINT_SESSION_REQUIRED');
-  return {branchId,station,token:data.session.access_token};
+  return {branchId,station,token:data.session.access_token,...(stationId?{stationId}:{})};
 }
-type Job = { branchId:string; station:NativeStation; key:string; html:string;
+type Job = { branchId:string; station:NativeStation; stationId?:string; key:string; html:string;
   saleId?:string; printNumber?:number; approvalId?:string|null };
 type PrintResult = {success:boolean; state:'accepted'|'manual_requested'|'unknown'|'failed'; error?:string; stage?:string; diagnostic?:string};
 
@@ -81,7 +82,12 @@ function manualDialog(job:Job,attemptId:string,reason:string):Promise<PrintResul
 }
 export async function printPortableDocument(job:Job,onStage?: (stage:string)=>void):Promise<PrintResult> {
   if(!job.branchId||getActiveBranchId()!==job.branchId||!job.key||!job.html) return {success:false,state:'failed',error:'INVALID_PRINT_REQUEST'};
-  const manual=(id:string,reason:string)=>{onStage?.('manual');return manualDialog(job,id,reason);};
+  if(job.stationId && (portableBridge()?.version||0)<3)
+    return {success:false,state:'failed',error:'EXACT_STATION_AGENT_REQUIRED'};
+  const manual=(id:string,reason:string)=>{
+    if(job.stationId)return Promise.resolve({success:false,state:'failed',error:reason} as const);
+    onStage?.('manual');return manualDialog(job,id,reason);
+  };
   onStage?.('reserve');
   let attemptId:string;
   try {
@@ -98,7 +104,7 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
   let route:Route;
   try {
     onStage?.('route');
-    scope=await portableScope(job.branchId,job.station);
+    scope=await portableScope(job.branchId,job.station,job.stationId);
     const resolved=await bridge.resolve(scope);
     if(!resolved.success||!resolved.route) {
       const error=resolved.error||'PRINTER_NOT_CONFIGURED';
