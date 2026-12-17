@@ -381,7 +381,18 @@ for (const lang of ['ar', 'en'] as const) {
     await ordersDrawer.getByTestId(`pos-open-order-${quickOrderId}`).press('Enter');
     await expect(page).toHaveURL(new RegExp(`/pos/${quickOrderId}$`));
     await expect(ordersDialog).toHaveCount(0);
-    await expect(page.getByTestId('pos-top-action-bar').getByText('#QUICK-43', { exact: true })).toBeVisible();
+    const actionBar = page.getByTestId('pos-top-action-bar');
+    await expect(actionBar.getByText('#QUICK-43', { exact: true })).toBeVisible();
+    for (const width of [320, 390, 430]) {
+      await page.setViewportSize({ width, height: 620 });
+      const dock = page.getByTestId('pos-mobile-command-dock');
+      const workspace = page.getByTestId('pos-main-workspace');
+      await expect(dock).toBeVisible();
+      const [workspaceBox, dockBox] = await Promise.all([workspace.boundingBox(), dock.boundingBox()]);
+      expect(workspaceBox!.y + workspaceBox!.height).toBeLessThanOrEqual(dockBox!.y + 1);
+      expect(await actionBar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    }
+    await page.setViewportSize({ width: 1440, height: 720 });
     await page.goto('/#/pos');
     await posTables.getByTestId(`dining-map-table-${tableId}`).click();
     await expect(posTables).toHaveCount(0);

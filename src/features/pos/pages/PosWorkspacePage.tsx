@@ -1259,7 +1259,7 @@ export function PosWorkspacePage() {
           />
           <section
             data-testid="pos-mobile-order-sheet-panel"
-            className="relative flex h-[min(94dvh,820px)] max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-ui-border bg-ui-surface shadow-2xl lg:h-full lg:max-h-none lg:rounded-none lg:border-s lg:border-t-0 lg:shadow-ui-md"
+            className="relative flex h-full max-h-[100dvh] w-full sm:h-[min(94dvh,820px)] sm:max-h-[94dvh] flex-col overflow-hidden rounded-t-3xl border-t border-ui-border bg-ui-surface shadow-2xl lg:h-full lg:max-h-none lg:rounded-none lg:border-s lg:border-t-0 lg:shadow-ui-md"
           >
             <div className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-ui-border bg-ui-surface/95 px-3 backdrop-blur lg:hidden">
               <button
@@ -1298,7 +1298,7 @@ export function PosWorkspacePage() {
 
       {!showTablesLanding && <nav
         data-testid="pos-mobile-command-dock"
-        className={`fixed bottom-0 start-0 end-0 z-40 grid ${posSurface.showRestaurantOrderControls ? 'grid-cols-4' : 'grid-cols-2'} border-t border-ui-border bg-ui-surface/95 px-1 pt-1 shadow-[0_-10px_30px_rgba(0,0,0,0.10)] backdrop-blur-xl lg:hidden`}
+        className={`z-40 grid shrink-0 ${posSurface.showRestaurantOrderControls ? 'grid-cols-4' : 'grid-cols-2'} border-t border-ui-border bg-ui-surface/95 px-1 pt-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(0,0,0,0.10)] backdrop-blur-xl lg:hidden`}
         aria-label={isAr ? 'تحكم شاشة البيع' : 'POS mobile controls'}
       >
         <button
@@ -1310,7 +1310,7 @@ export function PosWorkspacePage() {
             setPanel(null);
             window.setTimeout(focusBarcodeInput, 30);
           }}
-          className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-black text-ui-muted active:bg-ui-page-alt"
+          className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-center text-[11px] leading-tight font-black text-ui-muted active:bg-ui-page-alt"
         >
           <Grid2X2 className="h-5 w-5" />
           <span>{isAr ? posSurface.catalogLabel.ar : posSurface.catalogLabel.en}</span>
@@ -1321,7 +1321,7 @@ export function PosWorkspacePage() {
           type="button"
           onClick={() => setMobileOrderOpen(true)}
           disabled={!posSurface.showTables && !pos.activeOrderId && pos.cart.length === 0}
-          className="relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-black text-ui-muted active:bg-ui-page-alt disabled:opacity-40"
+          className="relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-center text-[11px] leading-tight font-black text-ui-muted active:bg-ui-page-alt disabled:opacity-40"
         >
           <ShoppingCart className="h-5 w-5" />
           <span>{isCheckout ? (isAr ? 'الدفع' : 'Pay') : (isAr ? posSurface.currentSaleLabel.ar : posSurface.currentSaleLabel.en)}</span>
@@ -1342,7 +1342,7 @@ export function PosWorkspacePage() {
             setOrdersCategory('all');
             setPanel('orders');
           }}
-          className="relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-black text-ui-muted active:bg-ui-page-alt"
+          className="relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-center text-[11px] leading-tight font-black text-ui-muted active:bg-ui-page-alt"
         >
           <ListOrdered className="h-5 w-5" />
           <span>{isAr ? 'الطلبات' : 'Orders'}</span>
@@ -1363,7 +1363,7 @@ export function PosWorkspacePage() {
             setStartStep(null);
             setPanel('tables');
           }}
-          className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-black text-ui-muted active:bg-ui-page-alt"
+          className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-center text-[11px] leading-tight font-black text-ui-muted active:bg-ui-page-alt"
         >
           <Utensils className="h-5 w-5" />
           <span>{isAr ? 'الطاولات' : 'Tables'}</span>
