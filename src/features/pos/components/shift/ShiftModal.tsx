@@ -1,3 +1,4 @@
+import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import { useState, useEffect } from 'react';
 import { Timer, X, AlertCircle, CheckCircle2, Printer, FileText, ShoppingBag, Utensils, CreditCard, LockKeyhole, Banknote } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
@@ -72,6 +73,7 @@ export function ShiftModal({
     if (win) {
       win.document.write(html);
       win.document.close();
+      addPrintPreviewExit(win);
     }
   };
 
@@ -88,6 +90,7 @@ export function ShiftModal({
     if (win) {
       win.document.write(html);
       win.document.close();
+      addPrintPreviewExit(win);
     }
   };
 

@@ -1,3 +1,4 @@
+import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { Landmark, ArrowLeftRight, PiggyBank, HandCoins, Wallet, FileText } from 'lucide-react';
@@ -177,6 +178,7 @@ export function TreasuryPage() {
       }
       w.document.write(html);
       w.document.close();
+      addPrintPreviewExit(w);
     } catch (err: unknown) {
       show(err instanceof Error ? err.message : (isAr ? 'تعذر تحميل تقرير إغلاق اليوم' : 'Could not load day-closing report'), 'error');
     }

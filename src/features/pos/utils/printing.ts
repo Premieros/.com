@@ -1,3 +1,4 @@
+import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import type { Language, Settings } from '@/lib/types';
 import type { KitchenSendItem } from '../types';
 import { escapeHtml } from '@/lib/format';
@@ -511,6 +512,7 @@ export async function sendAuthorizedCustomerReceipt(html: string, widthMm: numbe
       printWindow.document.open();
       printWindow.document.write(buildFixedThermalTemplateHtml(manual.payload.template));
       printWindow.document.close();
+      addPrintPreviewExit(printWindow);
       printWindow.document.title = 'Premier — ' + (manual.printerName || 'Cashier');
       if (printWindow.closed) return {success:false,error:'MANUAL_PRINT_RESUME_FROM_HISTORY'};
       const started = await startDirectManualReceipt(request.branchId,manual.ticketId);
@@ -576,6 +578,7 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
 
   win.document.write(html);
   win.document.close();
+  addPrintPreviewExit(win);
 
   if (!pending) return true;
 
@@ -611,6 +614,7 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
       if (!win.closed) {
         const message = error instanceof Error ? error.message : 'Receipt print could not be confirmed';
         win.document.body.innerHTML = `<pre style="white-space:pre-wrap;padding:20px;font-family:sans-serif">${escapeHtml(message)}</pre>`;
+        addPrintPreviewExit(win);
       }
     }
   };

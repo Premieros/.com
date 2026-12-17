@@ -1,3 +1,4 @@
+import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 /** Open a print document without claiming physical printer success.
  * A blocked popup is observable; leave the document available for manual print.
  * Only call with trusted, escaped application print templates.
@@ -8,6 +9,7 @@ export function openBrowserPrintDocument(html: string, widthMm = 80): boolean {
   if (!win) return false;
   win.document.write(html);
   win.document.close();
+  addPrintPreviewExit(win);
   win.focus();
   // Report templates already invoke print on load; do not invoke it twice.
   if (!/window\.print\s*\(/.test(html)) {

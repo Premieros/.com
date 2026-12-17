@@ -1,3 +1,4 @@
+import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Cloud, Coffee, Copy, Printer, Receipt, RefreshCw, Save, TestTube2, UtensilsCrossed, WalletCards } from 'lucide-react';
 import { supabase } from '@/api';
@@ -332,6 +333,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
       printWindow.document.open();
       printWindow.document.write(html);
       printWindow.document.close();
+      addPrintPreviewExit(printWindow);
       printWindow.document.title = 'Premier — ' + job.station_code + ' — ' + (result.printerName || '');
       window.setTimeout(() => {
         if (printWindow.closed) return;
