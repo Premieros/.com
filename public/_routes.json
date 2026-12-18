@@ -1,7 +1,8 @@
 {
   "version": 1,
   "include": [
-    "/api/desktop-print/*"
+    "/api/desktop-print/*",
+    "/api/health"
   ],
   "exclude": []
 }
