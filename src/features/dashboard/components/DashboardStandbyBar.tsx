@@ -215,10 +215,19 @@ export function DashboardStandbyBar() {
   const [unread, setUnread] = useState(0);
   const initialLoadRef = useRef(true);
   const seenIdsRef = useRef(new Set<string>());
-  const readingRef = useRef(false);
+  const readingRef = useRef<symbol | null>(null);
   const panelOpenRef = useRef(false);
 
   const lastReadKey = useMemo(() => storageKey(user?.id, branchFilter), [branchFilter, user?.id]);
+  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
+  const currentAuditScope = useRef('');
+  currentAuditScope.current = canViewAudit && user?.id ? lastReadKey : '';
+
+  useEffect(() => {
+    const onVisibility = () => setPageVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
@@ -230,6 +239,8 @@ export function DashboardStandbyBar() {
   }, [panelOpen]);
 
   useEffect(() => {
+    readingRef.current = null;
+    setPanelOpen(false);
     initialLoadRef.current = true;
     seenIdsRef.current = new Set();
     setRecent([]);
@@ -237,11 +248,12 @@ export function DashboardStandbyBar() {
     setActive(null);
     setShowEvent(false);
     setUnread(0);
-  }, [branchFilter, user?.id]);
+  }, [branchFilter, user?.id, canViewAudit]);
 
   const loadActivity = useCallback(async () => {
-    if (!canViewAudit || readingRef.current) return;
-    readingRef.current = true;
+    if (!canViewAudit || !user?.id || readingRef.current) return;
+    const reading = Symbol(lastReadKey);
+    readingRef.current = reading;
     try {
       let query = supabase
         .from('audit_log')
@@ -251,7 +263,7 @@ export function DashboardStandbyBar() {
 
       if (branchFilter) query = query.eq('branch_id', branchFilter);
       const result = await query;
-      if (result.error) return;
+      if (result.error || readingRef.current !== reading || currentAuditScope.current !== lastReadKey) return;
 
       const rows = (result.data || []) as AuditLog[];
       setRecent(rows);
@@ -274,17 +286,27 @@ export function DashboardStandbyBar() {
         if (!panelOpenRef.current) setUnread((value) => value + fresh.length);
       }
     } finally {
-      readingRef.current = false;
+      if (readingRef.current === reading) readingRef.current = null;
     }
-  }, [branchFilter, canViewAudit, lastReadKey]);
+  }, [branchFilter, canViewAudit, lastReadKey, user?.id]);
 
   useEffect(() => {
-    void loadActivity();
-    if (!canViewAudit) return;
+    if (pageVisible) void loadActivity();
+  }, [loadActivity, pageVisible]);
 
-    const channel = supabase.channel(`dashboard-standby-${user?.id || 'anonymous'}-${branchFilter || 'all'}`);
+  useEffect(() => {
+    if (!canViewAudit || !user?.id || !panelOpen || !pageVisible) return;
+    void loadActivity();
+    if (!branchFilter) {
+      // A portfolio view does not need a subscription to every audit insert.
+      const timer = window.setInterval(() => void loadActivity(), 30_000);
+      return () => window.clearInterval(timer);
+    }
+    let listening = true;
+    const channel = supabase.channel(`dashboard-standby-${user.id}-${branchFilter}`);
 
     const consumeInsertedRow = (payload: { new?: unknown }) => {
+      if (!listening || currentAuditScope.current !== lastReadKey) return;
       const row = payload.new as AuditLog | undefined;
       if (!row?.id || !row.created_at) {
         // Unexpected payload shape: fall back to the canonical read path.
@@ -304,29 +326,22 @@ export function DashboardStandbyBar() {
       if (!panelOpenRef.current) setUnread((value) => value + 1);
     };
 
-    if (branchFilter) {
-      channel.on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'audit_log', filter: `branch_id=eq.${branchFilter}` },
-        consumeInsertedRow,
-      );
-    } else {
-      channel.on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'audit_log' },
-        consumeInsertedRow,
-      );
-    }
+    channel.on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'audit_log', filter: `branch_id=eq.${branchFilter}` },
+      consumeInsertedRow,
+    );
     channel.subscribe((status) => {
       // Realtime does not replay rows missed during a disconnect. Refresh once
       // every time the channel reaches SUBSCRIBED, including reconnects.
-      if (status === 'SUBSCRIBED') void loadActivity();
+      if (listening && status === 'SUBSCRIBED') void loadActivity();
     });
 
     return () => {
+      listening = false;
       void supabase.removeChannel(channel);
     };
-  }, [branchFilter, canViewAudit, loadActivity, user?.id]);
+  }, [branchFilter, canViewAudit, lastReadKey, loadActivity, pageVisible, panelOpen, user?.id]);
 
   useEffect(() => {
     if (active || queue.length === 0) return;

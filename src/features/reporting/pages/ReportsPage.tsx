@@ -1,3 +1,4 @@
+import { loadCurrentRawStockRows } from '../services/currentRawStockRows';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { loadRecordedModifierSales, summarizeRecordedModifierSales } from '../services/recordedModifierSales';
 import { readBranchBatches } from '../readBranchBatches';
@@ -16,7 +17,8 @@ import { Button } from '@/components/Button';
 import { Modal } from '@/components/Modal';
 import { formatFinancialCurrency, formatDate, formatPercent, todayISO } from '@/lib/format';
 import { reportDateRangeUtc } from '@/lib/businessTime';
-import { exportToExcelAdvanced } from '@/lib/excel';
+import { exportReportInBackground } from '../services/exportReportInBackground';
+import { useToast } from '@/components/Toast';
 import { downloadCSV, openPrintWindow } from '@/lib/reportExport';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
@@ -98,6 +100,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const { user } = useAuth();
   const location = useLocation();
   const [params] = useSearchParams();
+  const { show } = useToast();
+  const exportJob = useRef<AbortController | null>(null);
+  const exportAllowed = can('reports.export');
+  useEffect(() => () => { exportJob.current?.abort(); }, [user?.id, branchScope.scopeKey, exportAllowed]);
   const returnKey = `${user?.id ?? ''}:${branchScope.scopeKey}:${location.key}:${controlledReportType ?? ''}`;
   const [restored] = useState(() => !lockDateRange && standalone && user?.id ? takeReportReturnView(returnKey) : undefined);
   const [reportType, setReportType] = useState<ReportType>(controlledReportType || 'sales');
@@ -1067,19 +1073,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       } else if (reportType === 'raw_material_current_cost') {
         // A single operational source: signed warehouse balances + published current cost.
         // Do not display FIFO-derived figures alongside canonical current cost.
-        const allRows: Record<string, unknown>[] = [];
-        for (const branch of reportBranches) {
-          for (let from = 0; ; from += 1000) {
-            const { data, error } = await supabase.from('v_current_stock_position')
-              .select('item_id,item_name,branch_id,warehouse_id,quantity,unit_cost,current_stock_value,cost_source')
-              .eq('branch_id', branch.id).eq('item_type', 'raw')
-              .range(from, from + 999);
-            if (error) throw error;
-            const batch = (data || []) as Record<string, unknown>[];
-            allRows.push(...batch);
-            if (batch.length < 1000) break;
-          }
-        }
+        const allRows = await loadCurrentRawStockRows(reportBranches.map(branch => branch.id));
         const grouped = new Map<string, { branchId: string; name: string; quantity: number; value: number; unitCost: number; source: string }>();
         for (const r of allRows) {
           const key = String(r.branch_id) + ':' + String(r.item_id);
@@ -1290,7 +1284,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   };
 
   const handleExportExcel = () => {
-    if (loading || reportError || columns.length === 0) return;
+    if (!exportAllowed || loading || reportError || columns.length === 0 || exportJob.current) return;
+    const controller = new AbortController();
+    exportJob.current = controller;
     const excelProfile = getReportExcelProfile(reportType, lang as 'ar' | 'en');
     const totalRow = reportType === 'financial_reconciliation'
       ? {
@@ -1301,7 +1297,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         [lang === 'ar' ? 'الإجمالي' : 'Total']: summary.total,
         [lang === 'ar' ? 'عدد السجلات' : 'Record Count']: summary.count,
       };
-    void exportToExcelAdvanced({
+    void exportReportInBackground({
       data: projectReportColumns(presentedRows, columns),
       filename: `report_${reportType}_${from}_${to}`,
       sheetName: (reportTypes.find((row) => row.key === reportType)?.label ?? reportType).slice(0, 31),
@@ -1314,6 +1310,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       columnWidths: excelProfile.columnWidths,
       sourceNote: reportType === 'sales_by_product' && appliedReport.current.filters.recorded_modifier_combinations ? modifierSourceNote : excelProfile.sourceNote,
       lang,
+    }, controller.signal).catch(() => {
+      if (!controller.signal.aborted) show(lang === 'ar' ? 'تعذّر تجهيز ملف Excel. جرّب مرة أخرى أو استخدم CSV.' : 'Could not prepare the Excel file. Try again or use CSV.', 'error');
+    }).finally(() => {
+      if (exportJob.current === controller) exportJob.current = null;
     });
   };
   const handleExportCSV = () => {

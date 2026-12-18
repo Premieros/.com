@@ -25,6 +25,6 @@ describe('sales keyset pagination', () => {
     expect(sales).toContain('enabled: canViewSales && !branchScope.loading && branchScope.selectedBranchIds.length > 0');
     expect(hook).toContain("q.order('created_at', { ascending: false }).order('id', { ascending: false })");
     expect(hook).toContain('q.or(createdAtIdCursor(after))');
-    expect(hook).toContain('buildDataQuery(0, pageSize, rows[rows.length - 1])');
+    expect(hook).toContain('buildDataQuery(0, pageLastOffset, rows[rows.length - 1])');
   });
 });

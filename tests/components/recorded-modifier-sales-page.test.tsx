@@ -1,7 +1,7 @@
 import { fireEvent,render,screen,waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe,expect,it,vi } from 'vitest';
-const mocked=vi.hoisted(()=>({excel:vi.fn(),from:vi.fn(), branches:[{id:'branch',name:'Branch'}], selected:['branch']}));
+const mocked=vi.hoisted(()=>({excel:vi.fn().mockResolvedValue(undefined),from:vi.fn(), branches:[{id:'branch',name:'Branch'}], selected:['branch']}));
 vi.mock('@/api',()=>({supabase:{from:mocked.from},costing:{},reporting:{}}));
 vi.mock('@/context/AuthContext',()=>({useAuth:()=>({user:{id:'test-user'}})}));
 vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'en',t:(k:string)=>k})}));
@@ -11,7 +11,8 @@ vi.mock('@/lib/branchScope',()=>({useBranchScope:()=>({selectedBranchIds:mocked.
 vi.mock('@/hooks/useBranches',()=>({useBranches:()=>({branches:mocked.branches})}));
 vi.mock('@/lib/permissions',()=>({useCan:()=>()=>true}));
 vi.mock('@/lib/useHistoryAccess',()=>({useHistoryAccess:()=>({unlimited:true,clampRange:(from:string,to:string)=>({from,to})})}));
-vi.mock('@/lib/excel',()=>({exportToExcelAdvanced:mocked.excel}));
+vi.mock('@/components/Toast',()=>({useToast:()=>({show:vi.fn()})}));
+vi.mock('@/features/reporting/services/exportReportInBackground',()=>({exportReportInBackground:mocked.excel}));
 vi.mock('@/features/reporting/services/reportInventoryLoaders',()=>({loadSalesByProductItems:async()=>[]}));
 vi.mock('@/features/reporting/services/reportFilterOptions',()=>({loadReportFilterOptions:async()=>({warehouses:[],cashiers:[],customers:[],suppliers:[],products:[],categories:[],tables:[]})}));
 import { ReportsPage } from '@/features/reporting/pages/ReportsPage';
@@ -39,6 +40,6 @@ describe('Sales by Product saved modifier view',()=>{
   expect(mocked.excel).toHaveBeenCalledWith(expect.objectContaining({
    data:[expect.objectContaining({Product:'Original line product','Recorded Modifiers':'Saved cheese','Net Quantity':1,'Recorded Line Net':20})],
    sourceNote:expect.stringContaining('saved invoice lines'),
-  }));
+  }), expect.any(AbortSignal));
  });
 });

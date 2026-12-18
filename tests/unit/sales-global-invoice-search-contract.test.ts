@@ -9,7 +9,8 @@ describe('sales global invoice lookup contract', () => {
     expect(source).toContain("searchAllInvoices ? { term: debouncedInvoiceSearch, columns: ['invoice_number'] } : undefined");
     expect(source).toContain('branch_ids: branchScope.selectedBranchIds');
     expect(source).toContain("{ column: 'is_archived', value: false }");
-    expect(source).toContain('pageSize: 100');
+    expect(source).toContain('pageSize: 20');
+    expect(source).toContain('strictPageSize: true');
     expect(paging).toContain('bq = bq.in(\'branch_id\', scopedBranchIds)');
     expect(paging).toContain('bq = bq.or(filter)');
   });

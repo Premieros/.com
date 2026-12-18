@@ -100,7 +100,8 @@ export function SalesPage() {
     min: dateBounds ? { column: 'created_at', value: dateBounds.start } : undefined,
     maxExclusive: dateBounds ? { column: 'created_at', value: dateBounds.end } : undefined,
     search: searchAllInvoices ? { term: debouncedInvoiceSearch, columns: ['invoice_number'] } : undefined,
-    pageSize: 100,
+    pageSize: 20,
+    strictPageSize: true,
   });
   const [showViewFilters, setShowViewFilters] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);

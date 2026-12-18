@@ -2,12 +2,14 @@ import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { EntryLoading } from './components/EntryLoading';
+import { registerOperationalTelemetry } from './lib/operationalTelemetry';
 import { BUNKER_PUBLIC_ORIGIN } from './lib/publicOrigins';
 import './index.css';
 import './mobile-layer-fix.css';
 
 const App = lazy(() => import('./app/App'));
 const GuestEntryGate = lazy(() => import('./features/qr/GuestEntryGate').then(module => ({ default: module.GuestEntryGate })));
+registerOperationalTelemetry();
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
