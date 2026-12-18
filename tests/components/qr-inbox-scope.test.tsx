@@ -56,6 +56,22 @@ describe('QR inbox branch scope', () => {
     expect(screen.queryByText('تم إبلاغ العميل باستلام الطلب')).not.toBeInTheDocument();
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
+  it('keeps eligible orders actionable when the service-call feed alone fails', async () => {
+    mocks.inbox.mockResolvedValue([{ id: 'request', order_type: 'delivery', items: [], created_at: '2026-11-14T00:00:00Z' }]);
+    vi.mocked(qr.calls).mockRejectedValueOnce(new TypeError('network'));
+    render(<QrInbox branchId="a" header lang="en"/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'New customer orders: 1' }));
+    await screen.findByText('Service calls are temporarily unavailable.');
+    expect(screen.getByRole('button', { name: 'Accept customer order' })).toBeEnabled();
+  });
+  it('never opens approval when the permission/table feed fails', async () => {
+    mocks.inbox.mockResolvedValue([{ id: 'request', order_type: 'delivery', items: [], created_at: '2026-11-14T00:00:00Z' }]);
+    vi.mocked(qr.routing).mockRejectedValueOnce(new TypeError('network'));
+    render(<QrInbox branchId="a" header lang="en"/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'New customer orders: 1' }));
+    await screen.findByText('Order acceptance is temporarily unavailable until table and permission data returns.');
+    expect(screen.queryByRole('button', { name: 'Accept customer order' })).not.toBeInTheDocument();
+  });
   it('accepts from the POS header without discarding a cart and opens the bill only after the workspace is saved', async () => {
     mocks.inbox.mockResolvedValue([{id:'request',table_id:'t1',own_active_table_id:'t1',table_name:'Table A',items:[],created_at:'2026-11-14T00:00:00Z'}]);
     mocks.decide.mockResolvedValue({order_id:'accepted-order',status:'accepted'});

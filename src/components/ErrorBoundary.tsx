@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { userFacingErrorMessage } from '@/lib/userFacingError';
+import { captureOperationalException } from '@/lib/operationalTelemetry';
 
 interface Props { children: ReactNode; }
 interface State { error: Error | null; }
@@ -45,6 +46,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('ErrorBoundary caught:', error, info);
+    captureOperationalException(error, 'react_boundary');
     if (isStaleChunkError(error)) recoverFromStaleChunk();
   }
 

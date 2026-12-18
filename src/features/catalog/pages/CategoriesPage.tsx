@@ -32,6 +32,8 @@ export function CategoriesPage() {
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     pageSize: 100,
+    enabled: can('categories.view') && !branchScope.loading && branchScope.selectedBranchIds.length > 0,
+    freshForMs: 15_000,
   });
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);

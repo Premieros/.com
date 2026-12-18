@@ -1,10 +1,12 @@
+import { createBoundedServiceFetch } from '@/lib/boundedServiceFetch';
 import { createClient } from '@supabase/supabase-js';
 import type { QrItem } from '@/features/qr/service';
 
 // This module has no dependency on the staff client or authentication providers.
 const client = createClient(import.meta.env.VITE_SUPABASE_URL || 'https://placeholder-project.supabase.co',
   import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder-anon-key-for-build',
-  { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: createBoundedServiceFetch((input, init) => globalThis.fetch(input, init)) } });
 const rpc = client.rpc.bind(client);
 export const qrPublic = {
   entry(p: { p_token: string; p_session: string }) { return rpc('qr_guest_entry', p); },

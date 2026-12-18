@@ -7,7 +7,7 @@ import { createdAtIdCursor } from './createdAtIdCursor';
 
 // Unified, reusable paginated-rows hook (audit M7). Every list/table page that
 // previously issued an unbounded `.select('*')` (or a silent `.limit(N)`)
-// should use this hook so each HTTP request is capped at `pageSize` rows and
+// should use this hook so list requests remain bounded and
 // the user can explicitly load more. Search, when configured, is executed on
 // the server so pagination/counts always refer to the complete matching set.
 export interface PaginatedQueryOptions {
@@ -37,6 +37,10 @@ export interface PaginatedQueryOptions {
   min?: { column: string; value: string };
   /** Rows exposed per page. The hook fetches one extra row to detect hasMore. Default 50. */
   pageSize?: number;
+  /** Cap the HTTP response at pageSize. A full last page is confirmed by one subsequent request. */
+  strictPageSize?: boolean;
+  /** Opt-in freshness window for low-volatility lists only. Explicit refresh always reads the server. */
+  freshForMs?: number;
   /** Set to false to keep the hook idle (e.g. no branch selected yet). Default true. */
   enabled?: boolean;
 }
@@ -70,15 +74,25 @@ interface SessionCacheEntry<T> {
 // key includes the authenticated user and every business scope/filter so cached
 // rows can never be reused across users, branches, searches, or history ranges.
 const SESSION_CACHE_LIMIT = 80;
+const SESSION_CACHE_MAX_AGE_MS = 5 * 60_000;
 const sessionRowsCache = new Map<string, SessionCacheEntry<unknown>>();
 
 function readSessionCache<T>(key: string): SessionCacheEntry<T> | undefined {
-  return sessionRowsCache.get(key) as SessionCacheEntry<T> | undefined;
+  const entry = sessionRowsCache.get(key);
+  if (entry && Date.now() - entry.updatedAt >= SESSION_CACHE_MAX_AGE_MS) {
+    sessionRowsCache.delete(key);
+    return undefined;
+  }
+  return entry as SessionCacheEntry<T> | undefined;
 }
 
 function writeSessionCache<T>(key: string, entry: Omit<SessionCacheEntry<T>, 'updatedAt'>): void {
+  const now = Date.now();
+  for (const [cachedKey, cached] of sessionRowsCache) {
+    if (now - cached.updatedAt >= SESSION_CACHE_MAX_AGE_MS) sessionRowsCache.delete(cachedKey);
+  }
   if (sessionRowsCache.has(key)) sessionRowsCache.delete(key);
-  sessionRowsCache.set(key, { ...entry, updatedAt: Date.now() } as SessionCacheEntry<unknown>);
+  sessionRowsCache.set(key, { ...entry, updatedAt: now } as SessionCacheEntry<unknown>);
   while (sessionRowsCache.size > SESSION_CACHE_LIMIT) {
     const oldest = sessionRowsCache.keys().next().value as string | undefined;
     if (!oldest) break;
@@ -98,7 +112,7 @@ function safeSearchTerm(value: string): string {
 
 export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRowsResult<T> {
   const { user } = useAuth();
-  const { table, select = '*', order, createdAtIdKeyset = false, branch_id, branch_ids, or, filters, exclude, maxExclusive, search, min, pageSize = 50, enabled = true } = opts;
+  const { table, select = '*', order, createdAtIdKeyset = false, branch_id, branch_ids, or, filters, exclude, maxExclusive, search, min, pageSize = 50, strictPageSize = false, freshForMs = 0, enabled = true } = opts;
   const branchIdsKey = JSON.stringify([...(branch_ids || [])].sort());
   const filterKey = JSON.stringify(filters ?? []);
   const excludeKey = JSON.stringify(exclude ?? null);
@@ -127,11 +141,12 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
       minColumn: min?.column ?? null,
       minValue: min?.value ?? null,
       pageSize,
+      strictPageSize,
     }),
-    [userId, table, select, orderKey, orderAsc, createdAtIdKeyset, branch_id, branchIdsKey, or, filterKey, excludeKey, maxExclusive?.column, maxExclusive?.value, searchKey, min?.column, min?.value, pageSize],
+    [userId, table, select, orderKey, orderAsc, createdAtIdKeyset, branch_id, branchIdsKey, or, filterKey, excludeKey, maxExclusive?.column, maxExclusive?.value, searchKey, min?.column, min?.value, pageSize, strictPageSize],
   );
 
-  const initialCache = readSessionCache<T>(queryKey);
+  const initialCache = enabled ? readSessionCache<T>(queryKey) : undefined;
   const [rows, setRowsState] = useState<T[]>(() => initialCache?.rows ?? []);
   const [loading, setLoading] = useState(() => enabled && !initialCache);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -243,6 +258,7 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
     }
   }, [queryKey, enabled]);
 
+  const pageLastOffset = strictPageSize ? pageSize - 1 : pageSize;
   const refresh = useCallback(async () => {
     if (!enabled || scope.current.queryKey !== queryKey || !scope.current.enabled) return;
 
@@ -262,7 +278,7 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
       // Identical concurrent PostgREST GET requests are already coalesced by
       // createPostgrestDedupingFetch, which also avoids attaching post-mutation
       // reads to older in-flight responses. Keep this hook focused on display SWR.
-      const query = buildDataQuery(0, pageSize);
+      const query = buildDataQuery(0, pageLastOffset);
       const { data, error: err, status } = await (controller ? query.abortSignal(controller.signal) : query);
       if (g !== gen.current) return;
       if (err) {
@@ -281,7 +297,7 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
 
       const fetched = (data as T[]) || [];
       const page = fetched.slice(0, pageSize);
-      const more = fetched.length > pageSize;
+      const more = strictPageSize ? fetched.length === pageSize : fetched.length > pageSize;
       const nextTotal = more ? null : page.length;
       setRowsState(page);
       setHasMore(more);
@@ -296,7 +312,7 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
         setLoading(false);
       }
     }
-  }, [buildDataQuery, enabled, hasSearch, pageSize, queryKey]);
+  }, [buildDataQuery, enabled, hasSearch, pageLastOffset, pageSize, strictPageSize, queryKey]);
 
   const loadMore = useCallback(async () => {
     if (!enabled || loading || !hasMore || refreshRequest.current !== null || paginationRequest.current !== null
@@ -307,8 +323,8 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
     setError(null);
     try {
       const { data, error: err } = createdAtIdKeyset
-        ? await buildDataQuery(0, pageSize, rows[rows.length - 1])
-        : await buildDataQuery(rows.length, rows.length + pageSize);
+        ? await buildDataQuery(0, pageLastOffset, rows[rows.length - 1])
+        : await buildDataQuery(rows.length, rows.length + pageLastOffset);
       if (g !== gen.current) return;
       if (err) {
         setError(userFacingErrorMessage(err));
@@ -316,7 +332,7 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
       }
       const fetched = (data as T[]) || [];
       const page = fetched.slice(0, pageSize);
-      const more = fetched.length > pageSize;
+      const more = strictPageSize ? fetched.length === pageSize : fetched.length > pageSize;
       setRowsState((prev) => {
         if (g !== gen.current) return prev;
         const next = [...prev, ...page];
@@ -335,7 +351,7 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
         setLoadingMore(false);
       }
     }
-  }, [buildDataQuery, enabled, pageSize, queryKey, rows, loading, hasMore, createdAtIdKeyset]);
+  }, [buildDataQuery, enabled, pageLastOffset, pageSize, strictPageSize, queryKey, rows, loading, hasMore, createdAtIdKeyset]);
 
   const fetchAll = useCallback(async (): Promise<T[]> => {
     if (!enabled) return [];
@@ -375,8 +391,10 @@ export function usePaginatedRows<T>(opts: PaginatedQueryOptions): UsePaginatedRo
 
   useEffect(() => {
     if (!enabled) return;
+    const cached = userId !== 'anonymous' && freshForMs > 0 ? readSessionCache<T>(queryKey) : undefined;
+    if (cached && Date.now() - cached.updatedAt < Math.min(freshForMs, 30_000)) return;
     void refresh();
-  }, [refresh, enabled]);
+  }, [refresh, enabled, queryKey, userId, freshForMs]);
 
   return { rows, setRows, loading, loadingMore, error, total, hasMore, loadMore, refresh, fetchAll };
 }

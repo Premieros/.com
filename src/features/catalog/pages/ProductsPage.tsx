@@ -127,7 +127,8 @@ export function ProductsPage() {
     branch_id: branchFilter,
     enabled: can('products.view') && (!record.id || Boolean(branchFilter)),
     search: { term: record.id ? '' : searchTerm, columns: ['name', 'name_en', 'barcode', 'sku'] },
-    pageSize: 100,
+    pageSize: 20,
+    strictPageSize: true,
   });
   const [categories, setCategories] = useState<Category[]>([]);
   const [modalOpen, setModalOpen] = useState(false);

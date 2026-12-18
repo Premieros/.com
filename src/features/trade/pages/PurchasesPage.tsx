@@ -49,6 +49,13 @@ type InlineRawUnit = { id: string; name: string; symbol?: string | null };
 
 const EMPTY_LINE: PurchaseFormItem = { line_type: 'product', product_id: '', raw_material_id: '', unit_name: 'piece', quantity: 1, unit_cost: 0 };
 
+type SupplierOption = Pick<Supplier, 'id' | 'branch_id' | 'name'>;
+type WarehouseOption = Pick<Warehouse, 'id' | 'branch_id' | 'name'>;
+type ProductOption = Pick<Product, 'id' | 'name'>;
+type RawMaterialOption = Pick<RawMaterial, 'id' | 'branch_id' | 'name' | 'code'> & {
+  unit?: Pick<NonNullable<RawMaterial['unit']>, 'name' | 'symbol'> | null;
+};
+
 export function PurchasesPage() {
   const { t, lang } = useLanguage();
   const { user } = useAuth();
@@ -62,13 +69,14 @@ export function PurchasesPage() {
   const [showAuditRevisions, setShowAuditRevisions] = useState(false);
   const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadPurchases, fetchAll: fetchAllPurchases } = usePaginatedRows<Purchase>({
     table: 'purchases',
-    select: '*, supplier:suppliers(*), search_supplier:suppliers()',
+    select: '*, supplier:suppliers(name), search_supplier:suppliers()',
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     filters: [{ column: 'is_superseded_purchase_revision', value: showAuditRevisions }],
     or: history.minIso ? `created_at.gte.${history.minIso},status.in.(draft,submitted,approved,partial)` : undefined,
     search: { term: searchTerm, columns: ["invoice_number"], relations: {"search_supplier":["name"]} },
-    pageSize: 100,
+    pageSize: 20,
+    strictPageSize: true,
   });
   const { effectiveSettings } = useSettings();
   const { branches } = useBranches();
@@ -79,10 +87,10 @@ export function PurchasesPage() {
     startGuidance,
   } = useOperationalGuard();
   const currency = effectiveSettings(branchScope.selectedBranchIds.length === 1 ? branchScope.selectedBranchIds[0] : branchFilter)?.currency || 'EGP';
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [rawMaterials, setRawMaterials] = useState<RawMaterial[]>([]);
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
+  const [products, setProducts] = useState<ProductOption[]>([]);
+  const [rawMaterials, setRawMaterials] = useState<RawMaterialOption[]>([]);
+  const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
   const [rawUnits, setRawUnits] = useState<InlineRawUnit[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
@@ -125,10 +133,10 @@ export function PurchasesPage() {
   );
 
   async function loadMeta() {
-    let supplierQuery = supabase.from('suppliers').select('*').order('name');
-    let productQuery = supabase.from('products').select('*').eq('is_active', true).order('name');
-    let rawMaterialQuery = supabase.from('raw_materials').select('*, unit:units(*)').eq('is_active', true).order('name');
-    let warehouseQuery = supabase.from('warehouses').select('*').order('name');
+    let supplierQuery = supabase.from('suppliers').select('id,branch_id,name').order('name');
+    let productQuery = supabase.from('products').select('id,name').eq('is_active', true).order('name');
+    let rawMaterialQuery = supabase.from('raw_materials').select('id,branch_id,name,code,unit:units(name,symbol)').eq('is_active', true).order('name');
+    let warehouseQuery = supabase.from('warehouses').select('id,branch_id,name').order('name');
     if (branchFilter) {
       supplierQuery = supplierQuery.eq('branch_id', branchFilter);
       productQuery = productQuery.eq('branch_id', branchFilter);
@@ -142,10 +150,10 @@ export function PurchasesPage() {
       warehouseQuery,
       supabase.from('measurement_units').select('id,name,symbol').eq('is_active', true).order('name'),
     ]);
-    setSuppliers((s.data as Supplier[]) || []);
-    setProducts((pr.data as Product[]) || []);
-    setRawMaterials((rm.data as RawMaterial[]) || []);
-    setWarehouses((w.data as Warehouse[]) || []);
+    setSuppliers((s.data as SupplierOption[]) || []);
+    setProducts((pr.data as ProductOption[]) || []);
+    setRawMaterials((rm.data as unknown as RawMaterialOption[]) || []);
+    setWarehouses((w.data as WarehouseOption[]) || []);
     setRawUnits((u.data as InlineRawUnit[]) || []);
   }
   useEffect(() => { void loadMeta(); }, [branchFilter]); // eslint-disable-line react-hooks/exhaustive-deps

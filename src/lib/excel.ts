@@ -27,11 +27,9 @@ function autoWidth(columns: string[], rows: Record<string, unknown>[]): number[]
   });
 }
 
-export async function exportToExcelAdvanced(options: ExcelExportOptions): Promise<void> {
-  const XLSX = await import('xlsx');
+export function buildExcelWorkbook(options: ExcelExportOptions, XLSX: typeof import('xlsx')) {
   const {
     data,
-    filename,
     sheetName = 'Sheet1',
     title,
     subtitle,
@@ -178,7 +176,12 @@ export async function exportToExcelAdvanced(options: ExcelExportOptions): Promis
   }
 
   XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
-  XLSX.writeFile(wb, `${filename}.xlsx`, { cellStyles: true, compression: true });
+  return wb;
+}
+
+export async function exportToExcelAdvanced(options: ExcelExportOptions): Promise<void> {
+  const XLSX = await import('xlsx');
+  XLSX.writeFile(buildExcelWorkbook(options, XLSX), `${options.filename}.xlsx`, { cellStyles: true, compression: true });
 }
 
 export async function exportToExcel(
