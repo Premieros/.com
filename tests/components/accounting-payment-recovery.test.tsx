@@ -1,0 +1,86 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PaymentsPage } from '@/features/accounting/pages/PaymentsPage';
+
+const mock = vi.hoisted(() => ({
+  guard: vi.fn(), toast: vi.fn(), refresh: vi.fn(), audit: vi.fn(),
+  branch: { id: 'branch-1', ids: ['branch-1'] },
+  auth: { actor: 'actor-1' },
+  transport: { data: null, error: { code: '', message: 'AbortError: The operation was aborted' } },
+}));
+vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { user: { id: mock.auth.actor } } }) }));
+vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ t: (x: string) => x, lang: 'ar' }) }));
+vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mock.toast }) }));
+vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => mock.branch.id }));
+vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ selectedBranchIds: mock.branch.ids, scopeKey: mock.branch.id, branches: [], selectedBranchSet: new Set(mock.branch.ids) }) }));
+vi.mock('@/lib/useHistoryAccess', () => ({ useHistoryAccess: () => ({}) }));
+vi.mock('@/lib/permissions', () => ({ useCan: () => () => true }));
+vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }) }));
+vi.mock('@/hooks/usePaginatedRows', () => ({ usePaginatedRows: () => ({ rows: [], refresh: mock.refresh, total: 0 }) }));
+vi.mock('@/hooks/useMovementActors', () => ({ useMovementActors: () => ({ column: (key: string) => ({ key, header: key }) }) }));
+vi.mock('@/lib/audit', () => ({ logAudit: mock.audit }));
+vi.mock('@/api', () => {
+  const query: Record<string, unknown> = {};
+  ['select', 'eq', 'neq'].forEach((key) => { query[key] = () => query; });
+  query.order = async () => ({ data: [], error: null });
+  return {
+    supabase: { from: () => query },
+    accounting: {
+      guardPayment: mock.guard,
+      receivePayment: mock.guard,
+      paySupplierFromTreasury: mock.guard,
+      getArAging: async () => ({ data: [{ customer_id: 'customer-1', name: 'CI customer', open_amount: 80 }] }),
+      getApAging: async () => ({ data: [{ supplier_id: 'supplier-1', name: 'CI supplier', open_amount: 90 }] }),
+      getAccessibleTreasuryAccounts: async () => ({
+        data: [{ id: 'account-1', branch_id: mock.branch.id, kind: 'branch_cash', scope: 'branch', balance: 100, account_name: 'CI cash' }],
+      }),
+    },
+  };
+});
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.clearAllMocks();
+  mock.guard.mockReset();
+  mock.auth.actor = 'actor-1';
+  mock.branch.id = 'branch-1';
+});
+afterEach(cleanup);
+const page = (view: string) => render(<MemoryRouter initialEntries={['/payments?view='+view]}><PaymentsPage /></MemoryRouter>);
+
+it.each([['ar', 'collect'], ['ap', 'paySupplier']])(
+  'keeps %s blocked after a returned transport error and checks the same attempt after reload',
+  async (kind, button) => {
+    mock.guard.mockResolvedValueOnce(mock.transport)
+      .mockResolvedValueOnce({ data: { status: 'posted', reference_number: 'CI-42' }, error: null });
+    const first = page(kind);
+    fireEvent.click((await screen.findAllByRole('button', { name: button, exact: true }))[0]);
+    const dialog = screen.getByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: button });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mock.toast).toHaveBeenCalledWith(expect.stringContaining('غير مؤكدة'), 'warning'));
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(mock.guard).toHaveBeenCalledTimes(1);
+    expect(mock.audit).not.toHaveBeenCalled();
+    const attempt = mock.guard.mock.calls[0][0];
+    expect(attempt).toMatchObject({ p_kind: kind, p_action: 'submit', p_operation_id: expect.any(String) });
+    first.unmount();
+
+    mock.auth.actor = 'actor-2';
+    const other = page(kind);
+    expect(screen.queryByText(attempt.p_operation_id)).not.toBeInTheDocument();
+    other.unmount();
+    mock.auth.actor = 'actor-1';
+
+    page(kind);
+    expect(screen.getByText(attempt.p_operation_id)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'تحقّق وأغلق المحاولة لو لم تُسجّل' }));
+    await waitFor(() => expect(mock.toast).toHaveBeenCalledWith(expect.stringContaining('CI-42'), 'success'));
+    expect(mock.guard).toHaveBeenCalledTimes(2);
+    expect(mock.guard.mock.calls[1][0]).toMatchObject({ p_action: 'resolve', p_operation_id: attempt.p_operation_id });
+    expect(mock.guard.mock.calls[1][0]).not.toHaveProperty('p_input');
+    expect(screen.queryByText(attempt.p_operation_id)).not.toBeInTheDocument();
+  },
+);
