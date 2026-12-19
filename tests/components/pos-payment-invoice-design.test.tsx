@@ -4,12 +4,11 @@ import { PaymentPanel } from '@/features/pos/components/checkout/PaymentPanel';
 import { ReceiptSettlementSummary } from '@/features/pos/components/checkout/ReceiptSettlementSummary';
 import type { CartItem } from '@/lib/types';
 
-const payment = vi.hoisted(() => ({ armSplitTender: vi.fn() }));
 vi.mock('@/context/LanguageContext', () => ({
   useLanguage: () => ({ lang: 'en', t: (key: string) => key }),
 }));
 vi.mock('@/features/pos/services/payment', () => ({
-  ...payment, clearArmedSplitTender: vi.fn(), clearArmedManualPaymentApproval: vi.fn(),
+  clearArmedManualPaymentApproval: vi.fn(),
 }));
 vi.mock('@/features/pos/components/checkout/CashierDiscountApprovalCard', () => ({
   CashierDiscountApprovalCard: () => null,
@@ -53,7 +52,7 @@ it('previews only billable lines and requires the split allocation to match to t
   expect(screen.getByTestId('pos-split-payment-card')).toHaveValue(12);
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
-  expect(payment.armSplitTender).toHaveBeenCalledWith([
+  expect(onComplete).toHaveBeenCalledWith([
     { payment_method: 'cash', amount: 8 }, { payment_method: 'card', amount: 12 },
   ]);
   expect(onComplete).toHaveBeenCalledOnce();

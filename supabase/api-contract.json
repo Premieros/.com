@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T09:01:40.152Z",
+  "generated_at": "2026-12-19T19:35:11.257Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -1057,6 +1057,29 @@
       "params": [
         "branch_id",
         "to_date"
+      ]
+    },
+    {
+      "name": "guard_accounting_payment",
+      "params": [
+        "action",
+        "actor_id",
+        "branch_id",
+        "input",
+        "kind",
+        "operation_id",
+        "party_id"
+      ]
+    },
+    {
+      "name": "guard_purchase_save",
+      "params": [
+        "action",
+        "actor_id",
+        "branch_id",
+        "input",
+        "invoice_number",
+        "operation_id"
       ]
     },
     {
