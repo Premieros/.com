@@ -27,7 +27,7 @@ describe('POS sale safety hardening', () => {
     const payment = source('src/features/pos/services/payment.ts');
     expect(payment).toContain("throw new Error('MANUAL_PAYMENT_REQUIRES_ONLINE_APPROVAL')");
     expect(payment.match(/error: 'MANUAL_PAYMENT_REQUIRES_ONLINE_APPROVAL'/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(payment).toContain('const splitPayments = consumeArmedSplitTender();');
+    expect(payment).toContain('const splitPayments = requestedSplit?.map');
     expect(payment).toContain("error: 'SPLIT_MANUAL_PAYMENT_UNSUPPORTED'");
   });
 

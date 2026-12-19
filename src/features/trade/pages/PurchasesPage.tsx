@@ -56,6 +56,12 @@ type RawMaterialOption = Pick<RawMaterial, 'id' | 'branch_id' | 'name' | 'code'>
   unit?: Pick<NonNullable<RawMaterial['unit']>, 'name' | 'symbol'> | null;
 };
 
+// PostgreSQL reports these classes only after rejecting the transaction; transport
+// and gateway errors don't establish whether an invoice was committed.
+function purchaseErrorConfirmsRejection(error: { code?: string }): boolean {
+  return /^(22|23|42)[A-Z0-9]{3}$/.test(error.code || '') || error.code === 'P0001';
+}
+
 export function PurchasesPage() {
   const { t, lang } = useLanguage();
   const { user } = useAuth();
@@ -95,6 +101,12 @@ export function PurchasesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [viewModal, setViewModal] = useState<Purchase | null>(null);
+  const purchaseViewRevision = useRef(0);
+  const [purchaseViewStatus, setPurchaseViewStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const purchaseSaveLock = useRef(false);
+  const unresolvedPurchaseRef = useRef<string | null>(null);
+  const [purchaseSaving, setPurchaseSaving] = useState(false);
+  const [unresolvedPurchase, setUnresolvedPurchase] = useState<string | null>(null);
   const [viewItems, setViewItems] = useState<{ name: string; quantity: number; unit_name: string; unit_cost: number; total: number }[]>([]);
   const [rawModalOpen, setRawModalOpen] = useState(false);
   const [rawTargetLine, setRawTargetLine] = useState<number | null>(null);
@@ -417,6 +429,31 @@ export function PurchasesPage() {
   };
 
   const save = async () => {
+    if (purchaseSaveLock.current || unresolvedPurchaseRef.current) return;
+    let dispatchedReference: string | null = null;
+    const markUnconfirmed = (reference: string) => {
+      unresolvedPurchaseRef.current = reference;
+      setUnresolvedPurchase(reference);
+      show(lang === 'ar'
+        ? `نتيجة حفظ فاتورة ${reference} غير مؤكدة. راجع سجل المشتريات قبل تكرار العملية.`
+        : `Saving invoice ${reference} is unconfirmed. Check the purchase register before retrying.`, 'warning');
+      reloadPurchases();
+    };
+    try {
+      await savePurchase(() => {
+        purchaseSaveLock.current = true;
+        setPurchaseSaving(true);
+      }, reference => { dispatchedReference = reference; }, markUnconfirmed);
+    } catch {
+      if (dispatchedReference) markUnconfirmed(dispatchedReference);
+      else show(lang === 'ar' ? 'تعذر تجهيز الفاتورة. لم يُرسل طلب حفظ.' : 'The invoice could not be prepared. No save was sent.', 'error');
+    } finally {
+      purchaseSaveLock.current = false;
+      setPurchaseSaving(false);
+    }
+  };
+
+  const savePurchase = async (onStart: () => void, onDispatch: (reference: string) => void, markUnconfirmed: (reference: string) => void) => {
     if (lineItems.some((line) => line.line_type === 'raw' && line.raw_material_id && line.quantity > 0 && line.priceStatus)) {
       show(lang === 'ar' ? 'انتظر السعر المعتمد أو أدخل سعر الفاتورة يدويًا.' : 'Wait for the approved price or enter the invoice price manually.', 'error');
       return;
@@ -444,7 +481,9 @@ export function PurchasesPage() {
       unit_cost: i.unit_cost,
     }));
 
+    onStart();
     if (editingPurchase) {
+      onDispatch(editingPurchase.invoice_number);
       const { data, error: updateError } = await api.trade.updatePurchase({
         p_purchase_id: editingPurchase.id,
         p_supplier_id: form.supplier_id,
@@ -458,6 +497,7 @@ export function PurchasesPage() {
         p_notes: form.notes,
         p_items: rpcItems,
       });
+      if (updateError && !purchaseErrorConfirmsRejection(updateError)) { markUnconfirmed(editingPurchase.invoice_number); return; }
       if (updateError) {
         const fifoMessage = purchaseReturnFailureMessage(
           { error: updateError.message, detail: updateError.details },
@@ -469,11 +509,12 @@ export function PurchasesPage() {
         return;
       }
       const result = data as RpcResult | null;
-      if (!result?.success) {
+      if (!result || typeof result.success !== 'boolean') { markUnconfirmed(editingPurchase.invoice_number); return; }
+      if (!result.success) {
         show(purchaseReturnFailureMessage(result, lang === 'ar' ? 'ar' : 'en') || result || t('error'), 'error');
         return;
       }
-      await logAudit('update', 'purchases', result.purchase_id || editingPurchase.id, { previous_purchase_id: editingPurchase.id, total: totalValue });
+      void logAudit('update', 'purchases', result.purchase_id || editingPurchase.id, { previous_purchase_id: editingPurchase.id, total: totalValue });
       show(lang === 'ar' ? 'تم تعديل فاتورة المشتريات بأمان' : 'Purchase invoice updated safely', 'success');
       setEditingPurchase(null);
       setModalOpen(false);
@@ -491,6 +532,7 @@ export function PurchasesPage() {
     }
     const invoiceNumber = (serialRes as { number?: string }).number || generateInvoiceNumber('PUR');
 
+    onDispatch(invoiceNumber);
     const { data, error } = await api.trade.processPurchase({
       p_invoice_number: invoiceNumber,
       p_supplier_id: form.supplier_id,
@@ -506,6 +548,7 @@ export function PurchasesPage() {
       p_notes: form.notes,
       p_items: rpcItems,
     });
+    if (error && !purchaseErrorConfirmsRejection(error)) { markUnconfirmed(invoiceNumber); return; }
     if (error) {
       const handled = interceptDbError(error, 'purchase_create', 'تسجيل مشتريات', 'Create Purchase Invoice', { form, lineItems });
       if (!handled) {
@@ -514,7 +557,8 @@ export function PurchasesPage() {
       return;
     }
     const result = data as RpcResult | null;
-    if (!result?.success) {
+    if (!result || typeof result.success !== 'boolean') { markUnconfirmed(invoiceNumber); return; }
+    if (!result.success) {
       const handled = interceptDbError(result?.detail || result?.error, 'purchase_create', 'تسجيل مشتريات', 'Create Purchase Invoice', { form, lineItems });
       if (!handled) {
         show(result ?? t('error'), 'error');
@@ -522,22 +566,37 @@ export function PurchasesPage() {
       return;
     }
 
-    await logAudit('create', 'purchases', result.purchase_id || '', { invoice: invoiceNumber, total: totalValue });
+    void logAudit('create', 'purchases', result.purchase_id || '', { invoice: invoiceNumber, total: totalValue });
     show(t('saveSuccess'), 'success');
     setModalOpen(false);
     reloadPurchases();
   };
 
+  const closePurchaseView = () => {
+    purchaseViewRevision.current++;
+    setViewModal(null);
+  };
+
   const viewPurchase = async (p: Purchase) => {
+    const revision = ++purchaseViewRevision.current;
+    setViewItems([]);
+    setPurchaseViewStatus('loading');
     setViewModal(p);
-    const { data } = await supabase.from('purchase_items').select('*, product:products(name), raw_material:raw_materials(name)').eq('purchase_id', p.id);
-    setViewItems((data || []).map((i: Record<string, unknown>) => ({
-      name: (i.product as { name: string })?.name || (i.raw_material as { name: string })?.name || '-',
-      quantity: Number(i.quantity),
-      unit_name: String(i.unit_name || ''),
-      unit_cost: Number(i.unit_cost),
-      total: Number(i.total),
-    })));
+    try {
+      const { data, error } = await supabase.from('purchase_items').select('*, product:products(name), raw_material:raw_materials(name)').eq('purchase_id', p.id);
+      if (purchaseViewRevision.current !== revision) return;
+      if (error) { setPurchaseViewStatus('error'); return; }
+      setViewItems((data || []).map((i: Record<string, unknown>) => ({
+        name: (i.product as { name: string })?.name || (i.raw_material as { name: string })?.name || '-',
+        quantity: Number(i.quantity),
+        unit_name: String(i.unit_name || ''),
+        unit_cost: Number(i.unit_cost),
+        total: Number(i.total),
+      })));
+      setPurchaseViewStatus('ready');
+    } catch {
+      if (purchaseViewRevision.current === revision) setPurchaseViewStatus('error');
+    }
   };
 
   const handleExport = async () => {
@@ -783,7 +842,7 @@ export function PurchasesPage() {
       {/* Add / Edit Purchase Modal */}
       <Modal
         open={modalOpen}
-        onClose={() => { setModalOpen(false); setEditingPurchase(null); }}
+        onClose={() => { if (!purchaseSaveLock.current) { setModalOpen(false); setEditingPurchase(null); } }}
         title={editingPurchase ? (lang === 'ar' ? `تعديل فاتورة ${editingPurchase.invoice_number}` : `Edit ${editingPurchase.invoice_number}`) : t('purchaseInvoice')}
         size="xl"
       >
@@ -907,11 +966,14 @@ export function PurchasesPage() {
               ? 'عند تغيير وحدة شراء الخامة (كيلو/جرام أو لتر/مل)، يتم تعديل الكمية وسعر الوحدة معًا مع الحفاظ على قيمة البند. الوحدات غير المتوافقة لا تتحول تلقائيًا.'
               : 'Changing raw-material purchase units (kg/g or L/mL) adjusts quantity and unit price together while preserving the line total. Incompatible units are not converted automatically.'}
           </p>
+          {unresolvedPurchase && <p role="alert" className="text-sm text-ui-text">
+            {lang === 'ar' ? `حفظ ${unresolvedPurchase} غير مؤكد. راجع سجل المشتريات قبل التكرار.` : `Saving ${unresolvedPurchase} is unconfirmed. Check the purchase register before retrying.`}
+          </p>}
           <div className="flex justify-between items-center pt-2 border-t border-ui-border">
             <span className="text-lg font-bold">{t('total')}: {formatCurrency(subtotal, currency, lang)}</span>
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => { setModalOpen(false); setEditingPurchase(null); }}>{t('cancel')}</Button>
-              <Button onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
+              <Button variant="secondary" disabled={purchaseSaving} onClick={() => { setModalOpen(false); setEditingPurchase(null); }}>{t('cancel')}</Button>
+              <Button disabled={purchaseSaving || !!unresolvedPurchase} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
             </div>
           </div>
         </div>
@@ -939,7 +1001,7 @@ export function PurchasesPage() {
       </Modal>
 
       {/* View Purchase Modal */}
-      <Modal open={!!viewModal} onClose={() => setViewModal(null)} title={t('purchaseInvoice')} size="lg">
+      <Modal open={!!viewModal} onClose={closePurchaseView} title={t('purchaseInvoice')} size="lg">
         {viewModal && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4 text-sm">
@@ -951,6 +1013,11 @@ export function PurchasesPage() {
               <div><span className="text-ui-subtle">{t('status')}: </span><span className={`font-semibold ${viewModal.status === 'returned' ? 'text-amber-700 dark:text-amber-300' : ''}`}>{purchaseStatusLabel(viewModal.status)}</span></div>
             </div>
             <div className="border-t border-ui-border pt-3">
+              {purchaseViewStatus !== 'ready' && <p role={purchaseViewStatus === 'error' ? 'alert' : 'status'}>
+                {purchaseViewStatus === 'error'
+                  ? (lang === 'ar' ? 'تعذر تحميل بنود الفاتورة.' : 'Invoice items could not be loaded.')
+                  : (lang === 'ar' ? 'جاري تحميل بنود الفاتورة…' : 'Loading invoice items…')}
+              </p>}
               <table className="w-full text-sm">
                 <thead><tr className="border-b border-ui-border">
                   <th className="text-start py-2 font-semibold text-ui-muted">{t('productName')}</th>

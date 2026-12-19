@@ -42,6 +42,15 @@ describe('branch kitchen print from an authenticated staff phone', () => {
     expect(mocks.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ branchId: 'b2', items: sent }));
   });
 
+  it('keeps the confirmed send when optional printing throws and never resubmits', async () => {
+    mocks.rpc.mockResolvedValueOnce({ error: null, data: reply });
+    mocks.dispatch.mockRejectedValueOnce(new Error('print response unavailable'));
+    const result = await sendOrderToKitchen({ p_order_id: 'order', p_branch_id: 'b2' });
+    expect(result).toMatchObject({ success: true, items_sent_count: 1, dispatch: { outcome_unconfirmed: true } });
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+    expect(mocks.dispatch).toHaveBeenCalledOnce();
+  });
+
   it('never submits a local print on refused or ambiguous send status', async () => {
     mocks.rpc.mockResolvedValueOnce({ error: { message: 'network error' }, data: null });
     const result = await sendOrderToKitchen({ p_order_id: 'order', p_branch_id: 'b1' });

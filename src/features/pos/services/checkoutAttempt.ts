@@ -37,15 +37,20 @@ export function getOrCreateCheckoutAttempt(
   return attempt;
 }
 
+export function hasStoredCheckoutAttempt(storage: CheckoutAttemptStorage | null, storageKey: string): boolean {
+  try { return storage?.getItem(storageKey) != null; }
+  catch { return true; }
+}
+
 export function clearCheckoutAttempt(
   storage: CheckoutAttemptStorage | null,
   storageKey: string,
   fingerprint: string,
   operationKey: string,
 ): void {
-  const raw = storage?.getItem(storageKey);
-  if (!raw) return;
   try {
+    const raw = storage?.getItem(storageKey);
+    if (!raw) return;
     const current = JSON.parse(raw) as StoredCheckoutAttempt;
     if (current.fingerprint === fingerprint && current.operationKey === operationKey) storage?.removeItem(storageKey);
   } catch {
@@ -57,4 +62,9 @@ export function browserCheckoutStorage(): CheckoutAttemptStorage | null {
   if (typeof window === 'undefined') return null;
   try { return window.localStorage; }
   catch { return null; }
+}
+
+export function checkoutRejectionConfirmsNoSale(error?: string): boolean {
+  return error !== 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD'
+    && error !== 'IDEMPOTENCY_KEY_OWNER_MISMATCH';
 }

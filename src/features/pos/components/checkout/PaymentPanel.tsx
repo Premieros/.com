@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Banknote, CreditCard, Smartphone, FileText, Tag, UtensilsCrossed, Users, CheckCircle2, Car, Bike, SplitSquareHorizontal, Landmark, RefreshCw, Loader2, Clock3 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { Button } from '@/components/Button';
@@ -7,8 +7,6 @@ import type { PosPaymentMethod } from '@/lib/posMath';
 import type { CartItem, Customer, DiningTable, OrderType } from '@/lib/types';
 import type { SplitTenderInput } from '@/api';
 import {
-  armSplitTender,
-  clearArmedSplitTender,
   armManualPaymentApproval,
   clearArmedManualPaymentApproval,
   requestManualPaymentApproval,
@@ -55,7 +53,7 @@ interface PaymentPanelProps {
   canComplete: boolean;
   canEditOrder?: boolean;
   canDirectDiscount?: boolean;
-  onComplete: () => void;
+  onComplete: (splitPayments?: readonly SplitTenderInput[]) => void;
   onBack: () => void;
   currency: string;
   cart: CartItem[];
@@ -88,8 +86,6 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const deliveryPhone = p.orderType === 'delivery' && !customerName ? parseDeliveryNotes(p.orderNotes).phone : '';
   const [splitMode, setSplitMode] = useState(false);
   const [splitAmounts, setSplitAmounts] = useState<Record<SplitTenderInput['payment_method'], number>>({ cash: 0, card: 0, transfer: 0 });
-  const armedRef = useRef(false);
-  const sawCompletingRef = useRef(false);
 
   const isManualMethod = paymentMethod === 'instapay' || paymentMethod === 'bank_transfer';
   const manualMethod = isManualMethod ? paymentMethod as ManualPaymentMethod : null;
@@ -122,19 +118,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
     total: item.quantity * item.unit_price - (item.discount_amount || 0),
   }));
 
-  useEffect(() => {
-    if (p.completing) sawCompletingRef.current = true;
-    if (!p.completing && sawCompletingRef.current && armedRef.current) {
-      clearArmedSplitTender();
-      armedRef.current = false;
-      sawCompletingRef.current = false;
-    }
-  }, [p.completing]);
-
-  useEffect(() => () => {
-    clearArmedSplitTender();
-    clearArmedManualPaymentApproval();
-  }, []);
+  useEffect(() => () => { clearArmedManualPaymentApproval(); }, []);
 
   useEffect(() => {
     clearArmedManualPaymentApproval();
@@ -175,9 +159,6 @@ export function PaymentPanel(p: PaymentPanelProps) {
   }, [creditAllowed, paymentMethod, onPaymentMethodChange]);
 
   const toggleSplit = () => {
-    clearArmedSplitTender();
-    armedRef.current = false;
-    sawCompletingRef.current = false;
     const next = !splitMode;
     setSplitMode(next);
     if (next) {
@@ -262,25 +243,15 @@ export function PaymentPanel(p: PaymentPanelProps) {
     }
     if (splitMode) {
       if (!splitValid) return;
-      armSplitTender(splitPayments);
-      armedRef.current = true;
-      window.setTimeout(() => {
-        if (armedRef.current && !sawCompletingRef.current) {
-          clearArmedSplitTender();
-          armedRef.current = false;
-        }
-      }, 15_500);
-    } else {
-      clearArmedSplitTender();
-      if (!isManualMethod) clearArmedManualPaymentApproval();
+      p.onComplete(splitPayments.map(tender => ({ ...tender })));
+      return;
     }
+    if (!isManualMethod) clearArmedManualPaymentApproval();
     p.onComplete();
   };
 
   const back = () => {
-    clearArmedSplitTender();
     clearArmedManualPaymentApproval();
-    armedRef.current = false;
     p.onBack();
   };
 

@@ -59,12 +59,16 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
         isAr,
         kitchenDesign: p.kitchenDesign,
       };
-      dispatch = await dispatchKitchenStations({
-        orderId,
-        branchId: portable ? activeBranch : p.p_branch_id,
-        items: rawSentItems,
-        context,
-      });
+      try {
+        dispatch = await dispatchKitchenStations({
+          orderId,
+          branchId: portable ? activeBranch : p.p_branch_id,
+          items: rawSentItems,
+          context,
+        });
+      } catch {
+        dispatch = { status: 'failed', stations: [], failed_stations: [], missing_station_items: 0, outcome_unconfirmed: true };
+      }
     }
 
     const sentItems = rawSentItems.map(withKitchenInstructions);
