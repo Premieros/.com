@@ -479,7 +479,7 @@ export async function sendAuthorizedCustomerReceipt(
     if(!Number.isSafeInteger(a.printNumber)||Number(a.printNumber)<1) return {success:false,error:'PRINT_AUTHORIZATION_NUMBER_REQUIRED'};
     pendingReceiptPrints.delete(token);
     return printPortableDocument({branchId:a.branchId,station:'cashier',key:'receipt:'+a.saleId+':'+a.printNumber,
-      saleId:a.saleId,printNumber:Number(a.printNumber),approvalId:a.approvalRequestId,
+      saleId:a.saleId,printNumber:Number(a.printNumber),approvalId:a.approvalRequestId,allowManualPreview:allowBrowserPreview,
       html:await withPortableInvoiceBarcode(buildFixedThermalTemplateHtml(pending.template),pending.template.meta[0]?.value||'')});
   }
   if (!isRunningInElectron()) {

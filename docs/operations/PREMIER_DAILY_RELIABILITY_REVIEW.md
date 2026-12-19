@@ -1,6 +1,6 @@
 # PremierOS daily reliability review
 
-Base: PremierOS production branch `990384e`. This is an isolated-work review and a draft candidate, not a release. No migrations, authorization changes, hosted capacity settings, or production data changes.
+Base: PremierOS production branch `990384e`. This is an isolated-work review and a draft candidate, not a release. The initial pass made no schema changes. Two additive recovery migrations were added later and rehearsed in isolation; no production migration, hosted capacity settings, or production data changed.
 
 | Scenario | Behavior on the base | Candidate and evidence | Status |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Do not adopt the fixed split: the four-branch workload regressed and smaller bur
 
 ## Merge gates and rollback
 
-Keep the draft open until authenticated staging confirms whole-screen -> RPC -> persisted state on normal and disrupted checkout, outstanding purchase and supplier-payment recovery is agreed, and device tests verify real paper, station routing and preview exit. Reject a speed change that regresses checkout. The candidate has no schema migration; if explicitly approved later, monitor failed/pending sales, the same-key replay rate, audit lag and print dispatch. Roll back by reverting the application commit and redeploying the last verified Cloudflare build only after authorization. Do not attempt to reverse posted business records by reverting application code.
+Keep the draft open until authenticated staging confirms whole-screen -> RPC -> persisted state on normal and disrupted checkout, outstanding purchase and supplier-payment recovery is agreed, and device tests verify real paper, station routing and preview exit. Reject a speed change that regresses checkout. The two additive recovery migrations are listed below. If a release is explicitly approved later, monitor failed/pending sales, the same-key replay rate, audit lag and print dispatch. Roll back by reverting the application commit and redeploying the last verified Cloudflare build only after authorization. Do not attempt to reverse posted business records by reverting application code.
 
 ## Execution record (2026-12-19)
 
@@ -65,3 +65,5 @@ Keep the draft open until authenticated staging confirms whole-screen -> RPC -> 
 - أكد الاختبار أن المسار القديم كان يحاول فتح نافذة بعد إرسال المطبخ من المتصفح، أو عند غياب مسار صامت لإيصال مدفوع، أو عند إتاحة بديل يدوي من برنامج ويندوز.
 - بعد الإصلاح، لا يفتح الإرسال أو الدفع نافذة معاينة، ولا يحجز البديل اليدوي تلقائيًا. الطباعة الصامتة المكوّنة تستمر، والطباعة اليدوية تحتاج ضغط زرها صراحة. عدم تأكيد الطباعة لا يعيد البيع أو الإرسال أو الطباعة.
 - نجحت 39 حالة مستهدفة، منها عدم فتح النافذة عند عدم ضبط طابعة أو تعذّر خدمة الطباعة، واستمرار المسار الصامت وزر الطباعة اليدوي. تجربة الآيفون وطابعة فعلية ما زالت مطلوبة.
+
+متابعة: شمل التحقق أيضًا الإرسال من متصفح بلا طباعة صامتة، والوكيل المحمول عند غياب الطابعة، والتذاكر المستلمة من الهاتف. إذا كانت نتيجة طابور المطبخ غير مؤكدة، لا تُرسل نسخة محلية ثانية.

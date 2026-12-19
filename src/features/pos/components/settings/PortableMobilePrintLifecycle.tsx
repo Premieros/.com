@@ -58,7 +58,7 @@ export function PortableMobilePrintLifecycle() {
           if(current()&&job.branchId===branch&&target&&job.template?.kind==='kitchen'){
             try {
               const result=await bridge!.print({...target.scope,printerName:target.printerName,
-                ticketId:'exact-mobile:'+job.id,html:buildFixedThermalTemplateHtml(job.template)});
+                ticketId:'exact-mobile:'+job.id,html:buildFixedThermalTemplateHtml(job.template),nativeProgressUi:false});
               outcome=result.success&&result.state==='accepted'?'accepted':result.state==='failed'?'failed':'unknown';
             } catch { /* A lost response never requeues an exact job. */ }
           }
@@ -83,7 +83,7 @@ export function PortableMobilePrintLifecycle() {
           let outcome:'accepted'|'unknown'|'failed'='unknown';
           if(current()&&job.branchId===branch&&job.template?.kind==='kitchen') {
             const result=await printPortableDocument({branchId:branch!,station,key:'mobile:'+job.id,
-              html:buildFixedThermalTemplateHtml(job.template)});
+              html:buildFixedThermalTemplateHtml(job.template),allowManualPreview:false});
             outcome=result.state==='accepted'?'accepted':result.state==='failed'?'failed':'unknown';
           }
           const ack=await rpc<{success:boolean}>('desktop_portable_mobile_ack',{

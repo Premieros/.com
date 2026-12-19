@@ -769,6 +769,9 @@ export function usePosOrder(input: UsePosOrderInput) {
             : 'Kitchen send was recorded, but printing is unconfirmed. Check the kitchen screen and printer before reprinting.', 'warning');
         } else if (res.dispatch?.stations.some((station) => station.detail === 'NATIVE_PRINT_UPGRADE_REQUIRED')) {
           showKitchenPrintError('NATIVE_PRINT_UPGRADE_REQUIRED');
+        } else if (res.dispatch?.stations.length && !res.dispatch.missing_station_items
+            && res.dispatch.stations.every((station) => station.detail === EXPLICIT_PRINT_REQUIRED)) {
+          showKitchenPrintError(EXPLICIT_PRINT_REQUIRED);
         } else if (dispatchStatus === 'failed' || dispatchStatus === 'partial') {
           const failedStations = res.dispatch?.failed_stations?.join('، ') || (isAr ? 'محطة غير محددة' : 'Unknown station');
           const missing = Number(res.dispatch?.missing_station_items || 0);
