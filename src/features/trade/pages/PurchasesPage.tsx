@@ -14,6 +14,7 @@ import { useToast } from '@/components/Toast';
 import { purchaseReturnFailureMessage } from '@/features/trade/utils/purchaseReturnErrors';
 import { convertPurchaseLineUnit } from '../services/purchasePriceUnits';
 import { createPurchasePriceLookup } from '../services/purchaseRawApprovedPrice';
+import { forgetPurchaseSave, purchaseSaveKey, readPurchaseSave, rememberPurchaseSave } from '../services/purchaseSaveAttempt';
 import { PurchaseRawQuickPicker } from '../components/PurchaseRawQuickPicker';
 import { DesignSurface, DesignPageHeader, DesignSearch, DesignPagination } from '@/components/design';
 import { DesignListPanel } from '@/components/design/DesignListPanel';
@@ -104,9 +105,25 @@ export function PurchasesPage() {
   const purchaseViewRevision = useRef(0);
   const [purchaseViewStatus, setPurchaseViewStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const purchaseSaveLock = useRef(false);
+  const currentCreateOperation = useRef<string | null>(null);
   const unresolvedPurchaseRef = useRef<string | null>(null);
   const [purchaseSaving, setPurchaseSaving] = useState(false);
   const [unresolvedPurchase, setUnresolvedPurchase] = useState<string | null>(null);
+  const [, refreshRecovery] = useState(0);
+  const recoveryKey = user?.id && can('purchases.manage') ? purchaseSaveKey(user.id) : null;
+  let pendingCreate: ReturnType<typeof readPurchaseSave> = null;
+  let purchaseStorageUnavailable = false;
+  if (recoveryKey) {
+    try { pendingCreate = readPurchaseSave(recoveryKey); }
+    catch { purchaseStorageUnavailable = true; }
+  }
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === recoveryKey) refreshRecovery((n) => n + 1);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [recoveryKey]);
   const [viewItems, setViewItems] = useState<{ name: string; quantity: number; unit_name: string; unit_cost: number; total: number }[]>([]);
   const [rawModalOpen, setRawModalOpen] = useState(false);
   const [rawTargetLine, setRawTargetLine] = useState<number | null>(null);
@@ -198,6 +215,7 @@ export function PurchasesPage() {
   const subtotal = useMemo(() => lineItems.reduce((s, i) => s + i.quantity * i.unit_cost, 0), [lineItems]);
 
   const openAdd = () => {
+    currentCreateOperation.current = null;
     const targetBranchId = branchFilter || user?.branch_id || branches[0]?.id || '';
     const targetSupplier = suppliers.find((supplier) => supplier.branch_id === targetBranchId);
     const targetWarehouse = warehouses.find((warehouse) => warehouse.branch_id === targetBranchId);
@@ -429,11 +447,15 @@ export function PurchasesPage() {
   };
 
   const save = async () => {
-    if (purchaseSaveLock.current || unresolvedPurchaseRef.current) return;
+    if (purchaseSaveLock.current || unresolvedPurchaseRef.current || !recoveryKey || purchaseStorageUnavailable) return;
+    try { if (readPurchaseSave(recoveryKey)) return; }
+    catch { show(storageError, 'error'); return; }
     let dispatchedReference: string | null = null;
     const markUnconfirmed = (reference: string) => {
-      unresolvedPurchaseRef.current = reference;
-      setUnresolvedPurchase(reference);
+      if (editingPurchase) {
+        unresolvedPurchaseRef.current = reference;
+        setUnresolvedPurchase(reference);
+      }
       show(lang === 'ar'
         ? `نتيجة حفظ فاتورة ${reference} غير مؤكدة. راجع سجل المشتريات قبل تكرار العملية.`
         : `Saving invoice ${reference} is unconfirmed. Check the purchase register before retrying.`, 'warning');
@@ -532,45 +554,111 @@ export function PurchasesPage() {
     }
     const invoiceNumber = (serialRes as { number?: string }).number || generateInvoiceNumber('PUR');
 
+    if (!user?.id || !recoveryKey || !form.branch_id) return;
+    const attempt = { operationId: crypto.randomUUID(), branchId: form.branch_id, invoiceNumber };
+    try {
+      if (!rememberPurchaseSave(recoveryKey, attempt)) { refreshRecovery((n) => n + 1); return; }
+    } catch { show(storageError, 'error'); return; }
+    currentCreateOperation.current = attempt.operationId;
+    refreshRecovery((n) => n + 1);
     onDispatch(invoiceNumber);
-    const { data, error } = await api.trade.processPurchase({
+    const { data: result, error } = await api.trade.guardPurchaseSave({
+      p_operation_id: attempt.operationId,
+      p_actor_id: user.id,
+      p_branch_id: attempt.branchId,
       p_invoice_number: invoiceNumber,
-      p_supplier_id: form.supplier_id,
-      p_branch_id: form.branch_id || null,
-      p_warehouse_id: form.warehouse_id || null,
-      p_subtotal: totalValue,
-      p_discount_amount: 0,
-      p_tax_amount: 0,
-      p_total: totalValue,
-      p_paid_amount: totalValue,
-      p_payment_method: form.payment_method,
-      p_status: 'completed',
-      p_notes: form.notes,
-      p_items: rpcItems,
+      p_action: 'submit',
+      p_input: {
+        supplier_id: form.supplier_id,
+        warehouse_id: form.warehouse_id || null,
+        subtotal: totalValue,
+        discount_amount: 0,
+        tax_amount: 0,
+        total: totalValue,
+        paid_amount: form.payment_method === 'credit' ? 0 : totalValue,
+        payment_method: form.payment_method,
+        notes: form.notes,
+        items: rpcItems,
+      },
     });
-    if (error && !purchaseErrorConfirmsRejection(error)) { markUnconfirmed(invoiceNumber); return; }
-    if (error) {
-      const handled = interceptDbError(error, 'purchase_create', 'تسجيل مشتريات', 'Create Purchase Invoice', { form, lineItems });
-      if (!handled) {
-        show(error, 'error');
-      }
+    if (error || !result || (result.status !== 'rejected' && result.status !== 'cancelled' &&
+      !(result.status === 'posted' && result.purchase_id && result.invoice_number === invoiceNumber))) {
+      markUnconfirmed(invoiceNumber);
       return;
     }
-    const result = data as RpcResult | null;
-    if (!result || typeof result.success !== 'boolean') { markUnconfirmed(invoiceNumber); return; }
-    if (!result.success) {
-      const handled = interceptDbError(result?.detail || result?.error, 'purchase_create', 'تسجيل مشتريات', 'Create Purchase Invoice', { form, lineItems });
-      if (!handled) {
-        show(result ?? t('error'), 'error');
-      }
+    clearCreateAttempt(attempt);
+    if (result.status !== 'posted') {
+      if (result.status === 'cancelled') { show(cancelledMessage, 'warning'); return; }
+      const handled = interceptDbError(result.detail || result.error, 'purchase_create', 'تسجيل مشتريات', 'Create Purchase Invoice', { form, lineItems });
+      if (!handled) show(result.detail || result.error || t('error'), 'error');
       return;
     }
-
-    void logAudit('create', 'purchases', result.purchase_id || '', { invoice: invoiceNumber, total: totalValue });
+    void logAudit('create', 'purchases', result.purchase_id, { invoice: invoiceNumber, total: totalValue });
     show(t('saveSuccess'), 'success');
     setModalOpen(false);
     reloadPurchases();
   };
+
+  const storageError = lang === 'ar'
+    ? 'تعذّر الوصول لسجل المحاولات. لم يُرسل طلب حفظ جديد.'
+    : 'Recovery storage is unavailable. No new save was sent.';
+  const cancelledMessage = lang === 'ar'
+    ? 'الفاتورة لم تتسجل والمحاولة القديمة اتقفلت. راجع البنود قبل الحفظ من جديد.'
+    : 'The invoice was not saved and the old attempt was closed. Review the items before saving again.';
+
+  function clearCreateAttempt(attempt: NonNullable<typeof pendingCreate>) {
+    if (!recoveryKey) return;
+    try { forgetPurchaseSave(recoveryKey, attempt); }
+    catch { /* The result remains recoverable from the server. */ }
+    refreshRecovery((n) => n + 1);
+  }
+
+  async function resolveCreateAttempt() {
+    if (!user?.id || !recoveryKey || purchaseSaveLock.current) return;
+    purchaseSaveLock.current = true;
+    setPurchaseSaving(true);
+    try {
+      const attempt = readPurchaseSave(recoveryKey);
+      if (!attempt || !branchScope.selectedBranchIds.includes(attempt.branchId)) return;
+      const { data, error } = await api.trade.guardPurchaseSave({
+        p_operation_id: attempt.operationId,
+        p_actor_id: user.id,
+        p_branch_id: attempt.branchId,
+        p_invoice_number: attempt.invoiceNumber,
+        p_action: 'resolve',
+      });
+      if (!error && data?.status === 'posted' && data.purchase_id && data.invoice_number === attempt.invoiceNumber) {
+        clearCreateAttempt(attempt);
+        // Do not discard an unrelated invoice being edited.
+        if (!editingPurchase && currentCreateOperation.current === attempt.operationId) setModalOpen(false);
+        show(lang === 'ar' ? 'الفاتورة مسجلة: ' + attempt.invoiceNumber : 'Invoice recorded: ' + attempt.invoiceNumber, 'success');
+      } else if (!error && (data?.status === 'cancelled' || data?.status === 'rejected')) {
+        clearCreateAttempt(attempt);
+        show(data.status === 'rejected' && data.error ? cancelledMessage + ' (' + data.error + ')' : cancelledMessage, 'warning');
+      } else {
+        show(lang === 'ar' ? 'لسه ما اتأكدناش من النتيجة. ما تحفظش الفاتورة تاني.' : 'Save is still unconfirmed. Do not submit it again.', 'warning');
+        return;
+      }
+      reloadPurchases();
+    } catch {
+      show(lang === 'ar' ? 'تعذّر التحقق. ما تحفظش الفاتورة تاني.' : 'Could not verify the attempt. Do not submit it again.', 'warning');
+    } finally {
+      purchaseSaveLock.current = false;
+      setPurchaseSaving(false);
+    }
+  }
+
+  const canResolveHere = !!pendingCreate && branchScope.selectedBranchIds.includes(pendingCreate.branchId);
+  const purchaseRecovery = pendingCreate ? (
+    <div className="rounded-lg border border-ui-warning/40 bg-ui-warning-soft p-3 text-sm text-ui-text space-y-2">
+      <p role={purchaseSaving ? 'status' : 'alert'}>{canResolveHere
+        ? (lang === 'ar' ? 'حفظ ' + pendingCreate.invoiceNumber + ' غير مؤكد. تحقّق قبل التكرار.' : 'Saving ' + pendingCreate.invoiceNumber + ' is unconfirmed. Check before retrying.')
+        : (lang === 'ar' ? 'في فاتورة غير مؤكدة. افتح فرع الفاتورة عشان تراجع المحاولة.' : 'A purchase is unconfirmed. Select its branch to check the attempt.')}</p>
+      {canResolveHere && <Button variant="secondary" disabled={purchaseSaving} onClick={() => void resolveCreateAttempt()}>
+        {lang === 'ar' ? 'تحقّق وأغلق المحاولة لو الفاتورة ما اتسجلتش' : 'Check and close attempt if invoice was not saved'}
+      </Button>}
+    </div>
+  ) : null;
 
   const closePurchaseView = () => {
     purchaseViewRevision.current++;
@@ -774,6 +862,8 @@ export function PurchasesPage() {
         actions={<Button variant="outline" size="sm" onClick={handleExport}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
       />
 
+      {!modalOpen && purchaseRecovery}
+      {!modalOpen && purchaseStorageUnavailable && <p role="alert">{storageError}</p>}
       {!history.unlimited && (
         <div className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-4 py-3 text-sm text-ui-warning">
           {lang === 'ar'
@@ -966,6 +1056,8 @@ export function PurchasesPage() {
               ? 'عند تغيير وحدة شراء الخامة (كيلو/جرام أو لتر/مل)، يتم تعديل الكمية وسعر الوحدة معًا مع الحفاظ على قيمة البند. الوحدات غير المتوافقة لا تتحول تلقائيًا.'
               : 'Changing raw-material purchase units (kg/g or L/mL) adjusts quantity and unit price together while preserving the line total. Incompatible units are not converted automatically.'}
           </p>
+          {purchaseRecovery}
+          {purchaseStorageUnavailable && <p role="alert">{storageError}</p>}
           {unresolvedPurchase && <p role="alert" className="text-sm text-ui-text">
             {lang === 'ar' ? `حفظ ${unresolvedPurchase} غير مؤكد. راجع سجل المشتريات قبل التكرار.` : `Saving ${unresolvedPurchase} is unconfirmed. Check the purchase register before retrying.`}
           </p>}
@@ -973,7 +1065,7 @@ export function PurchasesPage() {
             <span className="text-lg font-bold">{t('total')}: {formatCurrency(subtotal, currency, lang)}</span>
             <div className="flex gap-2">
               <Button variant="secondary" disabled={purchaseSaving} onClick={() => { setModalOpen(false); setEditingPurchase(null); }}>{t('cancel')}</Button>
-              <Button disabled={purchaseSaving || !!unresolvedPurchase} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
+              <Button disabled={purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
             </div>
           </div>
         </div>

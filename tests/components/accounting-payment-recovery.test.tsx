@@ -54,7 +54,7 @@ it.each([['ar', 'collect'], ['ap', 'paySupplier']])(
     mock.guard.mockResolvedValueOnce(mock.transport)
       .mockResolvedValueOnce({ data: { status: 'posted', reference_number: 'CI-42' }, error: null });
     const first = page(kind);
-    fireEvent.click((await screen.findAllByRole('button', { name: button, exact: true }))[0]);
+    fireEvent.click((await screen.findAllByRole('button', { name: button }))[0]);
     const dialog = screen.getByRole('dialog');
     const confirm = within(dialog).getByRole('button', { name: button });
     await waitFor(() => expect(confirm).toBeEnabled());
