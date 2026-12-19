@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '@/lib/types';
 import type { KitchenSendItem } from '@/features/pos/types';
 import { dispatchKitchenStations } from '@/features/pos/services/kitchenDispatch';
-import { printOpenReceiptLocally, printPosKitchenTicket, sendAuthorizedCustomerReceipt, type ReceiptData } from '@/features/pos/utils/printing';
+import { enqueueAutomaticReceiptPrint, printOpenReceiptLocally, printPosKitchenTicket, sendAuthorizedCustomerReceipt, type ReceiptData } from '@/features/pos/utils/printing';
 
 const settings = { receipt_width_mm: 80, kitchenReceiptWidthOverride:58, kitchenReceiptHeading:'Prep only',currency:'EGP' } as Settings;
 const receipt: ReceiptData = {
@@ -25,6 +25,24 @@ afterEach(() => {
   delete window.electronAPI;
   window.localStorage.clear();
   vi.restoreAllMocks();
+});
+
+describe('automated POS actions in the browser', () => {
+  it('never opens a kitchen preview after a send, but keeps the explicit print action', async () => {
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null);
+    const automatic = printPosKitchenTicket(kitchenParams, [makeItem('Soup','kitchen')], { allowBrowserPreview: false });
+    expect(await automatic).toEqual({success:false,error:'EXPLICIT_PRINT_REQUIRED'});
+    expect(popup).not.toHaveBeenCalled();
+    await printPosKitchenTicket(kitchenParams);
+    expect(popup).toHaveBeenCalledOnce();
+  });
+  it('does not reserve or open a browser receipt when automatic payment has no silent route', async () => {
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null);
+    expect(await enqueueAutomaticReceiptPrint({
+      saleId:'sale-1', branchId:'branch-1', receipt:{...receipt,isOpenOrder:false,saleId:'sale-1'}, settings, lang:'en', isAr:false,
+    })).toEqual({accepted:false,error:'EXPLICIT_PRINT_REQUIRED'});
+    expect(popup).not.toHaveBeenCalled();
+  });
 });
 
 describe('POS Windows print contracts', () => {

@@ -13,7 +13,7 @@ import { getPinnedSaleWarehouse } from '@/core/offline/warehouseBinding';
 import { refreshVerifiedWarehouseStock } from '@/core/repositories/warehouseSnapshotRefresh';
 import type { OrderSettlementPreview } from '../services/settlementPreview';
 import { useScopedSettlementPreview } from './useScopedSettlementPreview';
-import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, sendAuthorizedCustomerReceipt, type ReceiptData } from '../utils/printing';
+import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, EXPLICIT_PRINT_REQUIRED, sendAuthorizedCustomerReceipt, type ReceiptData } from '../utils/printing';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
 import { receiptPrintFailureMessage, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
@@ -467,7 +467,9 @@ export function usePosOrder(input: UsePosOrderInput) {
             lang,
             isAr,
           });
-          if (!queued.accepted) {
+          if (queued.error === EXPLICIT_PRINT_REQUIRED) {
+            show(isAr ? 'تم التحصيل. للطباعة، اضغط «طباعة الإيصال».' : 'Payment completed. Use Print Receipt to print.', 'info');
+          } else if (!queued.accepted) {
             show(
               isAr
                 ? `تم تحصيل الطلب ولكن تعذر إنشاء أمر طباعة الإيصال: ${queued.error || 'PRINT_QUEUE_FAILED'}`

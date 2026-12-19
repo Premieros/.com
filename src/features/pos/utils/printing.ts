@@ -465,7 +465,12 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
   return Array.from({ length: copies }, () => one).join('\r\n\f\r\n');
 }
 
-export async function sendAuthorizedCustomerReceipt(html: string, widthMm: number): Promise<{ success: boolean; error?: string }> {
+export const EXPLICIT_PRINT_REQUIRED = 'EXPLICIT_PRINT_REQUIRED';
+type PosPrintOptions = { allowBrowserPreview?: boolean };
+
+export async function sendAuthorizedCustomerReceipt(
+  html: string, widthMm: number, { allowBrowserPreview = true }: PosPrintOptions = {},
+): Promise<{ success: boolean; error?: string }> {
   if (isPortableDesktop()) {
     const token=receiptPrintToken(html);
     const pending=token?pendingReceiptPrints.get(token):null;
@@ -478,6 +483,7 @@ export async function sendAuthorizedCustomerReceipt(html: string, widthMm: numbe
       html:await withPortableInvoiceBarcode(buildFixedThermalTemplateHtml(pending.template),pending.template.meta[0]?.value||'')});
   }
   if (!isRunningInElectron()) {
+    if (!allowBrowserPreview) return { success: false, error: EXPLICIT_PRINT_REQUIRED };
     return openPrintWindow(html, widthMm) ? { success: true } : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
   }
   if (!supportsNativeReceiptHtml()) return { success: false, error: 'NATIVE_PRINT_UPGRADE_REQUIRED' };
@@ -500,6 +506,7 @@ export async function sendAuthorizedCustomerReceipt(html: string, widthMm: numbe
       ...request, html: buildFixedThermalTemplateHtml(pending.template), paperWidthMm: widthMm,
     });
     if (!native.manualEligible) return native;
+    if (!allowBrowserPreview) return { success: false, error: EXPLICIT_PRINT_REQUIRED };
     const printWindow = window.open('about:blank','_blank');
     if (!printWindow) return {success:false,error:'BROWSER_PRINT_BLOCKED'};
     try {
@@ -638,9 +645,15 @@ export async function enqueueAutomaticReceiptPrint(params: {
   const saleId = params.saleId?.trim();
   if (!saleId) return { accepted: false, error: 'SALE_ID_REQUIRED' };
 
-  if (supportsDesktopQueue() || !isCloudPrintConfiguredForBranch(params.branchId)) {
+  const cloudConfigured = isCloudPrintConfiguredForBranch(params.branchId);
+  const desktop = isPortableDesktop() || isRunningInElectron();
+  // Without a silent route, keep the original receipt available for an
+  // explicit print. Do not authorize or open a browser dialog during payment.
+  if (!desktop && !cloudConfigured) return { accepted: false, error: EXPLICIT_PRINT_REQUIRED };
+
+  if (isPortableDesktop() || supportsDesktopQueue() || !cloudConfigured) {
     const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);
-    const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(params.settings));
+    const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(params.settings), { allowBrowserPreview: false });
     return { accepted: result.success, error: result.error };
   }
   return enqueueCloudReceiptPrint({
@@ -688,8 +701,10 @@ export async function buildReceiptHtml(
 export async function printPosKitchenTicket(
   params: Parameters<typeof buildKitchenTicketHtml>[0],
   sentPrepItems?: KitchenSendItem[],
+  { allowBrowserPreview = true }: PosPrintOptions = {},
 ): Promise<{ success: boolean; error?: string }> {
   if (!isRunningInElectron()) {
+    if (!allowBrowserPreview) return { success: false, error: EXPLICIT_PRINT_REQUIRED };
     const html = buildKitchenTicketHtml(params);
     return openBrowserPrintDocument(html, APPROVED_FIXED_THERMAL_WIDTH_MM)
       ? { success: true }
