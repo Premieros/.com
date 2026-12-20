@@ -27,7 +27,7 @@ CREATE TABLE devices (
   device_id text PRIMARY KEY CHECK (device_id ~ '^[A-Za-z0-9_-]{3,80}$'),
   branch_id text NOT NULL REFERENCES hubs(branch_id) ON DELETE RESTRICT,
   user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9_-]{3,80}$'),
-  public_key text NOT NULL UNIQUE CHECK (public_key ~ '^[A-Za-z0-9_-]{1,344}$'),
+  public_key text NOT NULL UNIQUE CHECK (length(public_key) BETWEEN 1 AND 344 AND public_key ~ '^[A-Za-z0-9_-]+$'),
   revoked integer NOT NULL DEFAULT 0 CHECK (revoked IN (0,1))
 );
 CREATE INDEX devices_branch_user_idx ON devices(branch_id,user_id);
@@ -42,7 +42,7 @@ CREATE TABLE challenges (
   org_id text NOT NULL CHECK (org_id ~ '^[A-Za-z0-9_-]{3,80}$'),
   branch_id text NOT NULL CHECK (branch_id ~ '^[A-Za-z0-9_-]{3,80}$'),
   user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9_-]{3,80}$'),
-  public_key text NOT NULL CHECK (public_key ~ '^[A-Za-z0-9_-]{1,344}$'),
+  public_key text NOT NULL CHECK (length(public_key) BETWEEN 1 AND 344 AND public_key ~ '^[A-Za-z0-9_-]+$'),
   expires_at bigint NOT NULL CHECK (expires_at > 0)
 );
 CREATE INDEX challenges_expiry_idx ON challenges(expires_at);
