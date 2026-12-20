@@ -84,6 +84,9 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
       dispatch,
     };
   } catch (err) {
+    if(/(?:network|fetch|timeout|connection)/i.test(err instanceof Error?err.message:String(err)))return {
+      success:false,error:'KITCHEN_SEND_UNCONFIRMED',detail:'Pending — not delivered to printer. Send unconfirmed; check the order before retrying.'
+    };
     return { success: false, error: 'KITCHEN_SEND_FAILED', detail: err instanceof Error ? err.message : 'Unknown error during kitchen send' };
   } finally {
     activeSendLocks.delete(orderId);

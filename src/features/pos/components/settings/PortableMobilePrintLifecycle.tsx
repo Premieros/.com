@@ -39,7 +39,7 @@ export function PortableMobilePrintLifecycle() {
         }
         if(config?.enabled){
           if(!current())return;
-          const prepared=new Map<string,{scope:Awaited<ReturnType<typeof portableScope>>;printerName:string}>();
+          const prepared=new Map<string,{scope:Awaited<ReturnType<typeof portableScope>>;printerName:string;admissionId?:string}>();
           const saved=await bridge!.configuredStationIds?.(await portableScope(branch!,'kitchen'));
           if(!saved?.success)return;
           const known=new Set(saved.stationIds||[]);
@@ -48,7 +48,7 @@ export function PortableMobilePrintLifecycle() {
             if(!current())return;
             const scope=await portableScope(branch!,station.station,station.id);
             const verified=await bridge!.resolve(scope);
-            if(verified.success&&verified.route)prepared.set(station.id,{scope,printerName:verified.route.name});
+            if(verified.success&&verified.route)prepared.set(station.id,{scope,printerName:verified.route.name,admissionId:verified.admissionId});
           }
           if(!prepared.size||!current())return;
           const {data,error}=await exactPrint.claim({
@@ -62,7 +62,7 @@ export function PortableMobilePrintLifecycle() {
             try {
               const result=await bridge!.print({...target.scope,printerName:target.printerName,
                 ticketId:'exact-mobile:'+job.id,html:buildFixedThermalTemplateHtml(job.template),
-                ...(bridge!.version>=4?{ack:{mobile:{id:job.id,claimId:job.claimId,exact:true}}}:{})});
+                ...(bridge!.version>=4?{ack:{mobile:{id:job.id,claimId:job.claimId,exact:true}},admissionId:target.admissionId}:{})});
               if(bridge!.version>=4&&(result.state==='pending'||result.state==='accepted'||result.state==='unknown')){
                 if(current())void bridge!.sync?.({branchId:branch!,token:session!.access_token}).catch(()=>{});
                 if(result.state==='pending')show('معلقة ولم تصل للطابعة','error');

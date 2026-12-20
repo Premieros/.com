@@ -14,10 +14,10 @@ type Bridge = {
   configuredStationIds?: (scope:Scope) => Promise<Reply & { stationIds?: string[] }>;
   routes: (scope: Scope) => Promise<Reply & { routes?: Record<string,Route> | Partial<Record<string,Route>> }>;
   saveRoute: (scope: Scope & {route:Route}) => Promise<Reply>;
-  resolve: (scope: Scope) => Promise<Reply & {route?:Route}>;
+  resolve: (scope: Scope) => Promise<Reply & {route?:Route;admissionId?:string}>;
   onTestProgress?: (callback:(data:{ticketId:string;stage:string})=>void)=>()=>void;
   sync?: (scope:{branchId:string;token:string})=>Promise<Reply>;
-  print: (scope: Scope & {ticketId:string;printerName:string;html:string;nativeProgressUi?:boolean;ack?:Ack}) => Promise<Reply>;
+  print: (scope: Scope & {ticketId:string;printerName:string;html:string;nativeProgressUi?:boolean;ack?:Ack;admissionId?:string}) => Promise<Reply>;
 };
 export function portableBridge(): Bridge | undefined {
   return typeof window === 'undefined' ? undefined : (window as Window & {premierPortable?:Bridge}).premierPortable;
@@ -107,6 +107,7 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
   const durable=bridge.version>=4&&!!bridge.sync;
   let scope:Scope;
   let route:Route;
+  let admissionId:string|undefined;
   try {
     onStage?.('route');
     scope=await portableScope(job.branchId,job.station,job.stationId);
@@ -116,7 +117,7 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
       if(/^(PRINTER_NOT_CONFIGURED|PRINTER_NOT_FOUND|PRINTER_MISMATCH)/.test(error)) return manual(attemptId,error);
       return {success:false,state:'failed',error};
     }
-    route=resolved.route;
+    route=resolved.route;admissionId=resolved.admissionId;
   } catch { return manual(attemptId,'PREMIER_PORTABLE_UNAVAILABLE'); }
   if(getActiveBranchId()!==job.branchId) return {success:false,state:'failed',error:'PRINT_BRANCH_CHANGED'};
   onStage?.('start');
@@ -130,7 +131,7 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
     if(onStage && job.key.startsWith('test:')) unsubscribe=bridge.onTestProgress?.(event=>{
       if(event.ticketId===job.key) onStage(event.stage);
     });
-    result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html,nativeProgressUi:onStage?false:undefined,...(durable?{ack:{attemptId,mobile:job.mobileClaim}}:{})});
+    result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html,nativeProgressUi:onStage?false:undefined,...(durable?{ack:{attemptId,mobile:job.mobileClaim},admissionId}:{})});
   } catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
   finally {unsubscribe?.();}
   if(durable) {

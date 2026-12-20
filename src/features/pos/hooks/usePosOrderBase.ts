@@ -730,7 +730,9 @@ export function usePosOrder(input: UsePosOrderInput) {
         kitchenDesign: effSettings ? { width: effSettings.kitchenReceiptWidthOverride, heading: effSettings.kitchenReceiptHeading } : undefined,
       });
       if (!res.success) {
-        if (res.error === 'ORDER_OPERATOR_REQUIRED') {
+        if(res.error==='KITCHEN_SEND_UNCONFIRMED'){
+          show(res.detail||(isAr?'معلقة ولم تصل للطابعة. راجع الطلب قبل إعادة المحاولة.':'Pending — not delivered to printer. Review the order before retrying.'),'warning');
+        } else if (res.error === 'ORDER_OPERATOR_REQUIRED') {
           show(
             isAr
               ? 'الطلب مسجل على مستخدم آخر. انقل مسؤولية الطلب إلى المستخدم الصحيح ثم أعد الإرسال للمطبخ.'
