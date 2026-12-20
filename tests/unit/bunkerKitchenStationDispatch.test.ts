@@ -98,21 +98,23 @@ describe('BUNKER kitchen/barista dispatch safety', () => {
     expect(result.status).toBe('partial');
     expect(result.missing_station_items).toBe(1);
   });
-  it('opens station browser print requests without creating cloud jobs when disabled', async () => {
+  it('does not open browser previews or create cloud jobs when printing is disabled', async () => {
     mocks.cloudMode.mockReturnValue(false);
     const result = await dispatchKitchenStations({ ...args, items: [item('kit','burger'), item('بار','coffee')] });
     expect(mocks.enqueue).not.toHaveBeenCalled();
     expect(mocks.local).not.toHaveBeenCalled();
-    expect(mocks.browser).toHaveBeenCalledTimes(2);
-    expect(result.stations.every(s => s.state === 'browser_requested')).toBe(true);
+    expect(mocks.browser).not.toHaveBeenCalled();
+    expect(result.status).toBe('failed');
+    expect(result.stations.every(s => s.state === 'failed' && s.detail?.includes('Pending'))).toBe(true);
   });
-  it('reports a blocked browser popup without queueing or retrying the order', async () => {
+  it('reports pending delivery without attempting a browser popup or retrying the order', async () => {
     mocks.cloudMode.mockReturnValue(false);
     mocks.browser.mockReturnValue(false);
     const result = await dispatchKitchenStations({ ...args, items: [item('kit','burger')] });
     expect(mocks.enqueue).not.toHaveBeenCalled();
     expect(result.status).toBe('failed');
-    expect(result.stations[0].detail).toBe('BROWSER_PRINT_BLOCKED');
+    expect(mocks.browser).not.toHaveBeenCalled();
+    expect(result.stations[0].detail).toContain('Pending — not delivered to printer');
   });
   it('does not dispatch an empty send', async () => {
     const result = await dispatchKitchenStations({ ...args, items: [] });
@@ -120,3 +122,4 @@ describe('BUNKER kitchen/barista dispatch safety', () => {
     expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 });
+
