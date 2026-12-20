@@ -14,6 +14,14 @@ const spki=key=>key.export({format:'der',type:'spki'}).toString('base64url');
 const proof=(challenge,key)=>crypto.sign(challenge.kind==='hub'?null:'sha256',challengeBytes(challenge),
   challenge.kind==='hub'?key:{key,dsaEncoding:'ieee-p1363'}).toString('base64url');
 const claims=envelope=>JSON.parse(Buffer.from(envelope.split('.')[0],'base64url'));
+async function approve(issuer,admin,branch,request) {
+  assert.equal(request.pending,true);
+  return issuer.decidePairing(admin,{branchId:branch,requestId:request.requestId,fingerprint:request.fingerprint,decision:'approve'});
+}
+async function submit(issuer,session,kind,key,branch=branchId) {
+  const c=await issuer.begin(session,{kind,branchId:branch,publicKey:spki(key.publicKey)});
+  return issuer.complete(session,{challengeId:c.id,proof:proof(c,key.privateKey)});
+}
 function setup(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'premier-issuer-'));
   let clock=base,issuer,closed=false;
@@ -30,8 +38,10 @@ function setup(t){
   return {dir,central,hubKeys,actorMap,opts,get issuer(){return issuer;},now:()=>clock,advance:ms=>{clock+=ms;},
     restart(){issuer.close();closed=true;issuer=createPilotIssuer(opts);closed=false;},
     async enroll(kind,key,session=kind==='hub'?'admin':'cashier',branch=branchId){
-      const c=await issuer.begin(session,{kind,branchId:branch,publicKey:spki(key.publicKey)});
-      return issuer.complete(session,{challengeId:c.id,proof:proof(c,key.privateKey)});
+      const result=await submit(issuer,session,kind,key,branch);
+      if(!result.pending)return result;
+      await approve(issuer,branch===branchId?'admin':'other',branch,result);
+      return submit(issuer,session,kind,key,branch);
     }
   };
 }
@@ -86,7 +96,10 @@ test('central issued envelopes verify on local hub and Web Crypto device serves 
   const expected={branchId,organizationId,userId:'cashier_001'};
   await assert.rejects(signDeviceEnrollmentChallenge(identity,challenge,{...expected,branchId:'branch_002'},crypto.webcrypto,s.now),/DEVICE_ENROLLMENT_CHALLENGE_MISMATCH/);
   const signature=await signDeviceEnrollmentChallenge(identity,challenge,expected,crypto.webcrypto,s.now);
-  const d=await s.issuer.complete('cashier',{challengeId:challenge.id,proof:signature});
+  const request=await s.issuer.complete('cashier',{challengeId:challenge.id,proof:signature});
+  await approve(s.issuer,'admin',branchId,request);
+  const next=await s.issuer.begin('cashier',{kind:'device',branchId,publicKey:identity.publicKeySpki});
+  const d=await s.issuer.complete('cashier',{challengeId:next.id,proof:await signDeviceEnrollmentChallenge(identity,next,expected,crypto.webcrypto,s.now)});
   assert.equal(claims(d.grant).userId,'cashier_001');
   assert.deepEqual(claims(d.grant).permissions,['hub.receipts.read','hub.receipts.write']);
   const security={trustedPublicKey:s.central.publicKey,hubPrivateKey:s.hubKeys.privateKey,enrollment:h.enrollment,revocations:h.revocations,now:s.now};
@@ -114,6 +127,7 @@ test('grant permissions rechecked at completion, client may not request arbitrar
   const s=setup(t);await s.enroll('hub',s.hubKeys);const dev=deviceKeys();
   const input={kind:'device',branchId,publicKey:spki(dev.publicKey)};
   await assert.rejects(s.issuer.begin('cashier',{...input,permissions:['hub.integrity.read']}),/INVALID_ENROLLMENT_REQUEST/);
+  await approve(s.issuer,'admin',branchId,await submit(s.issuer,'cashier','device',dev));
   const c=await s.issuer.begin('cashier',input);
   s.actorMap.get('cashier').permissions=['hub.receipts.read'];
   const d=await s.issuer.complete('cashier',{challengeId:c.id,proof:proof(c,dev.privateKey)});
@@ -189,6 +203,8 @@ test('competing first hub registrations from two central connections commit only
   const s=setup(t),second=createPilotIssuer(s.opts);
   try {
     const other=keys();
+    await approve(s.issuer,'admin',branchId,await submit(s.issuer,'admin','hub',s.hubKeys));
+    await approve(second,'admin',branchId,await submit(second,'admin','hub',other));
     const c1=await s.issuer.begin('admin',{kind:'hub',branchId,publicKey:spki(s.hubKeys.publicKey)});
     const c2=await second.begin('admin',{kind:'hub',branchId,publicKey:spki(other.publicKey)});
     const results=await Promise.allSettled([
@@ -205,4 +221,44 @@ test('control plane is excluded from the Electron client packaging manifest',()=
   const config=JSON.parse(fs.readFileSync(path.join(__dirname,'../electron-builder.json'),'utf8'));
   assert.ok(Array.isArray(config.files));
   assert.ok(config.files.every(file=>typeof file==='string'&&!file.includes('*')&&!file.includes('control-plane')));
+});
+
+test('pairing requires explicit scoped approval and fresh proof; manager cannot issue by clicking approve',async t=>{
+  const s=setup(t);
+  const pending=await submit(s.issuer,'admin','hub',s.hubKeys);
+  assert.equal(pending.pending,true);assert.equal(pending.enrollment,undefined);
+  assert.deepEqual(await s.issuer.status('admin',branchId),{registered:false});
+  assert.deepEqual(await s.issuer.listPairings('other','branch_002'),[]);
+  const decision={branchId,requestId:pending.requestId,fingerprint:pending.fingerprint,decision:'approve'};
+  await assert.rejects(s.issuer.decidePairing('cashier',decision),/PILOT_ACCESS_DENIED/);
+  await assert.rejects(s.issuer.decidePairing('other',{...decision,branchId:'branch_002'}),/PAIRING_UNKNOWN_EXPIRED_OR_MISMATCH/);
+  await assert.rejects(s.issuer.decidePairing('admin',{...decision,fingerprint:'0'.repeat(64)}),/PAIRING_UNKNOWN_EXPIRED_OR_MISMATCH/);
+  assert.equal((await submit(s.issuer,'admin','hub',s.hubKeys)).requestId,pending.requestId);
+  s.restart();const approved=await s.issuer.decidePairing('admin',decision);
+  assert.deepEqual(approved,{requestId:pending.requestId,state:'approved'});
+  assert.deepEqual(await s.issuer.status('admin',branchId),{registered:false});
+  await assert.rejects(s.issuer.decidePairing('admin',decision),/PAIRING_ALREADY_DECIDED/);
+  const registered=await submit(s.issuer,'admin','hub',s.hubKeys);
+  assert.ok(registered.enrollment);
+  assert.deepEqual(await s.issuer.listPairings('admin',branchId),[]);
+});
+test('denied or expired pairing cannot yield a grant; new key requires separate decision',async t=>{
+  const s=setup(t);await s.enroll('hub',s.hubKeys);
+  const dev=deviceKeys(),pending=await submit(s.issuer,'cashier','device',dev);
+  await s.issuer.decidePairing('admin',{branchId,requestId:pending.requestId,fingerprint:pending.fingerprint,decision:'deny'});
+  await assert.rejects(submit(s.issuer,'cashier','device',dev),/PAIRING_DENIED/);
+  const other=deviceKeys(),r=await submit(s.issuer,'cashier','device',other);
+  await approve(s.issuer,'admin',branchId,r);
+  s.advance(15*60000);
+  const expired=await submit(s.issuer,'cashier','device',other);
+  assert.equal(expired.pending,true);assert.notEqual(expired.requestId,r.requestId);
+  assert.equal((await s.issuer.status('admin',branchId)).devices.length,0);
+});
+test('approved pairing cannot be consumed after current user authority is removed',async t=>{
+  const s=setup(t);await s.enroll('hub',s.hubKeys);
+  const dev=deviceKeys(),pending=await submit(s.issuer,'cashier','device',dev);
+  await approve(s.issuer,'admin',branchId,pending);
+  s.actorMap.get('cashier').pilotEnabled=false;
+  await assert.rejects(submit(s.issuer,'cashier','device',dev),/PILOT_ACCESS_DENIED/);
+  assert.equal((await s.issuer.status('admin',branchId)).devices.length,0);
 });

@@ -145,3 +145,39 @@ database URLs or a pre-existing registry, and uses no deployment secrets.
 The local Node tests also exercise the PostgreSQL adapter using a fake pool
 for parameter binding, integer parsing, elevated-role rejection and uncertain
 commit. These tests do not replace the real PostgreSQL integration suite.
+
+### Explicit pairing approval and settings panel (disabled by default)
+
+First enrollment now has two possession checks: a successful challenge creates
+an expiring pairing request (15 minutes), not a grant. The manager compares
+the full public-key fingerprint with the device, explicitly approves/denies
+the scoped request, then the original requester obtains and signs a new
+challenge. The second completion consumes approval and binds the device/hub
+in the same transaction. A manager may explicitly approve their own hub
+request; this is not two-person authorization. A denied or expired request
+cannot issue credentials. Existing consumed approvals are bound to exact
+branch/org/user/key; new keys and different actors require review. Revoked
+devices/users are still rejected. Pairing requests, decisions, and consumptions
+are separate append-only registry records. The review schema is intended for
+a fresh isolated database; no real installation has been migrated.
+
+`control-plane/pilot-api.cjs` is a framework-neutral Fetch Request boundary
+for a trusted same-origin HTTPS host, disabled by default. Only fixed JSON
+POST paths beneath `/api/local-hub/v1/` are allowed. It checks origin, body
+size and bearer syntax, delegates online branch/role checking to the issuer,
+redacts unexpected errors, disables caching, and does not automatically retry.
+The deployment host must construct Request.url from a trusted TLS listener
+and route, implement connection/rate/time limits, securely configure signing
+and PostgreSQL, and explicitly enable the pilot; no deployment handler or
+live endpoint is provisioned by this commit. Manager-only candidate Supabase
+authorization still permits diagnostic reads only. An admin decision is not
+a signed grant or proof of connectivity; revocation is central until delivered.
+
+The existing Premier Settings page contains the Arabic/English Local operation
+devices tab when `VITE_LOCAL_HUB_PILOT_ENABLED === 'true'` and the current
+user has settings.manage. The panel uses the active accessible branch and
+existing online session, not arbitrary endpoints or pasted tokens. The
+feature flag remains off by default. The UI calls the same-origin API only;
+a protected host must mount it before enabling the flag. There are no
+shipping secrets, no provider deployment, no production migration.
+The UI and PostgreSQL CI run with synthetic fixtures only.

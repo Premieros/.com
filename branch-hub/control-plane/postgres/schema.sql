@@ -47,6 +47,31 @@ CREATE TABLE challenges (
 );
 CREATE INDEX challenges_expiry_idx ON challenges(expires_at);
 CREATE INDEX challenges_branch_user_idx ON challenges(branch_id,user_id);
+-- Pairing decisions are append-only, including requests made before the
+-- branch's first hub exists. No direct grant is issued from a pairing row.
+CREATE TABLE pairing_requests (
+  request_id text PRIMARY KEY CHECK (request_id ~ '^[A-Za-z0-9_-]{3,80}$'),
+  kind text NOT NULL CHECK (kind IN ('hub','device')),
+  org_id text NOT NULL CHECK (org_id ~ '^[A-Za-z0-9_-]{3,80}$'),
+  branch_id text NOT NULL CHECK (branch_id ~ '^[A-Za-z0-9_-]{3,80}$'),
+  user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9_-]{3,80}$'),
+  public_key text NOT NULL CHECK (length(public_key) BETWEEN 1 AND 344 AND public_key ~ '^[A-Za-z0-9_-]+$'),
+  fingerprint text NOT NULL CHECK (fingerprint ~ '^[a-f0-9]{64}$'),
+  requested_at bigint NOT NULL CHECK (requested_at >= 0),
+  expires_at bigint NOT NULL CHECK (expires_at > requested_at AND expires_at-requested_at <= 900000)
+);
+CREATE INDEX pairing_scope_idx ON pairing_requests(branch_id,org_id,user_id,kind,fingerprint);
+CREATE INDEX pairing_expiry_idx ON pairing_requests(branch_id,org_id,expires_at);
+CREATE TABLE pairing_decisions (
+  request_id text PRIMARY KEY REFERENCES pairing_requests(request_id) ON DELETE RESTRICT,
+  decision text NOT NULL CHECK (decision IN ('approve','deny')),
+  decided_by text NOT NULL CHECK (decided_by ~ '^[A-Za-z0-9_-]{3,80}$'),
+  decided_at bigint NOT NULL CHECK (decided_at >= 0)
+);
+CREATE TABLE pairing_consumptions (
+  request_id text PRIMARY KEY REFERENCES pairing_decisions(request_id) ON DELETE RESTRICT,
+  consumed_at bigint NOT NULL CHECK (consumed_at >= 0)
+);
 CREATE TABLE audit (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   branch_id text NOT NULL REFERENCES hubs(branch_id) ON DELETE RESTRICT,
@@ -64,7 +89,7 @@ CREATE INDEX audit_branch_time_idx ON audit(branch_id,at_ms,id);
 DO $$
 DECLARE t text; r text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['issuer_state','hubs','devices','blocked_users','challenges','audit'] LOOP
+  FOREACH t IN ARRAY ARRAY['issuer_state','hubs','devices','blocked_users','challenges','pairing_requests','pairing_decisions','pairing_consumptions','audit'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
     EXECUTE format('CREATE POLICY issuer_only ON %I TO premier_hub_issuer USING (true) WITH CHECK (true)',t);
@@ -82,6 +107,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA premier_hub_registry FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA premier_hub_registry FROM PUBLIC;
 GRANT USAGE ON SCHEMA premier_hub_registry TO premier_hub_issuer;
 GRANT SELECT, INSERT ON issuer_state, hubs, devices, blocked_users, challenges TO premier_hub_issuer;
+GRANT SELECT, INSERT ON pairing_requests,pairing_decisions,pairing_consumptions TO premier_hub_issuer;
 GRANT UPDATE(clock_ms) ON issuer_state TO premier_hub_issuer;
 GRANT UPDATE(issued_at,expires_at,snapshot_sequence) ON hubs TO premier_hub_issuer;
 GRANT UPDATE(revoked) ON devices TO premier_hub_issuer;

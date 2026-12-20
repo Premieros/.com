@@ -7,6 +7,7 @@ const {sqliteRegistry,postgresRegistry}=require('./registry.cjs');
 
 const HOUR = 3600000;
 const CHALLENGE_MS = 120000;
+const PAIRING_MS = 15 * 60000;
 const HUB_LEASE = 24 * HOUR;
 const GRANT_LEASE = 8 * HOUR;
 const SNAPSHOT_LEASE = 8 * HOUR;
@@ -127,6 +128,75 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now){
       issuedAt:h.issued_at,expiresAt:h.expires_at},key);
   }
 
+  // An approval is attached to the exact org, branch, user and public key
+  // proven by a fresh challenge. Never sign credentials during manager approval.
+  async function pairingGate(db,a,c,pub,t) {
+    const fingerprint=digest(pub.export({type:'spki',format:'der'}));
+    const matching=[a.branchId,a.organizationId,a.userId,c.kind,fingerprint,c.publicKey];
+    const used=await db.get(`SELECT p.request_id FROM pairing_requests p JOIN pairing_decisions d ON d.request_id=p.request_id
+      JOIN pairing_consumptions x ON x.request_id=p.request_id WHERE p.branch_id=? AND p.org_id=? AND p.user_id=?
+      AND p.kind=? AND p.fingerprint=? AND p.public_key=? AND d.decision='approve' LIMIT 1`,...matching);
+    if(used)return null;
+    const pending=await db.get(`SELECT p.request_id,p.expires_at,d.decision FROM pairing_requests p
+      LEFT JOIN pairing_decisions d ON d.request_id=p.request_id WHERE p.branch_id=? AND p.org_id=? AND p.user_id=?
+      AND p.kind=? AND p.fingerprint=? AND p.public_key=? AND p.expires_at>? ORDER BY p.requested_at DESC,p.request_id DESC LIMIT 1`,...matching,t);
+    if(pending){
+      if(pending.decision==='deny')fail('PAIRING_DENIED');
+      if(pending.decision==='approve'){
+        // Same transaction as binding, signed grant, and audit. A failure
+        // rolls back consumption; no successful response escapes before COMMIT.
+        await db.run('INSERT INTO pairing_consumptions(request_id,consumed_at) VALUES(?,?)',pending.request_id,t);
+        return null;
+      }
+      return {pending:true,requestId:pending.request_id,fingerprint,expiresAt:pending.expires_at};
+    }
+    if((await db.get('SELECT count(*) n FROM pairing_requests WHERE branch_id=? AND org_id=? AND expires_at>?',a.branchId,a.organizationId,t)).n>=100)
+      fail('PAIRING_CAPACITY_REQUIRES_REVIEW');
+    const requestId=randomId(),expiresAt=t+PAIRING_MS;
+    await db.run('INSERT INTO pairing_requests(request_id,kind,org_id,branch_id,user_id,public_key,fingerprint,requested_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)',
+      requestId,c.kind,a.organizationId,a.branchId,a.userId,c.publicKey,fingerprint,t,expiresAt);
+    return {pending:true,requestId,fingerprint,expiresAt};
+  }
+  async function listPairings(session,branchId){
+    const a=await actor(session,branchId,true);
+    return transaction(async(t,db)=>{
+      const rows=await db.all(`SELECT p.request_id,p.kind,p.user_id,p.fingerprint,p.requested_at,p.expires_at,
+        d.decision,d.decided_by,x.consumed_at FROM pairing_requests p LEFT JOIN pairing_decisions d ON d.request_id=p.request_id
+        LEFT JOIN pairing_consumptions x ON x.request_id=p.request_id
+        WHERE p.branch_id=? AND p.org_id=? AND p.expires_at>? AND x.request_id IS NULL
+        ORDER BY p.requested_at DESC,p.request_id DESC LIMIT 100`,a.branchId,a.organizationId,t);
+      return rows.map(r=>({requestId:r.request_id,kind:r.kind,userId:r.user_id,fingerprint:r.fingerprint,
+        requestedAt:r.requested_at,expiresAt:r.expires_at,state:r.decision==='approve'?'approved':r.decision==='deny'?'denied':'pending',
+        decidedBy:r.decided_by??null}));
+    });
+  }
+  async function decidePairing(session,input){
+    if(!exact(input,['branchId','requestId','fingerprint','decision'])||!validId(input.requestId)||
+      typeof input.fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(input.fingerprint)||!['approve','deny'].includes(input.decision))
+      fail('INVALID_PAIRING_DECISION');
+    const a=await actor(session,input.branchId,true);
+    return transaction(async(t,db)=>{
+      const p=await db.get('SELECT * FROM pairing_requests WHERE request_id=? AND branch_id=? AND org_id=?',input.requestId,a.branchId,a.organizationId);
+      if(!p||p.expires_at<=t||p.fingerprint!==input.fingerprint)fail('PAIRING_UNKNOWN_EXPIRED_OR_MISMATCH');
+      if(await db.get('SELECT 1 FROM pairing_decisions WHERE request_id=?',p.request_id))fail('PAIRING_ALREADY_DECIDED');
+      if(input.decision==='approve'){
+        if(p.kind==='hub'){
+          const h=await db.get('SELECT * FROM hubs WHERE branch_id=?',a.branchId);
+          if(h&&(h.org_id!==a.organizationId||h.fingerprint!==p.fingerprint))fail('HUB_REPLACEMENT_REQUIRES_REVIEW');
+          if(await db.get('SELECT 1 FROM hubs WHERE fingerprint=? AND branch_id<>?',p.fingerprint,a.branchId))fail('HUB_KEY_ALREADY_BOUND');
+        }else{
+          const h=await hubFor(db,a);
+          if(t>=h.expires_at)fail('HUB_LEASE_EXPIRED');
+          if(await db.get('SELECT 1 FROM blocked_users WHERE branch_id=? AND user_id=?',a.branchId,p.user_id))fail('PILOT_ACCESS_DENIED');
+          const d=await db.get('SELECT * FROM devices WHERE public_key=?',p.public_key);
+          if(d&&(d.branch_id!==a.branchId||d.user_id!==p.user_id||d.revoked))fail('DEVICE_KEY_ALREADY_BOUND_OR_REVOKED');
+        }
+      }
+      await db.run('INSERT INTO pairing_decisions(request_id,decision,decided_by,decided_at) VALUES(?,?,?,?)',p.request_id,input.decision,a.userId,t);
+      return {requestId:p.request_id,state:input.decision==='approve'?'approved':'denied'};
+    });
+  }
+
   async function begin(session,input) {
     if(!exact(input,['kind','branchId','publicKey'])||!['hub','device'].includes(input.kind)) fail('INVALID_ENROLLMENT_REQUEST');
     publicKey(input.publicKey,input.kind);
@@ -165,8 +235,10 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now){
         const fingerprint=digest(pub.export({type:'spki',format:'der'}));
         let h=await db.get('SELECT * FROM hubs WHERE branch_id=?',a.branchId);
         if(h && (h.org_id!==a.organizationId||h.fingerprint!==fingerprint)) fail('HUB_REPLACEMENT_REQUIRES_REVIEW');
+        if(!h&&await db.get('SELECT 1 FROM hubs WHERE fingerprint=?',fingerprint))fail('HUB_KEY_ALREADY_BOUND');
+        const waiting=await pairingGate(db,a,c,pub,t);
+        if(waiting)return waiting;
         if(!h) {
-          if(await db.get('SELECT 1 FROM hubs WHERE fingerprint=?',fingerprint)) fail('HUB_KEY_ALREADY_BOUND');
           await db.run('INSERT INTO hubs(branch_id,org_id,hub_id,fingerprint,epoch,issued_at,expires_at,registered_by) VALUES(?,?,?,?,1,?,?,?)',a.branchId,a.organizationId,randomId(),fingerprint,t,t+HUB_LEASE,a.userId);
         } else {
           // Never overlap two keys or overwrite branch identity. Renewal rolls the
@@ -184,6 +256,8 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now){
       if(!a.permissions.length||await db.get('SELECT 1 FROM blocked_users WHERE branch_id=? AND user_id=?',a.branchId,a.userId)) fail('PILOT_ACCESS_DENIED');
       let d=await db.get('SELECT * FROM devices WHERE public_key=?',c.publicKey);
       if(d&&(d.branch_id!==a.branchId||d.user_id!==a.userId||d.revoked)) fail('DEVICE_KEY_ALREADY_BOUND_OR_REVOKED');
+      const waiting=await pairingGate(db,a,c,pub,t);
+      if(waiting)return waiting;
       if(!d) {
         if((await db.get('SELECT count(*) n FROM devices WHERE branch_id=?',a.branchId)).n>=256)
           fail('DEVICE_CAPACITY_REQUIRES_REVIEW');
@@ -233,6 +307,6 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now){
       return {revoked:true,revocations:t<h.expires_at?await snapshot(db,h,t):null};
     });
   }
-  return Object.freeze({begin,complete,status,refreshRevocations,revoke,close:()=>registry.close()});
+  return Object.freeze({begin,complete,status,listPairings,decidePairing,refreshRevocations,revoke,close:()=>registry.close()});
 }
 module.exports={createPilotIssuer,createPostgresPilotIssuer,challengeBytes};

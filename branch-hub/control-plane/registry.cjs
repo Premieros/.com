@@ -21,6 +21,15 @@ function sqliteRegistry(registryPath,keyFingerprint){
         PRIMARY KEY(branch_id,user_id));
       CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,kind TEXT NOT NULL,org_id TEXT NOT NULL,
         branch_id TEXT NOT NULL,user_id TEXT NOT NULL,public_key TEXT NOT NULL,expires_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS pairing_requests(request_id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('hub','device')),
+        org_id TEXT NOT NULL,branch_id TEXT NOT NULL,user_id TEXT NOT NULL,public_key TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,requested_at INTEGER NOT NULL,expires_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS pairing_scope_idx ON pairing_requests(branch_id,org_id,user_id,kind,fingerprint);
+      CREATE INDEX IF NOT EXISTS pairing_expiry_idx ON pairing_requests(branch_id,org_id,expires_at);
+      CREATE TABLE IF NOT EXISTS pairing_decisions(request_id TEXT PRIMARY KEY REFERENCES pairing_requests(request_id),
+        decision TEXT NOT NULL CHECK(decision IN ('approve','deny')),decided_by TEXT NOT NULL,decided_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS pairing_consumptions(request_id TEXT PRIMARY KEY REFERENCES pairing_decisions(request_id),
+        consumed_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,branch_id TEXT NOT NULL,
         user_id TEXT NOT NULL,action TEXT NOT NULL,target_id TEXT NOT NULL,at_ms INTEGER NOT NULL);`);
     db.exec('BEGIN IMMEDIATE');
@@ -55,13 +64,14 @@ function sqliteRegistry(registryPath,keyFingerprint){
   return Object.freeze({transaction,close(){if(pending)throw Error('ISSUER_BUSY');db.close();closed=true;}});
 }
 
-const integerColumns=new Set(['clock_ms','epoch','issued_at','expires_at','snapshot_sequence','revoked','n','expiresAt']);
+const integerColumns=new Set(['clock_ms','epoch','issued_at','expires_at','snapshot_sequence','revoked','n','expiresAt','requested_at','decided_at','consumed_at']);
 function normalize(row){
   if(!row)return undefined;
   const result={...row};
   for(const column of integerColumns){
     if(Object.hasOwn(result,column)){
       const v=result[column];
+      if(v===null&&['decided_at','consumed_at'].includes(column))continue;
       if(typeof v==='string'&&/^\d+$/.test(v))result[column]=Number(v);
       if(!Number.isSafeInteger(result[column])||result[column]<0)throw Error('REGISTRY_INTEGER_OUT_OF_RANGE');
     }

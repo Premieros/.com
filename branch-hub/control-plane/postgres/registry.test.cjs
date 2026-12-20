@@ -56,8 +56,18 @@ test('PostgreSQL private registry integration',async t=>{
  async function complete(i,session,c,key){
   return i.complete(session,{challengeId:c.id,proof:proof(c,key.privateKey)});
  }
- async function enroll(i,session,kind,key,branch=branchId){
+ async function approve(i,r,branch=branchId){
+  assert.equal(r.pending,true);
+  return i.decidePairing(branch===branchId?'manager':'other',{branchId:branch,requestId:r.requestId,fingerprint:r.fingerprint,decision:'approve'});
+ }
+ async function request(i,session,kind,key,branch=branchId){
   return complete(i,session,await begin(i,session,kind,key,branch),key);
+ }
+ async function enroll(i,session,kind,key,branch=branchId){
+  const r=await request(i,session,kind,key,branch);
+  if(!r.pending)return r;
+  await approve(i,r,branch);
+  return request(i,session,kind,key,branch);
  }
  await t.test('least privilege: browser/service roles denied; owner denied; issuer cannot modify identity/audit or delete records',async()=>{
   for(const role of ['anon','authenticated','service_role']){
@@ -71,6 +81,9 @@ test('PostgreSQL private registry integration',async t=>{
   for(const sql of ["UPDATE premier_hub_registry.hubs SET org_id='org_999'",
     'DELETE FROM premier_hub_registry.hubs','DELETE FROM premier_hub_registry.devices',
     'DELETE FROM premier_hub_registry.issuer_state',
+    'DELETE FROM premier_hub_registry.pairing_requests',
+    "UPDATE premier_hub_registry.pairing_decisions SET decision='approve'",
+    'DELETE FROM premier_hub_registry.pairing_consumptions',
     "UPDATE premier_hub_registry.audit SET action='hub-renewed'",
     'SELECT * FROM premier_hub_registry.audit','TRUNCATE premier_hub_registry.hubs CASCADE']){
    await assert.rejects(pool.query(sql),e=>e.code==='42501');
@@ -80,6 +93,11 @@ test('PostgreSQL private registry integration',async t=>{
  });
  await t.test('two instances racing first registration get exactly one hub and one audit entry',async()=>{
   await assert.rejects(begin(issuer,'cashier','hub',hubKey),/PILOT_ACCESS_DENIED/);
+  const r1=await request(issuer,'manager','hub',hubKey),r2=await request(otherIssuer,'manager','hub',otherHub);
+  assert.equal((await issuer.status('manager',branchId)).registered,false);
+  await assert.rejects(otherIssuer.decidePairing('other',{branchId:'branch_002',requestId:r1.requestId,fingerprint:r1.fingerprint,decision:'approve'}),/PAIRING_UNKNOWN_EXPIRED_OR_MISMATCH/);
+  await approve(issuer,r1);await approve(otherIssuer,r2);
+  assert.equal((await issuer.status('manager',branchId)).registered,false);
   const c1=await begin(issuer,'manager','hub',hubKey),c2=await begin(otherIssuer,'manager','hub',otherHub);
   const results=await Promise.allSettled([complete(issuer,'manager',c1,hubKey),complete(otherIssuer,'manager',c2,otherHub)]);
   assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
@@ -97,6 +115,7 @@ test('PostgreSQL private registry integration',async t=>{
   await assert.rejects(issuer.status('other',branchId),/PILOT_ACCESS_DENIED/);
  });
  await t.test('one-use challenge across connections, changed permission and wrong key rejected',async()=>{
+  await approve(issuer,await request(issuer,'cashier','device',dev));
   const c=await begin(issuer,'cashier','device',dev);
   await assert.rejects(complete(issuer,'cashier',c,deviceKeys()),/ENROLLMENT_PROOF_INVALID/);
   actors.get('cashier').permissions=['hub.receipts.read'];
@@ -115,7 +134,10 @@ test('PostgreSQL private registry integration',async t=>{
   const identity=await createDeviceIdentity(crypto.webcrypto);
   const c=await issuer.begin('cashier',{kind:'device',branchId,publicKey:identity.publicKeySpki});
   const signature=await signDeviceEnrollmentChallenge(identity,c,{branchId,organizationId,userId:'cashier_001'},crypto.webcrypto,()=>clock);
-  const d=await issuer.complete('cashier',{challengeId:c.id,proof:signature});
+  const pending=await issuer.complete('cashier',{challengeId:c.id,proof:signature});
+  await approve(otherIssuer,pending);
+  const c2=await issuer.begin('cashier',{kind:'device',branchId,publicKey:identity.publicKeySpki});
+  const d=await issuer.complete('cashier',{challengeId:c2.id,proof:await signDeviceEnrollmentChallenge(identity,c2,{branchId,organizationId,userId:'cashier_001'},crypto.webcrypto,()=>clock)});
   const security={trustedPublicKey:central.publicKey,hubPrivateKey:hub.winningKey.privateKey,
     enrollment:hub.enrollment,revocations:hub.revocations,now:()=>clock};
   const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),'hub-pg-http-'));
