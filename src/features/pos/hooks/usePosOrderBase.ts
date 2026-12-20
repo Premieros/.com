@@ -12,7 +12,7 @@ import { ORDER_TYPE_KEY } from '../utils/orderTypes';
 import { resolveOrderBindingForSave } from '../utils/orderBinding';
 import { cartLineKey, cartToItems, orderItemLineKey, orderItemsToCart } from '../utils/cart';
 import { applyItemTransferToCart } from '../utils/itemTransfer';
-import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, printPosKitchenTicket, sendAuthorizedCustomerReceipt, ReceiptPrintApprovalError, type ReceiptData } from '../utils/printing';
+import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, EXPLICIT_PRINT_REQUIRED, printPosKitchenTicket, sendAuthorizedCustomerReceipt, ReceiptPrintApprovalError, type ReceiptData } from '../utils/printing';
 import { fetchOrderForWorkspace } from '../services/posOrders';
 import { qrError } from '@/features/qr/service';
 import { sendOrderToKitchen } from '../services/kitchen';
@@ -62,6 +62,12 @@ export function usePosOrder(input: UsePosOrderInput) {
   const { show } = useToast();
   const canPrintKitchen = input.canPrintKitchen === true;
   const showKitchenPrintError = useCallback((error?: string) => {
+    if (error === EXPLICIT_PRINT_REQUIRED) {
+      show(isAr
+        ? 'الطلب اتبعت للمطبخ. لا توجد طباعة مباشرة لهذا الجهاز.'
+        : 'The order was sent to the kitchen. Direct printing is unavailable on this device.', 'info');
+      return;
+    }
     const detail = error === 'KITCHEN_STATION_ASSIGNMENT_REQUIRED'
       ? (isAr ? 'أرسل أصناف التحضير للمطبخ أولًا بعد تحديد المحطة.' : 'Assign the station and send prep items to the kitchen first.')
       : error === 'NATIVE_PRINT_UPGRADE_REQUIRED'
@@ -751,8 +757,15 @@ export function usePosOrder(input: UsePosOrderInput) {
       if (sentCount > 0) {
         onInventoryChanged?.();
         const dispatchStatus = res.dispatch?.status;
-        if (res.dispatch?.stations.some((station) => station.detail === 'NATIVE_PRINT_UPGRADE_REQUIRED')) {
+        if (res.dispatch?.outcome_unconfirmed) {
+          show(isAr
+            ? 'تم تسجيل إرسال المطبخ، لكن نتيجة الطباعة غير مؤكدة. راجع شاشة المطبخ والطابعة قبل إعادة الطباعة.'
+            : 'Kitchen send was recorded, but printing is unconfirmed. Check the kitchen screen and printer before reprinting.', 'warning');
+        } else if (res.dispatch?.stations.some((station) => station.detail === 'NATIVE_PRINT_UPGRADE_REQUIRED')) {
           showKitchenPrintError('NATIVE_PRINT_UPGRADE_REQUIRED');
+        } else if (res.dispatch?.stations.length && !res.dispatch.missing_station_items
+            && res.dispatch.stations.every((station) => station.detail === EXPLICIT_PRINT_REQUIRED)) {
+          showKitchenPrintError(EXPLICIT_PRINT_REQUIRED);
         } else if (dispatchStatus === 'failed' || dispatchStatus === 'partial') {
           const failedStations = res.dispatch?.failed_stations?.join('، ') || (isAr ? 'محطة غير محددة' : 'Unknown station');
           const missing = Number(res.dispatch?.missing_station_items || 0);
@@ -769,7 +782,8 @@ export function usePosOrder(input: UsePosOrderInput) {
           show(`${t('sendToKitchen')} (${sentCount})`, 'success');
         }
         if (effSettings && !res.dispatch) {
-          const printed = await printPosKitchenTicket({
+          try {
+            const printed = await printPosKitchenTicket({
             orderNumber: targetOrderNumber || activeOrderNumber,
             tableName: activeTable?.name || null,
             orderTypeLabel: t(ORDER_TYPE_KEY[orderType]),
@@ -778,8 +792,11 @@ export function usePosOrder(input: UsePosOrderInput) {
             items: (res.sent || []).map((i) => ({ name: i.product_name || '—', qty: Number(i.quantity), unit_name: i.unit_name, note: i.notes || null })),
             s: effSettings,
             isAr,
-          }, res.sent);
-          if (!printed.success) showKitchenPrintError(printed.error);
+          }, res.sent, { allowBrowserPreview: false });
+            if (!printed.success) showKitchenPrintError(printed.error);
+          } catch {
+            showKitchenPrintError(isAr ? 'راجع الطابعة قبل التكرار.' : 'Check the printer before reprinting.');
+          }
         }
       } else {
         show(
@@ -980,7 +997,9 @@ export function usePosOrder(input: UsePosOrderInput) {
             lang,
             isAr,
           });
-          if (!queued.accepted) {
+          if (queued.error === EXPLICIT_PRINT_REQUIRED) {
+            show(isAr ? 'تم البيع. للطباعة، اضغط «طباعة الإيصال».' : 'Sale completed. Use Print Receipt to print.', 'info');
+          } else if (!queued.accepted) {
             show(
               isAr
                 ? `تم البيع بنجاح ولكن تعذر إنشاء أمر طباعة الإيصال: ${queued.error || 'PRINT_QUEUE_FAILED'}`

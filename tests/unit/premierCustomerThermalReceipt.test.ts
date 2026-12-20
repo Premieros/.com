@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BranchSettings, Settings } from '@/lib/types';
 import { mergeEffectiveSettings } from '@/context/SettingsContext';
-import { buildReceiptHtml, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
+import { buildReceiptHtml, enqueueAutomaticReceiptPrint, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
+import { saveCloudPrintAgentConfig } from '@/features/pos/services/cloudPrint';
 import { buildFixedThermalTemplateHtml, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
 
 const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), desktopRpc: vi.fn() }));
@@ -27,6 +28,15 @@ afterEach(() => {
   db.desktopRpc.mockReset();
 });
 describe('customer thermal receipts', () => {
+  it.each([true, false])('keeps configured cloud auto-print and never opens a preview (accepted=%s)', async (accepted) => {
+    saveCloudPrintAgentConfig({enabled:true,branchId:'branch-1'});
+    const open = vi.spyOn(window,'open').mockReturnValue(null);
+    db.rpc.mockResolvedValueOnce({data:accepted ? {success:true,job_id:'job-1'} : {success:false,error:'PRINT_UNCONFIRMED'},error:null});
+    const result = await enqueueAutomaticReceiptPrint({saleId:'sale-1',branchId:'branch-1',receipt:{...receipt,isOpenOrder:false},settings:settings(80),lang:'ar',isAr:true});
+    expect(result).toEqual(accepted ? {accepted:true,jobId:'job-1'} : {accepted:false,error:'PRINT_UNCONFIRMED'});
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('enqueue_cloud_receipt_print',expect.objectContaining({p_sale_id:'sale-1',p_idempotency_key:'receipt:auto:sale-1:1'}));
+    expect(open).not.toHaveBeenCalled();
+  });
   it('retains existing kitchen paper width, padding, metadata, and no customer image', () => {
     const html = buildFixedThermalTemplateHtml({version:1,kind:'kitchen',isAr:true,paperWidthMm:70,storeName:'Kitchen',storeSubtitle:'Prep',storeLogoSrc:branchLogo,title:'المطبخ',meta:[],itemsHeading:'الأصناف',items:[]});
     expect(html).toContain('size: 70mm auto');
@@ -140,6 +150,15 @@ describe('paid receipt authorization through native F2', () => {
     expect(db.desktopRpc.mock.calls.map(([name])=>name)).toEqual(['desktop_print_reserve_manual_receipt','desktop_print_manual_started']);
     expect(win.document.write).toHaveBeenCalledWith(expect.stringContaining(branchLogo));
     expect(win.print).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('leaves an eligible desktop manual fallback for an explicit receipt action, without opening or reserving it', async () => {
+    const {html,send} = await prepareOffline({active:false,branchId:null,deviceId:'device'});
+    const {open} = popup();
+    const automatic = sendAuthorizedCustomerReceipt(html,80,{allowBrowserPreview:false});
+    expect(await automatic).toEqual({success:false,error:'EXPLICIT_PRINT_REQUIRED'});
+    expect(open).not.toHaveBeenCalled();
+    expect(db.desktopRpc).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
   it('does not launch Printing if the manual start result is lost', async () => {

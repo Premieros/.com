@@ -67,9 +67,9 @@ export function getCloudPrintAgentId(): string {
 
 export async function enqueueCloudKitchenPrintJobs(params: { branchId: string; items: KitchenSendItem[]; context: LocalKitchenPrintContext; paperWidthMm?: number }) {
   const branchId = safeText(params.branchId);
-  if (!branchId || params.items.length === 0 || (typeof navigator !== 'undefined' && !navigator.onLine)) return { accepted: false, queuedStations: [], failedStations: [] };
+  if (!branchId || params.items.length === 0 || (typeof navigator !== 'undefined' && !navigator.onLine)) return { accepted: false, queuedStations: [], failedStations: [], unconfirmedStations: [] };
   const entries = Object.entries(groupKitchenItemsByStation(params.items));
-  if (!entries.length) return { accepted: false, queuedStations: [], failedStations: [] };
+  if (!entries.length) return { accepted: false, queuedStations: [], failedStations: [], unconfirmedStations: [] };
   const results = await Promise.all(entries.map(async ([station, stationItems]) => {
     const deltaIdentities = stationItems
       .map((item) => {
@@ -96,6 +96,7 @@ export async function enqueueCloudKitchenPrintJobs(params: { branchId: string; i
     };
 
     let lastError = '';
+    let unconfirmed = false;
     for (let attempt = 1; attempt <= KITCHEN_ENQUEUE_MAX_ATTEMPTS; attempt += 1) {
       const { data, error } = await supabase.rpc('enqueue_cloud_kitchen_print', {
         p_branch_id: branchId,
@@ -106,6 +107,9 @@ export async function enqueueCloudKitchenPrintJobs(params: { branchId: string; i
       const result = (data ?? {}) as RpcResult;
       if (!error && Boolean(result.success)) return { station, ok: true, attempts: attempt, error: '' };
 
+      // A transport/gateway error or malformed response may follow a
+      // committed enqueue. Retrying this key is safe; local print is not.
+      if (error || result.success !== false) unconfirmed = true;
       lastError = error?.message || result.error || result.detail || 'CLOUD_PRINT_ENQUEUE_FAILED';
       if (attempt < KITCHEN_ENQUEUE_MAX_ATTEMPTS) await sleep(KITCHEN_ENQUEUE_RETRY_MS * attempt);
     }
@@ -116,11 +120,11 @@ export async function enqueueCloudKitchenPrintJobs(params: { branchId: string; i
       idempotencyKey,
       error: lastError,
     });
-    return { station, ok: false, attempts: KITCHEN_ENQUEUE_MAX_ATTEMPTS, error: lastError };
+    return { station, ok: false, attempts: KITCHEN_ENQUEUE_MAX_ATTEMPTS, error: lastError, unconfirmed };
   }));
   const queuedStations = results.filter((x) => x.ok).map((x) => x.station);
   const failedStations = results.filter((x) => !x.ok).map((x) => x.station);
-  return { accepted: queuedStations.length === entries.length, queuedStations, failedStations };
+  return { accepted: queuedStations.length === entries.length, queuedStations, failedStations, unconfirmedStations: results.filter(x => !x.ok && x.unconfirmed).map(x => x.station) };
 }
 
 export async function enqueueCloudOpenOrderPrint(params: { orderId: string; payload: CloudPrintPayload; idempotencyKey: string }) {
