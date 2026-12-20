@@ -1,8 +1,11 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { supabase } from '@/api';
 import * as api from '@/api';
+import type { SplitTenderInput } from '@/api';
 import { userFacingErrorMessage } from '@/lib/userFacingError';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
+import { browserCheckoutStorage, checkoutAttemptStorageKey, checkoutRejectionConfirmsNoSale, clearCheckoutAttempt, getOrCreateCheckoutAttempt, hasStoredCheckoutAttempt } from '../services/checkoutAttempt';
 import { useToast } from '@/components/Toast';
 import { cartToItems, type ItemPayload } from '../utils/cart';
 import { nextInvoiceNumber, processSaleForOrder, fetchBranchWarehouseId, createSaleOperationKey, type ProcessSalePayload } from '../services/payment';
@@ -44,12 +47,13 @@ export function usePosOrder(input: UsePosOrderInput) {
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
   const { show } = useToast();
+  const { user } = useAuth();
   const [offlineCompleting, setOfflineCompleting] = useState(false);
   const settlementLockRef = useRef(false);
   // Reuse the same financial operation key on an unresolved offline retry.
   // Never mint a fresh key merely because a local IndexedDB response was lost.
   const pendingOfflineOperationKeyRef = useRef<string | null>(null);
-  const pendingLinkedCheckoutRef = useRef<{ orderId: string; branchId: string; payload: ProcessSalePayload; preview: OrderSettlementPreview } | null>(null);
+  const pendingLinkedCheckoutRef = useRef<{ orderId: string; branchId: string; ownerId: string; fingerprint: string; splitPayments?: readonly SplitTenderInput[]; payload: ProcessSalePayload; preview: OrderSettlementPreview } | null>(null);
   const { preview: settlementPreview, load: loadScopedSettlementPreview, clear: clearSettlementPreview, isCurrent: isCurrentSettlementPreview } = useScopedSettlementPreview(base.activeOrderId, input.branchId);
   const [settlementReceipt, setSettlementReceipt] = useState<ReceiptData | null>(null);
   const [settlementReceiptSaleId, setSettlementReceiptSaleId] = useState<string | null>(null);
@@ -257,7 +261,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     })();
   }, [base, clearSettlementPreview, isCurrentSettlementPreview, loadSettlementPreview]);
 
-  const completeSale = useCallback(async (): Promise<boolean> => {
+  const completeSale = useCallback(async (splitPayments?: readonly SplitTenderInput[]): Promise<boolean> => {
     const explicitlyOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     if (settlementLockRef.current || base.mutationLockRef.current) return false;
     if (base.paymentMethod !== 'credit' && base.total > 0 && base.paidAmount <= 0) {
@@ -266,6 +270,16 @@ export function usePosOrder(input: UsePosOrderInput) {
     }
 
     if (explicitlyOffline) {
+      if (splitPayments) {
+        show(isAr ? 'الدفع المختلط يحتاج اتصالًا بالإنترنت؛ لم يُسجّل بيع جديد.' : 'Split payment requires internet; no sale was queued.', 'warning');
+        return false;
+      }
+      if (pendingLinkedCheckoutRef.current || base.hasUnresolvedCheckout()) {
+        show(isAr
+          ? 'نتيجة التحصيل السابق غير مؤكدة. اتصل بالإنترنت وراجع الفاتورة؛ لم يُحفظ بيع جديد.'
+          : 'The earlier payment is unconfirmed. Reconnect and check the invoice; no new sale was queued.', 'warning');
+        return false;
+      }
       if (base.cart.length === 0 || base.completing || offlineCompleting) return false;
       if (!input.branchId) {
         show(isAr ? 'اختر الفرع أولاً' : 'Select a branch first', 'error');
@@ -315,7 +329,7 @@ export function usePosOrder(input: UsePosOrderInput) {
           p_table_id: resolveOrderBindingForSave({ activeOrderId: base.activeOrderId, orderType: base.orderType, tableId: base.tableId, activeTableId: base.activeTable?.id ?? null }).tableId,
           p_order_id: base.activeOrderId,
           p_guest_count: base.guestCount,
-        });
+        }, 'offline');
 
         if (error || !result?.success || !result.offline || !result.pending_sync) {
           show((result?.error ? result : error) || result || (isAr ? 'تعذر حفظ البيع دون اتصال بأمان' : 'Could not safely queue the offline sale'), 'error');
@@ -337,7 +351,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       }
     }
 
-    if (!base.activeOrderId) return base.completeSale();
+    if (!base.activeOrderId) return base.completeSale(splitPayments);
     if (!input.branchId || !input.activeShift?.id) {
       show(isAr ? 'يجب اختيار فرع وفتح وردية قبل التحصيل' : 'Select a branch and open a shift before settlement', 'error');
       return false;
@@ -346,19 +360,22 @@ export function usePosOrder(input: UsePosOrderInput) {
     settlementLockRef.current = true;
     setOfflineCompleting(true);
     try {
+      const ownerId = user?.id || 'unknown-user';
+      const storage = browserCheckoutStorage();
+      const storageKey = checkoutAttemptStorageKey(ownerId, input.branchId);
       const previousAttempt = pendingLinkedCheckoutRef.current;
-      if (previousAttempt && (previousAttempt.orderId !== base.activeOrderId || previousAttempt.branchId !== input.branchId)) {
+      if (previousAttempt && (previousAttempt.orderId !== base.activeOrderId || previousAttempt.branchId !== input.branchId || previousAttempt.ownerId !== ownerId || JSON.stringify(previousAttempt.splitPayments) !== JSON.stringify(splitPayments))) {
         show(isAr ? 'عملية تحصيل أخرى لم يتأكد مصيرها بعد. تحقق من الفاتورة أولًا.' : 'An earlier settlement is unresolved. Verify its invoice first.', 'error');
         return false;
       }
+      const retrying = !!previousAttempt || hasStoredCheckoutAttempt(storage, storageKey);
       const preview = previousAttempt?.preview || await loadSettlementPreview(false);
       if (!preview || (!previousAttempt && !isCurrentSettlementPreview(preview))) return false;
 
       const invoiceNumber = previousAttempt?.payload.p_invoice_number || await nextInvoiceNumber();
       if (!previousAttempt && !isCurrentSettlementPreview(preview)) return false;
       const paidAmountToUse = base.paymentMethod === 'credit' ? 0 : base.paidAmount;
-      const payload: ProcessSalePayload = previousAttempt?.payload ?? {
-        p_client_operation_key: createSaleOperationKey(),
+      const draft: ProcessSalePayload = {
         p_invoice_number: invoiceNumber,
         p_branch_id: input.branchId,
         p_shift_id: input.activeShift.id,
@@ -380,22 +397,45 @@ export function usePosOrder(input: UsePosOrderInput) {
         p_order_id: base.activeOrderId,
         p_guest_count: base.guestCount,
       };
-      pendingLinkedCheckoutRef.current = { orderId: base.activeOrderId, branchId: input.branchId, payload, preview };
-      const { result, error } = await processSaleForOrder(payload);
-      if (result && !result.success) pendingLinkedCheckoutRef.current = null;
+      const fingerprint = previousAttempt?.fingerprint || JSON.stringify({
+        ...draft, p_invoice_number: undefined, mode: 'linked', splitPayments,
+      });
+      let operationKey: string;
+      try {
+        operationKey = previousAttempt?.payload.p_client_operation_key || getOrCreateCheckoutAttempt(
+          storage, storageKey, fingerprint, createSaleOperationKey,
+        ).operationKey;
+      } catch {
+        show(isAr
+          ? 'عملية تحصيل سابقة غير مؤكدة. راجع الفاتورة قبل تغيير الطلب أو إعادة التحصيل.'
+          : 'An earlier payment is unconfirmed. Check the invoice before editing or charging again.', 'warning');
+        return false;
+      }
+      const payload = previousAttempt?.payload ?? { ...draft, p_client_operation_key: operationKey };
+      pendingLinkedCheckoutRef.current = { orderId: base.activeOrderId, branchId: input.branchId, ownerId, fingerprint, splitPayments, payload, preview };
+      const { result, error } = await processSaleForOrder(payload, 'online', splitPayments);
+      if (result && !result.success && !retrying && checkoutRejectionConfirmsNoSale(result.error)) {
+        pendingLinkedCheckoutRef.current = null;
+        clearCheckoutAttempt(storage, storageKey, fingerprint, operationKey);
+      }
 
       if (error || !result?.success) {
-        show((result?.error ? result : error) || result || (isAr ? 'تعذر تحصيل الأصناف المرسلة' : 'Could not settle sent items'), 'error');
+        if (error === 'CHECK_CONNECTION_BEFORE_SETTLEMENT') {
+          show(isAr ? 'الاتصال انقطع قبل إرسال محاولة التحصيل. راجع الفاتورة قبل التكرار.' : 'Connection was lost before this attempt was sent. Check the invoice before retrying.', 'warning');
+        } else {
+          show((result?.error ? result : error) || result || (isAr ? 'تعذر تحصيل الأصناف المرسلة' : 'Could not settle sent items'), 'error');
+        }
         return false;
       }
 
       pendingLinkedCheckoutRef.current = null;
+      clearCheckoutAttempt(storage, storageKey, fingerprint, operationKey);
       const extended = result as typeof result & {
         order_completed?: boolean;
         sale_id?: string;
         payments?: Array<{ payment_method: string; amount: number }>;
       };
-      const receipt = buildSettlementReceipt(preview, result.invoice_number || invoiceNumber, paidAmountToUse, extended.payments || [], extended.sale_id);
+      const receipt = buildSettlementReceipt(preview, result.invoice_number || invoiceNumber, payload.p_paid_amount, extended.payments || [], extended.sale_id);
       setSettlementReceipt(receipt);
       setSettlementReceiptSaleId(extended.sale_id || null);
       clearSettlementPreview();
@@ -451,7 +491,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       settlementLockRef.current = false;
       setOfflineCompleting(false);
     }
-  }, [base, buildSettlementReceipt, clearSettlementPreview, input.activeShift?.id, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, offlineCompleting, show, t]);
+  }, [base, buildSettlementReceipt, clearSettlementPreview, input.activeShift?.id, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, offlineCompleting, show, t, user?.id]);
 
   const printReceipt = useCallback(async () => {
     if (!perms.canPrint) {

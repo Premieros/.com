@@ -6,13 +6,15 @@ const trader = '00000000-0000-0000-0000-000000000003';
 const stock = '00000000-0000-0000-0000-000000000004';
 const uid = '00000000-0000-0000-0000-000000000001';
 
-async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en') {
+async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPurchase = false) {
   await page.addInitScript(lang => {
     localStorage.setItem('pos_lang', lang);
     localStorage.setItem('pos_lang_preference_locked', '1');
   }, language);
   const priceReads: URL[] = [];
   const outboundWrites: string[] = [];
+  const purchaseRequests: Array<{ p_action: string; p_operation_id: string; p_input?: unknown }> = [];
+  const receipt = { status: 'posted', invoice_number: 'PUR-RECOVERY', purchase_id: 'purchase-fixture' };
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const profile = { id: uid, email: 'premier-purchase@example.test', full_name: 'Purchase Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'purchase-fixture', created_at: new Date().toISOString() };
   const user = { id: uid, email: profile.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
@@ -45,7 +47,14 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en') {
     if (url.pathname.endsWith('/auth/v1/user')) return json(user);
     if (/get_login_email$/.test(url.pathname)) return json({ success: true, email: profile.email });
     if (/record_login_success$/.test(url.pathname)) return json({ success: true });
-    if (/process_purchase$|update_purchase$/.test(url.pathname)) outboundWrites.push(url.pathname);
+    if (/(process_purchase|guard_purchase_save|update_purchase_invoice)$/.test(url.pathname)) outboundWrites.push(url.pathname);
+    if (recoverPurchase && url.pathname.endsWith('/next_purchase_document_number')) return json({ success: true, number: receipt.invoice_number });
+    if (recoverPurchase && url.pathname.endsWith('/guard_purchase_save')) {
+      const request = route.request().postDataJSON();
+      purchaseRequests.push(request);
+      if (request.p_action === 'submit') return route.fulfill({ status: 504, json: { message: 'Simulated lost response' } });
+      return json(receipt);
+    }
     if (url.pathname.endsWith('/raw_material_price_events')) {
       priceReads.push(url);
       const raw = url.searchParams.get('raw_material_id');
@@ -115,8 +124,25 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en') {
   expect(priceReads.map((url) => url.searchParams.get('branch_id'))).toEqual([`eq.${branch}`, `eq.${branch}`]);
   expect(priceReads.map((url) => url.searchParams.get('limit'))).toEqual(['1', '1']);
   expect(outboundWrites).toEqual([]);
+
+  if (recoverPurchase) {
+    await quantities.first().fill('2');
+    await dialog.getByRole('button', { name: /^(حفظ|Save)$/ }).click();
+    await expect(dialog.getByRole('alert')).toContainText(receipt.invoice_number);
+    await expect(dialog.getByRole('button', { name: /^(حفظ|Save)$/ })).toBeDisabled();
+    await page.reload();
+    const resolve = page.getByRole('button', { name: 'تحقّق وأغلق المحاولة لو الفاتورة ما اتسجلتش' });
+    await expect(resolve).toBeVisible();
+    await resolve.click();
+    await expect(page.getByText('الفاتورة مسجلة: ' + receipt.invoice_number)).toBeVisible();
+    expect(purchaseRequests.map((request) => request.p_action)).toEqual(['submit', 'resolve']);
+    expect(purchaseRequests[1].p_operation_id).toBe(purchaseRequests[0].p_operation_id);
+    expect(purchaseRequests[1]).not.toHaveProperty('p_input');
+  }
 }
 
 for (const language of ['ar', 'en'] as const) {
   test(`Premier purchase layout and quick entry (${language}): no purchase write`, ({ page }) => verifyPurchaseLayout(page, language));
 }
+
+test('Premier recovers a saved purchase after a lost response and browser reload', ({ page }) => verifyPurchaseLayout(page, 'ar', true));

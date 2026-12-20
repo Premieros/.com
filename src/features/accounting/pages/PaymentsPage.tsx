@@ -18,6 +18,8 @@ import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useCan } from '@/lib/permissions';
+import { useAuth } from '@/context/AuthContext';
+import { clearPaymentAttempt, confirmedPaymentResult, paymentAttemptKey, readPaymentAttempt, savePaymentAttempt } from '../paymentAttempt';
 import { useSettings } from '@/context/SettingsContext';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import type { ArAgingRow, ApAgingRow, CustomerPayment, SupplierPayment, TreasurySource } from '@/lib/types';
@@ -33,6 +35,8 @@ export function PaymentsPage() {
   const branchScope = useBranchScope();
   const history = useHistoryAccess();
   const can = useCan();
+  const { session } = useAuth();
+  const actorId = session?.user.id;
   const { effectiveSettings } = useSettings();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: Tab = searchParams.get('view') === 'ap' ? 'ap' : 'ar';
@@ -75,6 +79,23 @@ export function PaymentsPage() {
   const [collecting, setCollecting] = useState<ScopedArAgingRow | null>(null);
   const [openInvoices, setOpenInvoices] = useState<{ id: string; invoice_number: string; open: number }[]>([]);
   const [saving, setSaving] = useState(false);
+  const [, refreshAttempt] = useState(0);
+  const attemptKey = actorId && effectiveBranchFilter ? paymentAttemptKey(actorId, effectiveBranchFilter, tab) : null;
+  const recoveryPermission = can(tab === 'ar' ? 'sales.payment.receive' : 'procurement.payment.create');
+  let pendingAttempt: ReturnType<typeof readPaymentAttempt> = null;
+  let recoveryUnavailable = false;
+  if (attemptKey && recoveryPermission) {
+    try { pendingAttempt = readPaymentAttempt(window.localStorage, attemptKey); }
+    catch { recoveryUnavailable = true; }
+  }
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === attemptKey) refreshAttempt((v) => v + 1);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [attemptKey]);
+
   const paymentLock = useRef(false);
   const invoiceRequest = useRef(0);
   const [invoiceScope, setInvoiceScope] = useState('');
@@ -82,7 +103,9 @@ export function PaymentsPage() {
 
   const [paying, setPaying] = useState<ScopedApAgingRow | null>(null);
   const [openApInvoices, setOpenApInvoices] = useState<{ id: string; invoice_number: string; open: number }[]>([]);
-  const [treasurySources, setTreasurySources] = useState<TreasurySource[]>([]);
+  const [scopedTreasury, setScopedTreasury] = useState<{ branchId: string; rows: TreasurySource[] } | null>(null);
+  const treasurySources = scopedTreasury && scopedTreasury.branchId === effectiveBranchFilter ? scopedTreasury.rows : [];
+  const [treasuryRevision, refreshTreasury] = useState(0);
   const [apForm, setApForm] = useState({ purchase_id: '', amount: '', treasury_account_id: '', notes: '' });
 
   const loadAging = useCallback(async () => {
@@ -116,15 +139,17 @@ export function PaymentsPage() {
 
   useEffect(() => {
     if (!effectiveBranchFilter || tab !== 'ap') {
-      setTreasurySources([]);
+      setScopedTreasury(null);
       return;
     }
+    let current = true;
     void api.accounting.getAccessibleTreasuryAccounts({
       p_branch_id: effectiveBranchFilter,
     }).then(({ data }) => {
-      setTreasurySources((data as TreasurySource[]) || []);
-    });
-  }, [effectiveBranchFilter, tab]);
+      if (current) setScopedTreasury({ branchId: effectiveBranchFilter, rows: (data as TreasurySource[]) || [] });
+    }).catch(() => { if (current) setScopedTreasury(null); });
+    return () => { current = false; };
+  }, [effectiveBranchFilter, tab, treasuryRevision]);
 
   const filtered = rows.filter((r) => !search || r.name.toLowerCase().includes(search.toLowerCase()) || (r.phone || '').includes(search));
   const filteredAp = apRows.filter((r) => !search || r.name.toLowerCase().includes(search.toLowerCase()) || (r.phone || '').includes(search));
@@ -194,75 +219,111 @@ export function PaymentsPage() {
     setInvoiceScope('ap:' + row.branch_id + ':' + row.supplier_id);
   }
 
-  const collect = async () => {
-    if (!can('sales.payment.receive')) return;
-    if (!collecting || paymentLock.current || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id) return;
-    const amount = Number(form.amount);
-    if (!Number.isFinite(amount) || amount <= 0) { show(t('required'), 'error'); return; }
+  const pendingMessage = lang === 'ar'
+    ? 'نتيجة حفظ الدفعة غير مؤكدة. افحص المحاولة قبل تسجيل دفعة جديدة.'
+    : 'Payment outcome unconfirmed. Check the attempt before recording another payment.';
+  const storageMessage = lang === 'ar'
+    ? 'تعذّر الوصول لسجل المحاولات على الجهاز. لم تُرسل دفعة جديدة. راجع مدير النظام.'
+    : 'Payment recovery storage is unavailable. No new payment was sent. Contact your administrator.';
+
+  function refreshPaymentRecords(kind: Tab) {
+    void loadAging().catch(() => {});
+    if (kind === 'ar') reloadPayments();
+    else { reloadSupplierPayments(); refreshTreasury((v) => v + 1); }
+  }
+
+  async function runPayment(
+    kind: Tab, partyId?: string,
+    input?: Parameters<typeof api.accounting.guardPayment>[0]['p_input'],
+  ) {
+    const branchId = effectiveBranchFilter;
+    if (!actorId || !branchId || tab !== kind || !attemptKey || paymentLock.current || !recoveryPermission) return;
     paymentLock.current = true;
     setSaving(true);
     try {
-    const { data, error } = await api.accounting.receivePayment( {
-      p_customer_id: collecting.customer_id,
-      p_branch_id: effectiveBranchFilter,
-      p_amount: amount,
-      p_payment_method: form.payment_method,
-      p_sale_id: form.sale_id || null,
-      p_notes: form.notes || null,
-    });
-    if (error) { show(error.message, 'error'); return; }
-    const r = data as { success: boolean; error?: string; detail?: string; reference_number?: string } | null;
-    if (!r?.success) { show(r?.detail || r?.error || t('error'), 'error'); return; }
-    show(`${t('collect')} ${formatCurrency(amount, currency, lang)} (${r.reference_number || ''})`, 'success');
-    await logAudit('create', 'customer_payments', undefined, { customer_id: collecting.customer_id, amount });
-    setCollecting(null);
-    loadAging();
-    reloadPayments();
-    } catch { show(lang === 'ar' ? 'تعذر تأكيد نتيجة الدفعة. راجع الدفعات قبل إعادة المحاولة.' : 'Payment outcome unconfirmed. Check payments before retrying.', 'error'); setCollecting(null); loadAging(); reloadPayments(); }
-    finally { paymentLock.current = false; setSaving(false); }
+      let attempt: ReturnType<typeof readPaymentAttempt>;
+      try {
+        attempt = readPaymentAttempt(window.localStorage, attemptKey);
+        if (input && attempt) { show(pendingMessage, 'warning'); return; }
+        if (input && partyId) {
+          const next = { operationId: crypto.randomUUID(), partyId };
+          if (!savePaymentAttempt(window.localStorage, attemptKey, next)) { show(pendingMessage, 'warning'); return; }
+          attempt = next;
+          refreshAttempt((v) => v + 1);
+        }
+      } catch { show(storageMessage, 'error'); return; }
+
+      if (!attempt) return;
+      const { data, error } = await api.accounting.guardPayment({
+        p_operation_id: attempt.operationId,
+        p_actor_id: actorId,
+        p_branch_id: branchId,
+        p_kind: kind,
+        p_party_id: attempt.partyId,
+        p_action: input ? 'submit' : 'resolve',
+        ...(input ? { p_input: input } : {}),
+      });
+      const result = confirmedPaymentResult(data, error);
+      if (!result) {
+        const code = data?.error || error?.code;
+        show(code ? pendingMessage + ' (' + code + ')' : pendingMessage, 'warning');
+        return;
+      }
+
+      try { clearPaymentAttempt(window.localStorage, attemptKey, attempt); }
+      catch { /* Server result remains conclusive; the same reference can still be checked. */ }
+      refreshAttempt((v) => v + 1);
+      if (result.status === 'posted') {
+        show(lang === 'ar' ? 'الدفعة مسجلة. رقم السند: ' + result.reference_number : 'Payment recorded. Receipt: ' + result.reference_number, 'success');
+        if (kind === 'ar') setCollecting(null);
+        else setPaying(null);
+        if (input) void logAudit('create', kind === 'ar' ? 'customer_payments' : 'supplier_payments', undefined, {
+          [kind === 'ar' ? 'customer_id' : 'supplier_id']: partyId, amount: input.amount,
+        });
+      } else if (result.status === 'cancelled') {
+        show(lang === 'ar'
+          ? 'الدفعة لم تُسجّل والمحاولة القديمة أُغلقت. راجع المبلغ قبل المحاولة من جديد.'
+          : 'Payment was not posted and the old attempt is closed. Review the amount before trying again.', 'warning');
+      } else {
+        const mainTreasuryDenied = result.error === 'MAIN_TREASURY_PAYMENT_PERMISSION_REQUIRED';
+        show(lang === 'ar'
+          ? mainTreasuryDenied
+            ? 'لم تُسجّل الدفعة. لا تملك صلاحية السداد من الخزنة الرئيسية. اختر مصدرًا مسموحًا.'
+            : 'لم تُسجّل الدفعة (' + result.error + '). راجع المبلغ والفاتورة أو اطلب من المدير مراجعة السبب.'
+          : 'Payment was not posted (' + result.error + '). Review the amount and invoice or ask your manager.', 'error');
+      }
+      refreshPaymentRecords(kind);
+    } catch {
+      show(pendingMessage, 'warning');
+    } finally {
+      paymentLock.current = false;
+      setSaving(false);
+    }
+  }
+
+  const collect = async () => {
+    if (!collecting || tab !== 'ar' || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id) return;
+    const amount = Number(form.amount);
+    if (!Number.isFinite(amount) || amount <= 0) { show(t('required'), 'error'); return; }
+    await runPayment('ar', collecting.customer_id, { amount, method: form.payment_method, invoice_id: form.sale_id || null, notes: form.notes || null });
   };
 
   const paySupplier = async () => {
-    if (!can('procurement.payment.create')) return;
-    if (!paying || paymentLock.current || paying.branch_id !== effectiveBranchFilter || invoiceScope !== 'ap:' + paying.branch_id + ':' + paying.supplier_id) return;
+    if (!paying || tab !== 'ap' || paying.branch_id !== effectiveBranchFilter || invoiceScope !== 'ap:' + paying.branch_id + ':' + paying.supplier_id) return;
     const amount = Number(apForm.amount);
-    if (!Number.isFinite(amount) || amount <= 0 || !apForm.treasury_account_id || !effectiveBranchFilter) {
-      show(t('required'), 'error');
-      return;
-    }
-    paymentLock.current = true;
-    setSaving(true);
-    try {
-    const { data, error } = await api.accounting.paySupplierFromTreasury({
-      p_supplier_id: paying.supplier_id,
-      p_branch_id: effectiveBranchFilter,
-      p_amount: amount,
-      p_treasury_account_id: apForm.treasury_account_id,
-      p_purchase_id: apForm.purchase_id || null,
-      p_notes: apForm.notes || null,
-    });
-    if (error) { show(error.message, 'error'); return; }
-    const r = data as { success: boolean; error?: string; detail?: string; reference_number?: string } | null;
-    if (!r?.success) {
-      const message = r?.error === 'MAIN_TREASURY_PAYMENT_PERMISSION_REQUIRED'
-        ? (lang === 'ar'
-          ? 'لا تملك صلاحية «السداد من الخزنة الرئيسية». صلاحية تسجيل دفعة المورد وحدها لا تسمح باستخدام الخزنة الرئيسية.'
-          : 'You do not have “Pay from Main Treasury”. Supplier-payment permission alone does not allow Main Treasury funding.')
-        : r?.detail || r?.error || t('error');
-      show(message, 'error');
-      return;
-    }
-    show(`${t('paySupplier')} ${formatCurrency(amount, currency, lang)} (${r.reference_number || ''})`, 'success');
-    await logAudit('create', 'supplier_payments', undefined, { supplier_id: paying.supplier_id, amount });
-    setPaying(null);
-    void loadAging();
-    reloadSupplierPayments();
-    void api.accounting.getAccessibleTreasuryAccounts({
-      p_branch_id: effectiveBranchFilter,
-    }).then(({ data: sources }) => setTreasurySources((sources as TreasurySource[]) || []));
-    } catch { show(lang === 'ar' ? 'تعذر تأكيد نتيجة الدفعة. راجع الدفعات قبل إعادة المحاولة.' : 'Payment outcome unconfirmed. Check payments before retrying.', 'error'); setPaying(null); void loadAging(); reloadSupplierPayments(); }
-    finally { paymentLock.current = false; setSaving(false); }
+    if (!Number.isFinite(amount) || amount <= 0 || !treasurySources.some((source) => source.id === apForm.treasury_account_id)) { show(t('required'), 'error'); return; }
+    await runPayment('ap', paying.supplier_id, { amount, account_id: apForm.treasury_account_id, invoice_id: apForm.purchase_id || null, notes: apForm.notes || null });
   };
+
+  const recoveryBanner = !pendingAttempt ? null : (
+    <div role="status" className="rounded-lg border border-ui-warning/40 bg-ui-warning-soft p-3 text-sm text-ui-text space-y-2">
+      <p>{saving ? (lang === 'ar' ? 'جاري انتظار نتيجة المحاولة…' : 'Waiting for attempt outcome…') : pendingMessage}</p>
+      <p className="break-all font-mono text-xs">{pendingAttempt.operationId}</p>
+      <Button variant="secondary" disabled={saving} onClick={() => void runPayment(tab)}>
+        {lang === 'ar' ? 'تحقّق وأغلق المحاولة لو لم تُسجّل' : 'Check and close attempt if not posted'}
+      </Button>
+    </div>
+  );
 
   const columns: Column<ScopedArAgingRow>[] = [
     { key: 'name', header: t('customer'), render: (r) => <span className="font-medium text-ui-text">{r.name}</span> },
@@ -313,6 +374,8 @@ export function PaymentsPage() {
     <DesignSurface testId="payments-page">
       <DesignPageHeader title={t('receivePayment')} subtitle={t(tab === 'ap' ? 'supplierPayments' : 'customerPayments')} />
 
+      {!collecting && !paying && recoveryBanner}
+      {recoveryUnavailable && <p role="alert">{storageMessage}</p>}
       <div className="flex gap-2 mb-6">
         <button onClick={() => setTab('ar')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${tab === 'ar' ? 'bg-brand-600 text-white' : 'bg-ui-page-alt text-ui-muted hover:bg-ui-page-alt dark:hover:bg-ui-page-alt'}`}>
@@ -375,6 +438,7 @@ export function PaymentsPage() {
       <Modal open={!!collecting} onClose={() => setCollecting(null)} title={collecting ? `${t('collect')} - ${collecting.name}` : ''}>
         {collecting && (
           <div className="space-y-4">
+            {recoveryBanner}
             <div className="flex items-center gap-3 p-3 rounded-xl bg-ui-page-alt dark:bg-navy-800/60">
               <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center"><User className="w-5 h-5" /></div>
               <div>
@@ -403,7 +467,7 @@ export function PaymentsPage() {
             <Textarea label={t('paymentNotes')} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} />
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setCollecting(null)}>{t('cancel')}</Button>
-              <Button onClick={collect} disabled={saving || !collecting || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id}><HandCoins className="w-4 h-4" /> {saving ? t('loading') : t('collect')}</Button>
+              <Button onClick={collect} disabled={saving || !!pendingAttempt || recoveryUnavailable || !attemptKey || !collecting || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id}><HandCoins className="w-4 h-4" /> {saving ? t('loading') : t('collect')}</Button>
             </div>
           </div>
         )}
@@ -412,6 +476,7 @@ export function PaymentsPage() {
       <Modal open={!!paying} onClose={() => setPaying(null)} title={paying ? `${t('paySupplier')} - ${paying.name}` : ''}>
         {paying && (
           <div className="space-y-4">
+            {recoveryBanner}
             <div className="flex items-center gap-3 p-3 rounded-xl bg-ui-page-alt dark:bg-navy-800/60">
               <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center"><Building2 className="w-5 h-5" /></div>
               <div>
@@ -476,7 +541,7 @@ export function PaymentsPage() {
             <Textarea label={t('paymentNotes')} value={apForm.notes} onChange={(e) => setApForm({ ...apForm, notes: e.target.value })} rows={2} />
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setPaying(null)}>{t('cancel')}</Button>
-              <Button onClick={paySupplier} disabled={saving || !paying || paying.branch_id !== effectiveBranchFilter || invoiceScope !== 'ap:' + paying.branch_id + ':' + paying.supplier_id}><HandCoins className="w-4 h-4" /> {saving ? t('loading') : t('paySupplier')}</Button>
+              <Button onClick={paySupplier} disabled={saving || !!pendingAttempt || recoveryUnavailable || !attemptKey || !paying || paying.branch_id !== effectiveBranchFilter || invoiceScope !== 'ap:' + paying.branch_id + ':' + paying.supplier_id}><HandCoins className="w-4 h-4" /> {saving ? t('loading') : t('paySupplier')}</Button>
             </div>
           </div>
         )}

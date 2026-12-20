@@ -934,7 +934,7 @@ export function PosWorkspacePage() {
       canComplete={perms.canPay && !!effectiveBranch}
       canEditOrder={perms.canEditOrder}
       canDirectDiscount={perms.canDiscount}
-      onComplete={() => { if (perms.canPay && !blockUnsentOpenOrder()) void pos.completeSale(); }}
+      onComplete={(splitPayments) => { if (perms.canPay && !blockUnsentOpenOrder()) void pos.completeSale(splitPayments); }}
       onBack={() => { pos.setCheckoutOpen(false); setMobileOrderOpen(true); }}
       currency={pos.effCurrency}
       cart={pos.cart}
