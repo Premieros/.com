@@ -5,6 +5,7 @@ const {Pool}=require('pg');
 const {createPostgresPilotIssuer,challengeBytes}=require('../issuer.cjs');
 const {createHub}=require('../../server.cjs');
 const {validateHubBootstrap}=require('../../hub-security.cjs');
+const {signMaintenance}=require('../../maintenance-proof.cjs');
 const HOUR=3600000;
 const base=Date.parse('2026-12-20T12:00:00Z');
 const spki=key=>key.export({type:'spki',format:'der'}).toString('base64url');
@@ -47,7 +48,9 @@ test('PostgreSQL private registry integration',async t=>{
   ['cashier',{branchId,organizationId,userId:'cashier_001',pilotEnabled:true,canManage:false,permissions:['hub.receipts.read','hub.receipts.write']}],
   ['other',{branchId:'branch_002',organizationId:'org_002',userId:'manager_002',pilotEnabled:true,canManage:true,permissions:['hub.integrity.read']}]
  ]);
+ let maintenanceAllowed=true;
  const opts={pool,signingKey:central.privateKey,now:()=>clock,
+  authorizeRegisteredHub:async scope=>maintenanceAllowed&&scope.branchId===branchId&&scope.organizationId===organizationId&&scope.userId==='manager_001',
   authorizeOnline:async(session,branch)=>{const a=actors.get(session);return a?.branchId===branch?a:null;}};
  let issuer,otherIssuer,hub,device;
  async function begin(i,session,kind,key,branch=branchId){
@@ -84,6 +87,8 @@ test('PostgreSQL private registry integration',async t=>{
     'DELETE FROM premier_hub_registry.pairing_requests',
     "UPDATE premier_hub_registry.pairing_decisions SET decision='approve'",
     'DELETE FROM premier_hub_registry.pairing_consumptions',
+    'DELETE FROM premier_hub_registry.hub_maintenance_requests',
+    "UPDATE premier_hub_registry.hub_maintenance_requests SET operation='renew'",
     "UPDATE premier_hub_registry.audit SET action='hub-renewed'",
     'SELECT * FROM premier_hub_registry.audit','TRUNCATE premier_hub_registry.hubs CASCADE']){
    await assert.rejects(pool.query(sql),e=>e.code==='42501');
@@ -179,4 +184,29 @@ test('PostgreSQL private registry integration',async t=>{
   assert.equal((await admin.query('SELECT count(*) n FROM premier_hub_registry.audit')).rows[0].n,before);
   assert.equal((await complete(issuer,'manager',c,hub.winningKey)).hubId,hub.hubId);
  });
+ await t.test('signed maintenance is one-use across PostgreSQL connections; denial is fail-closed; refresh preserves renewal',async()=>{
+  const origin='https://pilot.example.test';
+  const newProof=operation=>signMaintenance({operation,origin,organizationId,branchId,hubId:hub.hubId,epoch:hub.epoch,
+   privateKey:hub.winningKey.privateKey,issuedAt:clock});
+  const before=await issuer.status('manager',branchId),p=newProof('refresh');
+  const outcomes=await Promise.allSettled([issuer.maintenance(p),otherIssuer.maintenance(p)]);
+  assert.equal(outcomes.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(outcomes.find(r=>r.status==='rejected').reason.message,/HUB_MAINTENANCE_REPLAY/);
+  const first=outcomes.find(r=>r.status==='fulfilled').value;
+  assert.equal(claim(first.enrollment).expiresAt,before.expiresAt);
+  assert.deepEqual(claim(first.revocations).userIds,['cashier_001']);
+  assert.equal((await admin.query('SELECT count(*) n FROM premier_hub_registry.hub_maintenance_requests')).rows[0].n,'1');
+  clock+=60000;maintenanceAllowed=false;
+  await assert.rejects(issuer.maintenance(newProof('renew')),/HUB_MAINTENANCE_DENIED/);
+  assert.equal((await issuer.status('manager',branchId)).expiresAt,before.expiresAt);
+  maintenanceAllowed=true;clock+=24*HOUR;
+  const renewed=await otherIssuer.maintenance(newProof('renew'));
+  assert.equal(renewed.hubId,hub.hubId);assert.ok(claim(renewed.enrollment).expiresAt>before.expiresAt);
+  clock+=60000;
+  const retrieved=await issuer.maintenance(newProof('renew'));
+  assert.equal(retrieved.enrollment,renewed.enrollment);
+  assert.ok(claim(retrieved.revocations).sequence>claim(renewed.revocations).sequence);
+  assert.equal((await admin.query('SELECT count(*) n FROM premier_hub_registry.hub_maintenance_requests')).rows[0].n,'3');
+ });
+
 });

@@ -3,7 +3,8 @@ const {app,BrowserWindow,dialog,Menu,safeStorage}=require('electron');
 const fs=require('node:fs'),path=require('node:path');
 const {createProtectedHubStore,createWindowsProtector,validateDescriptor,boundedRead}=require('./windows-identity.cjs');
 const {createDesktopRuntime}=require('./desktop-runtime.cjs');
-let win,store,runtime,busy=false,quitting=false,allowQuit=false;
+const {createMaintenanceLoop}=require('./desktop-maintenance.cjs');
+let win,store,runtime,maintenance,lastState,maintenanceState,busy=false,quitting=false,allowQuit=false;
 const statusText={
  unconfigured:'لم يكتمل الربط الموقّع. استخدم قائمة الربط لتهيئة الهوية وتبادل طلب التحدي والتفويض مع المدير.',
  stopped:'تم إيقاف الخادم المحلي.',
@@ -30,6 +31,8 @@ const reasonText={
  LEGACY_DRAFT_DATA_REVIEW_REQUIRED:'توجد بيانات اختبار قديمة تحتاج مراجعة قبل الربط.',
  HUB_SECURITY_BINDING_OR_EPOCH_ROLLBACK:'قاعدة البيانات الحالية لا تطابق الهوية أو جيل التفويض.',
  REVOCATION_SNAPSHOT_ROLLBACK:'لقطة الإبطال أقدم من سجل قاعدة البيانات.',
+ MAINTENANCE_ORIGIN_APPROVAL_REQUIRED:'يجب اعتماد عنوان HTTPS وبصمة الجهة المركزية من المدير بشكل مستقل.',
+ MAINTENANCE_ORIGIN_CHANGE_REQUIRES_REVIEW:'لا يمكن استبدال مركز التجديد المعتمد تلقائيًا. يلزم مراجعته.',
  PIN_REQUIRED:'يجب تشغيل البرنامج أول مرة بالبصمة المركزية المستقلة المعتمدة من المدير.',
  HUB_IDENTITY_NOT_PROVISIONED:'لم تُنشأ الهوية المحلية بعد.',
  EXPORT_OUTSIDE_PROFILE_REQUIRED:'اختر ملف JSON جديدًا خارج مجلد بيانات برنامج بريمير.',
@@ -38,16 +41,18 @@ const reasonText={
 const messageFor=code=>reasonText[code]||'تعذر تأكيد العملية. لم يتم اعتماد تغيير جديد؛ راجع حالة الربط قبل المحاولة مرة أخرى.';
 function safeText(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function render(state){
+ lastState=state;
  if(!win||win.isDestroyed())return;
  const details=state.kind==='running'?'الفرع: '+state.branchId+' — المنفذ المحلي: '+state.port:
   state.kind==='blocked'?messageFor(state.code):'';
  // A sandboxed status-only renderer: no preload, no Node, no IPC handlers,
  // no external navigation or network content. Native menus/dialogs do setup.
+ const central={refreshed:'تم تحديث التفويض من المركز',unavailable:'تعذر الاتصال بالمركز؛ يستمر التفويض السابق حتى انتهاء صلاحيته',denied:'المركز لم يسمح بتجديد التفويض',disabled:'مسار التجديد غير مفعّل في المركز',limited:'تم تأجيل التحديث بسبب حد الطلبات',blocked:'تعذر اعتماد تفويض جديد', 'not-configured':'التجديد التلقائي غير مهيأ'}[maintenanceState?.kind]||'';
  const markup=`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>PremierOS Branch Hub</title><style>
  body{font-family:Segoe UI,Tahoma,Arial;background:#f5f7fa;color:#18263b;margin:0;display:grid;place-items:center;min-height:100vh;line-height:1.8}
  main{max-width:620px;margin:24px;padding:28px;background:white;border:1px solid #d4dce5;border-radius:12px}
  h1{font-size:26px;margin:0 0 16px}p{margin:8px 0}small{display:block;color:#536378;margin-top:24px;border-top:1px solid #d4dce5;padding-top:14px}
- </style><main><h1>PremierOS Branch Hub</h1><p><strong>${safeText(statusText[state.kind]||statusText.blocked)}</strong></p><p>${safeText(details)}</p><p>الربط: أنشئ هوية الجهاز ببصمة الجهة المركزية، ثم صدّر الطلب ووقّع التحدي. بعد موافقة المدير، وقّع تحديًا جديدًا واستورد التفويض الموقّع.</p><small>نسخة تجريبية: لا تستخدمها للمبيعات أو المدفوعات الفعلية. لا اتصال LAN حتى اعتماد الشهادات.</small></main></html>`;
+ </style><main><h1>PremierOS Branch Hub</h1><p><strong>${safeText(statusText[state.kind]||statusText.blocked)}</strong></p><p>${safeText(details)}</p><p>${safeText(central)}</p><p>الربط: أنشئ هوية الجهاز ببصمة الجهة المركزية، ثم صدّر الطلب ووقّع التحدي. بعد موافقة المدير، وقّع تحديًا جديدًا واستورد التفويض الموقّع.</p><small>نسخة تجريبية: لا تستخدمها للمبيعات أو المدفوعات الفعلية. لا اتصال LAN حتى اعتماد الشهادات.</small></main></html>`;
  void win.loadURL('data:text/html;charset=UTF-8,'+encodeURIComponent(markup)).catch(()=>{});
 }
 async function openJSON(title){
@@ -83,10 +88,7 @@ async function install(snapshotOnly){
  requireStore();
  // Stop the old authority first; no old process can continue serving with
  // stale revocations while protected state is atomically changed.
- await runtime.stop();
- try{if(snapshotOnly)store.installRevocations(input);else store.installEnrollment(input);}
- catch(e){await runtime.start();throw e;}
- await runtime.start();
+ await runtime.applyAuthority(input,snapshotOnly);
 }
 function menu(){
  Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'الربط المحلي',submenu:[
@@ -95,13 +97,14 @@ function menu(){
    const pin=app.commandLine.getSwitchValue('premier-issuer-pin');
    if(!/^[a-f0-9]{64}$/.test(pin))throw Error('PIN_REQUIRED');
    const input=await openJSON('اختر ملف تهيئة الفرع المعتمد');if(!input)return;
-   const d=validateDescriptor(input,pin);
+   const origin=app.commandLine.getSwitchValue('premier-renewal-origin')||undefined;
+   const d=validateDescriptor(input,pin,origin);
    const result=await dialog.showMessageBox(win,{type:'warning',title:'تأكيد هوية الفرع',
     message:'أنشئ هوية لهذا الفرع فقط بعد التحقق من البصمة عبر قناة المدير الموثوقة.',
-    detail:'المؤسسة: '+d.organizationId+'\nالفرع: '+d.branchId+'\nالمستخدم: '+d.userId+'\nالبصمة المركزية: '+pin,
+    detail:'المؤسسة: '+d.organizationId+'\nالفرع: '+d.branchId+'\nالمستخدم: '+d.userId+'\nالبصمة المركزية: '+pin+'\nمركز التجديد: '+(origin||'غير مهيأ'),
     buttons:['إلغاء','إنشاء الهوية'],defaultId:0,cancelId:0});
    if(result.response!==1)return;
-   const identity=store.initialize(d,pin);
+   const identity=store.initialize(d,pin,origin);
    await dialog.showMessageBox(win,{type:'info',message:'تم إنشاء هوية محمية. لم يصدر تفويض بعد.',detail:'بصمة الجهاز: '+identity.hubFingerprint});
    await runtime.start();
   })},
@@ -110,6 +113,17 @@ function menu(){
   {label:'عرض البصمات وحالة التهيئة',click:task(async()=>{
    const d=requireStore().describe();
    await dialog.showMessageBox(win,{type:'info',message:d?'هوية الفرع المحمية':'لم تُنشأ هوية بعد',detail:d?'المؤسسة: '+d.organizationId+'\nالفرع: '+d.branchId+'\nبصمة الجهاز: '+d.hubFingerprint+'\nبصمة الجهة المركزية: '+d.issuerFingerprint:''});
+  })},
+  {label:'اعتماد مركز التجديد التلقائي',click:task(async()=>{
+   const identity=requireStore().describe();
+   if(!identity)throw Error('HUB_IDENTITY_NOT_PROVISIONED');
+   const pin=app.commandLine.getSwitchValue('premier-issuer-pin'),origin=app.commandLine.getSwitchValue('premier-renewal-origin');
+   if(!origin||pin!==identity.issuerFingerprint)throw Error('MAINTENANCE_ORIGIN_APPROVAL_REQUIRED');
+   const confirmed=await dialog.showMessageBox(win,{type:'warning',message:'تحقق من مركز التجديد وبصمة الجهة المركزية مع المدير.',
+    detail:origin+'\n'+pin+'\nالفرع: '+identity.branchId,buttons:['إلغاء','اعتماد'],defaultId:0,cancelId:0});
+   if(confirmed.response!==1)return;
+   store.configureMaintenanceOrigin(origin,pin);
+   if(maintenance)await maintenance.run();
   })},
   {label:'استيراد التفويض الموقّع',click:task(()=>install(false))},
   {label:'استيراد لقطة الإبطال الموقّعة',click:task(()=>install(true))},
@@ -132,6 +146,9 @@ else{
    store=createProtectedHubStore({userData,protector:createWindowsProtector(safeStorage)});
    runtime=createDesktopRuntime({store,userData,onChange:render});
    await runtime.start();
+   maintenance=createMaintenanceLoop({store,applyAuthority:value=>runtime.applyAuthority(value),
+    onChange:state=>{maintenanceState=state;if(lastState)render(lastState);}});
+   maintenance.start();
   }catch(e){render({kind:'blocked',code:e?.message||'UNCONFIRMED'});}
  });
  app.on('window-all-closed',()=>app.quit());
@@ -140,6 +157,6 @@ else{
   event.preventDefault();
   if(quitting)return;
   quitting=true;
-  void runtime.stop().catch(()=>{}).finally(()=>{allowQuit=true;app.quit();});
+  void Promise.resolve(maintenance?.stop()).catch(()=>{}).then(()=>runtime.stop()).catch(()=>{}).finally(()=>{allowQuit=true;app.quit();});
  });
 }

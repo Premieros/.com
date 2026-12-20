@@ -30,6 +30,10 @@ function sqliteRegistry(registryPath,keyFingerprint){
         decision TEXT NOT NULL CHECK(decision IN ('approve','deny')),decided_by TEXT NOT NULL,decided_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS pairing_consumptions(request_id TEXT PRIMARY KEY REFERENCES pairing_decisions(request_id),
         consumed_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS hub_maintenance_requests(branch_id TEXT NOT NULL REFERENCES hubs(branch_id),
+        nonce TEXT NOT NULL,operation TEXT NOT NULL CHECK(operation IN ('refresh','renew')),at_ms INTEGER NOT NULL,
+        PRIMARY KEY(branch_id,nonce));
+      CREATE INDEX IF NOT EXISTS hub_maintenance_time_idx ON hub_maintenance_requests(branch_id,at_ms);
       CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,branch_id TEXT NOT NULL,
         user_id TEXT NOT NULL,action TEXT NOT NULL,target_id TEXT NOT NULL,at_ms INTEGER NOT NULL);`);
     db.exec('BEGIN IMMEDIATE');

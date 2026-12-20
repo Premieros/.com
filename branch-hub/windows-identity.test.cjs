@@ -80,7 +80,8 @@ test('approved real issuer grant survives restart; renewal, tampering and protec
  const first=await s.issue();s.store.installEnrollment(first);
  const restored=s.make().load();assert.equal(restored.hubId,first.hubId);assert.equal(restored.branchId,scope.branchId);
  assert.throws(()=>s.store.installEnrollment({...first,hubId:'fake_hub'}),/HUB_GRANT_RESPONSE_MISMATCH/);
- const broken=first.enrollment.slice(0,-2)+'AA';
+ const [body,encoded]=first.enrollment.split('.');const bad=Buffer.from(encoded,'base64url');bad[0]^=1;
+ const broken=body+'.'+bad.toString('base64url');
  assert.throws(()=>s.store.installEnrollment({...first,enrollment:broken}),/INVALID_CENTRAL_SIGNATURE|INVALID_SIGNED_ENCODING/);
  s.advance(1000);
  const snapshot=await s.issuer.refreshRevocations('manager',scope.branchId);

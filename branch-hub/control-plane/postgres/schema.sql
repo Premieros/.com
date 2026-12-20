@@ -72,11 +72,21 @@ CREATE TABLE pairing_consumptions (
   request_id text PRIMARY KEY REFERENCES pairing_decisions(request_id) ON DELETE RESTRICT,
   consumed_at bigint NOT NULL CHECK (consumed_at >= 0)
 );
+-- Append-only request receipt: a captured signed maintenance request cannot
+-- be used a second time, even across restart or concurrent issuer processes.
+CREATE TABLE hub_maintenance_requests (
+  branch_id text NOT NULL REFERENCES hubs(branch_id) ON DELETE RESTRICT,
+  nonce text NOT NULL CHECK (nonce ~ '^[A-Za-z0-9_-]{32}$'),
+  operation text NOT NULL CHECK (operation IN ('refresh','renew')),
+  at_ms bigint NOT NULL CHECK (at_ms >= 0),
+  PRIMARY KEY(branch_id,nonce)
+);
+CREATE INDEX hub_maintenance_time_idx ON hub_maintenance_requests(branch_id,at_ms);
 CREATE TABLE audit (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   branch_id text NOT NULL REFERENCES hubs(branch_id) ON DELETE RESTRICT,
   user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9_-]{3,80}$'),
-  action text NOT NULL CHECK (action IN ('hub-registered','hub-renewed','device-grant-issued','revoke-device','revoke-user')),
+  action text NOT NULL CHECK (action IN ('hub-registered','hub-renewed','hub-refreshed','device-grant-issued','revoke-device','revoke-user')),
   target_id text NOT NULL CHECK (target_id ~ '^[A-Za-z0-9_-]{3,80}$'),
   at_ms bigint NOT NULL CHECK (at_ms >= 0)
 );
@@ -89,7 +99,7 @@ CREATE INDEX audit_branch_time_idx ON audit(branch_id,at_ms,id);
 DO $$
 DECLARE t text; r text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['issuer_state','hubs','devices','blocked_users','challenges','pairing_requests','pairing_decisions','pairing_consumptions','audit'] LOOP
+  FOREACH t IN ARRAY ARRAY['issuer_state','hubs','devices','blocked_users','challenges','pairing_requests','pairing_decisions','pairing_consumptions','hub_maintenance_requests','audit'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
     EXECUTE format('CREATE POLICY issuer_only ON %I TO premier_hub_issuer USING (true) WITH CHECK (true)',t);
@@ -107,7 +117,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA premier_hub_registry FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA premier_hub_registry FROM PUBLIC;
 GRANT USAGE ON SCHEMA premier_hub_registry TO premier_hub_issuer;
 GRANT SELECT, INSERT ON issuer_state, hubs, devices, blocked_users, challenges TO premier_hub_issuer;
-GRANT SELECT, INSERT ON pairing_requests,pairing_decisions,pairing_consumptions TO premier_hub_issuer;
+GRANT SELECT, INSERT ON pairing_requests,pairing_decisions,pairing_consumptions,hub_maintenance_requests TO premier_hub_issuer;
 GRANT UPDATE(clock_ms) ON issuer_state TO premier_hub_issuer;
 GRANT UPDATE(issued_at,expires_at,snapshot_sequence) ON hubs TO premier_hub_issuer;
 GRANT UPDATE(revoked) ON devices TO premier_hub_issuer;

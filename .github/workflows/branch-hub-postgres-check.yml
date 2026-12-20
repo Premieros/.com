@@ -4,6 +4,7 @@ on:
     paths:
       - 'branch-hub/control-plane/**'
       - 'branch-hub/client-proof.mjs'
+      - 'branch-hub/maintenance-proof.cjs'
       - 'branch-hub/hub-security.cjs'
       - 'branch-hub/server.cjs'
       - '.github/workflows/branch-hub-postgres-check.yml'
@@ -11,6 +12,7 @@ on:
     paths:
       - 'branch-hub/control-plane/**'
       - 'branch-hub/client-proof.mjs'
+      - 'branch-hub/maintenance-proof.cjs'
       - 'branch-hub/hub-security.cjs'
       - 'branch-hub/server.cjs'
       - '.github/workflows/branch-hub-postgres-check.yml'

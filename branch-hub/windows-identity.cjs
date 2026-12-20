@@ -4,6 +4,7 @@
 // SQLite backups. DPAPI is per Windows profile, not hardware attestation.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {validateHubBootstrap}=require('./hub-security.cjs');
+const {httpsOrigin,signMaintenance}=require('./maintenance-proof.cjs');
 const MAX_FILE=256*1024;
 const FORMAT=1;
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{3,80}$/.test(v);
@@ -26,8 +27,10 @@ function canonicalKey(encoded,type) {
  }catch{fail('INVALID_IDENTITY_KEY');}
 }
 function publicDer(key){return crypto.createPublicKey(key).export({type:'spki',format:'der'});}
-function validateDescriptor(value,expectedIssuerFingerprint){
- if(!exact(value,['organizationId','branchId','userId','centralPublicKey'])||
+function validateDescriptor(value,expectedIssuerFingerprint,expectedOrigin){
+ const base=['organizationId','branchId','userId','centralPublicKey'];
+ const hasOrigin=Object.hasOwn(value||{},'renewalOrigin');
+ if(!(hasOrigin?exact(value,[...base,'renewalOrigin'])&&httpsOrigin(value.renewalOrigin)&&value.renewalOrigin===expectedOrigin:exact(value,base)&&expectedOrigin===undefined)||
     !id(value.organizationId)||!id(value.branchId)||!id(value.userId)||!fingerprint(expectedIssuerFingerprint))
   fail('INVALID_PROVISIONING_DESCRIPTOR');
  const central=canonicalKey(value.centralPublicKey,'spki');
@@ -106,7 +109,7 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
   try{s=JSON.parse(protector.decrypt(boundedRead(file)));}catch{fail('PROTECTED_IDENTITY_UNREADABLE');}
   if(!exact(s,['format','descriptor','pin','privateKey','clockHighWater','authority'])||s.format!==FORMAT||!integer(s.clockHighWater))
    fail('INVALID_PROTECTED_IDENTITY');
-  const descriptor=validateDescriptor(s.descriptor,s.pin);
+  const descriptor=validateDescriptor(s.descriptor,s.pin,s.descriptor?.renewalOrigin);
   const key=canonicalKey(s.privateKey,'pkcs8');
   let old;
   if(s.authority!==null){
@@ -133,9 +136,9 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
   return Object.freeze({organizationId:x.descriptor.organizationId,branchId:x.descriptor.branchId,userId:x.descriptor.userId,
    issuerFingerprint:x.s.pin,hubFingerprint:sha(pub),publicKey:pub.toString('base64url')});
  }
- function initialize(descriptor,expectedIssuerFingerprint){
+ function initialize(descriptor,expectedIssuerFingerprint,expectedOrigin){
   if(stored({required:false}))fail('HUB_IDENTITY_ALREADY_PROVISIONED');
-  const verified=validateDescriptor(descriptor,expectedIssuerFingerprint);
+  const verified=validateDescriptor(descriptor,expectedIssuerFingerprint,expectedOrigin);
   const {privateKey}=crypto.generateKeyPairSync('ed25519');
   const state={format:FORMAT,descriptor:verified,pin:expectedIssuerFingerprint,
    privateKey:privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'),clockHighWater:clock(),authority:null};
@@ -164,7 +167,7 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
   write({...x.s,clockHighWater:x.t});
   return {challengeId:c.id,proof:crypto.sign(null,bytes,x.key).toString('base64url')};
  }
- function commit(authority,expected){
+ function commit(authority,expected,preview=false){
   const x=stored();
   const next=verify(x.s,x.key,authority,()=>x.t);
   if(expected&&(expected.hubId!==next.enrollment.hubId||expected.epoch!==next.enrollment.epoch))fail('HUB_GRANT_RESPONSE_MISMATCH');
@@ -179,19 +182,40 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
        prior.snapshot.issuedAt>next.snapshot.issuedAt))fail('PROTECTED_REVOCATION_ROLLBACK');
   }
   const nextState={...x.s,clockHighWater:x.t,authority:{...authority,verifiedAt:x.t}};
-  write(nextState);
+  if(!preview)write(nextState);
   return {registered:true,hubId:next.enrollment.hubId,epoch:next.enrollment.epoch,expiresAt:next.enrollment.expiresAt,
    snapshotExpiresAt:next.snapshot.expiresAt,sequence:next.snapshot.sequence};
  }
- function installEnrollment(result){
+ function installEnrollment(result,preview=false){
   if(!exact(result,['hubId','epoch','enrollment','revocations'])||!id(result.hubId)||!integer(result.epoch))fail('INVALID_ENROLLMENT_RESPONSE');
-  return commit({enrollment:result.enrollment,revocations:result.revocations},result);
+  return commit({enrollment:result.enrollment,revocations:result.revocations},result,preview);
  }
- function installRevocations(result){
+ function installRevocations(result,preview=false){
   if(!exact(result,['revocations']))fail('INVALID_REVOCATION_RESPONSE');
   const x=stored();
   if(!x.s.authority)fail('SIGNED_ENROLLMENT_REQUIRED');
-  return commit({enrollment:x.s.authority.enrollment,revocations:result.revocations});
+  return commit({enrollment:x.s.authority.enrollment,revocations:result.revocations},undefined,preview);
+ }
+ // Only the protected registered identity may create maintenance requests.
+ // An expired signed lease can request renewal; it cannot start local service.
+ function configureMaintenanceOrigin(origin,expectedIssuerFingerprint){
+  const x=stored();
+  if(x.s.pin!==expectedIssuerFingerprint||!httpsOrigin(origin))fail('MAINTENANCE_ORIGIN_APPROVAL_REQUIRED');
+  if(x.descriptor.renewalOrigin&&x.descriptor.renewalOrigin!==origin)fail('MAINTENANCE_ORIGIN_CHANGE_REQUIRES_REVIEW');
+  if(!x.descriptor.renewalOrigin){
+   const descriptor=validateDescriptor({...x.descriptor,renewalOrigin:origin},expectedIssuerFingerprint,origin);
+   write({...x.s,descriptor,clockHighWater:x.t});
+  }
+  return {origin,hubFingerprint:displayIdentity(x).hubFingerprint};
+ }
+ function maintenanceRequest(){
+  const x=stored({required:false});
+  if(!x?.old||!x.descriptor.renewalOrigin)return null;
+  const e=x.old.enrollment;
+  const operation=e.expiresAt-x.t<=3600000?'renew':'refresh';
+  write({...x.s,clockHighWater:x.t});
+  return signMaintenance({operation,origin:x.descriptor.renewalOrigin,organizationId:x.descriptor.organizationId,
+   branchId:x.descriptor.branchId,hubId:e.hubId,epoch:e.epoch,privateKey:x.key,issuedAt:x.t});
  }
  function load(){
   const x=stored({required:false});
@@ -212,6 +236,6 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
    security:verified.security,hubId:verified.enrollment.hubId,epoch:verified.enrollment.epoch,
    expiresAt:Math.min(verified.enrollment.expiresAt,verified.snapshot.expiresAt)});
  }
- return Object.freeze({initialize,describe,registrationRequest,signChallenge,installEnrollment,installRevocations,load});
+ return Object.freeze({initialize,describe,registrationRequest,signChallenge,configureMaintenanceOrigin,maintenanceRequest,installEnrollment,installRevocations,validateEnrollment:result=>installEnrollment(result,true),validateRevocations:result=>installRevocations(result,true),load});
 }
 module.exports={createProtectedHubStore,createWindowsProtector,validateDescriptor,boundedRead};

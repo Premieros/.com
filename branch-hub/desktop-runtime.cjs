@@ -17,8 +17,7 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
   const running=hub;
   if(running){await running.close();if(hub===running)hub=null;}
  }
- function start(){
-  return serialize(async()=>{
+ async function startCurrent(){
    try{await stopCurrent();}catch{return publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'});}
    let instance;
    try{
@@ -50,9 +49,22 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
      e?.code==='EADDRINUSE'?'LOCAL_PORT_IN_USE':'LOCAL_START_NOT_CONFIRMED';
     return publish({kind:'blocked',code});
    }
+ }
+ function start(){return serialize(startCurrent);}
+ function applyAuthority(value,snapshotOnly=false){
+  return serialize(async()=>{
+   // Reject invalid responses before disrupting a working listener. The
+   // actual commit then rechecks under serialized lifecycle ownership.
+   if(snapshotOnly)store.validateRevocations(value);else store.validateEnrollment(value);
+   // Obtain exclusive lifecycle ownership. The store checks signatures and
+   // monotonic authority before writing; on rejected input restart old state.
+   try{await stopCurrent();}catch{return publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'});}
+   try{if(snapshotOnly)store.installRevocations(value);else store.installEnrollment(value);}
+   catch(e){await startCurrent();throw e;}
+   return startCurrent();
   });
  }
  function stop(){return serialize(async()=>{await stopCurrent();return publish({kind:'stopped'});});}
- return Object.freeze({start,stop});
+ return Object.freeze({start,stop,applyAuthority});
 }
 module.exports={createDesktopRuntime};

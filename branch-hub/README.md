@@ -215,3 +215,60 @@ automated HTTPS pairing, timely revocation refresh, LAN certificate trust and
 real device acceptance remain mandatory. Separate Windows CI runs the
 Electron safeStorage smoke in two actual processes with one Windows account;
 unit tests use a simulated authenticated-encryption adapter instead.
+
+### Opt-in automatic lease maintenance (not deployed)
+
+The next pilot builds on the already approved protected Windows identity.
+An administrator may independently supply the HTTPS renewal origin with
+`--premier-renewal-origin=https://pilot.example.test` and the same
+`--premier-issuer-pin=<fingerprint>`. For newly provisioned identities, add
+`renewalOrigin` to the descriptor and confirm the independently supplied
+value. For an existing protected identity use the native "اعتماد مركز التجديد
+التلقائي" menu after launching with those switches. This attaches the
+origin without regenerating the key or changing branch data. An established
+origin cannot be replaced without review. No network is attempted for an
+unenrolled or unconfigured identity.
+
+Every 15 minutes, the privileged desktop requests fresh signed authority via
+the one fixed HTTPS endpoint. It uses a domain-separated Ed25519 signature
+over the exact operation, origin, org, branch, hub ID, epoch, public key,
+timestamp and random nonce. No manager JWT/password/cookie is persisted or
+sent, no redirects, no browser security changes, no arbitrary endpoints.
+Requests time out after 12 seconds. The central API must be separately
+enabled with `maintenanceEnabled: true` and supply an independent
+`authorizeRegisteredHub(scope, signal)` callback. This callback MUST
+re-check current pilot enablement, active organization/branch, the original
+registered owner's explicit current management permission, and device
+authorization. Returning exact true is the only allow result. The existing
+Supabase JWT-based authority adapter cannot supply this decision without a
+new narrowly scoped, trusted server-side authority bridge; no permissive
+fallback or production credential was added.
+
+The issuer verifies proof, current identity/epoch, bounded time, and
+transactional append-only nonce receipts before responding. Successful
+requests are limited to one per branch per 30 seconds. Failed proofs do not
+mint credentials. Host-level rate/network/connection limits are still
+required for invalid requests. The new PostgreSQL table is a review-only
+isolated registry schema, not a Supabase migration; the append-only receipt
+retention/archival policy must be designed before scale. The current
+authorization callback runs inside the issuer transaction with a bounded
+timeout, but is not atomic with an external ERP authorization change.
+
+Refresh does not roll the enrollment issuance time, so an active device
+grant is not invalidated by ordinary refresh. Within one hour of expiry the
+same device requests renewal. If a previous renewal committed but the
+desktop lost its response, a fresh proof retrieves that already renewed
+enrollment and a newer snapshot, not another lease extension. Real renewal
+still requires reissuance of old browser user grants. Successful responses
+are fully signature/scope/rollback checked before stopping the local
+listener, and checked again before committing. The prototype restarts the
+loopback listener when installing valid authority; before business traffic
+an uninterrupted authority switch and draining plan are mandatory.
+
+Network errors do not change existing local authorization. Explicit server
+denial or disablement does not mint a new lease; the last signed offline
+authority retains its existing expiration. An unsigned HTTP error is not
+a centrally signed hub suspension. Immediate persisted signed suspension,
+first-time online pairing, browser grant renewal, production authority bridge,
+provider endpoint, and trusted LAN TLS remain future work. No actual API
+deployment or financial authority is enabled by this change.

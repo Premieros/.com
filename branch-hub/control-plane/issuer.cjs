@@ -4,6 +4,7 @@
 // online authorization adapter are required before issuing live credentials.
 const crypto = require('node:crypto');
 const {sqliteRegistry,postgresRegistry}=require('./registry.cjs');
+const {verifyMaintenance}=require('../maintenance-proof.cjs');
 
 const HOUR = 3600000;
 const CHALLENGE_MS = 120000;
@@ -63,12 +64,12 @@ function signingIdentity(signingKey,authorizeOnline){
   }catch{fail('INVALID_ISSUER_KEY');}
   return {key,keyFingerprint:digest(crypto.createPublicKey(key).export({type:'spki',format:'der'}))};
 }
-function createPilotIssuer({registryPath,signingKey,authorizeOnline,now=Date.now}={}){
+function createPilotIssuer({registryPath,signingKey,authorizeOnline,authorizeRegisteredHub,now=Date.now}={}){
   if(typeof registryPath!=='string'||!registryPath)fail('PILOT_ISSUER_CONFIG_REQUIRED');
   const identity=signingIdentity(signingKey,authorizeOnline);
-  return createIssuer(sqliteRegistry(registryPath,identity.keyFingerprint),identity,authorizeOnline,now);
+  return createIssuer(sqliteRegistry(registryPath,identity.keyFingerprint),identity,authorizeOnline,now,authorizeRegisteredHub);
 }
-async function createPostgresPilotIssuer({pool,signingKey,authorizeOnline,now=Date.now}={}){
+async function createPostgresPilotIssuer({pool,signingKey,authorizeOnline,authorizeRegisteredHub,now=Date.now}={}){
   const identity=signingIdentity(signingKey,authorizeOnline);
   const registry=postgresRegistry(pool);
   // Schema and login are provisioned separately by an authorized operator.
@@ -78,9 +79,9 @@ async function createPostgresPilotIssuer({pool,signingKey,authorizeOnline,now=Da
     const state=await db.lockState();
     if(!state||state.key_fingerprint!==identity.keyFingerprint)fail('ISSUER_KEY_CHANGE_REQUIRES_REVIEW');
   });
-  return createIssuer(registry,identity,authorizeOnline,now);
+  return createIssuer(registry,identity,authorizeOnline,now,authorizeRegisteredHub);
 }
-function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now){
+function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authorizeRegisteredHub){
   function transaction(fn){
     return registry.transaction(async db=>{
       // Serialize the pilot's issuance critical section across all connections,
@@ -272,6 +273,58 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now){
       return {deviceId:d.device_id,grantId,expiresAt,grant};
     });
   }
+  // No stored manager session, bearer token or client-supplied permissions.
+  // This additional path is disabled unless a trusted host explicitly wires
+  // a current, independent branch/owner authorization decision.
+  async function maintenance(input) {
+    if(typeof authorizeRegisteredHub!=='function')fail('HUB_MAINTENANCE_DISABLED');
+    const fingerprint=verifyMaintenance(input,now());
+    return transaction(async(t,db)=>{
+      verifyMaintenance(input,t);
+      let h=await db.get('SELECT * FROM hubs WHERE branch_id=?',input.branchId);
+      if(!h||h.org_id!==input.organizationId||h.hub_id!==input.hubId||h.epoch!==input.epoch||h.fingerprint!==fingerprint)
+        fail('HUB_MAINTENANCE_DENIED');
+      if(await db.get('SELECT 1 FROM hub_maintenance_requests WHERE branch_id=? AND nonce=?',h.branch_id,input.nonce))
+        fail('HUB_MAINTENANCE_REPLAY');
+      if((await db.get('SELECT count(*) n FROM hub_maintenance_requests WHERE branch_id=? AND at_ms>?',h.branch_id,t-30000)).n>=1)
+        fail('HUB_MAINTENANCE_RATE_LIMIT');
+      // Registration tests prove the original manager approval was consumed.
+      // Recheck live authority on every maintenance operation; never infer it
+      // from possessing the key alone. Host must reject inactive branch,
+      // revoked owner, disabled pilot or missing explicit management rights.
+      const scope=Object.freeze({organizationId:h.org_id,branchId:h.branch_id,hubId:h.hub_id,
+        userId:h.registered_by,fingerprint:h.fingerprint,epoch:h.epoch,operation:input.operation});
+      let timer;
+      try{
+        const controller=new AbortController();
+        const result=await Promise.race([
+          Promise.resolve().then(()=>authorizeRegisteredHub(scope,controller.signal)),
+          new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('HUB_MAINTENANCE_AUTHORITY_UNAVAILABLE'));},3000);})
+        ]);
+        if(result!==true)fail('HUB_MAINTENANCE_DENIED');
+      }catch(e){
+        if(e?.message==='HUB_MAINTENANCE_DENIED')throw e;
+        fail('HUB_MAINTENANCE_AUTHORITY_UNAVAILABLE');
+      }finally{clearTimeout(timer);}
+      // Time after the policy lookup must still be a valid proof window.
+      const current=now();
+      if(!Number.isSafeInteger(current)||current<t)fail('ISSUER_CLOCK_ROLLBACK');
+      verifyMaintenance(input,current);
+      const renewed=input.operation==='renew'&&h.expires_at-current<=HOUR;
+      if(renewed){
+        // No early lease churn. If a previous renewal committed but its
+        // response was lost, return the current enrollment rather than
+        // renewing again or stranding the offline hub.
+        await db.run('UPDATE hubs SET issued_at=?,expires_at=? WHERE branch_id=?',current,current+HUB_LEASE,h.branch_id);
+        h=await db.get('SELECT * FROM hubs WHERE branch_id=?',h.branch_id);
+      }
+      await db.run('INSERT INTO hub_maintenance_requests(branch_id,nonce,operation,at_ms) VALUES(?,?,?,?)',h.branch_id,input.nonce,input.operation,current);
+      await db.run('UPDATE issuer_state SET clock_ms=? WHERE singleton=1',current);
+      await audit(db,{branchId:h.branch_id,userId:h.registered_by},renewed?'hub-renewed':'hub-refreshed',h.hub_id,current);
+      const revocations=await snapshot(db,h,current);
+      return {hubId:h.hub_id,epoch:h.epoch,enrollment:enrollment(h),revocations};
+    });
+  }
   async function status(session,branchId) {
     const a=await actor(session,branchId,true);
     return transaction(async(t,db)=>{
@@ -307,6 +360,6 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now){
       return {revoked:true,revocations:t<h.expires_at?await snapshot(db,h,t):null};
     });
   }
-  return Object.freeze({begin,complete,status,listPairings,decidePairing,refreshRevocations,revoke,close:()=>registry.close()});
+  return Object.freeze({begin,complete,maintenance,status,listPairings,decidePairing,refreshRevocations,revoke,close:()=>registry.close()});
 }
 module.exports={createPilotIssuer,createPostgresPilotIssuer,challengeBytes};
