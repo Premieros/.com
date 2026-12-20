@@ -2,7 +2,7 @@
   "appId": "com.premieros.branchhub",
   "productName": "PremierOS Branch Hub",
   "directories": { "output": "release" },
-  "files": ["desktop.cjs", "server.cjs", "package.json"],
+  "files": ["desktop.cjs", "server.cjs", "hub-security.cjs", "client-proof.mjs", "release-contract.cjs", "package.json"],
   "asar": true,
   "win": {
     "target": [{"target":"nsis","arch":["x64"]}],

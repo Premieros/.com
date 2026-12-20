@@ -10,7 +10,15 @@ Set BRANCH_HUB_ORGANIZATION_ID (organization identifier), BRANCH_HUB_BRANCH_ID (
 
 ## Secure LAN mode
 
-Set BRANCH_HUB_HOST=0.0.0.0, BRANCH_HUB_TLS_CERT, BRANCH_HUB_TLS_KEY, and BRANCH_HUB_TOKEN. LAN bind is rejected without TLS. Install a certificate trusted by tablets/phones. Configure Windows firewall for branch subnet only. Device pairing, per-device credentials, revocation, persistent authenticated sessions, and a certificate provisioning UX are NOT YET implemented; the shared token is for controlled developer testing only. Do not expose the server to the internet.
+**The shared token is loopback-only.** A non-loopback bind requires TLS AND signed enrollment; the previous TLS-plus-shared-token path is blocked. Do not expose this prototype to the internet.
+
+The in-process `createHub({security: ...})` test interface accepts a trusted central Ed25519 public key, a locally held hub private key, a signed hub enrollment and last-known signed revocation snapshot. It verifies the enrolled branch/organization/hub/key/epoch before binding the database. The existing desktop shell/CLI cannot provision this secure mode yet; no production keys, cloud issuer, certificate provisioning, device-registration UI or unattended service have been implemented.
+
+Signed requests carry a short-lived per-user/device grant, an ECDSA P-256 proof over the exact grant/method/path/body/timestamp/nonce, and route-specific draft permissions. Durable nonce uniqueness survives restart; business retries use a new proof and the original idempotency key. The server attributes the draft to the verified actor, not the request body's claimed user. Old developer instances are fenced upon enrollment; existing legacy draft data requires review rather than silent relabeling.
+
+`client-proof.mjs` implements a browser-compatible Web Crypto proof client with non-extractable private keys and an HTTPS-only origin policy (loopback HTTP opt-in for tests). It does not persist credentials, auto-switch to the cloud, or retry requests automatically. It is **not yet wired into the React screens or Safari on a real device**.
+
+Offline leases: signed hub enrollment max 7 days; grant and revocation-snapshot max 72 hours. Only last-known revocations can be enforced offline. A newly revoked user cannot be discovered until connectivity returns; expired grants/snapshots fail closed. Durable epoch/snapshot/nonce and clock high-water checks cover ordinary restart, not administrator tampering or restoration of stale database backups. Before production, secure DPAPI-backed enrollment, central issuer and refresh, protected ownership/clock state, trusted certificates, firewall restrictions, rate limiting, per-user business permissions, backup fencing and real-device testing are required.
 
 ## Roadmap / production acceptance gates
 
@@ -24,7 +32,7 @@ Current app offline IndexedDB data and cloud Supabase RPCs do **not** satisfy th
 
 ## Permanent branch binding (foundation)
 
-The first startup stores the organization and branch identity in the local SQLite database. Later startup refuses a different identity for that same data directory. New print-job submissions must include matching `organizationId` and `branchId` and fail with `BRANCH_SCOPE_MISMATCH` otherwise. This is a defense-in-depth guard **not secure server-side enrollment**: the configuration must ultimately be issued by the cloud after the administrator authenticates, signed, stored securely, and tied to a registered device. Changing branch requires an explicitly audited re-enrollment/migration workflow; never point another branch at an existing data directory.
+The first startup stores the organization and branch identity in the local SQLite database. Later startup refuses a different identity for that same data directory. New print-job submissions must include matching `organizationId` and `branchId` and fail with `BRANCH_SCOPE_MISMATCH` otherwise. This is a defense-in-depth storage guard; the signed verifier now exists but **production enrollment is not implemented**: the configuration must ultimately be issued by the cloud after the administrator authenticates, signed, stored securely, and tied to a registered device. Changing branch requires an explicitly audited re-enrollment/migration workflow; never point another branch at an existing data directory.
 
 Remote app updates, offline full ERP, printer execution, and synchronization are still not implemented by this foundation.
 
@@ -53,3 +61,4 @@ sequence, enrolled channel/branch, schema compatibility and artifact SHA-256.
 Run `npm test --prefix branch-hub`. This is a verification primitive only.
 No signing infrastructure, auto-download, update activation, remote enrollment,
 or production release is enabled. Existing receipt endpoints remain draft-only.
+
