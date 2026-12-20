@@ -16,6 +16,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.16.0'
-      - run: node --test branch-hub/server.test.cjs branch-hub/release-contract.test.cjs branch-hub/hub-security.test.cjs branch-hub/control-plane/issuer.test.cjs branch-hub/control-plane/registry.test.cjs branch-hub/control-plane/pilot-api.test.cjs branch-hub/windows-identity.test.cjs branch-hub/maintenance.test.cjs
+      - run: node --test branch-hub/server.test.cjs branch-hub/release-contract.test.cjs branch-hub/hub-security.test.cjs branch-hub/control-plane/issuer.test.cjs branch-hub/control-plane/registry.test.cjs branch-hub/control-plane/pilot-api.test.cjs branch-hub/windows-identity.test.cjs branch-hub/maintenance.test.cjs branch-hub/link.test.cjs
 
 

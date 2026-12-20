@@ -5,6 +5,7 @@ const {Pool}=require('pg');
 const {createPostgresPilotIssuer,challengeBytes}=require('../issuer.cjs');
 const {createHub}=require('../../server.cjs');
 const {validateHubBootstrap}=require('../../hub-security.cjs');
+const {signLink}=require('../../link-proof.cjs');
 const {signMaintenance}=require('../../maintenance-proof.cjs');
 const HOUR=3600000;
 const base=Date.parse('2026-12-20T12:00:00Z');
@@ -227,6 +228,35 @@ test('PostgreSQL private registry integration',async t=>{
   clock+=60000;
   const again=await otherIssuer.maintenance(signMaintenance({operation:'renew',origin:'https://pilot.example.test',organizationId,branchId,hubId:hub.hubId,epoch:hub.epoch,privateKey:hub.winningKey.privateKey,issuedAt:clock}));
   assert.deepEqual(again,result);
+  assert.equal((await issuer.status('manager',branchId)).suspensionReceived,false);
+  const ack=signMaintenance({operation:'ack-stop',origin:'https://pilot.example.test',organizationId,branchId,hubId:hub.hubId,epoch:hub.epoch,privateKey:hub.winningKey.privateKey,issuedAt:clock,suspensionId:claim(result.suspension).suspensionId});
+  const results=await Promise.allSettled([issuer.maintenance(ack),otherIssuer.maintenance(ack)]);
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(results.find(r=>r.status==='rejected').reason.message,/HUB_MAINTENANCE_REPLAY/);
+  assert.equal((await otherIssuer.status('manager',branchId)).suspensionReceived,true);
+  assert.equal((await issuer.revoke('manager',input)).deliveryPending,false);
+  assert.equal((await admin.query("SELECT count(*) n FROM premier_hub_registry.audit WHERE action='hub-suspension-received'")).rows[0].n,'1');
+ });
+
+ await t.test('first link approval is branch-authorized and one-use across PostgreSQL instances',async()=>{
+  const k=keys(),code=crypto.randomBytes(24).toString('base64url'),origin='https://pilot.example.test';
+  const make=operation=>signLink({operation,origin,code,privateKey:k.privateKey,issuedAt:clock});
+  const first=make('begin');assert.equal((await issuer.linkDevice(first)).state,'pending');
+  await assert.rejects(otherIssuer.linkDevice(first),/HUB_LINK_ALREADY_STARTED/);
+  const body={branchId:'branch_002',code,origin};
+  await assert.rejects(issuer.inspectLink('manager',body),/PILOT_ACCESS_DENIED/);
+  const inspected=await otherIssuer.inspectLink('other',body);
+  const approved={...body,fingerprint:inspected.fingerprint};
+  const outcomes=await Promise.allSettled([issuer.approveLink('other',approved),otherIssuer.approveLink('other',approved)]);
+  assert.equal(outcomes.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(outcomes.find(r=>r.status==='rejected').reason.message,/HUB_LINK_ALREADY_USED/);
+  const poll=make('poll'),result=await issuer.linkDevice(poll);
+  assert.equal(result.state,'approved');assert.equal(claim(result.enrollment).branchId,'branch_002');
+  await assert.rejects(otherIssuer.linkDevice(poll),/HUB_LINK_REPLAY/);
+  clock+=4000;assert.deepEqual(await otherIssuer.linkDevice(make('poll')),result);
+  assert.equal((await issuer.status('other','branch_002')).hubId,result.hubId);
+  await assert.rejects(pool.query('DELETE FROM premier_hub_registry.hub_link_approvals'),/permission denied/);
+  await assert.rejects(pool.query('UPDATE premier_hub_registry.hub_suspension_receipts SET at_ms=0'),/permission denied/);
  });
 
 });

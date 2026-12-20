@@ -38,7 +38,7 @@ async function requestMaintenance(proof,{fetchImpl=globalThis.fetch,signal}={}){
   return {kind:'received',value};
  }catch{return {kind:'unavailable'};}
 }
-function createMaintenanceLoop({store,applyAuthority,onChange=()=>{},request=requestMaintenance,
+function createMaintenanceLoop({store,applyAuthority,prepareSuspensionAck,onChange=()=>{},request=requestMaintenance,
  intervalMs=15*60000,retryMs=60000}={}){
  if(!store||typeof applyAuthority!=='function'||!Number.isSafeInteger(intervalMs)||intervalMs<60000||
   !Number.isSafeInteger(retryMs)||retryMs<60000)throw Error('INVALID_MAINTENANCE_CONFIG');
@@ -49,9 +49,19 @@ function createMaintenanceLoop({store,applyAuthority,onChange=()=>{},request=req
   controller=new AbortController();
   const signal=controller.signal;
   active=(async()=>{
+   async function acknowledge(){
+    if(!prepareSuspensionAck)return publish({kind:'suspended'});
+    try{
+     const proof=await prepareSuspensionAck();
+     if(!proof)return publish({kind:'suspended-pending'});
+     const response=await request(proof,{signal});
+     if(signal.aborted)return {kind:'stopped'};
+     return publish({kind:response.kind==='received'&&response.value?.acknowledged===true&&response.value.suspensionId===proof.suspensionId?'suspended-acknowledged':'suspended-pending'});
+    }catch{return publish({kind:'suspended-pending'});}
+   }
    let proof;
    try{proof=store.maintenanceRequest();}
-   catch(e){return publish({kind:e?.message==='HUB_CENTRALLY_SUSPENDED'?'suspended':'blocked'});}
+   catch(e){return e?.message==='HUB_CENTRALLY_SUSPENDED'?acknowledge():publish({kind:'blocked'});}
    if(!proof)return publish({kind:'not-configured'});
    const result=await request(proof,{signal});
    if(signal.aborted)return {kind:'stopped'};
@@ -60,7 +70,8 @@ function createMaintenanceLoop({store,applyAuthority,onChange=()=>{},request=req
     // The protected store validates signatures, current binding and rollback
     // high-water. No unverified response is ever treated as successful.
     const resultState=await applyAuthority(result.value);
-    return publish({kind:resultState.kind==='running'?'refreshed':resultState.code==='HUB_CENTRALLY_SUSPENDED'?'suspended':'blocked'});
+    if(resultState.code==='HUB_CENTRALLY_SUSPENDED')return acknowledge();
+    return publish({kind:resultState.kind==='running'?'refreshed':'blocked'});
    }catch{return publish({kind:'blocked'});}
   })().catch(()=>publish({kind:'unavailable'}));
   try{return await active;}finally{active=null;controller=null;}
@@ -70,7 +81,7 @@ function createMaintenanceLoop({store,applyAuthority,onChange=()=>{},request=req
   if(timer!==null)clearTimeout(timer);
   timer=setTimeout(async()=>{
    timer=null;const result=await run();
-   if(result.kind==='suspended'){enabled=false;return;}
+   if(['suspended','suspended-acknowledged'].includes(result.kind)){enabled=false;return;}
    schedule(['refreshed','not-configured','disabled','denied'].includes(result.kind)?intervalMs:retryMs);
   },delay);
   timer.unref?.();

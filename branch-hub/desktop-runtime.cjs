@@ -76,7 +76,13 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
    return startCurrent();
   });
  }
+ function prepareSuspensionAck(){return serialize(async()=>{
+  if(!store.describe()?.suspended)return null;
+  terminalFence=true;
+  await stopCurrent();
+  return store.suspensionAckRequest();
+ });}
  function stop(){return serialize(async()=>{await stopCurrent();return publish({kind:'stopped'});});}
- return Object.freeze({start,stop,applyAuthority});
+ return Object.freeze({start,stop,applyAuthority,prepareSuspensionAck});
 }
 module.exports={createDesktopRuntime};

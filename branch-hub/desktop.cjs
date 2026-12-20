@@ -1,12 +1,13 @@
 'use strict';
-const {app,BrowserWindow,dialog,Menu,safeStorage}=require('electron');
+const {app,BrowserWindow,dialog,Menu,safeStorage,clipboard}=require('electron');
 const fs=require('node:fs'),path=require('node:path');
 const {createProtectedHubStore,createWindowsProtector,validateDescriptor,boundedRead}=require('./windows-identity.cjs');
 const {createDesktopRuntime}=require('./desktop-runtime.cjs');
 const {createMaintenanceLoop}=require('./desktop-maintenance.cjs');
-let win,store,runtime,maintenance,lastState,maintenanceState,busy=false,quitting=false,allowQuit=false;
+const {createDesktopLinkFlow}=require('./desktop-link.cjs');
+let win,store,runtime,maintenance,linkFlow,lastState,maintenanceState,linkState,busy=false,quitting=false,allowQuit=false;
 const statusText={
- unconfigured:'لم يكتمل الربط الموقّع. استخدم قائمة الربط لتهيئة الهوية وتبادل طلب التحدي والتفويض مع المدير.',
+ unconfigured:'لم يكتمل الربط الموقّع. استخدم الربط من Premier لإنشاء رمز مؤقت واعتماده من المدير.',
  stopped:'تم إيقاف الخادم المحلي.',
  running:'الخادم المحلي يعمل على هذا الكمبيوتر فقط، بتفويض موقّع صالح.',
  blocked:'تم منع بدء الخادم المحلي. راجع إعداد الربط والساعة وصلاحية التفويض.'
@@ -50,12 +51,13 @@ function render(state){
   state.kind==='blocked'?messageFor(state.code):'';
  // A sandboxed status-only renderer: no preload, no Node, no IPC handlers,
  // no external navigation or network content. Native menus/dialogs do setup.
- const central={suspended:'تم اعتماد قرار الإيقاف الموقّع على هذا الجهاز',refreshed:'تم تحديث التفويض من المركز',unavailable:'تعذر الاتصال بالمركز؛ يستمر التفويض السابق حتى انتهاء صلاحيته',denied:'المركز لم يسمح بتجديد التفويض',disabled:'مسار التجديد غير مفعّل في المركز',limited:'تم تأجيل التحديث بسبب حد الطلبات',blocked:'تعذر اعتماد تفويض جديد', 'not-configured':'التجديد التلقائي غير مهيأ'}[maintenanceState?.kind]||'';
+ const link={pending:'بانتظار موافقة مدير الفرع داخل Premier',linked:'تم اعتماد هوية الفرع وبدء الخدمة المحلية',review:'تعذر تأكيد طلب الربط. راجع المدير؛ لا تستبدل الهوية',disabled:'الربط التجريبي غير مفعّل في المركز',stopped:'أوقف المركز طلب الربط',unavailable:'تعذر الوصول إلى مركز الربط',limited:'تم تأجيل طلب الربط','registered-start-unconfirmed':'تم حفظ هوية الفرع لكن بدء الخدمة غير مؤكد'}[linkState?.kind]||'';
+ const central={'suspended-acknowledged':'تم تأكيد استلام قرار الإيقاف لدى المركز','suspended-pending':'محليًا متوقف؛ تأكيد الاستلام لدى المركز غير مؤكد',suspended:'تم اعتماد قرار الإيقاف الموقّع على هذا الجهاز',refreshed:'تم تحديث التفويض من المركز',unavailable:'تعذر الاتصال بالمركز؛ يستمر التفويض السابق حتى انتهاء صلاحيته',denied:'المركز لم يسمح بتجديد التفويض',disabled:'مسار التجديد غير مفعّل في المركز',limited:'تم تأجيل التحديث بسبب حد الطلبات',blocked:'تعذر اعتماد تفويض جديد', 'not-configured':'التجديد التلقائي غير مهيأ'}[maintenanceState?.kind]||'';
  const markup=`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>PremierOS Branch Hub</title><style>
  body{font-family:Segoe UI,Tahoma,Arial;background:#f5f7fa;color:#18263b;margin:0;display:grid;place-items:center;min-height:100vh;line-height:1.8}
  main{max-width:620px;margin:24px;padding:28px;background:white;border:1px solid #d4dce5;border-radius:12px}
  h1{font-size:26px;margin:0 0 16px}p{margin:8px 0}small{display:block;color:#536378;margin-top:24px;border-top:1px solid #d4dce5;padding-top:14px}
- </style><main><h1>PremierOS Branch Hub</h1><p><strong>${safeText(statusText[state.kind]||statusText.blocked)}</strong></p><p>${safeText(details)}</p><p>${safeText(central)}</p><p>الربط: أنشئ هوية الجهاز ببصمة الجهة المركزية، ثم صدّر الطلب ووقّع التحدي. بعد موافقة المدير، وقّع تحديًا جديدًا واستورد التفويض الموقّع.</p><small>نسخة تجريبية: لا تستخدمها للمبيعات أو المدفوعات الفعلية. لا اتصال LAN حتى اعتماد الشهادات.</small></main></html>`;
+ </style><main><h1>PremierOS Branch Hub</h1><p><strong>${safeText(statusText[state.kind]||statusText.blocked)}</strong></p><p>${safeText(details)}</p><p>${safeText(central)}</p><p>${safeText(link)}</p><p>للربط الأول اختر «ربط من Premier» من القائمة وأدخل الرمز في إعدادات الفرع النشط.</p><small>نسخة تجريبية: لا تستخدمها للمبيعات أو المدفوعات الفعلية. لا اتصال LAN حتى اعتماد الشهادات.</small></main></html>`;
  void win.loadURL('data:text/html;charset=UTF-8,'+encodeURIComponent(markup)).catch(()=>{});
 }
 async function openJSON(title){
@@ -95,6 +97,23 @@ async function install(snapshotOnly){
 }
 function menu(){
  Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'الربط المحلي',submenu:[
+  {label:'ربط من Premier (بدون ملفات)',click:task(async()=>{
+   requireStore();
+   let pending=store.pendingOnlineLink();
+   if(!pending){
+    if(store.describe())throw Error('HUB_IDENTITY_ALREADY_PROVISIONED');
+    const origin=app.commandLine.getSwitchValue('premier-renewal-origin'),pin=app.commandLine.getSwitchValue('premier-issuer-pin');
+    if(!origin||!/^[a-f0-9]{64}$/.test(pin))throw Error('PIN_REQUIRED');
+    const confirmation=await dialog.showMessageBox(win,{type:'warning',message:'تحقق من عنوان المركز وبصمته المعتمدة بشكل مستقل قبل الربط.',
+     detail:origin+'\n'+pin,buttons:['إلغاء','اعتماد'],defaultId:0,cancelId:0});
+    if(confirmation.response!==1)return;
+    pending=store.prepareOnlineLink(origin,pin);
+   }
+   await linkFlow.begin();
+   const result=await dialog.showMessageBox(win,{type:'info',message:'أدخل الرمز في أجهزة التشغيل المحلي داخل Premier وقارن بصمة الجهاز.',
+    detail:'الرمز: '+pending.code+'\nبصمة الجهاز: '+pending.fingerprint,buttons:['إغلاق','نسخ الرمز'],defaultId:0,cancelId:0});
+   if(result.response===1)clipboard.writeText(pending.code);
+  })},
   {label:'إنشاء هوية محمية',click:task(async()=>{
    requireStore();
    const pin=app.commandLine.getSwitchValue('premier-issuer-pin');
@@ -132,7 +151,7 @@ function menu(){
   {label:'استيراد لقطة الإبطال الموقّعة',click:task(()=>install(true))},
   {label:'استيراد قرار إيقاف الخادم الموقّع',click:task(async()=>{
    const input=await openJSON('اختر قرار الإيقاف المركزي الموقّع');
-   if(input){requireStore();store.validateSuspension(input);await runtime.applyAuthority(input);}
+   if(input){requireStore();store.validateSuspension(input);await runtime.applyAuthority(input);await maintenance?.run();}
   })},
   {label:'إعادة تشغيل الخادم المحلي',click:task(async()=>{requireStore();await runtime.start();})},
   {type:'separator'},{label:'خروج',role:'quit'}
@@ -153,9 +172,12 @@ else{
    store=createProtectedHubStore({userData,protector:createWindowsProtector(safeStorage)});
    runtime=createDesktopRuntime({store,userData,onChange:render});
    await runtime.start();
-   maintenance=createMaintenanceLoop({store,applyAuthority:value=>runtime.applyAuthority(value),
+   maintenance=createMaintenanceLoop({store,applyAuthority:value=>runtime.applyAuthority(value),prepareSuspensionAck:()=>runtime.prepareSuspensionAck(),
     onChange:state=>{maintenanceState=state;if(lastState)render(lastState);}});
    maintenance.start();
+   linkFlow=createDesktopLinkFlow({store,onChange:state=>{linkState=state;if(lastState)render(lastState);},
+    onApproved:async()=>{const state=await runtime.start();if(state.kind!=='running')throw Error('LOCAL_START_NOT_CONFIRMED');await maintenance.run();}});
+   if(store.pendingOnlineLink())linkFlow.resume();
   }catch(e){render({kind:'blocked',code:e?.message||'UNCONFIRMED'});}
  });
  app.on('window-all-closed',()=>app.quit());
@@ -164,6 +186,6 @@ else{
   event.preventDefault();
   if(quitting)return;
   quitting=true;
-  void Promise.resolve(maintenance?.stop()).catch(()=>{}).then(()=>runtime.stop()).catch(()=>{}).finally(()=>{allowQuit=true;app.quit();});
+  void Promise.resolve(linkFlow?.stop()).catch(()=>{}).then(()=>maintenance?.stop()).catch(()=>{}).then(()=>runtime.stop()).catch(()=>{}).finally(()=>{allowQuit=true;app.quit();});
  });
 }

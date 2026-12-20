@@ -108,9 +108,52 @@ describe('Local Hub device management panel', () => {
     expect(confirm).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('checkbox'));
     fireEvent.click(confirm);
-    await screen.findByText('موقوف مركزيًا — وصول القرار غير مؤكد');
+    await screen.findByText('موقوف مركزيًا — بانتظار الاستلام');
     expect(screen.queryByRole('button', { name: 'إيقاف خادم الفرع' })).not.toBeInTheDocument();
     expect(mocked.mock.calls.filter(([url]) => url.endsWith('/admin/revoke'))).toHaveLength(1);
+  });
+
+  it('first link inspects the active branch, requires fingerprint confirmation, and approves only once', async () => {
+    const code = 'A'.repeat(32);
+    let linked = false;
+    const mocked = vi.fn(async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      expect(body.branchId).toBe(props.branchId);
+      if (url.endsWith('/admin/link/inspect')) {
+        expect(body.code).toBe(code);
+        return json({ branchId: props.branchId, fingerprint, expiresAt: Date.now() + 600000 });
+      }
+      if (url.endsWith('/admin/link/approve')) {
+        expect(body).toEqual({ branchId: props.branchId, code, fingerprint });
+        linked = true;
+        return json({ approved: true, hubId: 'hub_001', deliveryPending: true });
+      }
+      return json(linked ? { status: { registered: true, hubId: 'hub_001', expiresAt: Date.now() + 600000, leaseExpired: false, suspended: false, devices: [] }, pairings: [] } : snapshot([]));
+    });
+    vi.stubGlobal('fetch', mocked);
+    render(<LocalHubDevicesPanel {...props} />);
+    fireEvent.change(await screen.findByLabelText('رمز الربط من Windows'), { target: { value: code } });
+    fireEvent.click(screen.getByRole('button', { name: 'فحص طلب الربط' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(fingerprint)).toBeVisible();
+    const confirm = within(dialog).getByRole('button', { name: 'اعتماد ربط الجهاز' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(confirm);
+    await screen.findByText('مسجل — التفويض ساري');
+    expect(screen.queryByLabelText('رمز الربط من Windows')).not.toBeInTheDocument();
+    expect(mocked.mock.calls.filter(([url]) => url.endsWith('/admin/link/approve'))).toHaveLength(1);
+  });
+
+  it('shows receipt confirmed only after a positive central device acknowledgement', async () => {
+    let received = false;
+    vi.stubGlobal('fetch', vi.fn(async () => json({ status: { registered: true, hubId: 'hub_001',
+      expiresAt: 1797768900000, leaseExpired: false, suspended: true, suspendedAt: 1797768000000,
+      suspensionReceived: received, suspensionReceivedAt: received ? 1797768001000 : null, devices: [] }, pairings: [] })));
+    render(<LocalHubDevicesPanel {...props} />);
+    await screen.findByText('موقوف مركزيًا — بانتظار الاستلام');
+    received = true; fireEvent.click(screen.getByRole('button', { name: 'تحديث القائمة' }));
+    await screen.findByText('موقوف مركزيًا — تم تأكيد الاستلام');
   });
 
 });

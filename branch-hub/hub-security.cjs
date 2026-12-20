@@ -84,6 +84,15 @@ function validateHubBootstrap(options,binding){
  checkInterval(snapshot,clock(),3*DAY);
  return {key,enrollment,snapshot,clock};
 }
+function validateFirstLink(value,key,expected,now){
+ const a=verifyEnvelope(value,centralKey(key));
+ if(!exact(a,['format','type','organizationId','branchId','hubId','epoch','linkId','origin','ownerId','hubKeyFingerprint','issuedAt','expiresAt'])||
+  a.format!==1||a.type!=='hub-first-link'||!id(a.organizationId)||!id(a.branchId)||!id(a.hubId)||!id(a.ownerId)||a.epoch!==1||
+  a.linkId!==expected.linkId||a.origin!==expected.origin||a.hubKeyFingerprint!==expected.fingerprint)
+   fail('HUB_LINK_APPROVAL_SCOPE_MISMATCH');
+ checkInterval(a,now,600000);
+ return Object.freeze(a);
+}
 function validateHubSuspension(value,key,enrollment,now){
  const stop=verifyEnvelope(value,centralKey(key));
  if(!exact(stop,['format','type','organizationId','branchId','hubId','epoch','hubKeyFingerprint','suspensionId','issuedAt','reason'])||
@@ -191,4 +200,4 @@ function createHubSecurity(db,options,binding){
  }
  return Object.freeze({authenticate,assertCurrent});
 }
-module.exports={createHubSecurity,validateHubBootstrap,validateHubSuspension,requestBytes};
+module.exports={createHubSecurity,validateHubBootstrap,validateHubSuspension,validateFirstLink,requestBytes};

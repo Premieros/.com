@@ -5,6 +5,7 @@
 const crypto = require('node:crypto');
 const {sqliteRegistry,postgresRegistry}=require('./registry.cjs');
 const {verifyMaintenance}=require('../maintenance-proof.cjs');
+const {verifyLink,codeValid,hash}=require('../link-proof.cjs');
 
 const HOUR = 3600000;
 const CHALLENGE_MS = 120000;
@@ -296,6 +297,18 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
       let h=await db.get('SELECT * FROM hubs WHERE branch_id=?',input.branchId);
       if(!h||h.org_id!==input.organizationId||h.hub_id!==input.hubId||h.epoch!==input.epoch||h.fingerprint!==fingerprint)
         fail('HUB_MAINTENANCE_DENIED');
+      if(input.operation==='ack-stop'){
+        const stop=await suspensionFor(db,h);
+        if(!stop||stop.suspension_id!==input.suspensionId)fail('HUB_MAINTENANCE_DENIED');
+        if(await db.get('SELECT 1 FROM hub_suspension_ack_nonces WHERE branch_id=? AND nonce=?',h.branch_id,input.nonce))fail('HUB_MAINTENANCE_REPLAY');
+        if((await db.get('SELECT count(*) n FROM hub_suspension_ack_nonces WHERE branch_id=? AND at_ms>?',h.branch_id,t-3000)).n>=1)fail('HUB_MAINTENANCE_RATE_LIMIT');
+        await db.run('INSERT INTO hub_suspension_ack_nonces(branch_id,nonce,at_ms) VALUES(?,?,?)',h.branch_id,input.nonce,t);
+        if(!await db.get('SELECT 1 FROM hub_suspension_receipts WHERE branch_id=?',h.branch_id)){
+          await db.run('INSERT INTO hub_suspension_receipts(branch_id,suspension_id,at_ms) VALUES(?,?,?)',h.branch_id,stop.suspension_id,t);
+          await audit(db,{branchId:h.branch_id,userId:h.registered_by},'hub-suspension-received',h.hub_id,t);
+        }
+        return {acknowledged:true,suspensionId:stop.suspension_id};
+      }
       if(await db.get('SELECT 1 FROM hub_maintenance_requests WHERE branch_id=? AND nonce=?',h.branch_id,input.nonce))
         fail('HUB_MAINTENANCE_REPLAY');
       if((await db.get('SELECT count(*) n FROM hub_maintenance_requests WHERE branch_id=? AND at_ms>?',h.branch_id,t-30000)).n>=1)
@@ -346,6 +359,70 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
       return {hubId:h.hub_id,epoch:h.epoch,enrollment:enrollment(h),revocations};
     });
   }
+  // Provisional key proves possession before a manager selects a branch.
+  // The opaque code is stored only as a hash; it cannot grant access by itself.
+  async function linkDevice(input){
+    const validated=verifyLink(input,now());
+    return transaction(async(t,db)=>{
+      verifyLink(input,t);
+      const r=await db.get('SELECT * FROM hub_link_requests WHERE link_id=?',validated.id);
+      if(input.operation==='begin'){
+        if(r)fail('HUB_LINK_ALREADY_STARTED');
+        if((await db.get('SELECT count(*) n FROM hub_link_requests WHERE expires_at>?',t)).n>=256||
+           await db.get('SELECT 1 FROM hub_link_requests WHERE fingerprint=? AND expires_at>?',validated.fingerprint,t))
+          fail('HUB_LINK_CAPACITY_OR_KEY_PENDING');
+        await db.run('INSERT INTO hub_link_requests(link_id,origin,public_key,fingerprint,requested_at,expires_at) VALUES(?,?,?,?,?,?)',
+          validated.id,input.origin,input.publicKey,validated.fingerprint,t,t+600000);
+        return {state:'pending',expiresAt:t+600000};
+      }
+      if(!r||r.expires_at<=t||r.origin!==input.origin||r.public_key!==input.publicKey||r.fingerprint!==validated.fingerprint)fail('HUB_LINK_UNKNOWN_OR_EXPIRED');
+      if(await db.get('SELECT 1 FROM hub_link_polls WHERE link_id=? AND nonce=?',r.link_id,input.nonce))fail('HUB_LINK_REPLAY');
+      if((await db.get('SELECT count(*) n FROM hub_link_polls WHERE link_id=? AND at_ms>?',r.link_id,t-3000)).n>=1)fail('HUB_LINK_RATE_LIMIT');
+      await db.run('INSERT INTO hub_link_polls(link_id,nonce,at_ms) VALUES(?,?,?)',r.link_id,input.nonce,t);
+      const approval=await db.get('SELECT * FROM hub_link_approvals WHERE link_id=?',r.link_id);
+      if(!approval)return {state:'pending',expiresAt:r.expires_at};
+      const h=await db.get('SELECT * FROM hubs WHERE branch_id=?',approval.branch_id);
+      if(!h||await suspensionFor(db,h))return {state:'stopped'};
+      // Read-only retrieval of the exact committed result. Never create an
+      // additional enrollment or lease on retry of a lost HTTP response.
+      return JSON.parse(approval.result_json);
+    });
+  }
+  async function inspectLink(session,input){
+    if(!exact(input,['branchId','code','origin'])||!codeValid(input.code))fail('INVALID_HUB_LINK_REQUEST');
+    const a=await actor(session,input.branchId,true);
+    return transaction(async(t,db)=>{
+      const r=await db.get('SELECT * FROM hub_link_requests WHERE link_id=?',hash(input.code));
+      if(!r||r.origin!==input.origin||r.expires_at<=t)fail('HUB_LINK_UNKNOWN_OR_EXPIRED');
+      if(await db.get('SELECT 1 FROM hub_link_approvals WHERE link_id=?',r.link_id))fail('HUB_LINK_ALREADY_USED');
+      if(await db.get('SELECT 1 FROM hubs WHERE branch_id=? OR fingerprint=?',a.branchId,r.fingerprint))fail('HUB_REPLACEMENT_REQUIRES_REVIEW');
+      return {fingerprint:r.fingerprint,expiresAt:r.expires_at,branchId:a.branchId,organizationId:a.organizationId};
+    });
+  }
+  async function approveLink(session,input){
+    if(!exact(input,['branchId','code','origin','fingerprint'])||!codeValid(input.code)||
+       typeof input.fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(input.fingerprint))fail('INVALID_HUB_LINK_REQUEST');
+    const a=await actor(session,input.branchId,true);
+    return transaction(async(t,db)=>{
+      const r=await db.get('SELECT * FROM hub_link_requests WHERE link_id=?',hash(input.code));
+      if(!r||r.origin!==input.origin||r.expires_at<=t||r.fingerprint!==input.fingerprint)fail('HUB_LINK_UNKNOWN_OR_EXPIRED');
+      if(await db.get('SELECT 1 FROM hub_link_approvals WHERE link_id=?',r.link_id))fail('HUB_LINK_ALREADY_USED');
+      if(await db.get('SELECT 1 FROM hubs WHERE branch_id=? OR fingerprint=?',a.branchId,r.fingerprint))fail('HUB_REPLACEMENT_REQUIRES_REVIEW');
+      const hubId=randomId();
+      await db.run('INSERT INTO hubs(branch_id,org_id,hub_id,fingerprint,epoch,issued_at,expires_at,registered_by) VALUES(?,?,?,?,1,?,?,?)',
+        a.branchId,a.organizationId,hubId,r.fingerprint,t,t+HUB_LEASE,a.userId);
+      const h=await hubFor(db,a);
+      const approval=envelope({format:1,type:'hub-first-link',...scope(h),linkId:r.link_id,origin:r.origin,
+        ownerId:a.userId,hubKeyFingerprint:r.fingerprint,issuedAt:t,expiresAt:r.expires_at},key);
+      const result={state:'approved',centralPublicKey:crypto.createPublicKey(key).export({type:'spki',format:'der'}).toString('base64url'),
+        approval,hubId,epoch:h.epoch,enrollment:enrollment(h),revocations:await snapshot(db,h,t)};
+      await db.run('INSERT INTO hub_link_approvals(link_id,branch_id,owner_id,approved_at,result_json) VALUES(?,?,?,?,?)',
+        r.link_id,a.branchId,a.userId,t,JSON.stringify(result));
+      await audit(db,a,'hub-registered',h.hub_id,t);
+      // Browser only gets decision status, never the bootstrap envelopes.
+      return {approved:true,hubId,deliveryPending:true};
+    });
+  }
   async function status(session,branchId) {
     const a=await actor(session,branchId,true);
     return transaction(async(t,db)=>{
@@ -353,7 +430,8 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
       if(!h) return {registered:false};
       if(h.org_id!==a.organizationId) fail('HUB_NOT_REGISTERED');
       const stopped=await suspensionFor(db,h);
-      return {registered:true,hubId:h.hub_id,epoch:h.epoch,expiresAt:h.expires_at,suspended:!!stopped,suspendedAt:stopped?.at_ms??null,
+      const receipt=stopped?await db.get('SELECT * FROM hub_suspension_receipts WHERE branch_id=?',h.branch_id):null;
+      return {suspensionReceived:!!receipt,suspensionReceivedAt:receipt?.at_ms??null,registered:true,hubId:h.hub_id,epoch:h.epoch,expiresAt:h.expires_at,suspended:!!stopped,suspendedAt:stopped?.at_ms??null,
         leaseExpired:t>=h.expires_at,registeredBy:h.registered_by,
         devices:await db.all('SELECT device_id AS "deviceId",user_id AS "userId",revoked FROM devices WHERE branch_id=? ORDER BY device_id',a.branchId)};
     });
@@ -377,7 +455,7 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
           await audit(db,a,'hub-suspended',h.hub_id,t);
           stopped=await suspensionFor(db,h);
         }
-        return {revoked:true,suspended:true,deliveryPending:true};
+        return {revoked:true,suspended:true,deliveryPending:!await db.get('SELECT 1 FROM hub_suspension_receipts WHERE branch_id=?',h.branch_id)};
       }
       if(input.kind==='device') {
         const result=await db.run('UPDATE devices SET revoked=1 WHERE branch_id=? AND device_id=?',a.branchId,input.targetId);
@@ -393,6 +471,6 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
       return {revoked:true,revocations:t<h.expires_at&&!(await suspensionFor(db,h))?await snapshot(db,h,t):null};
     });
   }
-  return Object.freeze({begin,complete,maintenance,status,listPairings,decidePairing,refreshRevocations,revoke,close:()=>registry.close()});
+  return Object.freeze({begin,complete,maintenance,linkDevice,inspectLink,approveLink,status,listPairings,decidePairing,refreshRevocations,revoke,close:()=>registry.close()});
 }
 module.exports={createPilotIssuer,createPostgresPilotIssuer,challengeBytes};

@@ -3,8 +3,9 @@
 // a renderer or LAN caller. The protected authority file is separate from
 // SQLite backups. DPAPI is per Windows profile, not hardware attestation.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const {validateHubBootstrap,validateHubSuspension}=require('./hub-security.cjs');
+const {validateHubBootstrap,validateHubSuspension,validateFirstLink}=require('./hub-security.cjs');
 const {httpsOrigin,signMaintenance}=require('./maintenance-proof.cjs');
+const {signLink,codeValid,hash}=require('./link-proof.cjs');
 const MAX_FILE=256*1024;
 const FORMAT=1;
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{3,80}$/.test(v);
@@ -88,6 +89,8 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
  const file=path.join(dir,'identity.dpapi');
  const dbDir=path.join(userData,'branch-data');
  const legacy=path.join(userData,'branch-config.json');
+ const pendingDir=path.join(userData,'online-link');
+ const pendingFile=path.join(pendingDir,'pending.dpapi');
  function clock(){const t=now();if(!integer(t))fail('INVALID_HUB_CLOCK');return t;}
  function write(state,first=false){
   const ciphertext=protector.encrypt(JSON.stringify(state));
@@ -144,6 +147,7 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
    issuerFingerprint:x.s.pin,hubFingerprint:sha(pub),publicKey:pub.toString('base64url')});
  }
  function initialize(descriptor,expectedIssuerFingerprint,expectedOrigin){
+  if(pathExists(pendingFile)||pathExists(pendingDir))fail('HUB_LINK_PENDING_REVIEW');
   if(stored({required:false}))fail('HUB_IDENTITY_ALREADY_PROVISIONED');
   const verified=validateDescriptor(descriptor,expectedIssuerFingerprint,expectedOrigin);
   const {privateKey}=crypto.generateKeyPairSync('ed25519');
@@ -151,6 +155,75 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
    privateKey:privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'),clockHighWater:clock(),authority:null};
   write(state,true);
   return displayIdentity({s:state,descriptor:verified,key:privateKey});
+ }
+ function readPending({required=true}={}){
+  // Once registered or with leftover branch data, first-link is never allowed.
+  if(stored({required:false}))fail('HUB_IDENTITY_ALREADY_PROVISIONED');
+  if(!pathExists(pendingFile)){
+   if(pathExists(pendingDir))fail('HUB_LINK_PENDING_REVIEW');
+   if(required)fail('HUB_LINK_NOT_PREPARED');return null;
+  }
+  const stat=fs.lstatSync(pendingDir);
+  if(!stat.isDirectory()||stat.isSymbolicLink())fail('HUB_LINK_PENDING_REVIEW');
+  let pending;
+  try{pending=JSON.parse(protector.decrypt(boundedRead(pendingFile)));}catch{fail('HUB_LINK_PENDING_REVIEW');}
+  if(!exact(pending,['format','origin','pin','code','privateKey','clockHighWater'])||pending.format!==1||
+    !httpsOrigin(pending.origin)||!/^[a-f0-9]{64}$/.test(pending.pin)||!codeValid(pending.code)||!integer(pending.clockHighWater))
+   fail('HUB_LINK_PENDING_REVIEW');
+  const t=clock();if(t<pending.clockHighWater)fail('PROTECTED_CLOCK_ROLLBACK');
+  return {pending,key:canonicalKey(pending.privateKey,'pkcs8'),t};
+ }
+ function savePending(pending,first=false){
+  const encrypted=protector.encrypt(JSON.stringify(pending));
+  if(!Buffer.isBuffer(encrypted)||encrypted.length<1||encrypted.length>MAX_FILE)fail('INVALID_PROTECTED_CIPHERTEXT');
+  atomicWrite(pendingFile,encrypted,first);
+ }
+ function pendingDetails(x){
+  return {code:x.pending.code,fingerprint:sha(publicDer(x.key)),origin:x.pending.origin};
+ }
+ function prepareOnlineLink(origin,pin){
+  if(!httpsOrigin(origin)||typeof pin!=='string'||!/^[a-f0-9]{64}$/.test(pin))fail('PIN_REQUIRED');
+  const old=readPending({required:false});
+  if(old){
+   if(old.pending.origin!==origin||old.pending.pin!==pin)fail('HUB_LINK_PENDING_REVIEW');
+   return pendingDetails(old);
+  }
+  const {privateKey:key}=crypto.generateKeyPairSync('ed25519');
+  const pending={format:1,origin,pin,code:crypto.randomBytes(24).toString('base64url'),
+   privateKey:key.export({type:'pkcs8',format:'der'}).toString('base64url'),clockHighWater:clock()};
+  savePending(pending,true);
+  return pendingDetails({pending,key});
+ }
+ function pendingOnlineLink(){
+  // Existing completed enrollment may have an uncleared provisional file.
+  if(stored({required:false}))return null;
+  const x=readPending({required:false});return x?pendingDetails(x):null;
+ }
+ function onlineLinkProof(operation){
+  if(!['begin','poll'].includes(operation))fail('INVALID_HUB_LINK_PROOF');
+  const x=readPending();
+  savePending({...x.pending,clockHighWater:x.t});
+  return signLink({operation,origin:x.pending.origin,code:x.pending.code,privateKey:x.key,issuedAt:x.t});
+ }
+ function installOnlineLink(result){
+  if(!exact(result,['state','centralPublicKey','approval','hubId','epoch','enrollment','revocations'])||result.state!=='approved')
+   fail('INVALID_HUB_LINK_RESPONSE');
+  const x=readPending();
+  const central=canonicalKey(result.centralPublicKey,'spki');
+  if(sha(central.export({type:'spki',format:'der'}))!==x.pending.pin)fail('CENTRAL_KEY_PIN_MISMATCH');
+  const approved=validateFirstLink(result.approval,central,{linkId:hash(x.pending.code),origin:x.pending.origin,fingerprint:sha(publicDer(x.key))},x.t);
+  const descriptor=validateDescriptor({organizationId:approved.organizationId,branchId:approved.branchId,userId:approved.ownerId,
+   centralPublicKey:result.centralPublicKey,renewalOrigin:x.pending.origin},x.pending.pin,x.pending.origin);
+  const authority={enrollment:result.enrollment,revocations:result.revocations,verifiedAt:x.t};
+  const state={format:FORMAT,descriptor,pin:x.pending.pin,privateKey:x.pending.privateKey,clockHighWater:x.t,authority};
+  const verified=verify(state,x.key,authority,()=>x.t);
+  if(verified.enrollment.hubId!==approved.hubId||verified.enrollment.epoch!==approved.epoch||result.hubId!==approved.hubId||
+   result.epoch!==approved.epoch||verified.enrollment.issuedAt!==approved.issuedAt)fail('HUB_LINK_APPROVAL_SCOPE_MISMATCH');
+  // All proofs pass before writing the final identity. No intermediate
+  // unapproved branch or plaintext secret, no overwrite of prior profile.
+  write(state,true);
+  try{fs.rmSync(pendingFile);fs.rmdirSync(pendingDir);}catch{/* completed identity is authoritative */}
+  return {...displayIdentity({s:state,descriptor,key:x.key}),hubId:approved.hubId};
  }
  function describe(){
   const x=stored({required:false});
@@ -229,6 +302,14 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
   return signMaintenance({operation,origin:x.descriptor.renewalOrigin,organizationId:x.descriptor.organizationId,
    branchId:x.descriptor.branchId,hubId:e.hubId,epoch:e.epoch,privateKey:x.key,issuedAt:x.t});
  }
+ function suspensionAckRequest(){
+  const x=stored({required:false});
+  if(!x?.stopped||!x.descriptor.renewalOrigin)return null;
+  const e=x.old.enrollment;
+  write({...x.s,clockHighWater:x.t});
+  return signMaintenance({operation:'ack-stop',origin:x.descriptor.renewalOrigin,organizationId:x.descriptor.organizationId,
+   branchId:x.descriptor.branchId,hubId:e.hubId,epoch:e.epoch,privateKey:x.key,issuedAt:x.t,suspensionId:x.stopped.suspensionId});
+ }
  function installSuspension(result,preview=false){
   if(!exact(result,['suspension']))fail('INVALID_HUB_SUSPENSION_RESPONSE');
   const x=stored();
@@ -258,6 +339,6 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
    security:verified.security,hubId:verified.enrollment.hubId,epoch:verified.enrollment.epoch,
    expiresAt:Math.min(verified.enrollment.expiresAt,verified.snapshot.expiresAt)});
  }
- return Object.freeze({initialize,describe,registrationRequest,signChallenge,configureMaintenanceOrigin,maintenanceRequest,installSuspension,validateSuspension:result=>installSuspension(result,true),installEnrollment,installRevocations,validateEnrollment:result=>installEnrollment(result,true),validateRevocations:result=>installRevocations(result,true),load});
+ return Object.freeze({initialize,prepareOnlineLink,pendingOnlineLink,onlineLinkProof,installOnlineLink,describe,registrationRequest,signChallenge,configureMaintenanceOrigin,maintenanceRequest,suspensionAckRequest,installSuspension,validateSuspension:result=>installSuspension(result,true),installEnrollment,installRevocations,validateEnrollment:result=>installEnrollment(result,true),validateRevocations:result=>installRevocations(result,true),load});
 }
 module.exports={createProtectedHubStore,createWindowsProtector,validateDescriptor,boundedRead};

@@ -80,6 +80,42 @@ CREATE TABLE hub_suspensions (
   decided_by text NOT NULL CHECK (decided_by ~ '^[A-Za-z0-9_-]{3,80}$'),
   at_ms bigint NOT NULL CHECK (at_ms >= 0)
 );
+-- First-link public requests carry only proof of a provisional key. No branch
+-- is selected until an authenticated manager approves the precise fingerprint.
+CREATE TABLE hub_link_requests (
+  link_id text PRIMARY KEY CHECK(link_id ~ '^[a-f0-9]{64}$'),
+  origin text NOT NULL CHECK(length(origin) BETWEEN 1 AND 255),
+  public_key text NOT NULL CHECK(length(public_key)=59 AND public_key ~ '^[A-Za-z0-9_-]+$'),
+  fingerprint text NOT NULL CHECK(fingerprint ~ '^[a-f0-9]{64}$'),
+  requested_at bigint NOT NULL CHECK(requested_at>=0),
+  expires_at bigint NOT NULL CHECK(expires_at>requested_at AND expires_at-requested_at<=600000)
+);
+CREATE INDEX hub_link_expiry_idx ON hub_link_requests(expires_at);
+CREATE TABLE hub_link_approvals (
+  link_id text PRIMARY KEY REFERENCES hub_link_requests(link_id) ON DELETE RESTRICT,
+  branch_id text NOT NULL REFERENCES hubs(branch_id) ON DELETE RESTRICT,
+  owner_id text NOT NULL CHECK(owner_id ~ '^[A-Za-z0-9_-]{3,80}$'),
+  approved_at bigint NOT NULL CHECK(approved_at>=0),
+  result_json text NOT NULL CHECK(length(result_json)<=262144)
+);
+CREATE TABLE hub_link_polls (
+  link_id text NOT NULL REFERENCES hub_link_requests(link_id) ON DELETE RESTRICT,
+  nonce text NOT NULL CHECK(nonce ~ '^[A-Za-z0-9_-]{32}$'),
+  at_ms bigint NOT NULL CHECK(at_ms>=0),
+  PRIMARY KEY(link_id,nonce)
+);
+CREATE INDEX hub_link_poll_time_idx ON hub_link_polls(link_id,at_ms);
+CREATE TABLE hub_suspension_receipts (
+  branch_id text PRIMARY KEY REFERENCES hub_suspensions(branch_id) ON DELETE RESTRICT,
+  suspension_id text NOT NULL CHECK(suspension_id ~ '^[A-Za-z0-9_-]{3,80}$'),
+  at_ms bigint NOT NULL CHECK(at_ms>=0)
+);
+CREATE TABLE hub_suspension_ack_nonces (
+  branch_id text NOT NULL REFERENCES hub_suspensions(branch_id) ON DELETE RESTRICT,
+  nonce text NOT NULL CHECK(nonce ~ '^[A-Za-z0-9_-]{32}$'),
+  at_ms bigint NOT NULL CHECK(at_ms>=0),
+  PRIMARY KEY(branch_id,nonce)
+);
 -- Append-only request receipt: a captured signed maintenance request cannot
 -- be used a second time, even across restart or concurrent issuer processes.
 CREATE TABLE hub_maintenance_requests (
@@ -94,7 +130,7 @@ CREATE TABLE audit (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   branch_id text NOT NULL REFERENCES hubs(branch_id) ON DELETE RESTRICT,
   user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9_-]{3,80}$'),
-  action text NOT NULL CHECK (action IN ('hub-registered','hub-renewed','hub-refreshed','hub-suspended','device-grant-issued','revoke-device','revoke-user')),
+  action text NOT NULL CHECK (action IN ('hub-registered','hub-renewed','hub-refreshed','hub-suspended','hub-suspension-received','device-grant-issued','revoke-device','revoke-user')),
   target_id text NOT NULL CHECK (target_id ~ '^[A-Za-z0-9_-]{3,80}$'),
   at_ms bigint NOT NULL CHECK (at_ms >= 0)
 );
@@ -107,7 +143,7 @@ CREATE INDEX audit_branch_time_idx ON audit(branch_id,at_ms,id);
 DO $$
 DECLARE t text; r text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['issuer_state','hubs','devices','blocked_users','challenges','pairing_requests','pairing_decisions','pairing_consumptions','hub_maintenance_requests','hub_suspensions','audit'] LOOP
+  FOREACH t IN ARRAY ARRAY['issuer_state','hubs','devices','blocked_users','challenges','pairing_requests','pairing_decisions','pairing_consumptions','hub_maintenance_requests','hub_suspensions','hub_suspension_receipts','hub_suspension_ack_nonces','hub_link_requests','hub_link_approvals','hub_link_polls','audit'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
     EXECUTE format('CREATE POLICY issuer_only ON %I TO premier_hub_issuer USING (true) WITH CHECK (true)',t);
@@ -125,7 +161,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA premier_hub_registry FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA premier_hub_registry FROM PUBLIC;
 GRANT USAGE ON SCHEMA premier_hub_registry TO premier_hub_issuer;
 GRANT SELECT, INSERT ON issuer_state, hubs, devices, blocked_users, challenges TO premier_hub_issuer;
-GRANT SELECT, INSERT ON pairing_requests,pairing_decisions,pairing_consumptions,hub_maintenance_requests,hub_suspensions TO premier_hub_issuer;
+GRANT SELECT, INSERT ON pairing_requests,pairing_decisions,pairing_consumptions,hub_maintenance_requests,hub_suspensions,hub_suspension_receipts,hub_suspension_ack_nonces,hub_link_requests,hub_link_approvals,hub_link_polls TO premier_hub_issuer;
 GRANT UPDATE(clock_ms) ON issuer_state TO premier_hub_issuer;
 GRANT UPDATE(issued_at,expires_at,snapshot_sequence) ON hubs TO premier_hub_issuer;
 GRANT UPDATE(revoked) ON devices TO premier_hub_issuer;

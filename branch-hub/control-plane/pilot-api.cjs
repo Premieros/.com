@@ -8,7 +8,9 @@ const exact=(obj,fields)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&
  Object.keys(obj).length===fields.length&&fields.every(f=>Object.hasOwn(obj,f));
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{3,80}$/.test(v);
 const responses=new Map([
- ['HUB_CENTRALLY_SUSPENDED',409],['HUB_MAINTENANCE_DISABLED',404],['HUB_MAINTENANCE_DENIED',403],['HUB_MAINTENANCE_REPLAY',409],
+ ['INVALID_HUB_LINK_PROOF',400],['INVALID_HUB_LINK_REQUEST',400],['HUB_LINK_ALREADY_STARTED',409],
+ ['HUB_LINK_UNKNOWN_OR_EXPIRED',409],['HUB_LINK_ALREADY_USED',409],['HUB_LINK_REPLAY',409],
+ ['HUB_LINK_CAPACITY_OR_KEY_PENDING',429],['HUB_LINK_RATE_LIMIT',429],['HUB_CENTRALLY_SUSPENDED',409],['HUB_MAINTENANCE_DISABLED',404],['HUB_MAINTENANCE_DENIED',403],['HUB_MAINTENANCE_REPLAY',409],
  ['HUB_MAINTENANCE_RATE_LIMIT',429],['HUB_MAINTENANCE_AUTHORITY_UNAVAILABLE',503],
  ['HUB_RENEWAL_NOT_DUE',409],['INVALID_HUB_MAINTENANCE_PROOF',400],
  ['PILOT_ACCESS_DENIED',403],['INVALID_BRANCH_SCOPE',400],['INVALID_ENROLLMENT_REQUEST',400],
@@ -45,11 +47,11 @@ async function readBody(request){
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}
  catch{throw Error('INVALID_REQUEST_JSON');}
 }
-function createPilotApi({enabled=false,maintenanceEnabled=false,origin,issuer}={}){
+function createPilotApi({enabled=false,maintenanceEnabled=false,linkEnabled=false,origin,issuer}={}){
  if(enabled!==true)return async()=>response(404,{error:'LOCAL_HUB_PILOT_DISABLED'});
  const target=new URL(origin);
  if(target.protocol!=='https:'||target.origin!==origin||!issuer)throw Error('PILOT_HTTPS_CONFIG_REQUIRED');
- const routeNames=new Set(['begin','complete','admin/status','admin/decide','admin/revoke','hub/revocations','hub/maintenance']);
+ const routeNames=new Set(['begin','complete','admin/status','admin/decide','admin/revoke','hub/revocations','hub/maintenance','hub/link','admin/link/inspect','admin/link/approve']);
  return async function handle(request){
   const url=new URL(request.url),route=url.pathname.slice(PREFIX.length);
   if(url.origin!==origin||url.search||!url.pathname.startsWith(PREFIX)||!routeNames.has(route))return response(404,{error:'LOCAL_HUB_ROUTE_NOT_FOUND'});
@@ -62,6 +64,15 @@ function createPilotApi({enabled=false,maintenanceEnabled=false,origin,issuer}={
   const auth=request.headers.get('authorization')||'';
   // The sole no-JWT route requires a device-key-signed, origin-bound proof
   // and explicit activation separate from the manager API.
+  if(route==='hub/link'){
+   if(linkEnabled!==true||typeof issuer.linkDevice!=='function')return response(404,{error:'HUB_LINK_DISABLED'});
+   if(auth)return response(400,{error:'HUB_LINK_BEARER_FORBIDDEN'});
+   try{
+    const input=await readBody(request);
+    if(input?.origin!==origin)return response(403,{error:'ORIGIN_FORBIDDEN'});
+    return response(200,await issuer.linkDevice(input));
+   }catch(e){const status=responses.get(e?.message);return response(status||503,{error:status?e.message:'LOCAL_HUB_RESULT_UNCONFIRMED'});}
+  }
   if(route==='hub/maintenance'){
    if(maintenanceEnabled!==true||typeof issuer.maintenance!=='function')return response(404,{error:'HUB_MAINTENANCE_DISABLED'});
    if(auth)return response(400,{error:'HUB_MAINTENANCE_BEARER_FORBIDDEN'});
@@ -76,6 +87,12 @@ function createPilotApi({enabled=false,maintenanceEnabled=false,origin,issuer}={
   const session=auth.slice(7);
   try{
    const input=await readBody(request);
+   if(route==='admin/link/inspect'||route==='admin/link/approve'){
+    if(linkEnabled!==true)return response(404,{error:'HUB_LINK_DISABLED'});
+    if(!exact(input,route.endsWith('inspect')?['branchId','code']:['branchId','code','fingerprint']))
+      return response(400,{error:'INVALID_HUB_LINK_REQUEST'});
+    return response(200,route.endsWith('inspect')?await issuer.inspectLink(session,{...input,origin}):await issuer.approveLink(session,{...input,origin}));
+   }
    if(route==='begin')return response(200,await issuer.begin(session,input));
    if(route==='complete')return response(200,await issuer.complete(session,input));
    if(route==='admin/decide')return response(200,await issuer.decidePairing(session,input));
@@ -83,7 +100,7 @@ function createPilotApi({enabled=false,maintenanceEnabled=false,origin,issuer}={
     const r=await issuer.revoke(session,input);
     // Central revocation is recorded, not equivalent to delivery to an offline
     // hub. Do not expose signed snapshots in the admin UI response.
-    return response(200,{revoked:r.revoked,deliveryPending:true,...(r.suspended===true?{suspended:true}:{})});
+    return response(200,{revoked:r.revoked,deliveryPending:r.deliveryPending??true,...(r.suspended===true?{suspended:true}:{})});
    }
    if(!exact(input,['branchId'])||!id(input.branchId))return response(400,{error:'INVALID_BRANCH_SCOPE'});
    if(route==='hub/revocations')return response(200,{revocations:await issuer.refreshRevocations(session,input.branchId)});
