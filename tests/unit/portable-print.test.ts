@@ -43,7 +43,7 @@ describe('portable printing',()=>{
   });
   it('offers a manual dialog when the program is absent and records the choice',async()=>{
     mocks.rpc.mockResolvedValue({data:{success:true,attemptId:'attempt'}});
-    const pending=printPortableDocument(job);
+    const pending=printPortableDocument({...job,allowManual:true});
     await vi.waitFor(()=>expect(document.querySelector('[role=dialog]')).not.toBeNull());
     const frame=document.querySelector('iframe')!;
     frame.dispatchEvent(new Event('load'));
@@ -80,5 +80,25 @@ it('reports diagnostics without retry or manual fallback when Windows did not co
   expect(stage.mock.calls.flat()).toEqual(['reserve','route','start','send','windows']);
   expect(remove).toHaveBeenCalledOnce();
   expect(print).toHaveBeenCalledOnce();
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+});
+
+
+
+it('v4 retains a durable pending ticket without manual preview or cloud reset',async()=>{
+  mocks.rpc.mockResolvedValue({data:{success:true,attemptId:'attempt'}});
+  mocks.session.mockResolvedValue({data:{session:{access_token:'staff'}}});
+  const print=vi.fn().mockResolvedValue({success:false,state:'pending',error:'PRINTER_NOT_FOUND: XP-80'});
+  const resolve=vi.fn().mockResolvedValue({success:false,route:{name:'XP-80',width:80},error:'PRINTER_NOT_FOUND: XP-80'});
+  bridge(print,resolve);
+  Object.assign((window as Window & {premierPortable?:unknown}).premierPortable as object,{version:4,sync:vi.fn()});
+  expect(await printPortableDocument(job)).toMatchObject({success:false,state:'pending'});
+  expect(print).toHaveBeenCalledWith(expect.objectContaining({ack:{attemptId:'attempt',mobile:undefined}}));
+  expect(mocks.rpc.mock.calls.map(c=>c[0])).toEqual(['desktop_portable_print_reserve','desktop_portable_print_transition']);
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+});
+it('automatic print does not open a manual preview when the native agent is absent',async()=>{
+  mocks.rpc.mockResolvedValue({data:{success:true,attemptId:'attempt'}});
+  expect(await printPortableDocument(job)).toMatchObject({success:false,state:'failed'});
   expect(document.querySelector('[role=dialog]')).toBeNull();
 });

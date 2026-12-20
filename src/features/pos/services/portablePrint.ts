@@ -3,18 +3,21 @@ import { supabase } from '@/api';
 import type { NativeStation } from './desktopPrint';
 import { getActiveBranchId } from '@/lib/activeBranch';
 
-export type Route = { name: string; width: 58 | 80 };
+export type Route = { name: string; width: 58 | 80 | 210 };
 type Reply = { success: boolean; error?: string; state?: string; stage?:string; diagnostic?:string };
 type Scope = { branchId: string; station: NativeStation; token: string; stationId?:string };
+type MobileClaim = {id:string;claimId:string;exact:boolean};
+type Ack = {attemptId?:string;mobile?:MobileClaim};
 type Bridge = {
   version: number;
   printers: (scope: Scope) => Promise<Reply & { printers?: Array<{name:string;displayName?:string}> }>;
   configuredStationIds?: (scope:Scope) => Promise<Reply & { stationIds?: string[] }>;
   routes: (scope: Scope) => Promise<Reply & { routes?: Record<string,Route> | Partial<Record<string,Route>> }>;
   saveRoute: (scope: Scope & {route:Route}) => Promise<Reply>;
-  resolve: (scope: Scope) => Promise<Reply & {route?:Route}>;
+  resolve: (scope: Scope) => Promise<Reply & {route?:Route;admissionId?:string}>;
   onTestProgress?: (callback:(data:{ticketId:string;stage:string})=>void)=>()=>void;
-  print: (scope: Scope & {ticketId:string;printerName:string;html:string;nativeProgressUi?:boolean}) => Promise<Reply>;
+  sync?: (scope:{branchId:string;token:string})=>Promise<Reply>;
+  print: (scope: Scope & {ticketId:string;printerName:string;html:string;nativeProgressUi?:boolean;ack?:Ack;admissionId?:string}) => Promise<Reply>;
 };
 export function portableBridge(): Bridge | undefined {
   return typeof window === 'undefined' ? undefined : (window as Window & {premierPortable?:Bridge}).premierPortable;
@@ -29,8 +32,8 @@ export async function portableScope(branchId:string,station:NativeStation,statio
   return {branchId,station,token:data.session.access_token,...(stationId?{stationId}:{})};
 }
 type Job = { branchId:string; station:NativeStation; stationId?:string; key:string; html:string;
-  saleId?:string; printNumber?:number; approvalId?:string|null };
-type PrintResult = {success:boolean; state:'accepted'|'manual_requested'|'unknown'|'failed'; error?:string; stage?:string; diagnostic?:string};
+  saleId?:string; printNumber?:number; approvalId?:string|null;allowManual?:boolean;mobileClaim?:MobileClaim };
+type PrintResult = {success:boolean; state:'accepted'|'manual_requested'|'unknown'|'failed'|'pending'; error?:string; stage?:string; diagnostic?:string};
 
 async function transition(job:Job,attemptId:string,next:string) {
   const {data,error}=await rpc<{success:boolean}>('desktop_portable_print_transition',{
@@ -85,9 +88,10 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
   if(job.stationId && (portableBridge()?.version||0)<3)
     return {success:false,state:'failed',error:'EXACT_STATION_AGENT_REQUIRED'};
   const manual=(id:string,reason:string)=>{
-    if(job.stationId)return Promise.resolve({success:false,state:'failed',error:reason} as const);
+    if(!job.allowManual||job.stationId)return Promise.resolve({success:false,state:'failed',error:reason} as const);
     onStage?.('manual');return manualDialog(job,id,reason);
   };
+  if(!navigator.onLine) return {success:false,state:'failed',error:'معلقة ولم تصل للطابعة / Pending — not delivered to printer'};
   onStage?.('reserve');
   let attemptId:string;
   try {
@@ -100,18 +104,20 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
   } catch { return {success:false,state:'unknown',error:'PRINT_RESERVATION_UNCONFIRMED'}; }
   const bridge=portableBridge();
   if(!bridge) return manual(attemptId,'PREMIER_PORTABLE_UNAVAILABLE');
+  const durable=bridge.version>=4&&!!bridge.sync;
   let scope:Scope;
   let route:Route;
+  let admissionId:string|undefined;
   try {
     onStage?.('route');
     scope=await portableScope(job.branchId,job.station,job.stationId);
     const resolved=await bridge.resolve(scope);
-    if(!resolved.success||!resolved.route) {
+    if(!resolved.route||(!resolved.success&&!durable)) {
       const error=resolved.error||'PRINTER_NOT_CONFIGURED';
       if(/^(PRINTER_NOT_CONFIGURED|PRINTER_NOT_FOUND|PRINTER_MISMATCH)/.test(error)) return manual(attemptId,error);
       return {success:false,state:'failed',error};
     }
-    route=resolved.route;
+    route=resolved.route;admissionId=resolved.admissionId;
   } catch { return manual(attemptId,'PREMIER_PORTABLE_UNAVAILABLE'); }
   if(getActiveBranchId()!==job.branchId) return {success:false,state:'failed',error:'PRINT_BRANCH_CHANGED'};
   onStage?.('start');
@@ -125,9 +131,19 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
     if(onStage && job.key.startsWith('test:')) unsubscribe=bridge.onTestProgress?.(event=>{
       if(event.ticketId===job.key) onStage(event.stage);
     });
-    result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html,nativeProgressUi:onStage?false:undefined});
+    result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html,nativeProgressUi:onStage?false:undefined,...(durable?{ack:{attemptId,mobile:job.mobileClaim},admissionId}:{})});
   } catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
   finally {unsubscribe?.();}
+  if(durable) {
+    if(result.state==='pending')return {success:false,state:'pending',error:result.error||'LOCAL_PRINT_PENDING'};
+    if(result.success&&result.state==='accepted'){
+      // A durable native receipt is definitive for spooler acceptance, even
+      // if cloud acknowledgement must wait until connectivity returns.
+      void bridge.sync?.({branchId:job.branchId,token:scope.token}).catch(()=>{});
+      return {success:true,state:'accepted'};
+    }
+    return {success:false,state:result.state==='failed'?'failed':'unknown',error:result.error||'PRINT_OUTCOME_UNKNOWN',stage:result.stage,diagnostic:result.diagnostic};
+  }
   if(result.success && result.state==='accepted') {
     onStage?.('confirm');
     try { await transition(job,attemptId,'accepted');return {success:true,state:'accepted'}; }
@@ -149,3 +165,4 @@ export async function withPortableInvoiceBarcode(html:string,invoice:string):Pro
   const block='<div style="text-align:center;margin:2mm auto;direction:ltr">'+svg.outerHTML+'</div>';
   return /<\/body>/i.test(html)?html.replace(/<\/body>/i,block+'</body>'):html+block;
 }
+

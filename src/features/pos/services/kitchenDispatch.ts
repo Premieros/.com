@@ -3,7 +3,6 @@ import { enqueueCloudKitchenPrintJobs } from './cloudPrint';
 import { isCloudPrintConfiguredForBranch } from './printMode';
 import { isPortableDesktop, printPortableDocument } from './portablePrint';
 import { resolveNativeStationForTest, snapshotTicketId } from './desktopPrint';
-import { openBrowserPrintDocument } from './browserPrint';
 import {
   groupKitchenItemsByStation,
   printKitchenStationsLocally,
@@ -40,7 +39,7 @@ export async function dispatchKitchenStations(params: {
       const template=buildKitchenFixedTemplate(station,items,params.context);
       const result=await printPortableDocument({branchId,station:nativeStation,key,html:buildFixedThermalTemplateHtml(template)});
       return {station_code:station,item_count:items.length,
-        state:result.success?(result.state==='manual_requested'?'browser_requested' as const:'local_printed' as const):'failed' as const,
+        state:result.success?(result.state==='manual_requested'?'browser_requested' as const:'local_printed' as const):result.state==='pending'?'queued' as const:'failed' as const,
         detail:result.success?undefined:result.error};
     }));
     const failed=results.filter(r=>r.state==='failed').map(r=>r.station_code);
@@ -86,9 +85,10 @@ export async function dispatchKitchenStations(params: {
     }
 
     if (!cloudMode && branchId && !electron?.isElectron) {
-      const ticket = buildKitchenFixedTemplate(station, items, params.context);
-      const opened = openBrowserPrintDocument(buildFixedThermalTemplateHtml(ticket), ticket.paperWidthMm || 80);
-      return { station_code: station, item_count: items.length, state: opened ? 'browser_requested' as const : 'failed' as const, detail: opened ? undefined : 'BROWSER_PRINT_BLOCKED' };
+      // Phones/tablets cannot silently print without a confirmed cloud/LAN transport.
+      // Never open a preview during kitchen send, or claim delivery without acknowledgement.
+      return { station_code: station, item_count: items.length, state: 'failed' as const,
+        detail: 'معلقة ولم تصل للطابعة / Pending — not delivered to printer' };
     }
     const localPrinted = await printKitchenStationsLocally(items, params.context);
     return {
@@ -129,3 +129,4 @@ export async function dispatchKitchenStations(params: {
     missing_station_items: missingStationItems,
   };
 }
+

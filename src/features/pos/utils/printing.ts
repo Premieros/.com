@@ -217,7 +217,7 @@ export async function printOpenReceiptLocally(
     if (!scope?.branchId || !scope.orderId) return {success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'};
     const template=buildReceiptFixedTemplate(receipt,settings,lang,isAr);
     const key=await snapshotTicketId(scope.orderId,{...template,meta:template.meta.filter(row=>row.label!=='Date'&&row.label!=='التاريخ')});
-    return printPortableDocument({branchId:scope.branchId,station:'cashier',key,html:buildFixedThermalTemplateHtml(template)});
+    return printPortableDocument({branchId:scope.branchId,station:'cashier',key,allowManual:true,html:buildFixedThermalTemplateHtml(template)});
   }
   if (supportsDesktopQueue()) {
     if (!scope?.branchId || !scope.orderId) return { success: false, error: 'PRINT_CONTEXT_NOT_AUTHORIZED' };
@@ -465,7 +465,7 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
   return Array.from({ length: copies }, () => one).join('\r\n\f\r\n');
 }
 
-export async function sendAuthorizedCustomerReceipt(html: string, widthMm: number): Promise<{ success: boolean; error?: string }> {
+export async function sendAuthorizedCustomerReceipt(html: string, widthMm: number): Promise<{ success: boolean; error?: string; state?: string }> {
   if (isPortableDesktop()) {
     const token=receiptPrintToken(html);
     const pending=token?pendingReceiptPrints.get(token):null;
@@ -634,15 +634,18 @@ export async function enqueueAutomaticReceiptPrint(params: {
   settings: Settings;
   lang: Language;
   isAr: boolean;
-}): Promise<{ accepted: boolean; jobId?: string; error?: string }> {
+}): Promise<{ accepted: boolean; jobId?: string; error?: string; pending?: boolean }> {
   const saleId = params.saleId?.trim();
   if (!saleId) return { accepted: false, error: 'SALE_ID_REQUIRED' };
 
-  if (supportsDesktopQueue() || !isCloudPrintConfiguredForBranch(params.branchId)) {
+  if (isPortableDesktop() || supportsDesktopQueue() || supportsNativeReceiptHtml()) {
     const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);
     const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(params.settings));
-    return { accepted: result.success, error: result.error };
+    return { accepted: result.success, error: result.error, pending: result.state==='pending' };
   }
+  // Payment never opens a browser receipt preview. No confirmed transport
+  // means the receipt remains unprinted; explicit Print remains available.
+  if(!isCloudPrintConfiguredForBranch(params.branchId))return {accepted:false,error:'معلقة ولم تصل للطابعة / Pending — not delivered to printer'};
   return enqueueCloudReceiptPrint({
     saleId,
     approvalRequestId: null,
@@ -933,3 +936,4 @@ export function buildKitchenTicketHtml(params: {
     <script>window.onload = function() { window.print(); setTimeout(function() { window.close(); }, 500); }</script>
     </html>`;
 }
+

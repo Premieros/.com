@@ -708,6 +708,7 @@ export function usePosOrder(input: UsePosOrderInput) {
   const sendToKitchen = useCallback(async (): Promise<boolean> => {
     if (mutationLockRef.current || cart.length === 0 || completing || orderLoading || kitchenSending) return false;
     if (!branchId) { show(t('selectBranchFirst'), 'error'); return false; }
+    if(!navigator.onLine){show(isAr?'معلقة ولم تصل للطابعة. اتصل بالشبكة لتأكيد الإرسال.':'Pending — not delivered to printer. Reconnect to confirm the send.','warning');return false;}
     if (orderType === 'dine_in' && !tableId) {
       show(isAr ? 'اختر طاولة لطلب داخل الصالة' : 'Select a table for dine-in orders', 'error');
       return false;
@@ -729,7 +730,9 @@ export function usePosOrder(input: UsePosOrderInput) {
         kitchenDesign: effSettings ? { width: effSettings.kitchenReceiptWidthOverride, heading: effSettings.kitchenReceiptHeading } : undefined,
       });
       if (!res.success) {
-        if (res.error === 'ORDER_OPERATOR_REQUIRED') {
+        if(res.error==='KITCHEN_SEND_UNCONFIRMED'){
+          show(res.detail||(isAr?'معلقة ولم تصل للطابعة. راجع الطلب قبل إعادة المحاولة.':'Pending — not delivered to printer. Review the order before retrying.'),'warning');
+        } else if (res.error === 'ORDER_OPERATOR_REQUIRED') {
           show(
             isAr
               ? 'الطلب مسجل على مستخدم آخر. انقل مسؤولية الطلب إلى المستخدم الصحيح ثم أعد الإرسال للمطبخ.'
@@ -765,21 +768,13 @@ export function usePosOrder(input: UsePosOrderInput) {
               : `Kitchen send was recorded, but station dispatch is incomplete: ${failedStations}${suffix}`,
             'warning',
           );
+        } else if(res.dispatch?.stations.some(station=>station.state==='queued')){
+          show(isAr?'تم تسجيل الإرسال؛ التذكرة معلقة ولم يتأكد وصولها للطابعة.':'Send recorded; ticket pending, printer delivery not confirmed.','warning');
         } else {
           show(`${t('sendToKitchen')} (${sentCount})`, 'success');
         }
         if (effSettings && !res.dispatch) {
-          const printed = await printPosKitchenTicket({
-            orderNumber: targetOrderNumber || activeOrderNumber,
-            tableName: activeTable?.name || null,
-            orderTypeLabel: t(ORDER_TYPE_KEY[orderType]),
-            guestCount,
-            orderNote: orderNotes || null,
-            items: (res.sent || []).map((i) => ({ name: i.product_name || '—', qty: Number(i.quantity), unit_name: i.unit_name, note: i.notes || null })),
-            s: effSettings,
-            isAr,
-          }, res.sent);
-          if (!printed.success) showKitchenPrintError(printed.error);
+          show(isAr?'تم تسجيل الإرسال؛ التذكرة معلقة ولم تصل للطابعة.':'Send recorded; ticket pending — not delivered to printer.','warning');
         }
       } else {
         show(
@@ -980,7 +975,9 @@ export function usePosOrder(input: UsePosOrderInput) {
             lang,
             isAr,
           });
-          if (!queued.accepted) {
+          if (queued.pending) {
+            show(isAr?'تم تحصيل الطلب؛ الإيصال معلق في طابور الطباعة المحلي.':'Payment recorded; receipt pending in local print queue.','warning');
+          } else if (!queued.accepted) {
             show(
               isAr
                 ? `تم البيع بنجاح ولكن تعذر إنشاء أمر طباعة الإيصال: ${queued.error || 'PRINT_QUEUE_FAILED'}`
@@ -1124,3 +1121,4 @@ export function usePosOrder(input: UsePosOrderInput) {
 }
 
 export type UsePosOrder = ReturnType<typeof usePosOrder>;
+
