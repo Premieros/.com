@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { reporting } from '@/api';
-import type { PeriodCloseEvidenceRow } from '@/api/domains/reporting';
+import type { ClosedDayDetailKind, ClosedDayDetailPage, PeriodCloseEvidenceRow } from '@/api/domains/reporting';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatFinancialCurrency } from '@/lib/format';
 import type { MonthReviewPeriod } from '../monthCloseReview';
@@ -25,12 +25,69 @@ function isPeriodCloseEvidence(
   });
 }
 
+const detailKinds = [
+  { value: 'sale_item', ar: 'أصناف الفواتير', en: 'Invoice items', fields: ['invoice_number','product_name','warehouse_name','quantity','total'] },
+  { value: 'stock_movement', ar: 'حركات المخزون', en: 'Stock movements', fields: ['reference_number','product_name','warehouse_name','quantity','total_cost'] },
+  { value: 'journal_line', ar: 'القيود المحاسبية', en: 'Journal lines', fields: ['entry_number','account_code','account_name','debit','credit'] },
+] as const;
+const fieldLabels: Record<string, [string,string]> = {
+  invoice_number:['الفاتورة','Invoice'], product_name:['الصنف','Item'], warehouse_name:['المخزن','Warehouse'],
+  quantity:['الكمية','Quantity'], total:['الإجمالي','Total'], reference_number:['المرجع','Reference'],
+  total_cost:['التكلفة','Cost'], entry_number:['القيد','Entry'], account_code:['كود الحساب','Account code'],
+  account_name:['الحساب','Account'], debit:['مدين','Debit'], credit:['دائن','Credit'],
+};
+
+function ClosedDayDetail({ branchId, day, kind, ar }: { branchId: string; day: string; kind: ClosedDayDetailKind; ar: boolean }) {
+  const [page, setPage] = useState<ClosedDayDetailPage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const fields = detailKinds.find(x => x.value === kind)!.fields;
+  const label = (field: string) => fieldLabels[field][ar ? 0 : 1];
+  async function load(cursor: string | null) {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const result = await reporting.getClosedDayDetail({p_branch_id:branchId,p_business_date:day,p_kind:kind,p_after:cursor});
+      const next = result.data;
+      if (result.error || !next || !['recorded','historical_detail_unavailable','day_not_closed'].includes(next.status)
+        || (next.status === 'recorded' && (!Array.isArray(next.rows) || next.rows.length > 20
+          || !next.rows.every(row => !!row && typeof row.source_id === 'string' && !!row.evidence && typeof row.evidence === 'object')
+          || !(next.next_cursor === null || typeof next.next_cursor === 'string')))) throw new Error('DETAIL_UNAVAILABLE');
+      setPage(next);
+    } catch { setFailed(true); }
+    finally { setBusy(false); }
+  }
+  function value(field: string, row: Record<string, unknown>) {
+    const v = row[field] ?? (field === 'product_name' ? row.raw_material_name : null);
+    return typeof v === 'string' || typeof v === 'number' ? v : '—';
+  }
+  return <div className="space-y-2">
+    <button type="button" disabled={busy} onClick={() => void load(null)}
+      className="rounded-lg border border-ui-border px-3 py-2 text-sm disabled:opacity-50">
+      {busy ? (ar ? 'جارٍ التحميل…' : 'Loading…') : (ar ? 'عرض التفاصيل المحفوظة' : 'Load saved details')}
+    </button>
+    {failed && <p role="alert">{ar ? 'تعذّر تحميل التفاصيل المحفوظة. حاول مرة أخرى.' : 'Could not load the saved details. Try again.'}</p>}
+    {page?.status === 'historical_detail_unavailable' && <p role="status">{ar ? 'لم تُسجّل تفاصيل هذا الإقفال. لن تُعاد من بيانات اليوم.' : 'Details were not recorded for this close. Current data will not be used to reconstruct them.'}</p>}
+    {page?.status === 'day_not_closed' && <p role="status">{ar ? 'اليوم غير مقفل.' : 'This day is not closed.'}</p>}
+    {page?.status === 'recorded' && (page.rows.length === 0
+      ? <p role="status">{ar ? 'لا توجد حركات من هذا النوع في اللقطة.' : 'No entries of this type in the snapshot.'}</p>
+      : <div className="overflow-x-auto">
+        <table className="w-full text-sm"><thead><tr>{fields.map(field => <th key={field} scope="col" className="p-2 text-start">{label(field)}</th>)}</tr></thead>
+          <tbody>{page.rows.map(row => <tr key={row.source_id} className="border-b border-ui-border">{fields.map(field => <td key={field} className="p-2">{value(field,row.evidence)}</td>)}</tr>)}</tbody></table>
+        {page.next_cursor && <button type="button" disabled={busy} onClick={() => void load(page.next_cursor)} className="p-2 text-sm underline">{ar ? 'الصفحة التالية' : 'Next page'}</button>}
+      </div>)}
+  </div>;
+}
+
 export function RecordedPeriodCloseEvidence({ branchId, period, currency }: { branchId: string; period: MonthReviewPeriod; currency: string }) {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
   const [rows, setRows] = useState<PeriodCloseEvidenceRow[] | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
+  const [detailDay, setDetailDay] = useState('');
+  const [detailKind, setDetailKind] = useState<ClosedDayDetailKind>('sale_item');
   const snapshotCount = rows?.filter(row => row.snapshot_available).length ?? 0;
   const calendarDays = 1 + Number(period.to.slice(-2)) - Number(period.from.slice(-2));
   const closeTime = new Intl.DateTimeFormat(lang, { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
@@ -39,6 +96,7 @@ export function RecordedPeriodCloseEvidence({ branchId, period, currency }: { br
     setPending(true);
     setError(false);
     setRows(null);
+    setDetailDay('');
     try {
       const response = await reporting.getPeriodCloseRecordedEvidence({
         p_branch_id: branchId, p_from_date: period.from, p_to_date: period.to,
@@ -83,6 +141,25 @@ export function RecordedPeriodCloseEvidence({ branchId, period, currency }: { br
             </tr>)}</tbody>
           </table>
         </div>}
+      {rows.length > 0 && <section aria-label={ar ? 'تفاصيل اليوم المحفوظة' : 'Saved day details'} className="space-y-2 rounded-lg border border-ui-border p-3">
+        <div className="flex flex-wrap gap-3">
+          <label className="space-x-2 text-sm">{ar ? 'يوم التفاصيل' : 'Detail day'}
+            <select value={detailDay} onChange={event => setDetailDay(event.target.value)} className="rounded border border-ui-border bg-ui-surface p-1">
+              <option value="">{ar ? 'اختر يومًا مقفلًا' : 'Choose a closed day'}</option>
+              {rows.map(row => <option key={row.business_date} value={row.business_date}>{row.business_date}</option>)}
+            </select>
+          </label>
+          <label className="space-x-2 text-sm">{ar ? 'نوع التفاصيل' : 'Detail type'}
+            <select value={detailKind} onChange={event => {
+              const selected = detailKinds.find(kind => kind.value === event.target.value);
+              if (selected) setDetailKind(selected.value);
+            }} className="rounded border border-ui-border bg-ui-surface p-1">
+              {detailKinds.map(kind => <option key={kind.value} value={kind.value}>{ar ? kind.ar : kind.en}</option>)}
+            </select>
+          </label>
+        </div>
+        {detailDay && <ClosedDayDetail key={branchId + detailDay + detailKind} branchId={branchId} day={detailDay} kind={detailKind} ar={ar} />}
+      </section>}
     </>}
   </section>;
 }

@@ -41,6 +41,13 @@ export type ProductSalesReportRow = {
   net_cents: number;
 };
 
+export type ClosedDayDetailKind = 'sale_item' | 'stock_movement' | 'journal_line';
+export type ClosedDayDetailPage = { status: 'day_not_closed' | 'historical_detail_unavailable' } | {
+  status: 'recorded';
+  rows: { source_id: string; evidence: Record<string, unknown> }[];
+  next_cursor: string | null;
+};
+
 export const reporting = {
   getSalesByProductReport(p: {
     p_branch_ids: string[]; p_from: string; p_to: string;
@@ -55,6 +62,9 @@ export const reporting = {
   }): ApiResult<EmployeeSalesReportRow[]> { return rpc('get_sales_by_employee_report', p); },
   getPeriodCloseRecordedEvidence(p: { p_branch_id: string; p_from_date: string; p_to_date: string }): ApiResult<PeriodCloseEvidenceRow[]> {
     return rpc('get_period_close_recorded_evidence', p);
+  },
+  getClosedDayDetail(p: { p_branch_id: string; p_business_date: string; p_kind: ClosedDayDetailKind; p_after: string | null }): ApiResult<ClosedDayDetailPage> {
+    return rpc('get_closed_day_detail', p);
   },
   getEmployeeReceivablesRecordedPeriod(p: { p_branch_id: string; p_from_date: string; p_to_date: string }): ApiResult<unknown> { return rpc('get_employee_receivables_recorded_period', p); },
   getRecordedConsumptionBreakdown(p: { p_branch_id: string; p_from_date: string; p_to_date: string; p_group_by: RecordedConsumptionMode; p_page: number; p_page_size: number }): ApiResult<RecordedConsumptionBreakdown> {
