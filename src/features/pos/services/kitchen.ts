@@ -41,6 +41,9 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
       ? { p_order_id: orderId, p_branch_id: activeBranch, p_sent_by: p.p_sent_by || null }
       : { p_order_id: orderId, p_sent_by: p.p_sent_by || null, p_is_ar: isAr });
 
+    if(rpcRes.error && /(?:network|fetch|timeout|connection|failed to send)/i.test(rpcRes.error.message||''))return {
+      success:false,error:'KITCHEN_SEND_UNCONFIRMED',detail:isAr?'معلقة ولم تصل للطابعة. لم يتأكد تسجيل الإرسال؛ راجع الطلب قبل إعادة المحاولة.':'Pending — not delivered to printer. Send unconfirmed; check the order before retrying.'
+    };
     if (rpcRes.error) return { success: false, error: rpcRes.error.code || 'KITCHEN_SEND_FAILED', detail: rpcRes.error.message };
     const result = rpcRes.data;
     if (!result?.success) return { success: false, error: result?.error || 'KITCHEN_SEND_FAILED', permission: result?.permission, detail: result?.detail || result?.error || 'Kitchen send failed' };
@@ -97,3 +100,4 @@ export async function reverseOrderKitchenConsumption(orderId: string, reason?: s
     return { success: false, error: err instanceof Error ? err.message : 'KITCHEN_REVERSAL_NOT_AVAILABLE' };
   }
 }
+

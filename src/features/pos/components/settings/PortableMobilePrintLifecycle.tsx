@@ -22,7 +22,7 @@ export function PortableMobilePrintLifecycle() {
   const {show}=useToast();
   const bridge=portableBridge();
   useEffect(()=>{
-    if(!bridge||!branch||!user?.id||!session?.access_token||!can('pos.view')||!can('pos.print_kitchen')
+    if(!bridge||!branch||!user?.id||!session?.access_token||!can('pos.view')||(!can('pos.print_kitchen')&&!can('pos.receipt.print'))
       ||!staffPath.test(location.pathname)||publicPath.test(location.pathname))return;
     let stopped=false,timer=0,checkedAt=0;
     let config:ExactStationConfig|null=null;
@@ -31,6 +31,9 @@ export function PortableMobilePrintLifecycle() {
     const current=()=>!stopped&&getActiveBranchId()===branch;
     async function poll() {
       try {
+        if(!navigator.onLine||!current())return;
+        if(bridge!.version>=4)await bridge!.sync?.({branchId:branch!,token:session!.access_token});
+        if(!can('pos.print_kitchen')||!current())return;
         if(bridge!.version>=3&&Date.now()-checkedAt>20000){
           config=await fetchExactStations(branch!);checkedAt=Date.now();
         }
@@ -58,7 +61,13 @@ export function PortableMobilePrintLifecycle() {
           if(current()&&job.branchId===branch&&target&&job.template?.kind==='kitchen'){
             try {
               const result=await bridge!.print({...target.scope,printerName:target.printerName,
-                ticketId:'exact-mobile:'+job.id,html:buildFixedThermalTemplateHtml(job.template)});
+                ticketId:'exact-mobile:'+job.id,html:buildFixedThermalTemplateHtml(job.template),
+                ...(bridge!.version>=4?{ack:{mobile:{id:job.id,claimId:job.claimId,exact:true}}}:{})});
+              if(bridge!.version>=4&&(result.state==='pending'||result.state==='accepted'||result.state==='unknown')){
+                if(current())void bridge!.sync?.({branchId:branch!,token:session!.access_token}).catch(()=>{});
+                if(result.state==='pending')show('معلقة ولم تصل للطابعة','error');
+                return; // native outbox owns the ack, never acknowledge a queued job as failed
+              }
               outcome=result.success&&result.state==='accepted'?'accepted':result.state==='failed'?'failed':'unknown';
             } catch { /* A lost response never requeues an exact job. */ }
           }
@@ -83,7 +92,8 @@ export function PortableMobilePrintLifecycle() {
           let outcome:'accepted'|'unknown'|'failed'='unknown';
           if(current()&&job.branchId===branch&&job.template?.kind==='kitchen') {
             const result=await printPortableDocument({branchId:branch!,station,key:'mobile:'+job.id,
-              html:buildFixedThermalTemplateHtml(job.template)});
+              html:buildFixedThermalTemplateHtml(job.template),...(bridge!.version>=4?{mobileClaim:{id:job.id,claimId:job.claimId,exact:false}}:{})});
+            if(bridge!.version>=4&&['pending','accepted','unknown'].includes(result.state))continue;
             outcome=result.state==='accepted'?'accepted':result.state==='failed'?'failed':'unknown';
           }
           const ack=await rpc<{success:boolean}>('desktop_portable_mobile_ack',{
@@ -106,3 +116,4 @@ export function PortableMobilePrintLifecycle() {
   },[bridge,branch,user?.id,session?.access_token,can,location.pathname,show]);
   return null;
 }
+

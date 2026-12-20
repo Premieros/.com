@@ -427,7 +427,9 @@ export function usePosOrder(input: UsePosOrderInput) {
             lang,
             isAr,
           });
-          if (!queued.accepted) {
+          if (queued.pending) {
+            show(isAr?'تم تحصيل الطلب؛ الإيصال معلق في طابور الطباعة المحلي.':'Payment recorded; receipt pending in local print queue.','warning');
+          } else if (!queued.accepted) {
             show(
               isAr
                 ? `تم تحصيل الطلب ولكن تعذر إنشاء أمر طباعة الإيصال: ${queued.error || 'PRINT_QUEUE_FAILED'}`
@@ -548,3 +550,4 @@ export function usePosOrder(input: UsePosOrderInput) {
 export type UsePosOrder = ReturnType<typeof usePosOrder>;
 
 void (null as unknown as ActiveShiftInfo | UsePosOrderInput);
+

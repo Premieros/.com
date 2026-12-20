@@ -9,7 +9,7 @@ import { exactRouteKey, fetchExactStations, type ExactStationConfig } from '../.
 import type { NativeStation } from '../../services/desktopPrint';
 
 const legacyStations:NativeStation[]=['cashier','kitchen','bar'];
-type Route={name:string;width:58|80};
+type Route={name:string;width:58|80|210};
 export function PortablePrinterSettings() {
   const branch=useBranchFilter(),can=useCan(),{lang}=useLanguage(),ar=lang==='ar';
   const [printers,setPrinters]=useState<Array<{name:string;displayName?:string}>>([]);
@@ -93,6 +93,7 @@ export function PortablePrinterSettings() {
       setMessage(result.state==='accepted'
         ? (ar?'أُرسل الاختبار إلى ويندوز. تحقق من خروج الورقة.':'Windows accepted the test. Check the paper.')
         : result.state==='manual_requested' ? (ar?'فُتحت الطباعة اليدوية.':'Manual printing was opened.')
+        : result.state==='pending' ? (ar?'معلقة ولم تصل للطابعة. راجع سجل الطباعة المحلية.':'Pending — not delivered to printer. Check the local print log.')
         : result.state==='unknown' ? (ar?'راجع الطابعة والسجل قبل إعادة الطباعة.':'Check the printer and log before retrying.')
         : (result.error||'PRINT_FAILED'));
     } catch {setMessage(ar?'تعذر تأكيد الاختبار. راجع سجل الطباعة.':'The test could not be confirmed. Check the print log.');}
@@ -111,8 +112,8 @@ export function PortablePrinterSettings() {
         <option value="">{ar?'اختر الطابعة':'Select printer'}</option>
         {printers.map(p=><option key={p.name} value={p.name}>{p.name}</option>)}
       </select>
-      <select aria-label={ar?'عرض الورق':'Paper width'} value={routes[row.key]?.width||80} onChange={e=>setRoutes(old=>({...old,[row.key]:{name:old[row.key]?.name||'',width:Number(e.target.value) as 58|80}}))}>
-        <option value={58}>58 mm</option><option value={80}>80 mm</option>
+      <select aria-label={ar?'عرض الورق':'Paper width'} value={routes[row.key]?.width||80} onChange={e=>setRoutes(old=>({...old,[row.key]:{name:old[row.key]?.name||'',width:Number(e.target.value) as 58|80|210}}))}>
+        <option value={58}>58 mm</option><option value={80}>80 mm</option>{bridge.version>=4&&<option value={210}>A4</option>}
       </select>
       <button type="button" disabled={!contractReady||busy||!routes[row.key]?.name} onClick={()=>void save(row)}>{ar?'حفظ':'Save'}</button>
       <button type="button" disabled={!contractReady||busy} onClick={()=>void test(row)}>{ar?'اختبار الطباعة المحفوظة':'Test saved printer'}</button>
@@ -124,3 +125,4 @@ export function PortablePrinterSettings() {
     </div>
   </section>;
 }
+
