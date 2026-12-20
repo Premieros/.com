@@ -9,13 +9,14 @@ const { DatabaseSync } = require('node:sqlite');
 const {createHubSecurity,validateHubBootstrap}=require('./hub-security.cjs');
 
 function createHub(config = {}) {
-  const host = config.host || process.env.BRANCH_HUB_HOST || '127.0.0.1';
-  const port = Number(config.port ?? process.env.BRANCH_HUB_PORT ?? 3847);
-  const keyFile = config.tlsKey || process.env.BRANCH_HUB_TLS_KEY;
-  const certFile = config.tlsCert || process.env.BRANCH_HUB_TLS_CERT;
-  const token = config.token || process.env.BRANCH_HUB_TOKEN;
-  const branchId = config.branchId || process.env.BRANCH_HUB_BRANCH_ID;
-  const organizationId = config.organizationId || process.env.BRANCH_HUB_ORGANIZATION_ID;
+  const env=config.ignoreEnvironment===true?{}:process.env;
+  const host = config.host || env.BRANCH_HUB_HOST || '127.0.0.1';
+  const port = Number(config.port ?? env.BRANCH_HUB_PORT ?? 3847);
+  const keyFile = config.tlsKey || env.BRANCH_HUB_TLS_KEY;
+  const certFile = config.tlsCert || env.BRANCH_HUB_TLS_CERT;
+  const token = config.token || env.BRANCH_HUB_TOKEN;
+  const branchId = config.branchId || env.BRANCH_HUB_BRANCH_ID;
+  const organizationId = config.organizationId || env.BRANCH_HUB_ORGANIZATION_ID;
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('INVALID_PORT');
   if (!branchId || !/^[a-zA-Z0-9_-]{3,80}$/.test(branchId)) throw Error('BRANCH_ID_REQUIRED');
   const signedMode=config.security!=null;
@@ -37,7 +38,7 @@ function createHub(config = {}) {
   }
   // Do not bind/mutate a new database for an invalid signed enrollment.
   if(signedMode)validateHubBootstrap(config.security,{organizationId,branchId});
-  const dir = config.dataDir || process.env.BRANCH_HUB_DATA_DIR ||
+  const dir = config.dataDir || env.BRANCH_HUB_DATA_DIR ||
     path.join(process.env.APPDATA || path.join(os.homedir(), '.premieros'), 'PremierOS', 'BranchHub', branchId);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(path.join(dir, 'branch-hub.sqlite'));

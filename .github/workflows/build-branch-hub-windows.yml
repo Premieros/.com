@@ -14,10 +14,13 @@ jobs:
         with:
           node-version: '22.16.0'
       - name: Unit tests
-        run: node --test branch-hub/server.test.cjs branch-hub/release-contract.test.cjs branch-hub/hub-security.test.cjs branch-hub/control-plane/issuer.test.cjs branch-hub/control-plane/registry.test.cjs branch-hub/control-plane/pilot-api.test.cjs
+        run: node --test branch-hub/server.test.cjs branch-hub/release-contract.test.cjs branch-hub/hub-security.test.cjs branch-hub/control-plane/issuer.test.cjs branch-hub/control-plane/registry.test.cjs branch-hub/control-plane/pilot-api.test.cjs branch-hub/windows-identity.test.cjs
       - name: Install packager
         working-directory: branch-hub
         run: npm install --no-audit --no-fund
+      - name: Windows DPAPI two-process smoke
+        working-directory: branch-hub
+        run: npm run test:dpapi
       - name: Package Windows installer
         working-directory: branch-hub
         run: npm run build:win

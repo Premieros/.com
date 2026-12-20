@@ -8,8 +8,9 @@
   },
   "scripts": {
     "start": "node server.cjs",
-    "test": "node --test server.test.cjs release-contract.test.cjs hub-security.test.cjs control-plane/issuer.test.cjs control-plane/registry.test.cjs control-plane/pilot-api.test.cjs",
-    "build:win": "electron-builder --win nsis"
+    "test": "node --test server.test.cjs release-contract.test.cjs hub-security.test.cjs control-plane/issuer.test.cjs control-plane/registry.test.cjs control-plane/pilot-api.test.cjs windows-identity.test.cjs",
+    "build:win": "electron-builder --win nsis",
+    "test:dpapi": "node windows-dpapi-runner.cjs"
   },
   "main": "desktop.cjs",
   "devDependencies": {
@@ -17,5 +18,3 @@
     "electron-builder": "26.0.12"
   }
 }
-
-

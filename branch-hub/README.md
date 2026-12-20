@@ -12,13 +12,13 @@ Set BRANCH_HUB_ORGANIZATION_ID (organization identifier), BRANCH_HUB_BRANCH_ID (
 
 **The shared token is loopback-only.** A non-loopback bind requires TLS AND signed enrollment; the previous TLS-plus-shared-token path is blocked. Do not expose this prototype to the internet.
 
-The in-process `createHub({security: ...})` test interface accepts a trusted central Ed25519 public key, a locally held hub private key, a signed hub enrollment and last-known signed revocation snapshot. It verifies the enrolled branch/organization/hub/key/epoch before binding the database. The existing desktop shell/CLI cannot provision this secure mode yet; no production keys, cloud issuer, certificate provisioning, device-registration UI or unattended service have been implemented.
+The in-process `createHub({security: ...})` test interface accepts a trusted central Ed25519 public key, a locally held hub private key, a signed hub enrollment and last-known signed revocation snapshot. It verifies the enrolled branch/organization/hub/key/epoch before binding the database. The Windows desktop shell now supports a manual signed pilot enrollment on loopback (see below); the CLI remains an isolated lab interface. No production keys, live cloud issuer, trusted LAN certificate provisioning or unattended service have been enabled.
 
 Signed requests carry a short-lived per-user/device grant, an ECDSA P-256 proof over the exact grant/method/path/body/timestamp/nonce, and route-specific draft permissions. Durable nonce uniqueness survives restart; business retries use a new proof and the original idempotency key. The server attributes the draft to the verified actor, not the request body's claimed user. Old developer instances are fenced upon enrollment; existing legacy draft data requires review rather than silent relabeling.
 
 `client-proof.mjs` implements a browser-compatible Web Crypto proof client with non-extractable private keys and an HTTPS-only origin policy (loopback HTTP opt-in for tests). It does not persist credentials, auto-switch to the cloud, or retry requests automatically. It is **not yet wired into the React screens or Safari on a real device**.
 
-Offline leases: signed hub enrollment max 7 days; grant and revocation-snapshot max 72 hours. Only last-known revocations can be enforced offline. A newly revoked user cannot be discovered until connectivity returns; expired grants/snapshots fail closed. Durable epoch/snapshot/nonce and clock high-water checks cover ordinary restart, not administrator tampering or restoration of stale database backups. Before production, secure DPAPI-backed enrollment, central issuer and refresh, protected ownership/clock state, trusted certificates, firewall restrictions, rate limiting, per-user business permissions, backup fencing and real-device testing are required.
+Offline leases: signed hub enrollment max 7 days; grant and revocation-snapshot max 72 hours. Only last-known revocations can be enforced offline. A newly revoked user cannot be discovered until connectivity returns; expired grants/snapshots fail closed. Durable epoch/snapshot/nonce and clock high-water checks cover ordinary restart, not administrator tampering or restoration of stale database backups. Before production, deploy and validate the central issuer and automatic refresh, trusted certificates, firewall restrictions, rate limiting, per-user business permissions, rollback-resistant recovery, backup fencing and real-device testing. The protected Windows identity is a pilot implementation, not a substitute for those gates.
 
 ## Roadmap / production acceptance gates
 
@@ -38,9 +38,9 @@ Remote app updates, offline full ERP, printer execution, and synchronization are
 
 ## Windows desktop prototype and installer build
 
-The `branch-hub/desktop.cjs` Electron shell is now packaged by `.github/workflows/build-branch-hub-windows.yml` into a **prototype NSIS .exe** in GitHub Actions artifacts (only if the build succeeds). This is **not** the release-ready single installer promised for branches. It does not yet support real branch enrollment, provisioning of trusted TLS for tablets, POS transaction processing, physical printer execution, cloud synchronization, remote update rollout, or automatic recovery. The prototype deliberately shows an unconfigured state rather than silently selecting an organization or branch.
+The `branch-hub/desktop.cjs` Electron shell is now packaged by `.github/workflows/build-branch-hub-windows.yml` into a **prototype NSIS .exe** in GitHub Actions artifacts (only if the build succeeds). This is **not** the release-ready single installer promised for branches. It supports a manual protected pilot enrollment, not automated real branch enrollment, provisioning of trusted TLS for tablets, POS transaction processing, physical printer execution, cloud synchronization, remote update rollout, or automatic recovery. The prototype deliberately shows an unconfigured state rather than silently selecting an organization or branch.
 
-Developers may configure `branch-config.json` under Electron userData containing `organizationId`, `branchId`, and a 32+ character `token` for isolated lab testing only; this file is NOT a secure enrollment mechanism. Never ship it with production credentials.
+The packaged desktop no longer reads `branch-config.json` or accepts environment-provided shared tokens. If legacy configuration or orphaned branch data exists, startup stops for recovery review without deleting anything. The standalone CLI shared-token path is only for isolated developer labs.
 
 The new local receipt API stores **draft records, not approved/final sales**. Nothing here debits inventory, receives payments, posts ledger journals or performs cloud sync. No real sales should be made through the prototype.
 
@@ -97,7 +97,7 @@ A revoked *device key* cannot obtain another grant; this is not hardware
 attestation. Blocking a user stops that identity registering additional keys.
 
 No single-hub takeover/reset, user unblocking, automatic certificate
-provisioning, secure DPAPI persistence, actual enrollment UI, or provider
+provisioning, automated secure desktop enrollment, or provider
 deployment is implemented. No real branch is enabled. The eventual central
 registry must be durable and transactional in PostgreSQL, with protected
 signing, no replacement until prior ownership is conclusively fenced, an
@@ -181,3 +181,37 @@ feature flag remains off by default. The UI calls the same-origin API only;
 a protected host must mount it before enabling the flag. There are no
 shipping secrets, no provider deployment, no production migration.
 The UI and PostgreSQL CI run with synthetic fixtures only.
+
+
+### Protected Windows startup (manual pilot)
+
+The packaged desktop runs the signed Hub only in its privileged Electron
+process, bound to 127.0.0.1. An administrator supplies the issuer public-key
+SHA-256 fingerprint independently at the first launch using
+`--premier-issuer-pin=<64 lowercase hex characters>`. Import a JSON
+descriptor with exactly organizationId, branchId, userId, centralPublicKey
+(base64url Ed25519 SPKI). Verify the displayed scope and independent pin.
+The desktop generates its own Ed25519 key, exports only the public
+registration request, signs the same scoped two-minute challenge used by the
+issuer, and requires manager approval before importing the final signed
+enrollment and revocation response. The same public identity is reused for
+renewal. Fresh signed revocations can be imported separately. This is a
+manual test exchange, not a deployed online enrollment experience.
+
+The identity, central pin, signed authority and clock high-water are stored
+via Windows Electron safeStorage (DPAPI), in authority/identity.dpapi within
+the Windows user profile, outside the branch SQLite data/backup directory.
+Missing, unreadable, expired, cross-branch or rolled-back authority blocks
+startup. No plaintext fallback, no silent identity reset. The status view
+confirms startup only after the listener binds; it never asserts a sale or
+print was completed. The sandboxed renderer has no credential IPC. The
+protected authority file is not part of ordinary SQLite backups.
+
+DPAPI protects the identity at rest under the Windows user. It does not
+encrypt the SQLite database or defend against malware running as the same
+user, a Windows administrator, or coordinated rollback of the entire
+Windows profile and database. Windows profile recovery, issuer-key rotation,
+automated HTTPS pairing, timely revocation refresh, LAN certificate trust and
+real device acceptance remain mandatory. Separate Windows CI runs the
+Electron safeStorage smoke in two actual processes with one Windows account;
+unit tests use a simulated authenticated-encryption adapter instead.
