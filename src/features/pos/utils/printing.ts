@@ -638,7 +638,7 @@ export async function enqueueAutomaticReceiptPrint(params: {
   const saleId = params.saleId?.trim();
   if (!saleId) return { accepted: false, error: 'SALE_ID_REQUIRED' };
 
-  if (isPortableDesktop() || supportsDesktopQueue()) {
+  if (isPortableDesktop() || supportsDesktopQueue() || supportsNativeReceiptHtml()) {
     const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);
     const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(params.settings));
     return { accepted: result.success, error: result.error, pending: result.state==='pending' };

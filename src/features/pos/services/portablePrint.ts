@@ -88,7 +88,7 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
   if(job.stationId && (portableBridge()?.version||0)<3)
     return {success:false,state:'failed',error:'EXACT_STATION_AGENT_REQUIRED'};
   const manual=(id:string,reason:string)=>{
-    if(!job.allowManual||job.stationId||(portableBridge()?.version||0)>=4)return Promise.resolve({success:false,state:'failed',error:reason} as const);
+    if(!job.allowManual||job.stationId)return Promise.resolve({success:false,state:'failed',error:reason} as const);
     onStage?.('manual');return manualDialog(job,id,reason);
   };
   if(!navigator.onLine) return {success:false,state:'failed',error:'معلقة ولم تصل للطابعة / Pending — not delivered to printer'};
