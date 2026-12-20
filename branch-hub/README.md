@@ -62,3 +62,48 @@ Run `npm test --prefix branch-hub`. This is a verification primitive only.
 No signing infrastructure, auto-download, update activation, remote enrollment,
 or production release is enabled. Existing receipt endpoints remain draft-only.
 
+
+## Central enrollment experiment (not exposed as a web endpoint)
+
+`control-plane/issuer.cjs` is a server-side-only, isolated registry for the
+pilot security contract. Its signing key and registry must never accompany
+the Windows package. It requires an injected online authorization function,
+not a username, role label, permissions array or branch supplied by a client.
+The test uses a temporary SQLite registry; this is not a production central
+database and no Cloudflare handler, production issuer or database migration
+is enabled.
+
+`control-plane/premier-authority.cjs` provides the candidate online adapter:
+verify Supabase Auth, read the selected active branch using the same user
+JWT, then ask the existing `desktop_portable_print_context` RPC for its
+branch-management check. Only an explicitly configured pilot branch and
+organization can pass. The bridge grants read-only Hub diagnostics for
+managers; it intentionally grants no business-operation rights. Real cloud
+responses are not exercised by automated tests; the HTTP adapter is tested
+with synthetic response fixtures. It must not be treated as the final ERP
+permission mapping.
+
+The issuer requires expiring one-use public-key challenges for initial
+registration and renewal, binds the manager/user and branch, preserves a
+single hub ID/key per branch across lease expiration and restart, assigns a
+stable device ID, signs only server-derived permissions, and persists device
+and user revocation with monotonically increasing snapshot sequence. The
+browser helper signs device challenges with the non-exportable P-256 key
+and checks the expected branch, organization and user. Current pilot limits:
+24h hub lease, 8h device grant and revocation snapshot. The production hub
+must receive and apply fresh snapshots securely; an offline hub cannot see
+new revocations until it reconnects or its previous authorization expires.
+A revoked *device key* cannot obtain another grant; this is not hardware
+attestation. Blocking a user stops that identity registering additional keys.
+
+No single-hub takeover/reset, user unblocking, automatic certificate
+provisioning, secure DPAPI persistence, actual enrollment UI, or provider
+deployment is implemented. No real branch is enabled. The eventual central
+registry must be durable and transactional in PostgreSQL, with protected
+signing, no replacement until prior ownership is conclusively fenced, an
+authenticated/authorized HTTPS endpoint, explicit manager device approval,
+rate limits, off-machine recovery, audit/monitoring, and per-operation
+permission parity. There is no financial authority in this experiment.
+
+Run `npm test --prefix branch-hub` to exercise the isolated issuer, existing
+Hub server, Web Crypto client, and release verifier.
