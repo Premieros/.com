@@ -8,6 +8,13 @@ export const trade = {
     p = { ...p, p_paid_amount: p.p_payment_method === 'credit' ? 0 : p.p_paid_amount };
     return rpc('process_purchase', p);
   },
+  guardPurchaseSave(p: { p_operation_id: string; p_actor_id: string; p_branch_id: string; p_invoice_number: string;
+    p_action: 'submit' | 'resolve';
+    p_input?: { supplier_id: string; warehouse_id: string | null; subtotal: number; discount_amount: number;
+      tax_amount: number; total: number; paid_amount: number; payment_method: string; notes: string | null; items: PurchaseItemInput[] };
+  }): ApiResult<{ status: 'posted' | 'rejected' | 'cancelled' | 'unavailable'; purchase_id?: string; invoice_number?: string; error?: string; detail?: string }> {
+    return rpc('guard_purchase_save', p);
+  },
   updatePurchase(p: { p_purchase_id: string; p_supplier_id: string; p_warehouse_id: string | null; p_subtotal: number; p_discount_amount: number; p_tax_amount: number; p_total: number; p_paid_amount: number; p_payment_method: string; p_notes: string | null; p_items: PurchaseItemInput[] }): ApiResult<RpcResult & { previous_purchase_id?: string; previous_revision_number?: string }> {
     p = { ...p, p_paid_amount: p.p_payment_method === 'credit' ? 0 : p.p_paid_amount };
     return rpc('update_purchase_invoice', p);

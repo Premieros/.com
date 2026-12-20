@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/api';
 import * as api from '@/api';
+import type { SplitTenderInput } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/Toast';
@@ -20,7 +21,7 @@ import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
 import { receiptPrintFailureMessage, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
 import { processSaleForOrder, nextInvoiceNumber, fetchBranchWarehouseId, createSaleOperationKey, type ProcessSalePayload } from '../services/payment';
-import { browserCheckoutStorage, checkoutAttemptStorageKey, clearCheckoutAttempt, getOrCreateCheckoutAttempt } from '../services/checkoutAttempt';
+import { browserCheckoutStorage, checkoutAttemptStorageKey, checkoutRejectionConfirmsNoSale, clearCheckoutAttempt, getOrCreateCheckoutAttempt, hasStoredCheckoutAttempt } from '../services/checkoutAttempt';
 import type { KitchenSendItem, KitchenStationDispatchSummary, PosItemTransferResult } from '../types';
 
 export interface ActiveShiftInfo {
@@ -106,6 +107,11 @@ export function usePosOrder(input: UsePosOrderInput) {
   const mutationLockRef = useRef(false);
   const qrRevision = useRef(0);
   const pendingCheckoutRef = useRef<{ fingerprint: string; payload: ProcessSalePayload } | null>(null);
+  const hasUnresolvedCheckout = useCallback(() =>
+    Boolean(pendingCheckoutRef.current) || hasStoredCheckoutAttempt(
+      browserCheckoutStorage(), checkoutAttemptStorageKey(user?.id || 'unknown-user', branchId),
+    ), [branchId, user?.id]);
+
   const [settledOrderId, setSettledOrderId] = useState<string | null>(null);
   const orderLoading = !!orderId && settledOrderId !== orderId;
   const [kitchenSending, setKitchenSending] = useState(false);
@@ -833,7 +839,7 @@ export function usePosOrder(input: UsePosOrderInput) {
   }, [cart, effSettings, branchId, canPrintKitchen, activeOrderNumber, activeTable, orderType,
     guestCount, orderNotes, t, isAr, kitchenDispatch, kitchenSentItems, show, showKitchenPrintError]);
 
-  const completeSale = useCallback(async (): Promise<boolean> => {
+  const completeSale = useCallback(async (splitPayments?: readonly SplitTenderInput[]): Promise<boolean> => {
     if (mutationLockRef.current || cart.length === 0 || completing) return false;
     if (!branchId) { show(t('selectBranchFirst'), 'error'); return false; }
     if (!activeShift) { show(t('shiftRequired'), 'error'); return false; }
@@ -879,7 +885,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       const fingerprint = JSON.stringify({
         branchId, shiftId: activeShift.id, activeOrderId, cart: cartToItems(cart),
         customerId, orderType, tableId, guestCount, paymentMethod,
-        subtotal, discountValue, discountType, taxAmount, total, paidAmount,
+        subtotal, discountValue, discountType, taxAmount, total, paidAmount, splitPayments,
       });
       if (pendingCheckoutRef.current && pendingCheckoutRef.current.fingerprint !== fingerprint) {
         show(isAr
@@ -890,6 +896,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       const previousAttempt = pendingCheckoutRef.current;
       const attemptStorage = browserCheckoutStorage();
       const attemptStorageKey = checkoutAttemptStorageKey(user?.id || 'unknown-user', branchId);
+      const retrying = !!previousAttempt || hasStoredCheckoutAttempt(attemptStorage, attemptStorageKey);
       const warehouseId = previousAttempt?.payload.p_warehouse_id ?? await fetchBranchWarehouseId(branchId, activeOrderId);
       const invoiceNumber = previousAttempt?.payload.p_invoice_number ?? await nextInvoiceNumber();
       const itemsPayload = cartToItems(cart);
@@ -940,19 +947,24 @@ export function usePosOrder(input: UsePosOrderInput) {
         p_guest_count: guestCount,
       };
       pendingCheckoutRef.current = { fingerprint, payload };
-      const { result, error: saleError } = await processSaleForOrder(payload);
-      if (result && !result.success) {
+      const { result, error: saleError } = await processSaleForOrder(payload, 'online', splitPayments);
+      if (result && !result.success && !retrying && checkoutRejectionConfirmsNoSale(result.error)) {
         pendingCheckoutRef.current = null;
         clearCheckoutAttempt(attemptStorage, attemptStorageKey, fingerprint, operationKey);
       }
-      if (saleError) { show(saleError, 'error'); return false; }
+      if (saleError) {
+        show(saleError === 'CHECK_CONNECTION_BEFORE_SETTLEMENT'
+          ? (isAr ? 'الاتصال انقطع قبل إرسال محاولة التحصيل. راجع الفاتورة قبل التكرار.' : 'Connection was lost before this attempt was sent. Check the invoice before retrying.')
+          : saleError, 'error');
+        return false;
+      }
       if (!result?.success) { show(result?.detail || result?.error || t('error'), 'error'); return false; }
       pendingCheckoutRef.current = null;
       clearCheckoutAttempt(attemptStorage, attemptStorageKey, fingerprint, operationKey);
       const saleId = result.sale_id || '';
 
       const confirmedInvoiceNumber = result.invoice_number || invoiceNumber;
-      await logAudit('create', 'sales', saleId, { invoice: confirmedInvoiceNumber, total });
+      void logAudit('create', 'sales', saleId, { invoice: confirmedInvoiceNumber, total });
 
       const receiptPayload: ReceiptData = {
         invoice: confirmedInvoiceNumber,
@@ -1130,7 +1142,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     activeOrderId, activeOrderNumber, activeTable,
     checkoutOpen, setCheckoutOpen,
     completing, orderLoading, kitchenSending, kitchenSentItems, kitchenDispatch,
-    mutationLockRef,
+    mutationLockRef, hasUnresolvedCheckout,
     qrRevision,
     lastReceipt, receiptSaleId, closeReceipt,
     subtotal, discountValue, taxAmount, total, change,

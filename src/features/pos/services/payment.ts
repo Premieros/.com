@@ -64,10 +64,6 @@ type OwnedOfflineSaleQueueItem = Omit<OfflineSaleQueueItem, 'status' | 'retry_co
   created_by_user_id: string;
 };
 
-let armedSplitTender: SplitTenderInput[] | null = null;
-let armedSplitTenderAt = 0;
-const SPLIT_TENDER_ARM_TTL_MS = 15_000;
-
 let armedManualPayment: ManualPaymentApproval | null = null;
 let armedManualPaymentAt = 0;
 const pendingManualPaymentByOperationKey = new Map<string, ManualPaymentApproval>();
@@ -118,18 +114,6 @@ function clearPendingManualPaymentApproval(operationKey: string): void {
 }
 const MANUAL_PAYMENT_ARM_TTL_MS = 60_000;
 
-export function armSplitTender(payments: SplitTenderInput[]): void {
-  armedSplitTender = payments
-    .filter((payment) => Number(payment.amount) > 0)
-    .map((payment) => ({ payment_method: payment.payment_method, amount: Number(payment.amount) }));
-  armedSplitTenderAt = Date.now();
-}
-
-export function clearArmedSplitTender(): void {
-  armedSplitTender = null;
-  armedSplitTenderAt = 0;
-}
-
 export function armManualPaymentApproval(approval: ManualPaymentApproval): void {
   armedManualPayment = { ...approval, amount: Number(approval.amount) };
   armedManualPaymentAt = Date.now();
@@ -148,16 +132,6 @@ function consumeArmedManualPayment(): ManualPaymentApproval | null {
   const approval = armedManualPayment;
   clearArmedManualPaymentApproval();
   return approval;
-}
-
-function consumeArmedSplitTender(): SplitTenderInput[] | null {
-  if (!armedSplitTender || Date.now() - armedSplitTenderAt > SPLIT_TENDER_ARM_TTL_MS) {
-    clearArmedSplitTender();
-    return null;
-  }
-  const payments = armedSplitTender;
-  clearArmedSplitTender();
-  return payments;
 }
 
 function createOfflineToken(): string {
@@ -335,11 +309,20 @@ export async function getManualPaymentApprovalStatus(requestId: string): Promise
   }
 }
 
-export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ result: ProcessSaleResult | null; error: string | null }> {
+export async function processSaleForOrder(p: ProcessSalePayload, mode: 'online' | 'offline' = 'online', requestedSplit?: readonly SplitTenderInput[]): Promise<{ result: ProcessSaleResult | null; error: string | null }> {
   // Online sales must use the server's branch-specific setting. IndexedDB can
   // contain an older value even after the manager enabled negative stock.
   // Offline capture intentionally falls back to the last cached branch setting.
+  const splitPayments = requestedSplit?.map(tender => ({ ...tender }));
+  if (splitPayments && (splitPayments.length < 2 || splitPayments.some(tender =>
+    !['cash', 'card', 'transfer'].includes(tender.payment_method) || !Number.isFinite(tender.amount) || tender.amount <= 0)
+    || splitPayments.reduce((sum, tender) => sum + Math.round(tender.amount * 100), 0) !== Math.round(p.p_total * 100))) {
+    return { result: { success: false, error: 'INVALID_SPLIT_ALLOCATION' }, error: 'INVALID_SPLIT_ALLOCATION' };
+  }
+  if (splitPayments && mode === 'offline') return { result: null, error: 'SPLIT_PAYMENT_REQUIRES_ONLINE' };
   const explicitlyOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (mode === 'online' && explicitlyOffline) return { result: { success: false, error: 'CHECK_CONNECTION_BEFORE_SETTLEMENT' }, error: 'CHECK_CONNECTION_BEFORE_SETTLEMENT' };
+  if (mode === 'offline' && !explicitlyOffline) return { result: null, error: 'CONNECTION_RESTORED_REOPEN_CHECKOUT' };
   // Capture the owner before reading any cache, not only at durable enqueue.
   const { data: initialSession, error: initialSessionError } = await supabase.auth.getSession();
   const expectedOwnerId = initialSession.session?.user?.id;
@@ -405,7 +388,10 @@ export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ resu
     }
   }
 
-  const splitPayments = consumeArmedSplitTender();
+  const nowOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (mode === 'online' && nowOffline) return { result: { success: false, error: 'CHECK_CONNECTION_BEFORE_SETTLEMENT' }, error: 'CHECK_CONNECTION_BEFORE_SETTLEMENT' };
+  if (mode === 'offline' && !nowOffline) return { result: null, error: 'CONNECTION_RESTORED_REOPEN_CHECKOUT' };
+
   if (splitPayments && (p.p_payment_method === 'instapay' || p.p_payment_method === 'bank_transfer')) {
     return { result: null, error: 'SPLIT_MANUAL_PAYMENT_UNSUPPORTED' };
   }
@@ -418,7 +404,7 @@ export async function processSaleForOrder(p: ProcessSalePayload): Promise<{ resu
 
   // Explicit offline sales are accepted only into the authoritative IndexedDB
   // outbox. They are pending reconciliation, not a server-confirmed payment.
-  if (!splitPayments && typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (!splitPayments && mode === 'offline') {
     if (p.p_payment_method === 'instapay' || p.p_payment_method === 'bank_transfer') {
       return { result: null, error: 'MANUAL_PAYMENT_REQUIRES_ONLINE_APPROVAL' };
     }
