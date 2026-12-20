@@ -43,7 +43,7 @@ async function login(page: Page, financial = true, evidence: () => unknown = () 
       calls.push(request);
       return json(request.p_business_date === '2026-11-02'
         ? { status: 'historical_detail_unavailable' }
-        : { status: 'recorded', rows: [{source_id:'first', evidence:{invoice_number:'CLOSED-1',product_name:'Old product',warehouse_name:'Old warehouse',quantity:2,total:20}}], next_cursor: null });
+        : { status: 'recorded', captured_at: '2026-11-03T11:30:00Z', rows: [{source_id:'first', evidence:{invoice_number:'CLOSED-1',product_name:'Old product',product_name_source:'posting',warehouse_name:'Old warehouse',warehouse_name_source:'capture',quantity:2,total:20}}], next_cursor: null });
     }
     if (url.pathname.endsWith('/get_period_close_recorded_evidence')) {
       calls.push(route.request().postDataJSON() as Record<string, unknown>);
@@ -123,6 +123,9 @@ test('saved detail stays separate from missing historical detail', async ({ page
   await page.getByLabel('Detail day').selectOption('2026-11-01');
   await page.getByRole('button', { name: 'Load saved details' }).click();
   await expect(page.getByRole('row', { name: /CLOSED-1/ })).toContainText('Old warehouse');
+  await expect(page.getByText('At posting', { exact: true })).toBeVisible();
+  await expect(page.getByText('At capture', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Details captured:/)).toBeVisible();
   expect(calls[1]).toEqual({ p_branch_id: branch, p_business_date: '2026-11-01', p_kind: 'sale_item', p_after: null });
   await page.getByLabel('Detail day').selectOption('2026-11-02');
   await expect(page.getByText('Old warehouse')).toHaveCount(0);

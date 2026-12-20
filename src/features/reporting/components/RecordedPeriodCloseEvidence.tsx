@@ -51,7 +51,8 @@ function ClosedDayDetail({ branchId, day, kind, ar }: { branchId: string; day: s
       const result = await reporting.getClosedDayDetail({p_branch_id:branchId,p_business_date:day,p_kind:kind,p_after:cursor});
       const next = result.data;
       if (result.error || !next || !['recorded','historical_detail_unavailable','day_not_closed'].includes(next.status)
-        || (next.status === 'recorded' && (!Array.isArray(next.rows) || next.rows.length > 20
+        || (next.status === 'recorded' && (typeof next.captured_at !== 'string' || !Number.isFinite(Date.parse(next.captured_at))
+          || !Array.isArray(next.rows) || next.rows.length > 20
           || !next.rows.every(row => !!row && typeof row.source_id === 'string' && !!row.evidence && typeof row.evidence === 'object')
           || !(next.next_cursor === null || typeof next.next_cursor === 'string')))) throw new Error('DETAIL_UNAVAILABLE');
       setPage(next);
@@ -59,8 +60,14 @@ function ClosedDayDetail({ branchId, day, kind, ar }: { branchId: string; day: s
     finally { setBusy(false); }
   }
   function value(field: string, row: Record<string, unknown>) {
-    const v = row[field] ?? (field === 'product_name' ? row.raw_material_name : null);
-    return typeof v === 'string' || typeof v === 'number' ? v : '—';
+    const sourceField = field === 'product_name' && row.product_name == null ? 'raw_material_name' : field;
+    const v = row[sourceField];
+    if (typeof v !== 'string' && typeof v !== 'number') return '—';
+    const source = row[`${sourceField}_source`];
+    if (source !== 'posting' && source !== 'capture') return v;
+    return <>{v}<span className="block text-xs text-ui-muted">{source === 'posting'
+      ? (ar ? 'وقت تسجيل الحركة' : 'At posting')
+      : (ar ? 'وقت حفظ اللقطة' : 'At capture')}</span></>;
   }
   return <div className="space-y-2">
     <button type="button" disabled={busy} onClick={() => void load(null)}
@@ -70,6 +77,10 @@ function ClosedDayDetail({ branchId, day, kind, ar }: { branchId: string; day: s
     {failed && <p role="alert">{ar ? 'تعذّر تحميل التفاصيل المحفوظة. حاول مرة أخرى.' : 'Could not load the saved details. Try again.'}</p>}
     {page?.status === 'historical_detail_unavailable' && <p role="status">{ar ? 'لم تُسجّل تفاصيل هذا الإقفال. لن تُعاد من بيانات اليوم.' : 'Details were not recorded for this close. Current data will not be used to reconstruct them.'}</p>}
     {page?.status === 'day_not_closed' && <p role="status">{ar ? 'اليوم غير مقفل.' : 'This day is not closed.'}</p>}
+    {page?.status === 'recorded' && <p className="text-sm">
+      {ar ? 'حُفظت التفاصيل في: ' : 'Details captured: '}
+      {new Intl.DateTimeFormat(ar ? 'ar' : 'en', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Africa/Cairo' }).format(new Date(page.captured_at))}
+    </p>}
     {page?.status === 'recorded' && (page.rows.length === 0
       ? <p role="status">{ar ? 'لا توجد حركات من هذا النوع في اللقطة.' : 'No entries of this type in the snapshot.'}</p>
       : <div className="overflow-x-auto">

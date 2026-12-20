@@ -44,6 +44,7 @@ export type ProductSalesReportRow = {
 export type ClosedDayDetailKind = 'sale_item' | 'stock_movement' | 'journal_line';
 export type ClosedDayDetailPage = { status: 'day_not_closed' | 'historical_detail_unavailable' } | {
   status: 'recorded';
+  captured_at: string;
   rows: { source_id: string; evidence: Record<string, unknown> }[];
   next_cursor: string | null;
 };
