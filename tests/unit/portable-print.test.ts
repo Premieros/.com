@@ -41,6 +41,26 @@ describe('portable printing',()=>{
     expect(await printPortableDocument(job)).toMatchObject({success:false,state:'unknown'});
     expect(print).not.toHaveBeenCalled();
   });
+  it.each(['missing-agent','missing-printer','failed-before-submit'])(
+    'never adds an automatic manual overlay for %s', async (scenario) => {
+    mocks.rpc.mockResolvedValue({data:{success:true,attemptId:'attempt'}});
+    mocks.session.mockResolvedValue({data:{session:{access_token:'staff'}}});
+    const print = vi.fn().mockResolvedValue({success:false,state:'failed',error:'PRINTER_NOT_FOUND'});
+    if (scenario === 'missing-printer') {
+      bridge(print,vi.fn().mockResolvedValue({success:false,error:'PRINTER_NOT_CONFIGURED'}));
+    } else if (scenario === 'failed-before-submit') {
+      bridge(print);
+    }
+    const running = printPortableDocument({...job,allowManualPreview:false});
+    // A regression would install the old manual overlay and wait for a click.
+    await vi.waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull());
+    expect(await running).toMatchObject({success:false,state:'failed'});
+    expect(document.querySelector('[role=dialog]')).toBeNull();
+    expect(print).toHaveBeenCalledTimes(scenario === 'failed-before-submit' ? 1 : 0);
+    if (scenario === 'failed-before-submit') {
+      expect(mocks.rpc.mock.calls[2][1].p_next).toBe('reserved');
+    }
+  });
   it('offers a manual dialog when the program is absent and records the choice',async()=>{
     mocks.rpc.mockResolvedValue({data:{success:true,attemptId:'attempt'}});
     const pending=printPortableDocument(job);

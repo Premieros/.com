@@ -29,7 +29,7 @@ export async function portableScope(branchId:string,station:NativeStation,statio
   return {branchId,station,token:data.session.access_token,...(stationId?{stationId}:{})};
 }
 type Job = { branchId:string; station:NativeStation; stationId?:string; key:string; html:string;
-  saleId?:string; printNumber?:number; approvalId?:string|null };
+  saleId?:string; printNumber?:number; approvalId?:string|null; allowManualPreview?:boolean };
 type PrintResult = {success:boolean; state:'accepted'|'manual_requested'|'unknown'|'failed'; error?:string; stage?:string; diagnostic?:string};
 
 async function transition(job:Job,attemptId:string,next:string) {
@@ -85,7 +85,7 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
   if(job.stationId && (portableBridge()?.version||0)<3)
     return {success:false,state:'failed',error:'EXACT_STATION_AGENT_REQUIRED'};
   const manual=(id:string,reason:string)=>{
-    if(job.stationId)return Promise.resolve({success:false,state:'failed',error:reason} as const);
+    if(job.stationId||job.allowManualPreview===false)return Promise.resolve({success:false,state:'failed',error:reason} as const);
     onStage?.('manual');return manualDialog(job,id,reason);
   };
   onStage?.('reserve');
@@ -125,7 +125,7 @@ export async function printPortableDocument(job:Job,onStage?: (stage:string)=>vo
     if(onStage && job.key.startsWith('test:')) unsubscribe=bridge.onTestProgress?.(event=>{
       if(event.ticketId===job.key) onStage(event.stage);
     });
-    result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html,nativeProgressUi:onStage?false:undefined});
+    result=await bridge.print({...scope,ticketId:job.key,printerName:route.name,html:job.html,nativeProgressUi:(onStage||job.allowManualPreview===false)?false:undefined});
   } catch { return {success:false,state:'unknown',error:'PRINT_OUTCOME_UNKNOWN'}; }
   finally {unsubscribe?.();}
   if(result.success && result.state==='accepted') {
