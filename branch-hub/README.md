@@ -43,3 +43,13 @@ The Branch Hub exposes a **server-side only** `createLocalBackup()` method using
 This is **not yet scheduled or off-machine backup**, nor encrypted backup, retention policy, or an administrator-approved restore workflow. The SQLite file may contain customer/transaction data: protect the Windows profile and backup folder and do not copy snapshots to shared/untrusted folders. Never overwrite a live DB while the server is running. Any restoration must verify that the target installation belongs to the same organization and branch.
 
 A Windows installer may be produced only after GitHub Actions succeeds; generating the artifact does not by itself make the prototype safe for real sales.
+
+
+## Approved local-first development track (draft)
+
+See [Premier Local Hub — مراحل التنفيذ](../docs/architecture/PREMIER_LOCAL_HUB_PLAN.md).
+The dependency-free release contract verifies an Ed25519 signed manifest, release
+sequence, enrolled channel/branch, schema compatibility and artifact SHA-256.
+Run `npm test --prefix branch-hub`. This is a verification primitive only.
+No signing infrastructure, auto-download, update activation, remote enrollment,
+or production release is enabled. Existing receipt endpoints remain draft-only.

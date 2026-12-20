@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.cjs",
-    "test": "node --test server.test.cjs",
+    "test": "node --test server.test.cjs release-contract.test.cjs",
     "build:win": "electron-builder --win nsis"
   },
   "main": "desktop.cjs",
@@ -17,3 +17,4 @@
     "electron-builder": "26.0.12"
   }
 }
+
