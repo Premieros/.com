@@ -38,6 +38,9 @@ const disposable=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url
    const stored=await db.query<{report_snapshot:Record<string,unknown>}>(
     'select report_snapshot from public.daily_closes where id=$1',[result.rows[0].result.daily_close_id]);
    expect(stored.rows[0].report_snapshot).toEqual(snapshot);
+   const archive=await db.query<{n:number}>(
+    'select count(*)::int n from private.closed_day_detail_manifests where close_id=$1',[result.rows[0].result.daily_close_id]);
+   expect(archive.rows[0].n).toBe(1);
    const historic=await db.query<{report:Record<string,unknown>}>(
     'select public.get_day_closing_report($1,$2::date) report',[branch,day]);
    expect(historic.rows[0].report).toMatchObject({...snapshot,
@@ -87,6 +90,9 @@ const disposable=!!url&&/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//.test(url
    const stored=await db.query<{report_snapshot:Record<string,unknown>}>(
     'select report_snapshot from public.daily_closes where id=$1',[result.rows[0].result.daily_close_id]);
    expect(stored.rows[0].report_snapshot).toEqual(snapshot);
+   const archive=await db.query<{n:number}>(
+    'select count(*)::int n from private.closed_day_detail_manifests where close_id=$1',[result.rows[0].result.daily_close_id]);
+   expect(archive.rows[0].n).toBe(1);
    const historic=await db.query<{report:Record<string,unknown>}>(
     'select public.get_day_closing_report($1,$2::date) report',[branch,day]);
    expect(historic.rows[0].report).toMatchObject({...snapshot,

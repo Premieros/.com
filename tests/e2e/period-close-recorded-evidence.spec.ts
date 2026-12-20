@@ -38,6 +38,13 @@ async function login(page: Page, financial = true, evidence: () => unknown = () 
     if (url.pathname.endsWith('/roles')) return json([{ role: 'fixture_directory', name_ar: 'موظف', name_en: 'Directory Clerk', is_active: true, scope: 'global', permissions: ['dashboard.view', 'customers.view', 'reports.view'] }]);
     if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Period Close Test Branch', is_active: true, organization_id: '00000000-0000-0000-0000-000000000083' }]);
     if (url.pathname.endsWith('/organizations')) return json({ business_type: 'restaurant', business_profile: null });
+    if (url.pathname.endsWith('/get_closed_day_detail')) {
+      const request = route.request().postDataJSON();
+      calls.push(request);
+      return json(request.p_business_date === '2026-11-02'
+        ? { status: 'historical_detail_unavailable' }
+        : { status: 'recorded', captured_at: '2026-11-03T11:30:00Z', rows: [{source_id:'first', evidence:{invoice_number:'CLOSED-1',product_name:'Old product',product_name_source:'posting',warehouse_name:'Old warehouse',warehouse_name_source:'capture',quantity:2,total:20}}], next_cursor: null });
+    }
     if (url.pathname.endsWith('/get_period_close_recorded_evidence')) {
       calls.push(route.request().postDataJSON() as Record<string, unknown>);
       return json(evidence());
@@ -107,4 +114,21 @@ test('invalid financial evidence stays hidden and can be retried', async ({ page
   await load.click();
   await expect(page.getByRole('row', { name: /2026-11-01/ })).toContainText('128.25');
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('saved detail stays separate from missing historical detail', async ({ page }) => {
+  const calls = await login(page);
+  await page.goto('/#/reports/period-documents?month=2026-11&type=recorded_closes');
+  await page.getByRole('button', { name: 'Load close evidence' }).click();
+  await page.getByLabel('Detail day').selectOption('2026-11-01');
+  await page.getByRole('button', { name: 'Load saved details' }).click();
+  await expect(page.getByRole('row', { name: /CLOSED-1/ })).toContainText('Old warehouse');
+  await expect(page.getByText('At posting', { exact: true })).toBeVisible();
+  await expect(page.getByText('At capture', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Details captured:/)).toBeVisible();
+  expect(calls[1]).toEqual({ p_branch_id: branch, p_business_date: '2026-11-01', p_kind: 'sale_item', p_after: null });
+  await page.getByLabel('Detail day').selectOption('2026-11-02');
+  await expect(page.getByText('Old warehouse')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Load saved details' }).click();
+  await expect(page.getByRole('status')).toContainText('Current data will not be used');
 });
