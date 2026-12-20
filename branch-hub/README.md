@@ -107,3 +107,41 @@ permission parity. There is no financial authority in this experiment.
 
 Run `npm test --prefix branch-hub` to exercise the isolated issuer, existing
 Hub server, Web Crypto client, and release verifier.
+
+### PostgreSQL registry candidate
+
+The same issuer now supports `createPostgresPilotIssuer({pool, signingKey,
+authorizeOnline})`, in addition to the SQLite lab factory. The Node PostgreSQL
+pool is supplied by the trusted server, never by a client. The experimental
+schema is in `control-plane/postgres/schema.sql`, **outside the Supabase
+migration directory**. It is intentionally not applied to the Premier
+production database.
+
+A dedicated non-owner issuer login must inherit the NOLOGIN
+`premier_hub_issuer` role. The registry schema denies PUBLIC, anon,
+authenticated and service_role; RLS policies and narrowly scoped ACLs allow
+the issuer only the statements it needs. Identity bindings and audit cannot
+be modified through that role; only lease, snapshot sequence, device
+revocation and the central clock are updateable. Only challenge rows may be
+deleted. The issuer is trusted across branches, so actor/branch verification
+is still performed in the common issuer. No user-facing database API is
+exposed. The registry stores public keys and IDs, never the signer private
+key, user access tokens, payment data or ERP data.
+
+The initial pilot deliberately serializes issuance on the singleton state row
+(`FOR UPDATE` within PostgreSQL READ COMMITTED), with short lock/statement
+timeouts. This is safe for infrequent enrollment, but not a production
+throughput benchmark. Online authorization is outside the critical section;
+the prototype still has an authorization-to-commit race to address before
+real activation (e.g. a centrally managed permission/approval version checked
+inside issuance). Unknown commit outcomes do not return credentials and are
+not automatically retried. A fresh challenge/inspection is required.
+A restore/failover protocol that prevents stale central state and old
+authorization from returning remains mandatory before any branch is enabled.
+
+The dedicated PostgreSQL CI uses a disposable loopback service container
+(`postgres:16`) with a separate app login. The test refuses arbitrary
+database URLs or a pre-existing registry, and uses no deployment secrets.
+The local Node tests also exercise the PostgreSQL adapter using a fake pool
+for parameter binding, integer parsing, elevated-role rejection and uncertain
+commit. These tests do not replace the real PostgreSQL integration suite.

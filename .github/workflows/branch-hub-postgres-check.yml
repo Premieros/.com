@@ -1,0 +1,46 @@
+name: Branch Hub PostgreSQL registry isolation
+on:
+  push:
+    paths:
+      - 'branch-hub/control-plane/**'
+      - 'branch-hub/client-proof.mjs'
+      - 'branch-hub/hub-security.cjs'
+      - 'branch-hub/server.cjs'
+      - '.github/workflows/branch-hub-postgres-check.yml'
+  pull_request:
+    paths:
+      - 'branch-hub/control-plane/**'
+      - 'branch-hub/client-proof.mjs'
+      - 'branch-hub/hub-security.cjs'
+      - 'branch-hub/server.cjs'
+      - '.github/workflows/branch-hub-postgres-check.yml'
+permissions:
+  contents: read
+jobs:
+  disposable-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: registry-ci-only
+          POSTGRES_DB: premier_hub_registry_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d premier_hub_registry_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Install isolated test driver
+        run: npm install --prefix "$RUNNER_TEMP/hub-pg-driver" --ignore-scripts --no-save --no-audit --no-fund pg@8.22.0
+      - name: Test disposable registry (no production credentials)
+        env:
+          HUB_REGISTRY_DISPOSABLE_TEST: 'yes'
+          HUB_TEST_ADMIN_URL: postgres://postgres:registry-ci-only@127.0.0.1:5432/premier_hub_registry_test
+        run: NODE_PATH="$RUNNER_TEMP/hub-pg-driver/node_modules" node --test branch-hub/control-plane/postgres/registry.test.cjs
