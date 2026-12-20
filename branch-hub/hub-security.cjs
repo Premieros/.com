@@ -84,6 +84,16 @@ function validateHubBootstrap(options,binding){
  checkInterval(snapshot,clock(),3*DAY);
  return {key,enrollment,snapshot,clock};
 }
+function validateHubSuspension(value,key,enrollment,now){
+ const stop=verifyEnvelope(value,centralKey(key));
+ if(!exact(stop,['format','type','organizationId','branchId','hubId','epoch','hubKeyFingerprint','suspensionId','issuedAt','reason'])||
+  stop.format!==1||stop.type!=='hub-suspension'||stop.reason!=='admin-suspended'||
+  !id(stop.suspensionId)||!integer(stop.issuedAt)||!integer(now)||stop.issuedAt>now+REQUEST_SKEW||
+  stop.organizationId!==enrollment.organizationId||stop.branchId!==enrollment.branchId||
+  stop.hubId!==enrollment.hubId||stop.epoch!==enrollment.epoch||stop.hubKeyFingerprint!==enrollment.hubKeyFingerprint)
+   fail('HUB_SUSPENSION_SCOPE_MISMATCH');
+ return Object.freeze(stop);
+}
 function createHubSecurity(db,options,binding){
  const {key,enrollment,snapshot,clock}=validateHubBootstrap(options,binding);
  const {hubId,epoch,hubKeyFingerprint}=enrollment;
@@ -119,6 +129,7 @@ function createHubSecurity(db,options,binding){
  const authenticatedActors=new WeakMap();
  const deniedGrants=new Set(snapshot.grantIds),deniedDevices=new Set(snapshot.deviceIds),deniedUsers=new Set(snapshot.userIds);
  function authenticate({method,url,headers,body}){
+  if(options.isSuspended?.()===true)fail('HUB_CENTRALLY_SUSPENDED');
   const required=permissionsFor.get(method+' '+url);
   if(!required)fail('OFFLINE_ROUTE_NOT_AUTHORIZED');
   const h=headers||{};
@@ -170,6 +181,7 @@ function createHubSecurity(db,options,binding){
  // Call inside the same IMMEDIATE transaction as any write. A newer epoch or
  // revocation snapshot installed by another process must fence the old actor.
  function assertCurrent(actor){
+  if(options.isSuspended?.()===true)fail('HUB_CENTRALLY_SUSPENDED');
   const grant=authenticatedActors.get(actor);if(!grant)fail('OFFLINE_GRANT_REQUIRED');
   const t=clock();checkInterval(enrollment,t,7*DAY);checkInterval(snapshot,t,3*DAY);checkInterval(grant,t,3*DAY);
   const current=db.prepare('SELECT * FROM hub_security_state WHERE singleton=1').get();
@@ -179,4 +191,4 @@ function createHubSecurity(db,options,binding){
  }
  return Object.freeze({authenticate,assertCurrent});
 }
-module.exports={createHubSecurity,validateHubBootstrap,requestBytes};
+module.exports={createHubSecurity,validateHubBootstrap,validateHubSuspension,requestBytes};

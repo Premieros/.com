@@ -1,5 +1,5 @@
 'use strict';
-// Electron main-process smoke, executed twice by the Windows CI runner.
+// Electron main-process smoke, executed in three separate processes by the Windows CI runner.
 const {app,safeStorage}=require('electron');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {createProtectedHubStore,createWindowsProtector}=require('./windows-identity.cjs');
@@ -30,27 +30,41 @@ app.whenReady().then(async()=>{
    await issuer.decidePairing('lab',{branchId:scope.branchId,requestId:pending.requestId,fingerprint:pending.fingerprint,decision:'approve'});
    challenge=await issuer.begin('lab',request);
    store.installEnrollment(await issuer.complete('lab',store.signChallenge(challenge)));
-   fs.writeFileSync(reference,JSON.stringify({request,hubId:store.load().hubId,maintenance:store.maintenanceRequest()}),{flag:'wx'});
+   const hubId=store.load().hubId,maintenance=store.maintenanceRequest();
+   await issuer.revoke('lab',{branchId:scope.branchId,kind:'hub',targetId:hubId});
+   const stop=await issuer.maintenance(maintenance);
+   fs.writeFileSync(reference,JSON.stringify({request,hubId,maintenance,stop}),{flag:'wx'});
   }finally{issuer.close();}
- }else{
-  assert.equal(phase,'reopen');
+ }else if(phase==='reopen'){
   const expected=JSON.parse(fs.readFileSync(reference,'utf8'));
   assert.deepEqual(store.registrationRequest(),expected.request);
   assert.equal(store.load().hubId,expected.hubId);
   const request=store.maintenanceRequest();
   assert.equal(verifyMaintenance(request,BASE),verifyMaintenance(expected.maintenance,BASE));
   assert.equal(request.origin,ORIGIN);assert.notEqual(request.nonce,expected.maintenance.nonce);
+ }else{
+  assert.equal(phase,'stopped');
+  assert.equal(store.describe().suspended,true);
+  assert.throws(()=>store.load(),/HUB_CENTRALLY_SUSPENDED/);
  }
  const ciphertext=fs.readFileSync(protectedFile);
  assert.equal(ciphertext.includes(Buffer.from('privateKey')),false);
  assert.equal(ciphertext.includes(Buffer.from(scope.branchId)),false);
  const runtime=createDesktopRuntime({store,userData,port:0,now:()=>BASE});
  try{
-  const state=await runtime.start();assert.equal(state.kind,'running');
+  const state=await runtime.start();
+  if(phase==='stopped'){assert.equal(state.kind,'blocked');assert.equal(state.code,'HUB_CENTRALLY_SUSPENDED');}
+  else{assert.equal(state.kind,'running');
   assert.equal((await fetch('http://127.0.0.1:'+state.port+'/health')).status,200);
   assert.equal((await fetch('http://127.0.0.1:'+state.port+'/api/v1/jobs',{headers:{authorization:'Bearer '+'x'.repeat(40)}})).status,401);
+  if(phase==='reopen'){
+   const expected=JSON.parse(fs.readFileSync(reference,'utf8'));
+   const stopped=await runtime.applyAuthority(expected.stop);
+   assert.equal(stopped.code,'HUB_CENTRALLY_SUSPENDED');
+   await assert.rejects(fetch('http://127.0.0.1:'+state.port+'/health'));
+  }}
  }finally{await runtime.stop();}
- if(phase==='reopen'){
+ if(phase==='stopped'){
   fs.writeFileSync(protectedFile,Buffer.from('invalid encrypted identity'));
   assert.throws(()=>store.load(),/PROTECTED_IDENTITY_UNREADABLE/);
  }

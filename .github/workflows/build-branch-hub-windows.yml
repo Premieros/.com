@@ -18,7 +18,7 @@ jobs:
       - name: Install packager
         working-directory: branch-hub
         run: npm install --no-audit --no-fund
-      - name: Windows DPAPI two-process smoke
+      - name: Windows DPAPI three-process smoke
         working-directory: branch-hub
         run: npm run test:dpapi
       - name: Package Windows installer

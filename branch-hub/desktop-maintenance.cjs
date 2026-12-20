@@ -51,7 +51,7 @@ function createMaintenanceLoop({store,applyAuthority,onChange=()=>{},request=req
   active=(async()=>{
    let proof;
    try{proof=store.maintenanceRequest();}
-   catch{return publish({kind:'blocked'});}
+   catch(e){return publish({kind:e?.message==='HUB_CENTRALLY_SUSPENDED'?'suspended':'blocked'});}
    if(!proof)return publish({kind:'not-configured'});
    const result=await request(proof,{signal});
    if(signal.aborted)return {kind:'stopped'};
@@ -60,7 +60,7 @@ function createMaintenanceLoop({store,applyAuthority,onChange=()=>{},request=req
     // The protected store validates signatures, current binding and rollback
     // high-water. No unverified response is ever treated as successful.
     const resultState=await applyAuthority(result.value);
-    return publish({kind:resultState.kind==='running'?'refreshed':'blocked'});
+    return publish({kind:resultState.kind==='running'?'refreshed':resultState.code==='HUB_CENTRALLY_SUSPENDED'?'suspended':'blocked'});
    }catch{return publish({kind:'blocked'});}
   })().catch(()=>publish({kind:'unavailable'}));
   try{return await active;}finally{active=null;controller=null;}
@@ -70,6 +70,7 @@ function createMaintenanceLoop({store,applyAuthority,onChange=()=>{},request=req
   if(timer!==null)clearTimeout(timer);
   timer=setTimeout(async()=>{
    timer=null;const result=await run();
+   if(result.kind==='suspended'){enabled=false;return;}
    schedule(['refreshed','not-configured','disabled','denied'].includes(result.kind)?intervalMs:retryMs);
   },delay);
   timer.unref?.();

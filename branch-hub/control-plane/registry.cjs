@@ -30,6 +30,8 @@ function sqliteRegistry(registryPath,keyFingerprint){
         decision TEXT NOT NULL CHECK(decision IN ('approve','deny')),decided_by TEXT NOT NULL,decided_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS pairing_consumptions(request_id TEXT PRIMARY KEY REFERENCES pairing_decisions(request_id),
         consumed_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS hub_suspensions(branch_id TEXT PRIMARY KEY REFERENCES hubs(branch_id),
+        suspension_id TEXT NOT NULL UNIQUE,decided_by TEXT NOT NULL,at_ms INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS hub_maintenance_requests(branch_id TEXT NOT NULL REFERENCES hubs(branch_id),
         nonce TEXT NOT NULL,operation TEXT NOT NULL CHECK(operation IN ('refresh','renew')),at_ms INTEGER NOT NULL,
         PRIMARY KEY(branch_id,nonce));
@@ -68,7 +70,7 @@ function sqliteRegistry(registryPath,keyFingerprint){
   return Object.freeze({transaction,close(){if(pending)throw Error('ISSUER_BUSY');db.close();closed=true;}});
 }
 
-const integerColumns=new Set(['clock_ms','epoch','issued_at','expires_at','snapshot_sequence','revoked','n','expiresAt','requested_at','decided_at','consumed_at']);
+const integerColumns=new Set(['clock_ms','epoch','issued_at','expires_at','snapshot_sequence','revoked','n','expiresAt','requested_at','decided_at','consumed_at','at_ms']);
 function normalize(row){
   if(!row)return undefined;
   const result={...row};

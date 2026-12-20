@@ -27,6 +27,9 @@ const reasonText={
  PROTECTED_ENROLLMENT_ROLLBACK:'تم رفض تفويض أقدم أو غير مطابق.',
  HUB_ENROLLMENT_MISMATCH:'التفويض لا يطابق هوية الجهاز والفرع.',
  INVALID_CENTRAL_SIGNATURE:'توقيع الجهة المركزية غير صحيح.',
+ HUB_CENTRALLY_SUSPENDED:'تم إيقاف هوية هذا الخادم بقرار مركزي موقّع. البيانات محفوظة؛ يلزم إجراء استرجاع معتمد.',
+ SUSPENSION_PERSISTENCE_UNCONFIRMED:'تم منع الطلبات في العملية الحالية، لكن تعذر تأكيد حفظ الإيقاف. يلزم مراجعة الجهاز قبل إعادة التشغيل.',
+ LOCAL_STOP_UNCONFIRMED:'تعذر تأكيد إغلاق المستمع؛ يلزم مراجعة العملية المحلية.',
  LOCAL_PORT_IN_USE:'المنفذ المحلي مستخدم بواسطة برنامج آخر.',
  LEGACY_DRAFT_DATA_REVIEW_REQUIRED:'توجد بيانات اختبار قديمة تحتاج مراجعة قبل الربط.',
  HUB_SECURITY_BINDING_OR_EPOCH_ROLLBACK:'قاعدة البيانات الحالية لا تطابق الهوية أو جيل التفويض.',
@@ -47,7 +50,7 @@ function render(state){
   state.kind==='blocked'?messageFor(state.code):'';
  // A sandboxed status-only renderer: no preload, no Node, no IPC handlers,
  // no external navigation or network content. Native menus/dialogs do setup.
- const central={refreshed:'تم تحديث التفويض من المركز',unavailable:'تعذر الاتصال بالمركز؛ يستمر التفويض السابق حتى انتهاء صلاحيته',denied:'المركز لم يسمح بتجديد التفويض',disabled:'مسار التجديد غير مفعّل في المركز',limited:'تم تأجيل التحديث بسبب حد الطلبات',blocked:'تعذر اعتماد تفويض جديد', 'not-configured':'التجديد التلقائي غير مهيأ'}[maintenanceState?.kind]||'';
+ const central={suspended:'تم اعتماد قرار الإيقاف الموقّع على هذا الجهاز',refreshed:'تم تحديث التفويض من المركز',unavailable:'تعذر الاتصال بالمركز؛ يستمر التفويض السابق حتى انتهاء صلاحيته',denied:'المركز لم يسمح بتجديد التفويض',disabled:'مسار التجديد غير مفعّل في المركز',limited:'تم تأجيل التحديث بسبب حد الطلبات',blocked:'تعذر اعتماد تفويض جديد', 'not-configured':'التجديد التلقائي غير مهيأ'}[maintenanceState?.kind]||'';
  const markup=`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>PremierOS Branch Hub</title><style>
  body{font-family:Segoe UI,Tahoma,Arial;background:#f5f7fa;color:#18263b;margin:0;display:grid;place-items:center;min-height:100vh;line-height:1.8}
  main{max-width:620px;margin:24px;padding:28px;background:white;border:1px solid #d4dce5;border-radius:12px}
@@ -127,6 +130,10 @@ function menu(){
   })},
   {label:'استيراد التفويض الموقّع',click:task(()=>install(false))},
   {label:'استيراد لقطة الإبطال الموقّعة',click:task(()=>install(true))},
+  {label:'استيراد قرار إيقاف الخادم الموقّع',click:task(async()=>{
+   const input=await openJSON('اختر قرار الإيقاف المركزي الموقّع');
+   if(input){requireStore();store.validateSuspension(input);await runtime.applyAuthority(input);}
+  })},
   {label:'إعادة تشغيل الخادم المحلي',click:task(async()=>{requireStore();await runtime.start();})},
   {type:'separator'},{label:'خروج',role:'quit'}
  ]}]));

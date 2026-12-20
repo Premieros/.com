@@ -140,6 +140,7 @@ function createHub(config = {}) {
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   };
   const handler = async (req, res) => {
+    if(signedMode&&config.security.isSuspended?.()===true)return send(res,403,{error:'HUB_CENTRALLY_SUSPENDED'});
     const origin=req.headers.origin;
     if(origin!==undefined){
       if(typeof origin!=='string'||origin!==allowedOrigin)return send(res,403,{error:'ORIGIN_NOT_ALLOWED'});

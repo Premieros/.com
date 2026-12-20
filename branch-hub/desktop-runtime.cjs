@@ -7,7 +7,7 @@ const {createHub}=require('./server.cjs');
 // or bind LAN until trusted certificate provisioning exists.
 function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date.now,makeHub=createHub}={}){
  if(!store||!path.isAbsolute(userData))throw Error('INVALID_DESKTOP_RUNTIME_CONFIG');
- let hub=null,timer=null,queue=Promise.resolve();
+ let hub=null,timer=null,queue=Promise.resolve(),terminalFence=false;
  const publish=state=>{try{onChange(Object.freeze(state));}catch{/* UI failure must not alter authority */}return state;};
  function serialize(fn){
   const task=queue.then(fn);queue=task.catch(()=>{});return task;
@@ -19,6 +19,7 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
  }
  async function startCurrent(){
    try{await stopCurrent();}catch{return publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'});}
+   if(terminalFence)return publish({kind:'blocked',code:'HUB_CENTRALLY_SUSPENDED'});
    let instance;
    try{
     const identity=store.load();
@@ -26,7 +27,7 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
     // Signed bootstrap is validated before the SQLite database is opened.
     instance=makeHub({ignoreEnvironment:true,host:'127.0.0.1',port,
      organizationId:identity.organizationId,branchId:identity.branchId,
-     dataDir:path.join(userData,'branch-data'),security:identity.security});
+     dataDir:path.join(userData,'branch-data'),security:{...identity.security,isSuspended:()=>terminalFence}});
     const addr=await instance.listen();
     hub=instance;
     // Even an idle server is stopped on expiry; each signed request also
@@ -53,6 +54,17 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
  function start(){return serialize(startCurrent);}
  function applyAuthority(value,snapshotOnly=false){
   return serialize(async()=>{
+   if(!snapshotOnly&&Object.hasOwn(value||{},'suspension')){
+    store.validateSuspension(value);
+    // A valid terminal stop fences every new protected request immediately,
+    // including an already-open connection, before disk/teardown operations.
+    terminalFence=true;
+    let durable=false;
+    try{store.installSuspension(value);durable=true;}catch{/* still fence in memory */}
+    try{await stopCurrent();}catch{return publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'});}
+    return publish({kind:'blocked',code:durable?'HUB_CENTRALLY_SUSPENDED':'SUSPENSION_PERSISTENCE_UNCONFIRMED'});
+   }
+   if(terminalFence)return publish({kind:'blocked',code:'HUB_CENTRALLY_SUSPENDED'});
    // Reject invalid responses before disrupting a working listener. The
    // actual commit then rechecks under serialized lifecycle ownership.
    if(snapshotOnly)store.validateRevocations(value);else store.validateEnrollment(value);

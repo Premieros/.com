@@ -46,7 +46,7 @@ function setup(t,{configured=true,centralEnabled=true,apiEnabled=true}={}){
   challenge=await issuer.begin('manager',r);
   const enrolled=await issuer.complete('manager',store.signChallenge(challenge));store.installEnrollment(enrolled);return enrolled;
  }
- return {store,runtime,root,pin,descriptor,checked,fetchImpl,register,api,issuer:()=>issuer,
+ return {store,runtime,root,userData,central,pin,descriptor,checked,fetchImpl,register,api,issuer:()=>issuer,reopenStore:()=>createProtectedHubStore({userData,protector,now:()=>now}),
   reopenIssuer(){issuer.close();issuer=createPilotIssuer(options);},
   advance(ms){now+=ms;},now:()=>now,deny(){allow=false;},unavailable(){fail=true;},allow(){allow=true;fail=false;}};
 }
@@ -146,4 +146,59 @@ test('loop is single-flight; shutdown aborts pending request without applying un
  const loop=createMaintenanceLoop({store:s.store,applyAuthority:async()=>{applied++;return {kind:'running'};},
   request:async(_proof,{signal})=>{calls++;await new Promise(resolve=>{release=resolve;signal.addEventListener('abort',resolve,{once:true});});return {kind:'received',value:{}};}});
  const a=loop.run(),b=loop.run();assert.equal(calls,1);await loop.stop();await Promise.all([a,b]);assert.equal(applied,0);release?.();
+});
+
+
+test('manager suspends exact hub once; no renewal, new challenge, pairing completion or snapshot after central stop',async t=>{
+ const s=setup(t),initial=await s.register();
+ const challenge=await s.issuer().begin('manager',s.store.registrationRequest());
+ const oldProof=s.store.signChallenge(challenge);
+ await assert.rejects(s.issuer().revoke('manager',{branchId:scope.branchId,kind:'hub',targetId:'wrong_hub'}),/HUB_NOT_REGISTERED/);
+ await assert.rejects(s.issuer().revoke('not_manager',{branchId:scope.branchId,kind:'hub',targetId:initial.hubId}),/PILOT_ACCESS_DENIED/);
+ const input={branchId:scope.branchId,kind:'hub',targetId:initial.hubId};
+ assert.deepEqual(await s.issuer().revoke('manager',input),{revoked:true,suspended:true,deliveryPending:true});
+ assert.deepEqual(await s.issuer().revoke('manager',input),{revoked:true,suspended:true,deliveryPending:true});
+ const status=await s.issuer().status('manager',scope.branchId);
+ assert.equal(status.suspended,true);assert.equal(status.suspendedAt,s.now());
+ await assert.rejects(s.issuer().begin('manager',s.store.registrationRequest()),/HUB_CENTRALLY_SUSPENDED/);
+ await assert.rejects(s.issuer().complete('manager',oldProof),/HUB_CENTRALLY_SUSPENDED/);
+ await assert.rejects(s.issuer().refreshRevocations('manager',scope.branchId),/HUB_CENTRALLY_SUSPENDED/);
+ s.reopenIssuer();s.unavailable();
+ const p=s.store.maintenanceRequest(),received=await requestMaintenance(p,{fetchImpl:s.fetchImpl});
+ assert.equal(received.kind,'received');assert.equal(claim(received.value.suspension).hubId,initial.hubId);
+ await assert.rejects(s.issuer().maintenance(p),/HUB_MAINTENANCE_REPLAY/);
+ s.advance(60000);
+ assert.deepEqual(await s.issuer().maintenance(s.store.maintenanceRequest()),received.value);
+});
+test('signed terminal stop is durable, fences local listener and cannot be undone by an old still-valid lease',async t=>{
+ const s=setup(t),initial=await s.register(),running=await s.runtime.start();
+ await s.issuer().revoke('manager',{branchId:scope.branchId,kind:'hub',targetId:initial.hubId});
+ const result=await s.issuer().maintenance(s.store.maintenanceRequest());
+ const [body,sig]=result.suspension.split('.'),bad=Buffer.from(sig,'base64url');bad[0]^=1;
+ await assert.rejects(s.runtime.applyAuthority({suspension:body+'.'+bad.toString('base64url')}),/INVALID_CENTRAL_SIGNATURE/);
+ assert.equal((await fetch('http://127.0.0.1:'+running.port+'/health')).status,200);
+ const cross={...claim(result.suspension),branchId:'other_branch'};
+ const buffer=Buffer.from(JSON.stringify(cross));
+ await assert.rejects(s.runtime.applyAuthority({suspension:buffer.toString('base64url')+'.'+crypto.sign(null,buffer,s.central.privateKey).toString('base64url')}),/HUB_SUSPENSION_SCOPE_MISMATCH/);
+ const loop=createMaintenanceLoop({store:s.store,applyAuthority:value=>s.runtime.applyAuthority(value),request:async()=>({kind:'received',value:result})});
+ assert.equal((await loop.run()).kind,'suspended');
+ assert.equal((await s.runtime.start()).code,'HUB_CENTRALLY_SUSPENDED');
+ const reopened=s.reopenStore();assert.equal(reopened.describe().suspended,true);
+ assert.throws(()=>reopened.load(),/HUB_CENTRALLY_SUSPENDED/);
+ assert.throws(()=>reopened.installEnrollment(initial),/HUB_CENTRALLY_SUSPENDED/);
+ assert.throws(()=>reopened.maintenanceRequest(),/HUB_CENTRALLY_SUSPENDED/);
+ assert.equal(reopened.installSuspension(result).suspensionId,claim(result.suspension).suspensionId);
+ assert.ok(fs.existsSync(path.join(s.userData,'branch-data','branch-hub.sqlite')));
+ await assert.rejects(fetch('http://127.0.0.1:'+running.port+'/health'));
+});
+test('valid stop fences same process if persisting or closing cannot be confirmed; no misleading success',async t=>{
+ const s=setup(t),initial=await s.register();
+ await s.issuer().revoke('manager',{branchId:scope.branchId,kind:'hub',targetId:initial.hubId});
+ const value=await s.issuer().maintenance(s.store.maintenanceRequest());let guard,closed=0;
+ const runtime=createDesktopRuntime({userData:s.userData,now:s.now,store:{...s.store,installSuspension(){throw Error('disk failure');}},
+  makeHub:config=>{guard=config.security.isSuspended;return {listen:async()=>({port:1234}),close:async()=>{closed++;}};}});
+ assert.equal((await runtime.start()).kind,'running');assert.equal(guard(),false);
+ assert.equal((await runtime.applyAuthority(value)).code,'SUSPENSION_PERSISTENCE_UNCONFIRMED');
+ assert.equal(guard(),true);assert.equal(closed,1);assert.equal((await runtime.start()).code,'HUB_CENTRALLY_SUSPENDED');
+ await runtime.stop();
 });

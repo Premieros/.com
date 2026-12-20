@@ -8,10 +8,10 @@ type Pairing = {
   requestedAt: number; expiresAt: number; state: 'pending' | 'approved' | 'denied'; decidedBy: string | null;
 };
 type Device = { deviceId: string; userId: string; revoked: number };
-type Hub = { registered: boolean; hubId?: string; expiresAt?: number; leaseExpired?: boolean; devices?: Device[] };
+type Hub = { registered: boolean; hubId?: string; expiresAt?: number; leaseExpired?: boolean; suspended?: boolean; suspendedAt?: number | null; devices?: Device[] };
 type Snapshot = { status: Hub; pairings: Pairing[] };
 type Props = { branchId: string | null; branchName: string; userId: string | null; accessToken: string | null; isAr: boolean };
-type Action = { type: 'approve' | 'deny'; pairing: Pairing } | { type: 'revoke'; device: Device };
+type Action = { type: 'approve' | 'deny'; pairing: Pairing } | { type: 'revoke'; device: Device } | { type: 'suspend'; hubId: string };
 
 const API = '/api/local-hub/v1/';
 const validId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{3,80}$/.test(v);
@@ -24,7 +24,8 @@ function checkedSnapshot(value: unknown): Snapshot {
     throw new Error('LOCAL_HUB_INVALID_RESPONSE');
   }
   if (data.status.registered && (!validId(data.status.hubId) || !validTime(data.status.expiresAt) ||
-    typeof data.status.leaseExpired !== 'boolean' || !Array.isArray(data.status.devices) || data.status.devices.length > 256 ||
+    typeof data.status.leaseExpired !== 'boolean' || (data.status.suspended !== undefined && typeof data.status.suspended !== 'boolean') ||
+    (data.status.suspended === true && !validTime(data.status.suspendedAt)) || !Array.isArray(data.status.devices) || data.status.devices.length > 256 ||
     !data.status.devices.every(d => d && validId(d.deviceId) && validId(d.userId) && [0, 1].includes(d.revoked)))) {
     throw new Error('LOCAL_HUB_INVALID_RESPONSE');
   }
@@ -85,7 +86,11 @@ function ScopedPanel({ branchId, branchName, userId, accessToken, isAr }: Props)
     let decided = false;
     try {
       if (nextAction) {
-        if (nextAction.type === 'revoke') {
+        if (nextAction.type === 'suspend') {
+          const result = await post('admin/revoke', accessToken, { branchId, kind: 'hub', targetId: nextAction.hubId }, controller.signal);
+          if (result?.revoked !== true || result?.suspended !== true || result?.deliveryPending !== true) throw new Error('LOCAL_HUB_INVALID_RESPONSE');
+          if (active.current === controller) setNotice('suspended');
+        } else if (nextAction.type === 'revoke') {
           const result = await post('admin/revoke', accessToken, { branchId, kind: 'device', targetId: nextAction.device.deviceId }, controller.signal);
           if (result?.revoked !== true || result?.deliveryPending !== true) throw new Error('LOCAL_HUB_INVALID_RESPONSE');
           if (active.current === controller) setNotice('revoked');
@@ -127,7 +132,7 @@ function ScopedPanel({ branchId, branchName, userId, accessToken, isAr }: Props)
   }
   const status = snapshot?.status;
   const confirmation = action?.type === 'approve' ? tr('تأكيد الموافقة', 'Confirm approval') :
-    action?.type === 'deny' ? tr('تأكيد الرفض', 'Confirm denial') : tr('تأكيد إبطال التفويض', 'Confirm revocation');
+    action?.type === 'deny' ? tr('تأكيد الرفض', 'Confirm denial') : action?.type === 'suspend' ? tr('تأكيد إيقاف الخادم', 'Confirm hub suspension') : tr('تأكيد إبطال التفويض', 'Confirm revocation');
 
   return (
     <section className="space-y-4" data-testid="local-hub-devices-panel" aria-busy={busy}>
@@ -145,6 +150,7 @@ function ScopedPanel({ branchId, branchName, userId, accessToken, isAr }: Props)
       {notice && <p role="status" className="rounded-xl border border-ui-border bg-ui-surface p-3 text-sm text-ui-text">
         {notice === 'approve' ? tr('سُجلت الموافقة. يجب أن يكمل الجهاز التسجيل بإثبات جديد.', 'Approval recorded. The device must finish enrollment with a new proof.') :
           notice === 'deny' ? tr('سُجل رفض الطلب.', 'Request denied.') :
+          notice === 'suspended' ? tr('سُجل إيقاف الخادم مركزيًا. وصول القرار إلى الخادم غير مؤكد.', 'Hub suspended centrally. Delivery to the hub is unconfirmed.') :
           tr('سُجل الإبطال مركزيًا. قد يظل الجهاز يعمل حتى يستلم قائمة الإبطال أو تنتهي صلاحية تفويضه.', 'Revocation recorded centrally. The device may continue until it receives the revocation list or its grant expires.')}
       </p>}
       {error && <p role="alert" className="rounded-xl border border-ui-border bg-ui-surface p-3 text-sm text-ui-danger">
@@ -155,11 +161,15 @@ function ScopedPanel({ branchId, branchName, userId, accessToken, isAr }: Props)
           <div className="rounded-2xl border border-ui-border bg-ui-surface p-4">
             <h3 className="font-bold text-ui-text">{tr('خادم الفرع', 'Branch hub')}</h3>
             <p className="mt-2 text-sm text-ui-text">{!status.registered ? tr('لم يكتمل تسجيل خادم', 'No hub has completed enrollment') :
+              status.suspended ? tr('موقوف مركزيًا — وصول القرار غير مؤكد', 'Centrally suspended — delivery unconfirmed') :
               status.leaseExpired ? tr('مسجل — التفويض منتهٍ', 'Registered — lease expired') : tr('مسجل — التفويض ساري', 'Registered — lease valid')}</p>
             {status.registered && <dl className="mt-3 space-y-2 text-sm">
               <div className="grid gap-1 sm:grid-cols-[10rem_1fr]"><dt className="text-ui-muted">{tr('معرّف الخادم', 'Hub ID')}</dt><dd className="break-all font-mono text-ui-text" dir="ltr">{status.hubId}</dd></div>
               <div className="grid gap-1 sm:grid-cols-[10rem_1fr]"><dt className="text-ui-muted">{tr('انتهاء التفويض', 'Lease expiry')}</dt><dd className="text-ui-text">{formatTime(status.expiresAt!)}</dd></div>
             </dl>}
+            {status.registered && status.suspended === false && status.hubId && <div className="mt-3">
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => open({ type: 'suspend', hubId: status.hubId! })}>{tr('إيقاف خادم الفرع', 'Suspend branch hub')}</Button>
+            </div>}
             <p className="mt-3 text-xs leading-relaxed text-ui-muted">{tr('هذه حالة التسجيل المركزي؛ ليست اختبارًا لاتصال الجهاز أو جاهزية المبيعات المحلية.', 'This is central registration status, not a live connectivity or local sales readiness test.')}</p>
           </div>
           <div className="rounded-2xl border border-ui-border bg-ui-surface p-4">
@@ -176,7 +186,7 @@ function ScopedPanel({ branchId, branchName, userId, accessToken, isAr }: Props)
                   <p className="text-xs text-ui-muted">{tr('بصمة المفتاح العامة', 'Public-key fingerprint')}</p>
                   <code dir="ltr" className="block break-all rounded-lg bg-ui-page-alt p-2 text-xs text-ui-text">{p.fingerprint}</code>
                   <p className="text-xs text-ui-muted">{tr('ينتهي الطلب:', 'Expires:')} {formatTime(p.expiresAt)}</p>
-                  {p.state === 'pending' && <div className="flex flex-wrap gap-2">
+                  {p.state === 'pending' && !status.suspended && <div className="flex flex-wrap gap-2">
                     <Button size="sm" disabled={busy} onClick={() => open({ type: 'approve', pairing: p })}>{tr('موافقة', 'Approve')}</Button>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => open({ type: 'deny', pairing: p })}>{tr('رفض', 'Deny')}</Button>
                   </div>}
@@ -203,7 +213,14 @@ function ScopedPanel({ branchId, branchName, userId, accessToken, isAr }: Props)
       {action && <Modal open onClose={() => setAction(null)} title={confirmation} manageFocus closeLabel={tr('إغلاق', 'Close')}>
         <div className="space-y-4">
           <p className="text-sm text-ui-text">{tr('الفرع:', 'Branch:')} {branchName}</p>
-          {action.type === 'revoke' ? <>
+          {action.type === 'suspend' ? <>
+            <p className="break-all text-sm text-ui-text" dir="ltr">{action.hubId}</p>
+            <p className="text-sm text-ui-muted">{tr('سيمنع القرار التجديد وإصدار تفويضات جديدة. يتوقف الخادم عند استلام القرار الموقّع أو انتهاء التفويض. لا تُحذف البيانات ولا تتاح إعادة التفعيل التلقائية.', 'This prevents renewal and new grants. The hub stops on receiving the signed decision or lease expiry. Data is retained; automatic reactivation is not available.')}</p>
+            <label className="flex items-start gap-2 text-sm text-ui-text">
+              <input type="checkbox" checked={matched} onChange={e => setMatched(e.target.checked)} className="mt-1" />
+              {tr('راجعت معرّف الخادم وأفهم أن استعادته تحتاج إجراءً معتمدًا.', 'I verified the hub ID and understand recovery requires an approved procedure.')}
+            </label>
+          </> : action.type === 'revoke' ? <>
             <p className="break-all text-sm text-ui-text" dir="ltr">{action.device.deviceId}</p>
             <p className="text-sm text-ui-muted">{tr('سيُسجل الإبطال مركزيًا. لا يعني ذلك أن الجهاز غير المتصل استلمه بالفعل.', 'Revocation will be recorded centrally. This does not mean the offline device has received it.')}</p>
           </> : <>
@@ -216,7 +233,7 @@ function ScopedPanel({ branchId, branchName, userId, accessToken, isAr }: Props)
           </>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" onClick={() => setAction(null)}>{tr('إلغاء', 'Cancel')}</Button>
-            <Button variant={action.type === 'approve' ? 'primary' : 'danger'} disabled={busy || (action.type === 'approve' && !matched)}
+            <Button variant={action.type === 'approve' ? 'primary' : 'danger'} disabled={busy || ((action.type === 'approve' || action.type === 'suspend') && !matched)}
               onClick={() => { const selected = action; setAction(null); void run(selected); }}>
               {action.type === 'approve' && <ShieldCheck className="h-4 w-4" />}{confirmation}
             </Button>

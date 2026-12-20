@@ -88,6 +88,8 @@ test('PostgreSQL private registry integration',async t=>{
     "UPDATE premier_hub_registry.pairing_decisions SET decision='approve'",
     'DELETE FROM premier_hub_registry.pairing_consumptions',
     'DELETE FROM premier_hub_registry.hub_maintenance_requests',
+    'DELETE FROM premier_hub_registry.hub_suspensions',
+    "UPDATE premier_hub_registry.hub_suspensions SET decided_by='manager_999'",
     "UPDATE premier_hub_registry.hub_maintenance_requests SET operation='renew'",
     "UPDATE premier_hub_registry.audit SET action='hub-renewed'",
     'SELECT * FROM premier_hub_registry.audit','TRUNCATE premier_hub_registry.hubs CASCADE']){
@@ -207,6 +209,24 @@ test('PostgreSQL private registry integration',async t=>{
   assert.equal(retrieved.enrollment,renewed.enrollment);
   assert.ok(claim(retrieved.revocations).sequence>claim(renewed.revocations).sequence);
   assert.equal((await admin.query('SELECT count(*) n FROM premier_hub_registry.hub_maintenance_requests')).rows[0].n,'3');
+ });
+
+ await t.test('terminal hub suspension across PostgreSQL instances is audited once and delivered despite authority outage',async()=>{
+  clock+=60000;
+  const input={branchId,kind:'hub',targetId:hub.hubId};
+  const decisions=await Promise.all([issuer.revoke('manager',input),otherIssuer.revoke('manager',input)]);
+  assert.ok(decisions.every(x=>x.suspended===true&&x.deliveryPending===true));
+  assert.equal((await admin.query("SELECT count(*) n FROM premier_hub_registry.audit WHERE action='hub-suspended'")).rows[0].n,'1');
+  assert.equal((await issuer.status('manager',branchId)).suspendedAt,clock);
+  await assert.rejects(begin(otherIssuer,'manager','hub',hub.winningKey),/HUB_CENTRALLY_SUSPENDED/);
+  maintenanceAllowed=false;
+  const proof=signMaintenance({operation:'renew',origin:'https://pilot.example.test',organizationId,branchId,hubId:hub.hubId,epoch:hub.epoch,privateKey:hub.winningKey.privateKey,issuedAt:clock});
+  const result=await issuer.maintenance(proof);
+  assert.equal(claim(result.suspension).type,'hub-suspension');
+  await assert.rejects(otherIssuer.maintenance(proof),/HUB_MAINTENANCE_REPLAY/);
+  clock+=60000;
+  const again=await otherIssuer.maintenance(signMaintenance({operation:'renew',origin:'https://pilot.example.test',organizationId,branchId,hubId:hub.hubId,epoch:hub.epoch,privateKey:hub.winningKey.privateKey,issuedAt:clock}));
+  assert.deepEqual(again,result);
  });
 
 });

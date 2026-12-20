@@ -89,4 +89,28 @@ describe('Local Hub device management panel', () => {
     await screen.findByText('مبطل مركزيًا — وصول الإبطال غير مؤكد');
     expect(screen.getByText(/قد يظل الجهاز يعمل حتى يستلم قائمة الإبطال/)).toBeVisible();
   });
+  it('terminal hub suspension needs explicit confirmation and does not claim delivery', async () => {
+    let suspended = false;
+    const mocked = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/admin/revoke')) {
+        expect(JSON.parse(String(init.body))).toEqual({ branchId: 'branch_001', kind: 'hub', targetId: 'hub_001' });
+        suspended = true;
+        return json({ revoked: true, suspended: true, deliveryPending: true });
+      }
+      return json({ status: { registered: true, hubId: 'hub_001', expiresAt: 1797768900000,
+        leaseExpired: false, suspended, suspendedAt: suspended ? 1797768000000 : null, devices: [] }, pairings: [] });
+    });
+    vi.stubGlobal('fetch', mocked);
+    render(<LocalHubDevicesPanel {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'إيقاف خادم الفرع' }));
+    const dialog = screen.getByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'تأكيد إيقاف الخادم' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(confirm);
+    await screen.findByText('موقوف مركزيًا — وصول القرار غير مؤكد');
+    expect(screen.queryByRole('button', { name: 'إيقاف خادم الفرع' })).not.toBeInTheDocument();
+    expect(mocked.mock.calls.filter(([url]) => url.endsWith('/admin/revoke'))).toHaveLength(1);
+  });
+
 });

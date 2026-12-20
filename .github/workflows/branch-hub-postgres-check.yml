@@ -45,4 +45,7 @@ jobs:
         env:
           HUB_REGISTRY_DISPOSABLE_TEST: 'yes'
           HUB_TEST_ADMIN_URL: postgres://postgres:registry-ci-only@127.0.0.1:5432/premier_hub_registry_test
-        run: NODE_PATH="$RUNNER_TEMP/hub-pg-driver/node_modules" node --test branch-hub/control-plane/postgres/registry.test.cjs
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/hub-pg-driver/node_modules"
+          node --test branch-hub/control-plane/postgres/registry.test.cjs
+          node --test branch-hub/control-plane/postgres/registered-authority.test.cjs

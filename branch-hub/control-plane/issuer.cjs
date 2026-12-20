@@ -112,7 +112,14 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
   async function audit(db,a,action,target,t) {
     await db.run('INSERT INTO audit(branch_id,user_id,action,target_id,at_ms) VALUES(?,?,?,?,?)',a.branchId,a.userId,action,target,t);
   }
+  async function suspensionFor(db,h){return db.get('SELECT * FROM hub_suspensions WHERE branch_id=?',h.branch_id);}
+  async function requireActiveHub(db,h){if(await suspensionFor(db,h))fail('HUB_CENTRALLY_SUSPENDED');}
+  function suspensionEnvelope(h,stop){
+    return envelope({format:1,type:'hub-suspension',...scope(h),hubKeyFingerprint:h.fingerprint,
+      suspensionId:stop.suspension_id,issuedAt:stop.at_ms,reason:'admin-suspended'},key);
+  }
   async function snapshot(db,h,t) {
+    await requireActiveHub(db,h);
     if(t>=h.expires_at) fail('HUB_LEASE_EXPIRED');
     const deviceIds=(await db.all('SELECT device_id FROM devices WHERE branch_id=? AND revoked=1 ORDER BY device_id',h.branch_id)).map(row=>row.device_id);
     const userIds=(await db.all('SELECT user_id FROM blocked_users WHERE branch_id=? ORDER BY user_id',h.branch_id)).map(row=>row.user_id);
@@ -183,10 +190,12 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
       if(input.decision==='approve'){
         if(p.kind==='hub'){
           const h=await db.get('SELECT * FROM hubs WHERE branch_id=?',a.branchId);
+          if(h)await requireActiveHub(db,h);
           if(h&&(h.org_id!==a.organizationId||h.fingerprint!==p.fingerprint))fail('HUB_REPLACEMENT_REQUIRES_REVIEW');
           if(await db.get('SELECT 1 FROM hubs WHERE fingerprint=? AND branch_id<>?',p.fingerprint,a.branchId))fail('HUB_KEY_ALREADY_BOUND');
         }else{
           const h=await hubFor(db,a);
+          await requireActiveHub(db,h);
           if(t>=h.expires_at)fail('HUB_LEASE_EXPIRED');
           if(await db.get('SELECT 1 FROM blocked_users WHERE branch_id=? AND user_id=?',a.branchId,p.user_id))fail('PILOT_ACCESS_DENIED');
           const d=await db.get('SELECT * FROM devices WHERE public_key=?',p.public_key);
@@ -203,6 +212,8 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
     publicKey(input.publicKey,input.kind);
     const a=await actor(session,input.branchId,input.kind==='hub');
     return transaction(async(t,db)=>{
+      const registered=await db.get('SELECT * FROM hubs WHERE branch_id=?',a.branchId);
+      if(registered){if(registered.org_id!==a.organizationId)fail('HUB_NOT_REGISTERED');await requireActiveHub(db,registered);}
       if(input.kind==='device') {
         const h=await hubFor(db,a);
         if(t>=h.expires_at) fail('HUB_LEASE_EXPIRED');
@@ -236,6 +247,7 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
         const fingerprint=digest(pub.export({type:'spki',format:'der'}));
         let h=await db.get('SELECT * FROM hubs WHERE branch_id=?',a.branchId);
         if(h && (h.org_id!==a.organizationId||h.fingerprint!==fingerprint)) fail('HUB_REPLACEMENT_REQUIRES_REVIEW');
+        if(h)await requireActiveHub(db,h);
         if(!h&&await db.get('SELECT 1 FROM hubs WHERE fingerprint=?',fingerprint))fail('HUB_KEY_ALREADY_BOUND');
         const waiting=await pairingGate(db,a,c,pub,t);
         if(waiting)return waiting;
@@ -253,6 +265,7 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
         return {hubId:h.hub_id,epoch:h.epoch,enrollment:enrollment(h),revocations:await snapshot(db,h,t)};
       }
       const h=await hubFor(db,a);
+      await requireActiveHub(db,h);
       if(t>=h.expires_at) fail('HUB_LEASE_EXPIRED');
       if(!a.permissions.length||await db.get('SELECT 1 FROM blocked_users WHERE branch_id=? AND user_id=?',a.branchId,a.userId)) fail('PILOT_ACCESS_DENIED');
       let d=await db.get('SELECT * FROM devices WHERE public_key=?',c.publicKey);
@@ -277,7 +290,6 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
   // This additional path is disabled unless a trusted host explicitly wires
   // a current, independent branch/owner authorization decision.
   async function maintenance(input) {
-    if(typeof authorizeRegisteredHub!=='function')fail('HUB_MAINTENANCE_DISABLED');
     const fingerprint=verifyMaintenance(input,now());
     return transaction(async(t,db)=>{
       verifyMaintenance(input,t);
@@ -288,6 +300,15 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
         fail('HUB_MAINTENANCE_REPLAY');
       if((await db.get('SELECT count(*) n FROM hub_maintenance_requests WHERE branch_id=? AND at_ms>?',h.branch_id,t-30000)).n>=1)
         fail('HUB_MAINTENANCE_RATE_LIMIT');
+      const stopped=await suspensionFor(db,h);
+      if(stopped){
+        // The registered device has proved possession. An explicit terminal
+        // stop must be deliverable even when current owner authority is gone
+        // or the independent ERP authority bridge is unavailable.
+        await db.run('INSERT INTO hub_maintenance_requests(branch_id,nonce,operation,at_ms) VALUES(?,?,?,?)',h.branch_id,input.nonce,input.operation,t);
+        return {suspension:suspensionEnvelope(h,stopped)};
+      }
+      if(typeof authorizeRegisteredHub!=='function')fail('HUB_MAINTENANCE_DISABLED');
       // Registration tests prove the original manager approval was consumed.
       // Recheck live authority on every maintenance operation; never infer it
       // from possessing the key alone. Host must reject inactive branch,
@@ -331,7 +352,8 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
       const h=await db.get('SELECT * FROM hubs WHERE branch_id=?',a.branchId);
       if(!h) return {registered:false};
       if(h.org_id!==a.organizationId) fail('HUB_NOT_REGISTERED');
-      return {registered:true,hubId:h.hub_id,epoch:h.epoch,expiresAt:h.expires_at,
+      const stopped=await suspensionFor(db,h);
+      return {registered:true,hubId:h.hub_id,epoch:h.epoch,expiresAt:h.expires_at,suspended:!!stopped,suspendedAt:stopped?.at_ms??null,
         leaseExpired:t>=h.expires_at,registeredBy:h.registered_by,
         devices:await db.all('SELECT device_id AS "deviceId",user_id AS "userId",revoked FROM devices WHERE branch_id=? ORDER BY device_id',a.branchId)};
     });
@@ -341,11 +363,22 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
     return transaction(async(t,db)=>snapshot(db,await hubFor(db,a),t));
   }
   async function revoke(session,input) {
-    if(!exact(input,['branchId','kind','targetId'])||!['device','user'].includes(input.kind)||!validId(input.targetId))
+    if(!exact(input,['branchId','kind','targetId'])||!['device','user','hub'].includes(input.kind)||!validId(input.targetId))
       fail('INVALID_REVOCATION_REQUEST');
     const a=await actor(session,input.branchId,true);
     return transaction(async(t,db)=>{
       const h=await hubFor(db,a);
+      if(input.kind==='hub'){
+        if(input.targetId!==h.hub_id)fail('HUB_NOT_REGISTERED');
+        let stopped=await suspensionFor(db,h);
+        if(!stopped){
+          const suspensionId=randomId();
+          await db.run('INSERT INTO hub_suspensions(branch_id,suspension_id,decided_by,at_ms) VALUES(?,?,?,?)',h.branch_id,suspensionId,a.userId,t);
+          await audit(db,a,'hub-suspended',h.hub_id,t);
+          stopped=await suspensionFor(db,h);
+        }
+        return {revoked:true,suspended:true,deliveryPending:true};
+      }
       if(input.kind==='device') {
         const result=await db.run('UPDATE devices SET revoked=1 WHERE branch_id=? AND device_id=?',a.branchId,input.targetId);
         if(!result.changes) fail('DEVICE_NOT_REGISTERED');
@@ -357,7 +390,7 @@ function createIssuer(registry,{key,keyFingerprint},authorizeOnline,now,authoriz
       await audit(db,a,'revoke-'+input.kind,input.targetId,t);
       // Persist revocation even after the hub lease expires. No new snapshot
       // can authorize an expired hub; renewal includes all revoked identities.
-      return {revoked:true,revocations:t<h.expires_at?await snapshot(db,h,t):null};
+      return {revoked:true,revocations:t<h.expires_at&&!(await suspensionFor(db,h))?await snapshot(db,h,t):null};
     });
   }
   return Object.freeze({begin,complete,maintenance,status,listPairings,decidePairing,refreshRevocations,revoke,close:()=>registry.close()});

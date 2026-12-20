@@ -8,7 +8,7 @@ const exact=(obj,fields)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&
  Object.keys(obj).length===fields.length&&fields.every(f=>Object.hasOwn(obj,f));
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{3,80}$/.test(v);
 const responses=new Map([
- ['HUB_MAINTENANCE_DISABLED',404],['HUB_MAINTENANCE_DENIED',403],['HUB_MAINTENANCE_REPLAY',409],
+ ['HUB_CENTRALLY_SUSPENDED',409],['HUB_MAINTENANCE_DISABLED',404],['HUB_MAINTENANCE_DENIED',403],['HUB_MAINTENANCE_REPLAY',409],
  ['HUB_MAINTENANCE_RATE_LIMIT',429],['HUB_MAINTENANCE_AUTHORITY_UNAVAILABLE',503],
  ['HUB_RENEWAL_NOT_DUE',409],['INVALID_HUB_MAINTENANCE_PROOF',400],
  ['PILOT_ACCESS_DENIED',403],['INVALID_BRANCH_SCOPE',400],['INVALID_ENROLLMENT_REQUEST',400],
@@ -83,7 +83,7 @@ function createPilotApi({enabled=false,maintenanceEnabled=false,origin,issuer}={
     const r=await issuer.revoke(session,input);
     // Central revocation is recorded, not equivalent to delivery to an offline
     // hub. Do not expose signed snapshots in the admin UI response.
-    return response(200,{revoked:r.revoked,deliveryPending:true});
+    return response(200,{revoked:r.revoked,deliveryPending:true,...(r.suspended===true?{suspended:true}:{})});
    }
    if(!exact(input,['branchId'])||!id(input.branchId))return response(400,{error:'INVALID_BRANCH_SCOPE'});
    if(route==='hub/revocations')return response(200,{revocations:await issuer.refreshRevocations(session,input.branchId)});

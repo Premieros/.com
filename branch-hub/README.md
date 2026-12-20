@@ -272,3 +272,61 @@ a centrally signed hub suspension. Immediate persisted signed suspension,
 first-time online pairing, browser grant renewal, production authority bridge,
 provider endpoint, and trusted LAN TLS remain future work. No actual API
 deployment or financial authority is enabled by this change.
+
+### Current branch authority and irreversible signed hub suspension (review pilot)
+
+The independent maintenance callback now has a concrete, disabled-by-default
+PostgreSQL adapter: `control-plane/registered-hub-authority.cjs` exports
+`createPremierRegisteredHubAuthority({pool, enabled:true})`. It uses a
+read-only transaction, a restricted login and a parameterized query; no
+JWT impersonation, privileged service key or security-definer helper. The
+review-only `control-plane/premier-authority/review.sql` establishes a private,
+explicit hub/owner/branch/key approval table, scoped restrictive RLS read
+policies and minimum column grants. The query was written after reading the
+current Premier helper definitions and metadata only: active branch and
+organization, active user, home/owner/delegated branch membership under the
+same existing rules, and both pos.view/settings.manage (or active super_admin).
+It additionally denies deleted/banned/anonymous Auth identities. Tests use
+synthetic isolated PostgreSQL fixtures, not live user data. No production
+DDL was applied. A missing/disabled approval is a denial, never a fallback.
+
+The server host must provide a dedicated connection pool configured with
+connection timeout and a restricted login member of
+premier_hub_authority_reader, no inherited additional roles, no schema CREATE,
+no executable non-system SECURITY DEFINER functions, and no unexpected
+accessible non-system relations. The adapter verifies these gates in the
+transaction. This is defense in depth, not a complete credential-security
+audit: before enabling, inspect all actual grants/functions, role membership,
+auth schema policy ownership/hosted permissions, TLS and connection settings;
+confirm authorization parity on an isolated copy of Premier's real schema.
+The review schema is intentionally outside Supabase migrations; an authorized
+administrator would provision exact approved hub bindings separately. An
+ERP authorization change and registry issuance are not cross-database atomic.
+No active central service is deployed.
+
+The admin panel can now request irreversible hub suspension (distinct from
+a user device revocation) for the active branch and exact registered hub ID,
+with explicit confirmation. The issuer records the decision once, with an
+administrative actor and audit entry in an append-only table. It refuses new
+hub/device enrollment, renewal and new revocation snapshots for that hub.
+A correctly signed maintenance request for the same registered key can
+retrieve the central Ed25519 signed terminal decision even when its owner
+is no longer authorized or the independent authority callback is down.
+The UI deliberately says delivery is unconfirmed; no delivery ACK exists.
+
+The desktop validates the terminal envelope against its pinned central key,
+branch, organization, hub ID, epoch and key fingerprint before disruption.
+It fences new protected operations immediately in memory, persists the
+signed stop with DPAPI, then closes the loopback listener. On successful
+persistence it refuses old or fresh enrollment, normal startup and
+registration proof after restart; branch database files are preserved.
+Manual signed stop import is also available. If writing or closing fails,
+it reports the precise unconfirmed state and fences the current process;
+it does not claim a durable stop until stored. There is no automatic
+resumption or replacement workflow. Valid offline authority cannot be
+withdrawn instantly from a device which has not received the signed stop;
+the original signed expiration remains the bound. A coordinated rollback of
+the Windows profile/state or old binaries is still outside this pilot's
+threat guarantees. Production needs an independent recovery/rollback fence
+and authentic delivery acknowledgement before irreversible administrative
+actions are relied on at real branches.
