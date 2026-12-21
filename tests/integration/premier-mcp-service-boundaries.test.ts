@@ -42,6 +42,16 @@ const local = !!url && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url)
     await q('SET LOCAL ROLE authenticated');
     expect((await q('SELECT count(*)::int n FROM storage.objects')).rows[0].n).toBe(2);
     await q('RESET ROLE');
+    const browserClaims = { role: 'authenticated', sub: 'test-user', email: 'test@ci.invalid' };
+    const oauthClaims = { ...browserClaims, client_id: 'test-oauth-client' };
+    const checkHook = (claims: object) => q('SELECT public.premier_mcp_access_token_hook($1::jsonb) v',[JSON.stringify({claims})]);
+    expect((await checkHook(browserClaims)).rows[0].v).toEqual({claims:browserClaims});
+    expect((await checkHook(oauthClaims)).rows[0].v).toEqual({claims:{...oauthClaims,role:'premier_mcp_agent'}});
+    expect((await q("SELECT pg_has_role('premier_mcp_agent','authenticated','MEMBER') browser, pg_has_role('premier_mcp_agent','premier_mcp_reader','MEMBER') reader")).rows[0]).toEqual({browser:false,reader:false});
+    for (const table of ['storage.objects','realtime.messages','public.mcp_ci_realtime_source']) {
+      expect((await q("SELECT has_table_privilege('premier_mcp_agent',$1,'SELECT,INSERT,UPDATE,DELETE') allowed",[table])).rows[0].allowed).toBe(false);
+    }
+    expect((await q("SELECT has_function_privilege('premier_mcp_agent','public.premier_mcp_query(text,uuid,jsonb)','execute') invoke")).rows[0].invoke).toBe(true);
   } finally {
     await q('ROLLBACK');
     await db.end();
