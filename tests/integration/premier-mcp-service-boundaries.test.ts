@@ -52,6 +52,19 @@ const local = !!url && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url)
       expect((await q("SELECT has_table_privilege('premier_mcp_agent',$1,'SELECT,INSERT,UPDATE,DELETE') allowed",[table])).rows[0].allowed).toBe(false);
     }
     expect((await q("SELECT has_function_privilege('premier_mcp_agent','public.premier_mcp_query(text,uuid,jsonb)','execute') invoke")).rows[0].invoke).toBe(true);
+    await q('CREATE TABLE realtime.subscription (id integer PRIMARY KEY, claims jsonb NOT NULL, action_filter text)');
+    // CI's bare database has no native subscription table; install the exact
+    // production guard on the synthetic service table after creating it.
+    await q('DROP FUNCTION public.premier_mcp_realtime_subscription_guard()');
+    await q(readFileSync(new URL('../../supabase/migrations/20261221185500_premier_mcp_realtime_subscription_guard.sql',import.meta.url),'utf8'));
+    await q('INSERT INTO realtime.subscription VALUES (1,$1,$2)',[JSON.stringify(browserClaims),'DELETE']);
+    await q('SAVEPOINT deny_subscription');
+    await expect(q('INSERT INTO realtime.subscription VALUES (2,$1,$2)',[JSON.stringify({...oauthClaims,role:'premier_mcp_agent'}),'DELETE'])).rejects.toThrow('MCP_REALTIME_SUBSCRIPTION_NOT_ALLOWED');
+    await q('ROLLBACK TO SAVEPOINT deny_subscription');
+    await q('SAVEPOINT deny_subscription_update');
+    await expect(q('UPDATE realtime.subscription SET claims=$1 WHERE id=1',[JSON.stringify(oauthClaims)])).rejects.toThrow('MCP_REALTIME_SUBSCRIPTION_NOT_ALLOWED');
+    await q('ROLLBACK TO SAVEPOINT deny_subscription_update');
+    expect((await q('SELECT count(*)::int n FROM realtime.subscription')).rows[0].n).toBe(1);
   } finally {
     await q('ROLLBACK');
     await db.end();
