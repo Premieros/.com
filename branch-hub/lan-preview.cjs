@@ -4,6 +4,7 @@
 // Do not expose this pilot to the Internet or create a broad firewall rule.
 const https=require('node:https');
 const net=require('node:net');
+const tls=require('node:tls');
 const os=require('node:os');
 const crypto=require('node:crypto');
 const {loadLocalUi}=require('./local-ui.cjs');
@@ -32,47 +33,68 @@ function network(address,interfaces=os.networkInterfaces()){
   return privateIp(remote)&&peer>start&&peer<broadcast&&((peer&n)>>>0)===start;
  }});
 }
-function verifyPilotCertificate({address,root,certificate,privateKey,now=Date.now()}){
+function verifyPilotCertificate({address,root,certificate,privateKey,pfx,passphrase,now=Date.now()}){
  if(!privateIp(address))throw Error('LAN_PRIVATE_ADDRESS_REQUIRED');
  try{
   const ca=new crypto.X509Certificate(root),leaf=new crypto.X509Certificate(certificate);
-  const key=crypto.createPrivateKey(privateKey);
+  if((privateKey!=null)===(pfx!=null))throw Error("LAN_CERTIFICATE_NOT_APPROVED");
+  const key=privateKey!=null?crypto.createPrivateKey(privateKey):null;
+  if(pfx!=null)tls.createSecureContext({pfx,passphrase,minVersion:"TLSv1.2"});
   const validity=x=>[Date.parse(x.validFrom),Date.parse(x.validTo)];
   const [rf,rt]=validity(ca),[lf,lt]=validity(leaf);
   if(!Number.isSafeInteger(now)||!ca.ca||leaf.ca||!ca.verify(ca.publicKey)||!leaf.checkIssued(ca)||
-     !leaf.verify(ca.publicKey)||!leaf.checkPrivateKey(key)||leaf.checkIP(address)!==address||
+     !leaf.verify(ca.publicKey)||(key&&!leaf.checkPrivateKey(key))||leaf.checkIP(address)!==address||
      leaf.keyUsage?.includes('1.3.6.1.5.5.7.3.1')!==true||
      now<rf||now<lf||now>=rt||now>=lt||lt>rt||
      rt-rf>31*24*HOUR||lt-lf>8*24*HOUR)throw Error('LAN_CERTIFICATE_NOT_APPROVED');
   return Object.freeze({issuerFingerprint:ca.fingerprint256,certificateFingerprint:leaf.fingerprint256,expiresAt:lt});
  }catch{throw Error('LAN_CERTIFICATE_NOT_APPROVED');}
 }
-function createLanPreview({uiDir,address,port=3848,root,certificate,privateKey,isAuthorized,now=Date.now,interfaces}={}){
+function createLanPreview({uiDir,address,port=3848,root,certificate,privateKey,pfx,passphrase,isAuthorized,now=Date.now,interfaces}={}){
  if(typeof isAuthorized!=='function'||isAuthorized()!==true)throw Error('LAN_AUTHORITY_REQUIRED');
  if(!Number.isInteger(port)||port<0||port>65535)throw Error('INVALID_PORT');
- const subnet=network(address,interfaces),cert=verifyPilotCertificate({address,root,certificate,privateKey,now:now()});
- const ui=loadLocalUi(uiDir);let stopped=false;
+ const subnet=network(address,interfaces),cert=verifyPilotCertificate({address,root,certificate,privateKey,pfx,passphrase,now:now()});
+ const ui=loadLocalUi(uiDir);let stopped=false,ready=false;
+ const sockets=new Set();
  const allowed=()=>!stopped&&now()<cert.expiresAt&&isAuthorized()===true;
- const server=https.createServer({key:privateKey,cert:certificate,minVersion:'TLSv1.2'},(req,res)=>{
+ const server=https.createServer({...(pfx?{pfx,passphrase}:{key:privateKey,cert:certificate}),minVersion:'TLSv1.2'},(req,res)=>{
   function deny(status){res.writeHead(status,{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify({error:status===403?'LAN_ACCESS_DENIED':'NOT_FOUND'}));}
   try{
-   if(!allowed()||!subnet.contains(req.socket.remoteAddress))return deny(403);
+   if(!ready||!allowed()||!subnet.contains(req.socket.remoteAddress))return deny(403);
    const info=server.address(),url=new URL('https://'+address+':'+info.port);
    if(req.headers.host!==url.host||(req.headers.origin!==undefined&&req.headers.origin!==url.origin))return deny(403);
    if(!ui.matches(req))return deny(404);
    return ui.serve(req,res);
   }catch{if(!res.headersSent)deny(403);else res.destroy();}
  });
+ server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
  server.maxConnections=32;server.requestTimeout=10000;server.headersTimeout=5000;server.keepAliveTimeout=3000;
  return Object.freeze({certificate:cert,
-  listen(){return new Promise((resolve,reject)=>{
-   if(!allowed())return reject(Error('LAN_AUTHORITY_REQUIRED'));
-   const onError=e=>reject(e);server.once('error',onError);
-   server.listen(port,address,()=>{server.removeListener('error',onError);resolve({url:'https://'+address+':'+server.address().port+'/',...cert});});
-  });},
-  close(){stopped=true;return new Promise((resolve,reject)=>{
+  async listen(){
+   if(!allowed())throw Error('LAN_AUTHORITY_REQUIRED');
+   await new Promise((resolve,reject)=>{
+    const onError=e=>reject(e);server.once('error',onError);
+    server.listen(port,address,()=>{server.removeListener('error',onError);resolve();});
+   });
+   try{
+    // A real handshake checks the PFX key and that the exact expected leaf
+    // is presented, before any HTTP response can deliver even static assets.
+    await new Promise((resolve,reject)=>{
+     const socket=tls.connect({host:address,port:server.address().port,ca:root,rejectUnauthorized:true,
+      checkServerIdentity:(_name,peer)=>tls.checkServerIdentity(address,peer)||
+       (peer.fingerprint256!==cert.certificateFingerprint?Error('LAN_CERTIFICATE_NOT_APPROVED'):undefined)});
+     socket.once('error',reject);socket.setTimeout(5000,()=>socket.destroy(Error('LAN_TLS_TIMEOUT')));
+     socket.once('secureConnect',()=>{socket.destroy();resolve();});
+    });
+    if(!allowed())throw Error('LAN_AUTHORITY_REQUIRED');
+    ready=true;
+    return {url:'https://'+address+':'+server.address().port+'/',...cert};
+   }catch(e){await this.close();throw e;}
+  },
+  close(){stopped=true;ready=false;return new Promise((resolve,reject)=>{
+   for(const socket of sockets)socket.destroy();
    if(!server.listening)return resolve();
-   server.close(err=>err?reject(err):resolve());server.closeAllConnections();
+   server.close(err=>err?reject(err):resolve());
   });}
  });
 }

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import fs from 'node:fs';
+import lanModule from './lan-preview.cjs';
 import { chromium, webkit, devices } from '@playwright/test';
 import server from './server.cjs';
 import labFactory from './local-ui-test-fixture.cjs';
@@ -7,15 +9,18 @@ import labFactory from './local-ui-test-fixture.cjs';
 // Serve the actual generated React build from the real enrolled Hub server.
 // Isolate every network request except the loopback LAN endpoint.
 const lab=labFactory.fixture(path.resolve('branch-hub/local-ui'));
-const hub=server.createHub(lab.config);
+const tlsDir=process.env.PREMIER_CI_LAN_FIXTURE;
+const isLan=Boolean(tlsDir);
+const hub=isLan?lanModule.createLanPreview({uiDir:path.resolve('branch-hub/local-ui'),port:0,address:fs.readFileSync(path.join(tlsDir,'address'),'utf8'),
+ root:fs.readFileSync(path.join(tlsDir,'ca.pem')),certificate:fs.readFileSync(path.join(tlsDir,'leaf.pem')),privateKey:fs.readFileSync(path.join(tlsDir,'leaf.key')),isAuthorized:()=>true}):server.createHub(lab.config);
 try {
-  const {port}=await hub.listen();
-  const origin='http://127.0.0.1:'+port;
+  const bound=await hub.listen();
+  const origin=isLan?new URL(bound.url).origin:'http://127.0.0.1:'+bound.port;
   for (const [type,profile] of [[chromium,devices['Desktop Chrome']],[webkit,devices['iPhone 13']],[webkit,devices['iPad (gen 7)']]]) {
     const browser=await type.launch({headless:true});
     try {
       const {defaultBrowserType,...options}=profile;
-      const context=await browser.newContext({...options,serviceWorkers:'block'});
+      const context=await browser.newContext({...options,serviceWorkers:'block',ignoreHTTPSErrors:false});
       const external=[],requests=[],errors=[],responses=[],consoleErrors=[];
       await context.route('**/*',route=>{
         const url=new URL(route.request().url());
@@ -29,6 +34,7 @@ try {
       try {
         const response=await page.goto(origin+'/',{waitUntil:'networkidle'});
         assert.equal(response?.status(),200);
+        if(isLan)assert.equal(await page.evaluate(()=>window.isSecureContext),true);
         await page.getByTestId('login-surface').waitFor({timeout:10000});
       } catch (error) {
         console.error('Local preview boot diagnostics',JSON.stringify({responses,errors,consoleErrors,external}));

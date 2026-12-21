@@ -2,28 +2,38 @@
 const path=require('node:path');
 const fs=require('node:fs');
 const {createHub}=require('./server.cjs');
+const {createLanPreview}=require('./lan-preview.cjs');
 
 // One serialized lifecycle in the privileged process. Do not load a desktop
 // shared token, use environment overrides, launch a worker with key material,
-// or bind LAN until trusted certificate provisioning exists.
-function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date.now,makeHub=createHub,localUiDir=path.join(__dirname,"local-ui")}={}){
+// or expose LAN without explicit owner opt-in and trusted certificate provisioning.
+function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date.now,makeHub=createHub,lanStore,makeLan=createLanPreview,lanPort=3848,localUiDir=path.join(__dirname,"local-ui")}={}){
  if(!store||!path.isAbsolute(userData))throw Error('INVALID_DESKTOP_RUNTIME_CONFIG');
  let hub=null,timer=null,queue=Promise.resolve(),terminalFence=false;
- const publish=state=>{try{onChange(Object.freeze(state));}catch{/* UI failure must not alter authority */}return state;};
+ let identity=null,lan=null,lanChoice=null,lanPublic=null,currentState=null,lanFence=true,lanGeneration=0;
+ const publish=state=>{currentState=state;try{onChange(Object.freeze(state));}catch{/* UI failure must not alter authority */}return state;};
  function serialize(fn){
   const task=queue.then(fn);queue=task.catch(()=>{});return task;
  }
+ async function stopLanCurrent(){
+  lanFence=true;lanGeneration++;lanPublic=null;
+  if(lan){const running=lan;await running.close();if(lan===running)lan=null;}
+ }
  async function stopCurrent(){
+  identity=null; // fence immediately, before closing either listener
+  let failure;
+  try{await stopLanCurrent();}catch(e){failure=e;}
   if(timer!==null){clearTimeout(timer);timer=null;}
   const running=hub;
   if(running){await running.close();if(hub===running)hub=null;}
+  if(failure)throw failure;
  }
  async function startCurrent(){
    try{await stopCurrent();}catch{return publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'});}
    if(terminalFence)return publish({kind:'blocked',code:'HUB_CENTRALLY_SUSPENDED'});
    let instance;
    try{
-    const identity=store.load();
+    identity=store.load();
     if(!identity)return publish({kind:'unconfigured'});
     // Signed bootstrap is validated before the SQLite database is opened.
     instance=makeHub({ignoreEnvironment:true,host:'127.0.0.1',port,
@@ -40,7 +50,12 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
      void serialize(async()=>{if(hub===instance){await stopCurrent();publish({kind:'blocked',code:'OFFLINE_AUTH_EXPIRED_OR_NOT_YET_VALID'});}}).catch(()=>publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'}));
     },Math.min(remaining,2147483647));
     timer.unref?.();
-    return publish({kind:'running',branchId:identity.branchId,port:addr.port,expiresAt:identity.expiresAt,localUiAvailable:fs.existsSync(localUiDir)});
+    const state={kind:'running',branchId:identity.branchId,port:addr.port,expiresAt:identity.expiresAt,localUiAvailable:fs.existsSync(localUiDir)};
+    if(lanChoice){
+     if(lanChoice.scope!==scope(identity))lanChoice=null;
+     else try{state.lan=await openLan(lanChoice.address);}catch{lanChoice=null;state.lanError='LAN_START_NOT_CONFIRMED';}
+    }
+    return publish(state);
    }catch(e){
     if(instance){
      // Retain the handle if teardown cannot be confirmed. Never start a
@@ -53,6 +68,41 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
     return publish({kind:'blocked',code});
    }
  }
+ const scope=x=>JSON.stringify([x.organizationId,x.branchId,x.hubId]);
+ async function openLan(address){
+  const grant=identity;
+  if(!lanStore||!grant||!hub||terminalFence||now()>=grant.expiresAt||!fs.existsSync(localUiDir))
+   throw Error('LAN_AUTHORITY_REQUIRED');
+  const material=await lanStore.get(grant,address);
+  lanFence=false;const generation=++lanGeneration;
+  const authorized=()=>generation===lanGeneration&&!lanFence&&identity===grant&&!terminalFence&&now()<grant.expiresAt;
+  const instance=makeLan({...material,address,port:lanPort,uiDir:localUiDir,isAuthorized:authorized});
+  lan=instance;
+  try{
+   const info=await instance.listen();
+   lanPublic=material.root;
+   return info;
+  }catch(e){await stopLanCurrent();throw e;}
+ }
+ function enableLan(address){return serialize(async()=>{
+  if(currentState?.kind!=='running'||!identity)throw Error('LAN_AUTHORITY_REQUIRED');
+  lanChoice=null;
+  try{await stopLanCurrent();}catch{publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'});throw Error('LOCAL_STOP_UNCONFIRMED');}
+  try{
+   const info=await openLan(address);
+   lanChoice={address,scope:scope(identity)};
+   return publish({...currentState,lan:info,lanError:undefined});
+  }catch(e){publish({...currentState,lan:undefined,lanError:'LAN_START_NOT_CONFIRMED'});throw e;}
+ });}
+ function disableLan(){return serialize(async()=>{
+  lanChoice=null;try{await stopLanCurrent();}catch{publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'});throw Error('LOCAL_STOP_UNCONFIRMED');}
+  if(currentState?.kind==='running')return publish({...currentState,lan:undefined,lanError:undefined});
+  return currentState;
+ });}
+ function publicLanCertificate(){
+  if(lanFence||!lanPublic||!identity||terminalFence||now()>=identity.expiresAt)throw Error('LAN_AUTHORITY_REQUIRED');
+  return lanPublic;
+ }
  function start(){return serialize(startCurrent);}
  function applyAuthority(value,snapshotOnly=false){
   return serialize(async()=>{
@@ -60,7 +110,7 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
     store.validateSuspension(value);
     // A valid terminal stop fences every new protected request immediately,
     // including an already-open connection, before disk/teardown operations.
-    terminalFence=true;
+    terminalFence=true;lanChoice=null;
     let durable=false;
     try{store.installSuspension(value);durable=true;}catch{/* still fence in memory */}
     try{await stopCurrent();}catch{return publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'});}
@@ -84,7 +134,7 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
   await stopCurrent();
   return store.suspensionAckRequest();
  });}
- function stop(){return serialize(async()=>{await stopCurrent();return publish({kind:'stopped'});});}
- return Object.freeze({start,stop,applyAuthority,prepareSuspensionAck});
+ function stop(){return serialize(async()=>{lanChoice=null;await stopCurrent();return publish({kind:'stopped'});});}
+ return Object.freeze({start,stop,applyAuthority,prepareSuspensionAck,enableLan,disableLan,publicLanCertificate});
 }
 module.exports={createDesktopRuntime};

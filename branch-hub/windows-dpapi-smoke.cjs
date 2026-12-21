@@ -9,15 +9,27 @@ const {createPilotApi}=require('./control-plane/pilot-api.cjs');
 const {requestLink}=require('./desktop-link.cjs');
 const {requestMaintenance}=require('./desktop-maintenance.cjs');
 const {verifyMaintenance}=require('./maintenance-proof.cjs');
+const {createWindowsLanStore}=require('./windows-lan.cjs');
+const {network}=require('./lan-preview.cjs');
+const os=require('node:os'),https=require('node:https');
 const [phase,root]=process.argv.slice(-2);
 const userData=path.join(root,'electron-profile');
 const BASE=1797768000000,ORIGIN='https://pilot.example.test';
-const scope={organizationId:'org_dpapi_lab',branchId:'branch_dpapi_lab',userId:'manager_dpapi_lab'};
+const scope={organizationId:'org_dpapi_lab',branchId:'pilot-513-lan-'+crypto.createHash('sha256').update(root).digest('hex').slice(0,12),userId:'manager_dpapi_lab'};
 fs.mkdirSync(userData,{recursive:true});
 app.setPath('userData',userData);
 app.whenReady().then(async()=>{
  assert.equal(process.platform,'win32');
- const store=createProtectedHubStore({userData,protector:createWindowsProtector(safeStorage),now:()=>BASE});
+ const protector=createWindowsProtector(safeStorage);
+ const store=createProtectedHubStore({userData,protector,now:()=>BASE});
+ const lanStore=createWindowsLanStore({userData,protector});
+ const localUiDir=path.join(__dirname,'local-ui');
+ const lanRef=path.join(root,'lan-public-reference.json');
+ const addresses=Object.values(os.networkInterfaces()).flat().filter(Boolean).map(x=>x.address).filter(x=>{try{return network(x);}catch{return false;}});
+ assert.ok(addresses.length,'Windows runner requires a bounded private IPv4 interface');
+ const address=phase==='create'?addresses[0]:JSON.parse(fs.readFileSync(lanRef,'utf8')).address;
+ const request=(url,ca)=>new Promise((resolve,reject)=>https.get(url,{ca,timeout:5000},res=>{res.resume();res.once('end',()=>resolve(res.statusCode));}).on('timeout',function(){this.destroy(Error('LAN_TEST_TIMEOUT'));}).on('error',reject));
+
  const reference=path.join(root,'public-reference.json');
  const centralFixture=path.join(root,'test-central-key.pem');
  const issuerFor=key=>createPilotIssuer({registryPath:path.join(root,'test-central.sqlite'),signingKey:key,now:()=>BASE,
@@ -69,11 +81,19 @@ app.whenReady().then(async()=>{
  const ciphertext=fs.readFileSync(protectedFile);
  assert.equal(ciphertext.includes(Buffer.from('privateKey')),false);
  assert.equal(ciphertext.includes(Buffer.from(scope.branchId)),false);
- const runtime=createDesktopRuntime({store,userData,port:0,now:()=>BASE});
+ const runtime=createDesktopRuntime({store,userData,port:0,lanPort:0,lanStore,localUiDir,now:()=>BASE});
  try{
   const state=await runtime.start();
-  if(phase==='stopped'){assert.equal(state.kind,'blocked');assert.equal(state.code,'HUB_CENTRALLY_SUSPENDED');}
-  else{assert.equal(state.kind,'running');
+  if(phase==='stopped'){assert.equal(state.kind,'blocked');assert.equal(state.code,'HUB_CENTRALLY_SUSPENDED');await assert.rejects(runtime.enableLan(address),/LAN_AUTHORITY_REQUIRED/);}
+  else{assert.equal(state.kind,'running');assert.equal(state.lan,undefined);
+  const lanState=await runtime.enableLan(address),publicRoot=runtime.publicLanCertificate();
+  assert.equal(await request(lanState.lan.url,publicRoot),200);
+  assert.equal(await request(new URL('/api/v1/jobs',lanState.lan.url),publicRoot),404);
+  await assert.rejects(request(lanState.lan.url,undefined),/certificate|issuer/i);
+  if(phase==='create')fs.writeFileSync(lanRef,JSON.stringify({address,fingerprint:lanState.lan.issuerFingerprint}),{flag:'wx'});
+  else assert.equal(lanState.lan.issuerFingerprint,JSON.parse(fs.readFileSync(lanRef,'utf8')).fingerprint);
+  const lanFile=path.join(userData,'lan-authority',fs.readdirSync(path.join(userData,'lan-authority'))[0]);
+  assert.equal(fs.readFileSync(lanFile).includes(Buffer.from('passphrase')),false);
   assert.equal((await fetch('http://127.0.0.1:'+state.port+'/health')).status,200);
   assert.equal((await fetch('http://127.0.0.1:'+state.port+'/api/v1/jobs',{headers:{authorization:'Bearer '+'x'.repeat(40)}})).status,401);
   if(phase==='reopen'){
@@ -81,6 +101,7 @@ app.whenReady().then(async()=>{
    const stopped=await runtime.applyAuthority(expected.stop);
    assert.equal(stopped.code,'HUB_CENTRALLY_SUSPENDED');
    await assert.rejects(fetch('http://127.0.0.1:'+state.port+'/health'));
+   await assert.rejects(request(lanState.lan.url,publicRoot));
   }}
  }finally{await runtime.stop();}
  if(phase==='stopped'){

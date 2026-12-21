@@ -1,6 +1,8 @@
 'use strict';
 const {app,BrowserWindow,dialog,Menu,safeStorage,clipboard,shell}=require('electron');
-const fs=require('node:fs'),path=require('node:path');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
+const {network}=require('./lan-preview.cjs');
+const {createWindowsLanStore}=require('./windows-lan.cjs');
 const {createProtectedHubStore,createWindowsProtector,validateDescriptor,boundedRead}=require('./windows-identity.cjs');
 const {createDesktopRuntime}=require('./desktop-runtime.cjs');
 const {createMaintenanceLoop}=require('./desktop-maintenance.cjs');
@@ -41,6 +43,13 @@ const reasonText={
  PIN_REQUIRED:'يجب تشغيل البرنامج أول مرة بالبصمة المركزية المستقلة المعتمدة من المدير.',
  HUB_IDENTITY_NOT_PROVISIONED:'لم تُنشأ الهوية المحلية بعد.',
  EXPORT_OUTSIDE_PROFILE_REQUIRED:'اختر ملف JSON جديدًا خارج مجلد بيانات برنامج بريمير.',
+ LAN_AUTHORITY_REQUIRED:'يلزم تفويض فرع صالح وخادم محلي يعمل قبل فتح الشبكة.',
+ LAN_START_NOT_CONFIRMED:'تعذر تشغيل HTTPS المحلي. تحقق من عنوان الشبكة والمنفذ والشهادة.',
+ LAN_CERTIFICATE_ISSUE_FAILED:'تعذر إصدار شهادة اختبار محلية بواسطة Windows. لم يتم اعتماد أي شهادة.',
+ LAN_CERTIFICATE_NOT_APPROVED:'الشهادة المحلية غير صالحة أو لا تطابق عنوان الشبكة.',
+ LAN_CERTIFICATE_REVIEW_REQUIRED:'الشهادة المحفوظة منتهية أو غير قابلة للقراءة. يلزم مراجعة معتمدة؛ لن يتم استبدالها تلقائيًا.',
+ LAN_INTERFACE_NOT_CONFIRMED:'عنوان الشبكة غير متاح على الجهاز.',
+ LAN_SUBNET_NOT_APPROVED:'شبكة الاختبار غير ضمن النطاق المحلي المحدود.',
  INVALID_PROTECTED_FILE:'الملف المحدد غير صالح أو حجمه أكبر من المسموح.'
 };
 const messageFor=code=>reasonText[code]||'تعذر تأكيد العملية. لم يتم اعتماد تغيير جديد؛ راجع حالة الربط قبل المحاولة مرة أخرى.';
@@ -48,6 +57,7 @@ function safeText(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
 function render(state){
  lastState=state;
  if(!win||win.isDestroyed())return;
+ const lanStatus=state.lan?'HTTPS للشبكة: '+state.lan.url+' — بصمة شهادة الجهة المحلية: '+state.lan.issuerFingerprint:state.lanError?messageFor(state.lanError):'اتصال الشبكة مغلق؛ افتحه من قائمة الربط المحلي عند الحاجة.';
  const details=state.kind==='running'?'الفرع: '+state.branchId+' — المنفذ المحلي: '+state.port:
   state.kind==='blocked'?messageFor(state.code):'';
  // A sandboxed status-only renderer: no preload, no Node, no IPC handlers,
@@ -56,9 +66,9 @@ function render(state){
  const central={'suspended-acknowledged':'تم تأكيد استلام قرار الإيقاف لدى المركز','suspended-pending':'محليًا متوقف؛ تأكيد الاستلام لدى المركز غير مؤكد',suspended:'تم اعتماد قرار الإيقاف الموقّع على هذا الجهاز',refreshed:'تم تحديث التفويض من المركز',unavailable:'تعذر الاتصال بالمركز؛ يستمر التفويض السابق حتى انتهاء صلاحيته',denied:'المركز لم يسمح بتجديد التفويض',disabled:'مسار التجديد غير مفعّل في المركز',limited:'تم تأجيل التحديث بسبب حد الطلبات',blocked:'تعذر اعتماد تفويض جديد', 'not-configured':'التجديد التلقائي غير مهيأ'}[maintenanceState?.kind]||'';
  const markup=`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>PremierOS Branch Hub</title><style>
  body{font-family:Segoe UI,Tahoma,Arial;background:#f5f7fa;color:#18263b;margin:0;display:grid;place-items:center;min-height:100vh;line-height:1.8}
- main{max-width:620px;margin:24px;padding:28px;background:white;border:1px solid #d4dce5;border-radius:12px}
+ main{overflow-wrap:anywhere;max-width:620px;margin:24px;padding:28px;background:white;border:1px solid #d4dce5;border-radius:12px}
  h1{font-size:26px;margin:0 0 16px}p{margin:8px 0}small{display:block;color:#536378;margin-top:24px;border-top:1px solid #d4dce5;padding-top:14px}
- </style><main><h1>PremierOS Branch Hub</h1><p><strong>${safeText(statusText[state.kind]||statusText.blocked)}</strong></p><p>${safeText(details)}</p><p>${safeText(central)}</p><p>${safeText(link)}</p><p>للربط الأول اختر «ربط من Premier» من القائمة وأدخل الرمز في إعدادات الفرع النشط.</p><small>نسخة تجريبية: لا تستخدمها للمبيعات أو المدفوعات الفعلية. لا اتصال LAN حتى اعتماد الشهادات.</small></main></html>`;
+ </style><main><h1>PremierOS Branch Hub</h1><p><strong>${safeText(state.lan?'الخادم المحلي يعمل على شبكة الفرع بتفويض صالح.':statusText[state.kind]||statusText.blocked)}</strong></p><p>${safeText(details)}</p><p>${safeText(central)}</p><p>${safeText(link)}</p><p>${safeText(lanStatus)}</p><p>للربط الأول اختر «ربط من Premier» من القائمة وأدخل الرمز في إعدادات الفرع النشط.</p><small>نسخة تجريبية: لا تستخدمها للمبيعات أو المدفوعات الفعلية. معاينة الشاشات فقط؛ يلزم اعتماد شهادة الاختبار على كل جهاز. لا تفتح المنفذ على الإنترنت.</small></main></html>`;
  void win.loadURL('data:text/html;charset=UTF-8,'+encodeURIComponent(markup)).catch(()=>{});
 }
 async function openJSON(title){
@@ -154,6 +164,28 @@ function menu(){
    const input=await openJSON('اختر قرار الإيقاف المركزي الموقّع');
    if(input){requireStore();store.validateSuspension(input);await runtime.applyAuthority(input);await maintenance?.run();}
   })},
+  {label:'تشغيل HTTPS على شبكة الاختبار',click:task(async()=>{
+   if(lastState?.kind!=='running')throw Error('LAN_AUTHORITY_REQUIRED');
+   const addresses=[...new Set(Object.values(os.networkInterfaces()).flat().filter(Boolean).map(x=>x.address))].filter(x=>{try{return network(x);}catch{return false;}});
+   if(!addresses.length)throw Error('LAN_INTERFACE_NOT_CONFIRMED');
+   // Explicit choice, never bind every interface or choose an address silently.
+   const choices=addresses.slice(0,8);
+   const result=await dialog.showMessageBox(win,{type:'warning',message:'اختر عنوان شبكة الفرع الخاصة للاختبار فقط.',
+    detail:'لا تفتح منفذًا على الإنترنت. سيتم إصدار شهادة محلية قصيرة الصلاحية إذا لم توجد شهادة لهذا الجهاز والعنوان. اعتمدها فقط على أجهزة الاختبار.',
+    buttons:['إلغاء',...choices],defaultId:0,cancelId:0});
+   if(result.response===0)return;
+   const state=await runtime.enableLan(choices[result.response-1]);
+   await dialog.showMessageBox(win,{type:'info',message:'HTTPS المحلي جاهز للمعاينة فقط.',detail:state.lan.url+'\nSHA-256: '+state.lan.issuerFingerprint+'\nصدّر شهادة الجهة المحلية من القائمة واعتمدها على أجهزة الاختبار بعد مقارنة البصمة.'});
+  })},
+  {label:'تصدير شهادة HTTPS العامة (.cer)',click:task(async()=>{
+   const certificate=new crypto.X509Certificate(runtime.publicLanCertificate());
+   const result=await dialog.showSaveDialog(win,{title:'احفظ شهادة الاختبار العامة فقط',defaultPath:path.join(app.getPath('documents'),'Premier-Pilot-LAN.cer'),filters:[{name:'Public certificate',extensions:['cer']}]});
+   if(result.canceled||!result.filePath)return;
+   const output=path.resolve(result.filePath),rel=path.relative(path.resolve(app.getPath('userData')),output);
+   if(path.extname(output).toLowerCase()!=='.cer'||!rel||(!rel.startsWith('..'+path.sep)&&!path.isAbsolute(rel)))throw Error('EXPORT_OUTSIDE_PROFILE_REQUIRED');
+   fs.writeFileSync(output,certificate.raw,{flag:'wx',mode:0o600});
+  })},
+  {label:'إيقاف اتصال HTTPS المحلي',click:task(()=>runtime.disableLan())},
   {label:'فتح معاينة Premier المحلية',click:task(async()=>{
    if(lastState?.kind!=='running'||lastState.localUiAvailable!==true||
       !Number.isInteger(lastState.port)||lastState.port<1||lastState.port>65535)throw Error('LOCAL_UI_UNAVAILABLE');
@@ -175,8 +207,9 @@ else{
   menu();
   try{
    const userData=app.getPath('userData');
-   store=createProtectedHubStore({userData,protector:createWindowsProtector(safeStorage)});
-   runtime=createDesktopRuntime({store,userData,onChange:render,
+   const protector=createWindowsProtector(safeStorage);
+   store=createProtectedHubStore({userData,protector});
+   runtime=createDesktopRuntime({store,userData,onChange:render,lanStore:createWindowsLanStore({userData,protector}),
     localUiDir:app.isPackaged?path.join(process.resourcesPath,"local-ui"):path.join(__dirname,"local-ui")});
    await runtime.start();
    maintenance=createMaintenanceLoop({store,applyAuthority:value=>runtime.applyAuthority(value),prepareSuspensionAck:()=>runtime.prepareSuspensionAck(),
