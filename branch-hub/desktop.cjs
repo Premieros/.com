@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,dialog,Menu,safeStorage,clipboard}=require('electron');
+const {app,BrowserWindow,dialog,Menu,safeStorage,clipboard,shell}=require('electron');
 const fs=require('node:fs'),path=require('node:path');
 const {createProtectedHubStore,createWindowsProtector,validateDescriptor,boundedRead}=require('./windows-identity.cjs');
 const {createDesktopRuntime}=require('./desktop-runtime.cjs');
@@ -13,6 +13,7 @@ const statusText={
  blocked:'تم منع بدء الخادم المحلي. راجع إعداد الربط والساعة وصلاحية التفويض.'
 };
 const reasonText={
+ LOCAL_UI_UNAVAILABLE:"معاينة Premier المحلية غير متاحة. تأكد من وجود حزمة الاختبار وأن الخادم يعمل.",
  WINDOWS_DPAPI_UNAVAILABLE:'حماية Windows DPAPI غير متاحة.',
  WINDOWS_DPAPI_ENCRYPT_FAILED:'تعذر تشفير الهوية بواسطة Windows.',
  PROTECTED_IDENTITY_UNREADABLE:'تعذر فك تشفير الهوية المحمية لهذا المستخدم.',
@@ -153,6 +154,11 @@ function menu(){
    const input=await openJSON('اختر قرار الإيقاف المركزي الموقّع');
    if(input){requireStore();store.validateSuspension(input);await runtime.applyAuthority(input);await maintenance?.run();}
   })},
+  {label:'فتح معاينة Premier المحلية',click:task(async()=>{
+   if(lastState?.kind!=='running'||lastState.localUiAvailable!==true||
+      !Number.isInteger(lastState.port)||lastState.port<1||lastState.port>65535)throw Error('LOCAL_UI_UNAVAILABLE');
+   await shell.openExternal('http://127.0.0.1:'+lastState.port+'/');
+  })},
   {label:'إعادة تشغيل الخادم المحلي',click:task(async()=>{requireStore();await runtime.start();})},
   {type:'separator'},{label:'خروج',role:'quit'}
  ]}]));
@@ -170,7 +176,8 @@ else{
   try{
    const userData=app.getPath('userData');
    store=createProtectedHubStore({userData,protector:createWindowsProtector(safeStorage)});
-   runtime=createDesktopRuntime({store,userData,onChange:render});
+   runtime=createDesktopRuntime({store,userData,onChange:render,
+    localUiDir:app.isPackaged?path.join(process.resourcesPath,"local-ui"):path.join(__dirname,"local-ui")});
    await runtime.start();
    maintenance=createMaintenanceLoop({store,applyAuthority:value=>runtime.applyAuthority(value),prepareSuspensionAck:()=>runtime.prepareSuspensionAck(),
     onChange:state=>{maintenanceState=state;if(lastState)render(lastState);}});

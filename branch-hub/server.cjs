@@ -7,6 +7,7 @@ const https = require('node:https');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const {createHubSecurity,validateHubBootstrap}=require('./hub-security.cjs');
+const {loadLocalUi}=require('./local-ui.cjs');
 
 function createHub(config = {}) {
   const env=config.ignoreEnvironment===true?{}:process.env;
@@ -36,6 +37,10 @@ function createHub(config = {}) {
       (origin.protocol==='http:'&&(!loopback||!['127.0.0.1','[::1]','localhost'].includes(origin.hostname))))
        throw Error('INVALID_ALLOWED_ORIGIN');
   }
+  // Static screen preview is explicitly isolated until trusted LAN enrollment.
+  // The preview must never be attached to the legacy shared-token mode.
+  if(config.localUiDir&&(!signedMode||!loopback))throw Error('LOCAL_UI_REQUIRES_SIGNED_LOOPBACK');
+  const localUi=config.localUiDir?loadLocalUi(config.localUiDir):null;
   // Do not bind/mutate a new database for an invalid signed enrollment.
   if(signedMode)validateHubBootstrap(config.security,{organizationId,branchId});
   const dir = config.dataDir || env.BRANCH_HUB_DATA_DIR ||
@@ -155,6 +160,7 @@ function createHub(config = {}) {
     }
     const pathname=req.url||'/';
     if(pathname==='/health'&&req.method==='GET')return send(res,200,{ok:true,service:'premier-branch-hub',version:1});
+    if(localUi?.serve(req,res))return;
     if(req.method!=='GET'&&req.method!=='POST')return send(res,405,{error:'METHOD_NOT_ALLOWED'});
     if(!signedMode){
       if(hasSignedState())return send(res,403,{error:'SIGNED_ENROLLMENT_REQUIRED'});

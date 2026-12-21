@@ -1,0 +1,33 @@
+name: Branch Hub local Premier screen preview
+on:
+  push:
+    branches: [work/premier-local-hub]
+    paths:
+      - 'branch-hub/**'
+      - 'src/**'
+      - 'local-hub-preview.html'
+      - 'vite.local-hub.config.ts'
+      - '.github/workflows/branch-hub-local-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npx --no-install vite build --config vite.local-hub.config.ts
+      - run: node --test branch-hub/local-ui.test.cjs
+      - run: npx --no-install playwright install --with-deps chromium webkit
+      - run: node branch-hub/local-ui.browser.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PremierOS-Local-Screen-Preview
+          path: branch-hub/local-ui/
+          if-no-files-found: error

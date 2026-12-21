@@ -42,3 +42,6 @@ electron/release/
 # Supabase temp
 .temp/
 supabase/.temp/
+
+# Isolated local-screen build (generated from the existing React source)
+branch-hub/local-ui/

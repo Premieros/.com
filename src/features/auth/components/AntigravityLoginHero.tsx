@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BarChart3, ClipboardList, Play, X } from 'lucide-react';
 import './premier-login-motion.css';
 
-export function AntigravityLoginHero({ isAr }: { isAr: boolean }) {
+export function AntigravityLoginHero({ isAr, previewOnly = false }: { isAr: boolean; previewOnly?: boolean }) {
   const [showVideo, setShowVideo] = useState(false);
   const [videoError, setVideoError] = useState(false);
   const playLabel = isAr ? 'شاهد جولة في بريمير' : 'Watch the Premier tour';
@@ -37,11 +37,11 @@ export function AntigravityLoginHero({ isAr }: { isAr: boolean }) {
               </div>
             </>
           )}
-          <button type="button" className="premier-login-tour" aria-expanded={showVideo}
+          {!previewOnly && <button type="button" className="premier-login-tour" aria-expanded={showVideo}
             onClick={() => { setVideoError(false); setShowVideo(open => !open); }}>
             {showVideo ? <><X size={16} aria-hidden="true" /> {isAr ? 'إغلاق الجولة' : 'Close tour'}</>
               : <><Play size={16} aria-hidden="true" /> {playLabel}</>}
-          </button>
+          </button>}
           {videoError && <p className="premier-login-video-error" role="status">
             {isAr ? 'تعذّر تحميل الجولة. تقدر تسجّل الدخول بشكل طبيعي.' : 'The tour could not load. You can still sign in.'}
           </p>}

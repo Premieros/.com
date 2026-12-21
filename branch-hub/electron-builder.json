@@ -2,7 +2,8 @@
   "appId": "com.premieros.branchhub",
   "productName": "PremierOS Branch Hub",
   "directories": { "output": "release" },
-  "files": ["desktop.cjs", "desktop-runtime.cjs", "desktop-maintenance.cjs", "desktop-link.cjs", "link-proof.cjs", "maintenance-proof.cjs", "windows-identity.cjs", "server.cjs", "hub-security.cjs", "client-proof.mjs", "release-contract.cjs", "package.json"],
+  "files": ["desktop.cjs", "desktop-runtime.cjs", "desktop-maintenance.cjs", "desktop-link.cjs", "link-proof.cjs", "maintenance-proof.cjs", "windows-identity.cjs", "server.cjs", "local-ui.cjs", "hub-security.cjs", "client-proof.mjs", "release-contract.cjs", "package.json"],
+  "extraResources": [{"from":"local-ui","to":"local-ui","filter":["local-hub-preview.html","assets/*"]}],
   "asar": true,
   "win": {
     "target": [{"target":"nsis","arch":["x64"]}],

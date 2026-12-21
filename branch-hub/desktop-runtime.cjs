@@ -1,11 +1,12 @@
 'use strict';
 const path=require('node:path');
+const fs=require('node:fs');
 const {createHub}=require('./server.cjs');
 
 // One serialized lifecycle in the privileged process. Do not load a desktop
 // shared token, use environment overrides, launch a worker with key material,
 // or bind LAN until trusted certificate provisioning exists.
-function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date.now,makeHub=createHub}={}){
+function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date.now,makeHub=createHub,localUiDir=path.join(__dirname,"local-ui")}={}){
  if(!store||!path.isAbsolute(userData))throw Error('INVALID_DESKTOP_RUNTIME_CONFIG');
  let hub=null,timer=null,queue=Promise.resolve(),terminalFence=false;
  const publish=state=>{try{onChange(Object.freeze(state));}catch{/* UI failure must not alter authority */}return state;};
@@ -26,6 +27,7 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
     if(!identity)return publish({kind:'unconfigured'});
     // Signed bootstrap is validated before the SQLite database is opened.
     instance=makeHub({ignoreEnvironment:true,host:'127.0.0.1',port,
+     ...(fs.existsSync(localUiDir)?{localUiDir}:{}),
      organizationId:identity.organizationId,branchId:identity.branchId,
      dataDir:path.join(userData,'branch-data'),security:{...identity.security,isSuspended:()=>terminalFence}});
     const addr=await instance.listen();
@@ -38,7 +40,7 @@ function createDesktopRuntime({store,userData,port=3847,onChange=()=>{},now=Date
      void serialize(async()=>{if(hub===instance){await stopCurrent();publish({kind:'blocked',code:'OFFLINE_AUTH_EXPIRED_OR_NOT_YET_VALID'});}}).catch(()=>publish({kind:'blocked',code:'LOCAL_STOP_UNCONFIRMED'}));
     },Math.min(remaining,2147483647));
     timer.unref?.();
-    return publish({kind:'running',branchId:identity.branchId,port:addr.port,expiresAt:identity.expiresAt});
+    return publish({kind:'running',branchId:identity.branchId,port:addr.port,expiresAt:identity.expiresAt,localUiAvailable:fs.existsSync(localUiDir)});
    }catch(e){
     if(instance){
      // Retain the handle if teardown cannot be confirmed. Never start a

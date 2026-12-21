@@ -330,3 +330,25 @@ the Windows profile/state or old binaries is still outside this pilot's
 threat guarantees. Production needs an independent recovery/rollback fence
 and authentic delivery acknowledgement before irreversible administrative
 actions are relied on at real branches.
+
+### Isolated local screen preview (P2a)
+
+The separate Vite entry reuses the existing Premier login layout, not a new
+POS. In a checkout with the root dependencies installed, run
+`npx --no-install vite build --config vite.local-hub.config.ts`.
+The Windows artifact workflow builds and validates this folder before packaging
+it as isolated resources. An enrolled, running desktop can open it via
+«فتح معاينة Premier المحلية» (local-link menu) at its loopback address.
+The preview does not accept credentials, mount cloud auth, register a worker,
+execute business operations or start printing. The page contains no branch
+data. Its CSP disallows outbound connections. Arabic uses the available local
+system font until offline font assets are separately bundled.
+
+`node --test branch-hub/local-ui.test.cjs` checks the server isolation using
+synthetic signed enrollment; `node branch-hub/local-ui.browser.mjs` exercises
+the actual generated assets with Playwright Chromium and WebKit device profiles
+after installing browser dependencies, with all WAN destinations blocked.
+These are not real iPhone/tablet tests. Desktop LAN binding, actual browser
+grants/authorization, POS/accounting transactions, sync and automatic signed
+release activation remain gated. A previously suspended identity must remain
+suspended; do not delete its files to run this preview.
