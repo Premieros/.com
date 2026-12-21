@@ -35,6 +35,11 @@ describe('Premier sidebar section organization', () => {
     expect(group('raw-materials')).toBe('catalog');
     expect(group('finance-center')).toBe('finance');
     expect(group('integrations-hub')).toBe('marketplace');
+    expect(group('ai-connections')).toBe('marketplace');
+    const aiLink = MENU_ITEMS.find(item => item.id === 'ai-connections');
+    expect(aiLink?.route).toBe(APP_ROUTES.aiConnections);
+    expect(aiLink?.permission).toBeUndefined();
+    expect(aiLink?.superAdminOnly).toBeUndefined();
     expect(MENU_ITEMS.find((item) => item.id === 'sales-invoices')).toMatchObject({
       route: '/sales', permission: 'sales.view',
     });
