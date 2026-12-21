@@ -47,10 +47,15 @@ function issuePilotTls(address,{now=Date.now()}={}){
  const ca=crypto.generateKeyPairSync('rsa',{modulusLength:2048,publicExponent:65537});
  const leaf=crypto.generateKeyPairSync('rsa',{modulusLength:2048,publicExponent:65537});
  const rootName=name('PremierOS Pilot '+crypto.randomUUID()),leafName=name(address);
+ // RFC 5280 key identifiers: SHA-1 over the RSA subjectPublicKey bits,
+ // solely an identifier, never a signature/hash of authenticated traffic.
+ const keyId=k=>crypto.createHash('sha1').update(k.export({format:'der',type:'pkcs1'})).digest();
+ const rootId=keyId(ca.publicKey),leafId=keyId(leaf.publicKey);
  const root=makeCertificate({subject:rootName,issuer:rootName,publicKey:ca.publicKey,signer:ca.privateKey,from:now-5*60000,to:now+7*86400000,
-  extensions:[extension('2.5.29.19',seq(bool(),integer([0])),true),extension('2.5.29.15',bit([0x06],1),true)]});
+  extensions:[extension('2.5.29.19',seq(bool(),integer([0])),true),extension('2.5.29.15',bit([0x06],1),true),extension('2.5.29.14',der(0x04,rootId))]});
  const certificate=makeCertificate({subject:leafName,issuer:rootName,publicKey:leaf.publicKey,signer:ca.privateKey,from:now-5*60000,to:now+6*86400000,
   extensions:[extension('2.5.29.19',seq(),true),extension('2.5.29.15',bit([0xa0],5),true),
+   extension('2.5.29.14',der(0x04,leafId)),extension('2.5.29.35',seq(der(0x80,rootId))),
    extension('2.5.29.37',seq(oid('1.3.6.1.5.5.7.3.1'))),extension('2.5.29.17',seq(der(0x87,address.split('.').map(Number))))]});
  const r=new crypto.X509Certificate(root),l=new crypto.X509Certificate(certificate);
  if(!r.ca||l.ca||!r.verify(r.publicKey)||!l.verify(r.publicKey)||!l.checkIssued(r)||!l.checkPrivateKey(leaf.privateKey)||l.checkIP(address)!==address||

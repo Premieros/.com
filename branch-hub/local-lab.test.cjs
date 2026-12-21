@@ -15,7 +15,7 @@ test('local-only issuer, real loopback HTTPS, fresh branch, one-use proof and te
   const material=issuePilotTls('127.0.0.1');
   fs.writeFileSync(path.join(temp,'root.pem'),new crypto.X509Certificate(Buffer.from(material.root,'base64')).toString());
   fs.writeFileSync(path.join(temp,'leaf.pem'),new crypto.X509Certificate(Buffer.from(material.certificate,'base64')).toString());
-  execFileSync('openssl',['verify','-purpose','sslserver','-verify_ip','127.0.0.1','-CAfile','root.pem','leaf.pem'],{cwd:temp,stdio:'ignore'});
+  execFileSync('openssl',['verify','-x509_strict','-purpose','sslserver','-verify_ip','127.0.0.1','-CAfile','root.pem','leaf.pem'],{cwd:temp,stdio:'ignore'});
   return material;
  };
  const key=crypto.randomBytes(32);
