@@ -108,6 +108,18 @@ jobs:
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_SHA"
           test "$(cat dist/premier-release-commit.txt)" = "$RELEASE_SHA"
+      - name: Restore only the public MCP discovery document omitted by upload-artifact
+        run: |
+          set -euo pipefail
+          metadata=.well-known/oauth-protected-resource/api/mcp
+          install -Dm644 "public/$metadata" "dist/$metadata"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const metadata = JSON.parse(readFileSync('dist/.well-known/oauth-protected-resource/api/mcp', 'utf8'));
+          assert.equal(metadata.resource, 'https://premieros.pages.dev/api/mcp');
+          assert.deepEqual(metadata.authorization_servers, ['https://hvqlkapynjfjikqithvd.supabase.co/auth/v1']);
+          NODE
       - name: Publish to existing Premier Pages
         uses: cloudflare/wrangler-action@v3
         with:
