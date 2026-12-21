@@ -81,6 +81,7 @@ const UsersPage = lazy(() => import('../features/admin/pages/UsersPage').then(m 
 const PermissionsPage = lazy(() => import('../features/admin/pages/PermissionsPage').then(m => ({ default: m.PermissionsPage })));
 const ApprovalCenterPage = lazy(() => import('../features/admin/pages/ApprovalCenterPage').then(m => ({ default: m.ApprovalCenterPage })));
 const AuditLogPage = lazy(() => import('../features/reporting/pages/AuditLogPage').then(m => ({ default: m.AuditLogPage })));
+const AiConnectionsPage = lazy(() => import('../features/ai/AiConnectionsPage').then(m => ({ default: m.AiConnectionsPage })));
 const SettingsControlCenterPage = lazy(() => import('../features/admin/pages/SettingsControlCenterPage').then(m => ({ default: m.SettingsControlCenterPage })));
 const IntegrationsHubPage = lazy(() => import('../features/integrations/pages/IntegrationsHubPage').then(m => ({ default: m.IntegrationsHubPage })));
 const SuperAdminConsolePage = lazy(() => import('../features/admin/pages/SuperAdminConsolePage').then(m => ({ default: m.SuperAdminConsolePage })));
@@ -160,7 +161,7 @@ function ProtectedRoute({ children, permission, permissionsAny, fullscreen, supe
   if (!user) return <PageLoader />;
   const landingRoute = resolveLandingRoute(can, canAccessModule, canAccessPath, user.role);
   const routeModule = moduleForPath(location.pathname);
-  if (!canAccessModule(routeModule) || !canAccessPath(location.pathname)) return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
+  if (location.pathname !== APP_ROUTES.aiConnections && (!canAccessModule(routeModule) || !canAccessPath(location.pathname))) return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
   if (superAdminOnly && user.role !== 'super_admin') return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
   if (ownerOnly && !isAdminRole(user.role)) return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
   if (permission && !can(permission)) return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
@@ -280,6 +281,7 @@ export function AppRoutes() {
         <Route path={APP_ROUTES.employees} element={<ProtectedRoute permission="users.view"><Navigate to={APP_ROUTES.users} replace /></ProtectedRoute>} />
         <Route path={APP_ROUTES.approvals} element={<ProtectedRoute permission="approvals.review"><ApprovalCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.auditLog} element={<ProtectedRoute permission="audit.view"><AuditLogPage /></ProtectedRoute>} />
+        <Route path={APP_ROUTES.aiConnections} element={<ProtectedRoute><AiConnectionsPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.settings} element={<ProtectedRoute permission="settings.manage"><SettingsControlCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.integrations} element={<ProtectedRoute permission="settings.manage"><IntegrationsHubPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.superAdmin} element={<ProtectedRoute superAdminOnly><SuperAdminConsolePage /></ProtectedRoute>} />

@@ -7,6 +7,7 @@ import { BUNKER_PUBLIC_ORIGIN } from './lib/publicOrigins';
 import './index.css';
 import './mobile-layer-fix.css';
 
+const AiOAuthConsent = lazy(() => import('./features/ai/AiOAuthConsent').then(m => ({ default: m.AiOAuthConsent })));
 const App = lazy(() => import('./app/App'));
 const GuestEntryGate = lazy(() => import('./features/qr/GuestEntryGate').then(module => ({ default: module.GuestEntryGate })));
 registerOperationalTelemetry();
@@ -31,7 +32,7 @@ if (redirectToBunker) {
     <StrictMode>
       <ErrorBoundary>
         <Suspense fallback={<EntryLoading />}>
-          {hash.startsWith('#/qr/')
+          {window.location.pathname === '/oauth/consent' ? <AiOAuthConsent /> : hash.startsWith('#/qr/')
             ? <GuestEntryGate key={hash.slice(5)} token={hash.slice(5)} />
             : <App />}
         </Suspense>

@@ -78,6 +78,7 @@ export const APP_ROUTES = {
   auditLog: '/audit-log',
   settings: '/settings',
   integrations: '/settings/integrations',
+  aiConnections: '/ai-connections',
   basicSettings: '/settings/basic',
   systemHealth: '/system-health',
   importExport: '/import-export',
