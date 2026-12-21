@@ -83,4 +83,9 @@ test('installer resources contain exactly the isolated UI build, not issuer code
  assert.deepEqual(cfg.extraResources,[{from:'local-ui',to:'local-ui',filter:['local-hub-preview.html','assets/*']}]);
  assert.ok(cfg.files.includes('local-ui.cjs'));
  assert.ok(cfg.files.every(name=>!name.includes('*')&&!name.includes('control-plane')&&!name.includes('test')));
+ assert.ok(!cfg.files.includes('local-lab-issuer.cjs')&&!cfg.files.includes('lab-loopback-fetch.cjs'));
+ const lab=JSON.parse(fs.readFileSync(path.join(__dirname,'electron-builder.local-lab.json'),'utf8'));
+ assert.notEqual(lab.appId,cfg.appId);assert.equal(lab.extraMetadata.premierLocalLab,true);
+ assert.ok(lab.files.includes('lab-loopback-fetch.cjs')&&!lab.files.includes('local-lab-issuer.cjs'));
+ assert.ok(lab.files.every(name=>!name.includes('*')&&!name.includes('control-plane')&&!name.includes('test')));
 });

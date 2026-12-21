@@ -5,8 +5,9 @@ const {network}=require('./lan-preview.cjs');
 const {createWindowsLanStore}=require('./windows-lan.cjs');
 const {createProtectedHubStore,createWindowsProtector,validateDescriptor,boundedRead}=require('./windows-identity.cjs');
 const {createDesktopRuntime}=require('./desktop-runtime.cjs');
-const {createMaintenanceLoop}=require('./desktop-maintenance.cjs');
-const {createDesktopLinkFlow}=require('./desktop-link.cjs');
+const {createMaintenanceLoop,requestMaintenance}=require('./desktop-maintenance.cjs');
+const {createDesktopLinkFlow,requestLink}=require('./desktop-link.cjs');
+const isLab=require('./package.json').premierLocalLab===true;
 let win,store,runtime,maintenance,linkFlow,lastState,maintenanceState,linkState,busy=false,quitting=false,allowQuit=false;
 const statusText={
  unconfigured:'لم يكتمل الربط الموقّع. استخدم الربط من Premier لإنشاء رمز مؤقت واعتماده من المدير.',
@@ -43,6 +44,8 @@ const reasonText={
  PIN_REQUIRED:'يجب تشغيل البرنامج أول مرة بالبصمة المركزية المستقلة المعتمدة من المدير.',
  HUB_IDENTITY_NOT_PROVISIONED:'لم تُنشأ الهوية المحلية بعد.',
  EXPORT_OUTSIDE_PROFILE_REQUIRED:'اختر ملف JSON جديدًا خارج مجلد بيانات برنامج بريمير.',
+ LAB_ORIGIN_REQUIRED:'شغّل نسخة المختبر المحلي من ملف Start-Premier-Local-Lab.cmd فقط.',
+ LAB_CA_NOT_APPROVED:'شهادة مركز الاختبار المحلي مفقودة أو غير مطابقة؛ شغّل ملف المختبر المحلي.',
  LAN_AUTHORITY_REQUIRED:'يلزم تفويض فرع صالح وخادم محلي يعمل قبل فتح الشبكة.',
  LAN_START_NOT_CONFIRMED:'تعذر تشغيل HTTPS المحلي. تحقق من عنوان الشبكة والمنفذ والشهادة.',
  LAN_CERTIFICATE_ISSUE_FAILED:'تعذر إصدار شهادة اختبار محلية بواسطة Windows. لم يتم اعتماد أي شهادة.',
@@ -195,11 +198,19 @@ function menu(){
   {type:'separator'},{label:'خروج',role:'quit'}
  ]}]));
 }
+// Lab metadata is injected exclusively in the separate test build. It cannot
+// replace the normal application's profile or reopen its suspended identity.
+if(isLab){
+ const labProfile=path.join(app.getPath('appData'),'PremierOS Branch Hub Local Lab');
+ fs.mkdirSync(labProfile,{recursive:true});const info=fs.lstatSync(labProfile);
+ if(!info.isDirectory()||info.isSymbolicLink())throw Error('INVALID_LAB_PROFILE');
+ app.setPath('userData',labProfile);
+}
 if(!app.requestSingleInstanceLock()){app.quit();}
 else{
  app.on('second-instance',()=>{if(win&&!win.isDestroyed()){if(win.isMinimized())win.restore();win.focus();}});
  app.whenReady().then(async()=>{
-  win=new BrowserWindow({width:850,height:560,minWidth:600,minHeight:400,
+  win=new BrowserWindow({title:isLab?'PremierOS Local Lab — TEST ONLY':'PremierOS Branch Hub',width:850,height:560,minWidth:600,minHeight:400,
    webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,devTools:false}});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   win.webContents.on('will-navigate',e=>e.preventDefault());
@@ -207,15 +218,23 @@ else{
   menu();
   try{
    const userData=app.getPath('userData');
+   let labFetch;
+   if(isLab){
+    const {createLabLoopbackFetch,ORIGIN}=require('./lab-loopback-fetch.cjs');
+    if(app.commandLine.getSwitchValue('premier-renewal-origin')!==ORIGIN)throw Error('LAB_ORIGIN_REQUIRED');
+    const caPath=path.join(process.env.LOCALAPPDATA||'', 'PremierOS-Local-Lab-Issuer','public-ca.pem');
+    if(!path.isAbsolute(caPath))throw Error('LAB_CA_NOT_APPROVED');
+    labFetch=createLabLoopbackFetch(boundedRead(caPath,16384),app.commandLine.getSwitchValue('premier-lab-ca-pin'));
+   }
    const protector=createWindowsProtector(safeStorage);
    store=createProtectedHubStore({userData,protector});
-   runtime=createDesktopRuntime({store,userData,onChange:render,lanStore:createWindowsLanStore({userData,protector}),
+   runtime=createDesktopRuntime({store,userData,...(isLab?{port:3946,lanPort:3948}:{}),onChange:render,lanStore:createWindowsLanStore({userData,protector}),
     localUiDir:app.isPackaged?path.join(process.resourcesPath,"local-ui"):path.join(__dirname,"local-ui")});
    await runtime.start();
-   maintenance=createMaintenanceLoop({store,applyAuthority:value=>runtime.applyAuthority(value),prepareSuspensionAck:()=>runtime.prepareSuspensionAck(),
+   maintenance=createMaintenanceLoop({store,...(labFetch?{request:(proof,options)=>requestMaintenance(proof,{...options,fetchImpl:labFetch})}:{}),applyAuthority:value=>runtime.applyAuthority(value),prepareSuspensionAck:()=>runtime.prepareSuspensionAck(),
     onChange:state=>{maintenanceState=state;if(lastState)render(lastState);}});
    maintenance.start();
-   linkFlow=createDesktopLinkFlow({store,onChange:state=>{linkState=state;if(lastState)render(lastState);},
+   linkFlow=createDesktopLinkFlow({store,...(labFetch?{request:(proof,options)=>requestLink(proof,{...options,fetchImpl:labFetch})}:{}),onChange:state=>{linkState=state;if(lastState)render(lastState);},
     onApproved:async()=>{const state=await runtime.start();if(state.kind!=='running')throw Error('LOCAL_START_NOT_CONFIRMED');await maintenance.run();}});
    if(store.pendingOnlineLink())linkFlow.resume();
   }catch(e){render({kind:'blocked',code:e?.message||'UNCONFIRMED'});}

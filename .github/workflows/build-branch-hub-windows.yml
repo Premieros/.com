@@ -27,6 +27,9 @@ jobs:
       - name: Windows DPAPI three-process smoke
         working-directory: branch-hub
         run: npm run test:dpapi
+      - name: Fully local HTTPS issuer and DPAPI smoke
+        working-directory: branch-hub
+        run: node -e "const r=require('node:child_process').spawnSync(require('electron'),['local-lab-smoke.cjs'],{stdio:'inherit',timeout:180000});if(r.error)throw r.error;process.exit(r.status??1)"
       - name: Package Windows installer
         working-directory: branch-hub
         run: npm run build:win
@@ -39,3 +42,26 @@ jobs:
           if-no-files-found: error
 
 
+
+      - name: Package the separate offline-only portable lab
+        working-directory: branch-hub
+        run: npx --no-install electron-builder --config electron-builder.local-lab.json --win portable
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Assemble the local-only lab console and portable app
+        shell: pwsh
+        run: |
+          $out = 'branch-hub/local-lab-bundle'
+          New-Item -ItemType Directory -Path "$out/control-plane" -Force | Out-Null
+          Copy-Item (Get-Command node.exe).Source "$out/node.exe"
+          Copy-Item branch-hub/release-local-lab/PremierOS-Branch-Hub-Local-Lab.exe "$out/"
+          Copy-Item branch-hub/Start-Premier-Local-Lab.cmd,branch-hub/local-lab-issuer.cjs,branch-hub/lab-loopback-fetch.cjs,branch-hub/windows-lan.cjs,branch-hub/windows-identity.cjs,branch-hub/lan-preview.cjs,branch-hub/local-ui.cjs,branch-hub/hub-security.cjs,branch-hub/link-proof.cjs,branch-hub/maintenance-proof.cjs "$out/"
+          Copy-Item branch-hub/control-plane/issuer.cjs,branch-hub/control-plane/registry.cjs,branch-hub/control-plane/pilot-api.cjs "$out/control-plane/"
+          Copy-Item branch-hub/LOCAL-LAB-AR.md "$out/"
+          & "$out/node.exe" --check "$out/local-lab-issuer.cjs"
+          if ($LASTEXITCODE -ne 0) { throw 'Local lab bundle could not be checked' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PremierOS-Branch-Hub-Fully-Local-Lab
+          path: branch-hub/local-lab-bundle/
+          if-no-files-found: error
