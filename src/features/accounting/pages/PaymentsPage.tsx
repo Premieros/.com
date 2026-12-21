@@ -1,3 +1,4 @@
+import { businessDateISO } from '@/lib/businessTime';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -108,7 +109,12 @@ export function PaymentsPage() {
   const [treasuryRevision, refreshTreasury] = useState(0);
   const [apForm, setApForm] = useState({ purchase_id: '', amount: '', treasury_account_id: '', notes: '' });
 
+  const agingRequest = useRef(0);
+  const [agingFailed, setAgingFailed] = useState(false);
+  const agingError = agingFailed ? (lang === 'ar' ? 'تعذر تحميل الأرصدة المستحقة' : 'Could not load outstanding balances') : undefined;
   const loadAging = useCallback(async () => {
+    const request = ++agingRequest.current;
+    setAgingFailed(false);
     setLoading(true);
     try {
       if (branchScope.selectedBranchIds.length === 0) {
@@ -116,24 +122,31 @@ export function PaymentsPage() {
         setApRows([]);
         return;
       }
-      const asOf = new Date().toISOString().slice(0, 10);
+      const asOf = businessDateISO();
       if (tab === 'ar') {
         const results = await Promise.all(branchScope.selectedBranchIds.map(async (branchId) => {
-          const { data } = await api.accounting.getArAging({ p_branch_id: branchId, p_as_of: asOf });
-          return ((data as ArAgingRow[]) || []).map((row) => ({ ...row, id: row.customer_id, branch_id: branchId }));
+          const { data, error } = await api.accounting.getArAging({ p_branch_id: branchId, p_as_of: asOf });
+          if (error || !Array.isArray(data)) throw new Error('Aging unavailable');
+          return data.map((row) => ({ ...row, id: row.customer_id, branch_id: branchId }));
         }));
-        setRows(results.flat());
+        if (request === agingRequest.current) setRows(results.flat());
       } else {
         const results = await Promise.all(branchScope.selectedBranchIds.map(async (branchId) => {
-          const { data } = await api.accounting.getApAging({ p_branch_id: branchId, p_as_of: asOf });
-          return ((data as ApAgingRow[]) || []).map((row) => ({ ...row, id: row.supplier_id, branch_id: branchId }));
+          const { data, error } = await api.accounting.getApAging({ p_branch_id: branchId, p_as_of: asOf });
+          if (error || !Array.isArray(data)) throw new Error('Aging unavailable');
+          return data.map((row) => ({ ...row, id: row.supplier_id, branch_id: branchId }));
         }));
-        setApRows(results.flat());
+        if (request === agingRequest.current) setApRows(results.flat());
       }
+    } catch {
+      if (request !== agingRequest.current) return;
+      setRows([]);
+      setApRows([]);
+      setAgingFailed(true);
     } finally {
-      setLoading(false);
+      if (request === agingRequest.current) setLoading(false);
     }
-  }, [branchScope.scopeKey, branchScope.selectedBranchIds, tab]);
+  }, [branchScope.selectedBranchIds, tab]);
 
   useEffect(() => { void loadAging(); }, [loadAging]);
 
@@ -414,7 +427,7 @@ export function PaymentsPage() {
       {tab === 'ar' ? (
         <>
           <DesignPanel title={t('arAging')} testId="payments-ar-aging-panel">
-            <DataTable columns={columns} data={filtered} loading={loading} error={paymentsError} emptyMessage={t('noData')} />
+            <DataTable columns={columns} data={filtered} loading={loading} error={agingError} emptyMessage={t('noData')} />
           </DesignPanel>
 
           <DesignPanel title={t('customerPayments')} testId="payments-ar-table-panel">
@@ -425,7 +438,7 @@ export function PaymentsPage() {
       ) : (
         <>
           <DesignPanel title={t('apAging')} testId="payments-ap-aging-panel">
-            <DataTable columns={apColumns} data={filteredAp} loading={loading} error={supplierPaymentsError} emptyMessage={t('noData')} />
+            <DataTable columns={apColumns} data={filteredAp} loading={loading} error={agingError} emptyMessage={t('noData')} />
           </DesignPanel>
 
           <DesignPanel title={t('supplierPayments')} testId="payments-ap-table-panel">
