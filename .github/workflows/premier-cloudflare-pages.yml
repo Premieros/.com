@@ -111,6 +111,9 @@ jobs:
       - name: Restore only the public MCP discovery document omitted by upload-artifact
         run: |
           set -euo pipefail
+          # Serve /oauth/consent directly, preserving authorization_id on browser entry.
+          install -Dm644 dist/index.html dist/oauth/consent.html
+          cmp dist/index.html dist/oauth/consent.html
           metadata=.well-known/oauth-protected-resource/api/mcp
           install -Dm644 "public/$metadata" "dist/$metadata"
           node --input-type=module <<'NODE'
