@@ -93,7 +93,7 @@ app.whenReady().then(async()=>{
   if(phase==='create')fs.writeFileSync(lanRef,JSON.stringify({address,fingerprint:lanState.lan.issuerFingerprint}),{flag:'wx'});
   else assert.equal(lanState.lan.issuerFingerprint,JSON.parse(fs.readFileSync(lanRef,'utf8')).fingerprint);
   const lanFile=path.join(userData,'lan-authority',fs.readdirSync(path.join(userData,'lan-authority'))[0]);
-  assert.equal(fs.readFileSync(lanFile).includes(Buffer.from('passphrase')),false);
+  assert.equal(fs.readFileSync(lanFile).includes(Buffer.from('PRIVATE KEY')),false);
   assert.equal((await fetch('http://127.0.0.1:'+state.port+'/health')).status,200);
   assert.equal((await fetch('http://127.0.0.1:'+state.port+'/api/v1/jobs',{headers:{authorization:'Bearer '+'x'.repeat(40)}})).status,401);
   if(phase==='reopen'){

@@ -10,17 +10,14 @@ const {createDesktopRuntime}=require('./desktop-runtime.cjs');
 test('local-only issuer, real loopback HTTPS, fresh branch, one-use proof and terminal stop',async t=>{
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'local-lab-test-'));
  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
- const openssl=(...args)=>execFileSync('openssl',args,{cwd:temp,stdio:'ignore'});
- openssl('req','-x509','-newkey','rsa:2048','-nodes','-sha256','-days','2','-subj','/CN=local lab test CA',
-  '-addext','basicConstraints=critical,CA:TRUE,pathlen:0','-addext','keyUsage=critical,keyCertSign,cRLSign','-keyout','root.key','-out','root.pem');
- openssl('req','-newkey','rsa:2048','-nodes','-subj','/CN=127.0.0.1','-keyout','leaf.key','-out','leaf.csr');
- fs.writeFileSync(path.join(temp,'leaf.ext'),'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n');
- openssl('x509','-req','-in','leaf.csr','-CA','root.pem','-CAkey','root.key','-CAcreateserial','-days','1','-sha256','-extfile','leaf.ext','-out','leaf.pem');
- const passphrase=crypto.randomBytes(32).toString('hex');
- openssl('pkcs12','-export','-in','leaf.pem','-inkey','leaf.key','-out','leaf.pfx','-passout','pass:'+passphrase);
- fs.rmSync(path.join(temp,'root.key'));
- const read=n=>fs.readFileSync(path.join(temp,n));
- const issue=async()=>({root:new crypto.X509Certificate(read('root.pem')).raw.toString('base64'),certificate:new crypto.X509Certificate(read('leaf.pem')).raw.toString('base64'),pfx:read('leaf.pfx').toString('base64'),passphrase});
+ const {issuePilotTls}=require('./pilot-tls-certificate.cjs');
+ const issue=async()=>{
+  const material=issuePilotTls('127.0.0.1');
+  fs.writeFileSync(path.join(temp,'root.pem'),new crypto.X509Certificate(Buffer.from(material.root,'base64')).toString());
+  fs.writeFileSync(path.join(temp,'leaf.pem'),new crypto.X509Certificate(Buffer.from(material.certificate,'base64')).toString());
+  execFileSync('openssl',['verify','-purpose','sslserver','-verify_ip','127.0.0.1','-CAfile','root.pem','leaf.pem'],{cwd:temp,stdio:'ignore'});
+  return material;
+ };
  const key=crypto.randomBytes(32);
  const protector={encrypt(text){const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',key,iv);const body=Buffer.concat([c.update(text),c.final()]);return Buffer.concat([iv,c.getAuthTag(),body]);},
   decrypt(bytes){const c=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));c.setAuthTag(bytes.subarray(12,28));return Buffer.concat([c.update(bytes.subarray(28)),c.final()]).toString();}};

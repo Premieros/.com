@@ -13,6 +13,7 @@
     "maintenance-proof.cjs",
     "windows-identity.cjs",
     "windows-lan.cjs",
+    "pilot-tls-certificate.cjs",
     "lan-preview.cjs",
     "server.cjs",
     "local-ui.cjs",
