@@ -24,21 +24,23 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     await q("select set_config('app.register_branch','off',true)");
     await q('alter table auth.sessions add column if not exists oauth_client_id uuid');
     await q("insert into auth.sessions(id,user_id,oauth_client_id) values($1,$2,$5),($3,$4,$5)",[sid,admin,sid2,staff,client]);
+    let dbRole='authenticated';
     const identity=async(user:string,oauth:boolean,session:string=sid)=>{
-      await q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[user,JSON.stringify({sub:user,role:'authenticated',session_id:session,...(oauth?{client_id:client}:{})})]);
+      dbRole=oauth?'premier_mcp_agent':'authenticated';
+      await q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[user,JSON.stringify({sub:user,role:dbRole,session_id:session,...(oauth?{client_id:client}:{})})]);
     };
     const rpc=async(sql:string,args:unknown[]=[])=>{
-      await q('SET LOCAL ROLE authenticated');
+      await q(`SET LOCAL ROLE ${dbRole}`);
       try { return (await q(sql,args)).rows[0].v; } finally { await q('RESET ROLE'); }
     };
     const manage=(action:string)=>rpc('select public.premier_mcp_connections($1,$2) v',[action,client]);
     const call=(tool:string,target:string|null,args:object={},op:string|null=null)=>rpc('select public.premier_mcp_call($1,$2,$3,$4) v',[tool,target,JSON.stringify(args),op]);
     const read=(tool:string,target:string,args:object={})=>rpc('select public.premier_mcp_query($1,$2,$3) v',[tool,target,JSON.stringify(args)]);
     await identity(admin,false);
-    expect(await call('context',null)).toMatchObject({success:false,error:'UNAUTHORIZED'});
+    expect((await q("select has_function_privilege('authenticated','public.premier_mcp_call(text,uuid,jsonb,uuid)','execute') allowed")).rows[0].allowed).toBe(false);
     expect(await manage('enable')).toMatchObject({success:true});
     await identity(admin,true);
-    expect(await manage('disable')).toMatchObject({success:false,error:'NOT_ALLOWED'});
+    expect((await q("select has_function_privilege('premier_mcp_agent','public.premier_mcp_connections(text,uuid)','execute') allowed")).rows[0].allowed).toBe(false);
     expect(await call('context',null)).toMatchObject({success:true,advanced:true});
     await q("select set_config('request.path','/rpc/premier_mcp_call',true)");
     await rpc("select public.premier_mcp_request_guard() v");
