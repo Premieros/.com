@@ -415,6 +415,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 </button>
               </div>
 
+              <button type="button" onClick={() => {setMobileOpen(false); navigate(APP_ROUTES.aiConnections);}}
+                className="flex min-h-10 items-center justify-center gap-2 rounded-full bg-ui-primary-soft px-3 text-xs font-bold text-ui-primary">
+                <Settings className="h-4 w-4" />{ar ? 'ربط الذكاء الاصطناعي' : 'Connect AI'}
+              </button>
               {canOpenSettings && !visibleItems.some(item => item.route === APP_ROUTES.settings) && (
                 <button
                   type="button"
@@ -676,6 +680,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
             className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">
             <Settings className="h-4 w-4" />{ar ? 'الإعدادات' : 'Settings'}
           </Link>}
+          <Link to={APP_ROUTES.aiConnections} onClick={() => setAccountOpen(false)}
+            className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">
+            <Settings className="h-4 w-4" />{ar ? 'ربط الذكاء الاصطناعي' : 'Connect AI'}
+          </Link>
           {websiteBranchId && websiteOrigin &&
             <Link to={`/website-contact/${websiteBranchId}`} onClick={() => setAccountOpen(false)}
               className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">

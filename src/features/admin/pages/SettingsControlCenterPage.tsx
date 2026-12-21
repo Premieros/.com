@@ -329,6 +329,11 @@ export function SettingsControlCenterPage() {
         ) : undefined}
       />
 
+      <Link to={APP_ROUTES.aiConnections} data-testid="settings-ai-link"
+        className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-brand-500/30 bg-brand-600/5 p-4 text-sm font-bold text-ui-text hover:bg-brand-600/10">
+        <span>{isAr ? 'ربط الذكاء الاصطناعي (MCP)' : 'Connect AI (MCP)'}</span>
+        <span className="text-brand-600">{isAr ? 'فتح الشاشة' : 'Open'}</span>
+      </Link>
       {canOpenIntegrations && (
         <Link
           to={APP_ROUTES.integrations}

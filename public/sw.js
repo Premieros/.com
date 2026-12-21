@@ -63,6 +63,9 @@ self.addEventListener('fetch', (event) => {
 
   // 2. CRITICAL EXCLUSION: Never cache Supabase API, Auth, REST, or Realtime requests
   if (
+    url.pathname === '/oauth/consent' ||
+    url.pathname === '/api/mcp' ||
+    url.pathname.startsWith('/.well-known/oauth-protected-resource') ||
     url.pathname.startsWith('/rest/v1') ||
     url.pathname.startsWith('/auth/v1') ||
     url.pathname.startsWith('/realtime') ||
