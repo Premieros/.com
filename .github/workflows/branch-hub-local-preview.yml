@@ -23,7 +23,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
       - run: npx --no-install vite build --config vite.local-hub.config.ts
-      - run: node --test branch-hub/local-ui.test.cjs
+      - run: node --test branch-hub/local-ui.test.cjs branch-hub/lan-preview.test.cjs
       - run: npx --no-install playwright install --with-deps chromium webkit
       - run: node branch-hub/local-ui.browser.mjs
       - uses: actions/upload-artifact@v4
