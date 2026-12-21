@@ -16,7 +16,7 @@ try {
     try {
       const {defaultBrowserType,...options}=profile;
       const context=await browser.newContext({...options,serviceWorkers:'block'});
-      const external=[],requests=[],errors=[];
+      const external=[],requests=[],errors=[],responses=[],consoleErrors=[];
       await context.route('**/*',route=>{
         const url=new URL(route.request().url());
         if(url.origin!==origin){external.push(url.origin);return route.abort();}
@@ -24,8 +24,16 @@ try {
       });
       const page=await context.newPage();
       page.on('pageerror',err=>errors.push(String(err)));
-      await page.goto(origin+'/',{waitUntil:'networkidle'});
-      await page.getByTestId('login-surface').waitFor();
+      page.on('response',res=>responses.push([new URL(res.url()).pathname,res.status()]));
+      page.on('console',msg=>{if(msg.type()==='error')consoleErrors.push(msg.text());});
+      try {
+        const response=await page.goto(origin+'/',{waitUntil:'networkidle'});
+        assert.equal(response?.status(),200);
+        await page.getByTestId('login-surface').waitFor({timeout:10000});
+      } catch (error) {
+        console.error('Local preview boot diagnostics',JSON.stringify({responses,errors,consoleErrors,external}));
+        throw error;
+      }
       assert.match(await page.getByTestId('local-preview-notice').innerText(),/معاينة محلية/);
       assert.equal(await page.getByTestId('login-submit').isDisabled(),true);
       assert.equal(await page.locator('#login-username').isDisabled(),true);

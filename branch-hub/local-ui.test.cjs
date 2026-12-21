@@ -34,6 +34,11 @@ test('enrolled loopback delivers only packaged screen bytes, with no cloud, uplo
    assert.ok(page.headers['content-security-policy'].includes(rule),rule);
   assert.equal(page.headers['cache-control'],'no-store');
   assert.equal((await req(port,'GET','/assets/main-a.js')).code,200);
+  const sameOrigin='http://127.0.0.1:'+port;
+  assert.equal((await req(port,'GET','/assets/main-a.js',{origin:sameOrigin})).code,200);
+  assert.equal((await req(port,'GET','/assets/main-a.js',{host:'foreign.example'})).code,403);
+  assert.equal((await req(port,'GET','/assets/main-a.js',{origin:'https://foreign.example'})).code,403);
+  assert.equal((await req(port,'GET','/api/v1/receipts',{origin:sameOrigin})).code,403);
   assert.equal((await req(port,'HEAD','/assets/main-a.css')).text,'');
   for(const url of ['/private.json','/local-hub-preview.html','/assets/../private.json','/assets/%2e%2e/private.json','/assets/main-a.js?other=1','/api/v1/receipts','/sw.js','/api/v1/jobs']){
    const r=await req(port,'GET',url);assert.ok(r.code>=400,url);assert.doesNotMatch(r.text,/not served/);

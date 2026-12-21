@@ -147,6 +147,16 @@ function createHub(config = {}) {
   const handler = async (req, res) => {
     if(signedMode&&config.security.isSuspended?.()===true)return send(res,403,{error:'HUB_CENTRALLY_SUSPENDED'});
     const origin=req.headers.origin;
+    // Same-origin ES module requests may carry Origin even on loopback.
+    // Only the finite static asset routes receive this exception. The signed
+    // API retains its original, independently configured origin checks.
+    if(localUi?.matches(req)){
+      const address=server.address();
+      const expected=new URL((keyFile?'https':'http')+'://'+(host==='::1'?'[::1]':host)+':'+address.port);
+      if(req.headers.host!==expected.host||(origin!==undefined&&origin!==expected.origin))
+        return send(res,403,{error:'ORIGIN_NOT_ALLOWED'});
+      return localUi.serve(req,res);
+    }
     if(origin!==undefined){
       if(typeof origin!=='string'||origin!==allowedOrigin)return send(res,403,{error:'ORIGIN_NOT_ALLOWED'});
       res.setHeader('access-control-allow-origin',origin);
@@ -160,7 +170,6 @@ function createHub(config = {}) {
     }
     const pathname=req.url||'/';
     if(pathname==='/health'&&req.method==='GET')return send(res,200,{ok:true,service:'premier-branch-hub',version:1});
-    if(localUi?.serve(req,res))return;
     if(req.method!=='GET'&&req.method!=='POST')return send(res,405,{error:'METHOD_NOT_ALLOWED'});
     if(!signedMode){
       if(hasSignedState())return send(res,403,{error:'SIGNED_ENROLLMENT_REQUIRED'});

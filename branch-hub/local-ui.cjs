@@ -34,6 +34,7 @@ function loadLocalUi(root){
  if(![...files.keys()].some(k=>k.endsWith('.js'))||![...files.keys()].some(k=>k.endsWith('.css')))
   throw Error('LOCAL_UI_INCOMPLETE');
  return Object.freeze({
+  matches(req){return (req.method==='GET'||req.method==='HEAD')&&files.has(req.url);},
   serve(req,res){
    if(req.method!=='GET'&&req.method!=='HEAD')return false;
    const file=files.get(req.url);
