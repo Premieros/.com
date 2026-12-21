@@ -49,13 +49,14 @@ async function loadOrCreate(dir,{protect=dpapi,issue=()=>issueWindows(HOST,{loop
  const root=new crypto.X509Certificate(Buffer.from(value.tls.root,'base64')),leaf=new crypto.X509Certificate(Buffer.from(value.tls.certificate,'base64'));
  if(!root.ca||!root.verify(root.publicKey)||leaf.ca||!leaf.verify(root.publicKey)||!leaf.checkIssued(root)||leaf.checkIP(HOST)!==HOST||
     !leaf.keyUsage?.includes('1.3.6.1.5.5.7.3.1')||Date.now()<Date.parse(leaf.validFrom)||Date.now()>=Date.parse(leaf.validTo))throw Error('LAB_CERTIFICATE_REVIEW_REQUIRED');
+ if(value.tls.privateKey&&!leaf.checkPrivateKey(crypto.createPrivateKey(value.tls.privateKey)))throw Error('LAB_CERTIFICATE_REVIEW_REQUIRED');
  const publicFile=path.join(dir,'public-ca.pem');
  if(existing(publicFile)){
   if(new crypto.X509Certificate(boundedRead(publicFile,16384)).fingerprint256!==root.fingerprint256)throw Error('LAB_CA_NOT_APPROVED');
  }else exclusive(publicFile,Buffer.from(root.toString()));
  for(const name of ['registry.sqlite','registry.sqlite-wal','registry.sqlite-shm']){const info=existing(path.join(dir,name));if(info&&(!info.isFile()||info.isSymbolicLink()))throw Error('INVALID_LAB_REGISTRY');}
  return {scope:{organizationId:'pilot-513-local-only',branchId:value.branchId,userId:'local-lab-manager'},registryPath,key,pin,root:root.toString(),caPin:root.fingerprint256,
-  tls:{pfx:Buffer.from(value.tls.pfx,'base64'),passphrase:value.tls.passphrase},leafPin:leaf.fingerprint256};
+  tls:value.tls.privateKey?{key:value.tls.privateKey,cert:leaf.toString()}:{pfx:Buffer.from(value.tls.pfx,'base64'),passphrase:value.tls.passphrase},leafPin:leaf.fingerprint256};
 }
 async function startLab(config){
  let issuer,api;const sockets=new Set();
@@ -81,7 +82,7 @@ async function startLab(config){
    authorizeRegisteredHub:binding=>binding.organizationId===config.scope.organizationId&&binding.branchId===config.scope.branchId&&binding.userId===config.scope.userId});
   api=createPilotApi({origin:ORIGIN,issuer,enabled:true,linkEnabled:true,maintenanceEnabled:true});
   const fetch=createLabLoopbackFetch(config.root,config.caPin);
-  const check=await fetch(ORIGIN+'/api/local-hub/v1/hub/link',{method:'POST',headers:{origin:ORIGIN,'content-type':'application/json'},body:'{}'});
+  const check=await fetch(ORIGIN+'/api/local-hub/v1/hub/link',{method:'POST',headers:{origin:ORIGIN,'content-type':'application/json'},body:JSON.stringify({origin:ORIGIN})});
   if(check.status!==400)throw Error('LAB_TLS_NOT_CONFIRMED');
   return {issuer,close};
  }catch(e){await close();throw e;}
