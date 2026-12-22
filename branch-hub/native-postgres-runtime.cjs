@@ -72,7 +72,7 @@ function binding(scope){
  return [scope.organizationId,scope.branchId,scope.hubId];
 }
 function validateState(s,scope){
- if(!s||s.format!==FORMAT||s.major!==MAJOR||JSON.stringify(s.scope)!==JSON.stringify(binding(scope))||
+ if(!s||Object.keys(s).sort().join(',')!=='configHash,format,major,password,phase,port,scope,systemId'||s.format!==FORMAT||s.major!==MAJOR||JSON.stringify(s.scope)!==JSON.stringify(binding(scope))||
    !['initializing','ready'].includes(s.phase)||!validPort(s.port)||
    typeof s.password!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(s.password)||
    (s.phase==='ready'?(!/^\d{10,25}$/.test(s.systemId??'')||!digest(s.configHash)):(s.systemId!==null||s.configHash!==null)))fail('NATIVE_PG_IDENTITY_MISMATCH');
@@ -107,10 +107,10 @@ function environment(bin,extra={}){
 }
 function createRunner(root){
  const bin=path.join(root,'bin');
- return function run(tool,args,{input,password,timeout=60000}={}){
+ return function run(tool,args,{input,password,stdinPrompt=false,timeout=60000}={}){
   if(!['initdb','pg_ctl','postgres','psql','pg_controldata'].includes(tool))fail('NATIVE_PG_COMMAND_DENIED');
   return new Promise((resolve,reject)=>{
-   const child=execFile(path.join(bin,tool+'.exe'),args,{cwd:bin,env:environment(bin,password?{PGPASSWORD:password}:{}),
+   const child=execFile(path.join(bin,tool+'.exe'),args,{cwd:bin,env:environment(bin,{...(password?{PGPASSWORD:password}:{}),...(stdinPrompt?{OSTYPE:'msys'}:{})}),
     windowsHide:true,encoding:'utf8',timeout,maxBuffer:2*1024*1024},(error,stdout,stderr)=>{
      if(error&&typeof error.code!=='number')return reject(Error('NATIVE_PG_'+tool.toUpperCase()+'_UNCONFIRMED'));
      resolve({code:error?.code??0,stdout,stderr});
@@ -150,16 +150,16 @@ function createNativePostgresRuntime({runtimeRoot,manifestHash,userData,scope,pr
   if(fs.readdirSync(root).length!==0)fail('NATIVE_PG_IDENTITY_RECOVERY_REQUIRED');
   const s={format:FORMAT,major:MAJOR,scope:binding(ownerScope),phase:'initializing',port:await freePort(),password:crypto.randomBytes(32).toString('base64url'),systemId:null,configHash:null};
   protectedWrite(identityFile,s,protector,true);
-  // initdb's temporary bootstrap authentication is never exposed on a port.
-  // Set the SCRAM credential by stdin in single-user mode, not on the
-  // command line or a password file. Configure host auth before pg_ctl start.
-  const init=await run('initdb',['-D',staging,'--username='+OWNER,'--auth=trust','--encoding=UTF8','--locale=C','--no-instructions'],{timeout:120000});
+  // PostgreSQL's Windows simple_prompt explicitly supports stdin/stderr
+  // when OSTYPE=msys (src/common/sprompt.c in PG17). Use its two prompts
+  // with pipes; no console, plaintext file, trust auth or elevated postgres
+  // single-user process. initdb itself runs its required restricted bootstrap.
+  const init=await run('initdb',['-D',staging,'--username='+OWNER,'--auth=scram-sha-256','--pwprompt','--encoding=UTF8','--locale=C','--no-instructions'],{
+    input:s.password+'\n'+s.password+'\n',stdinPrompt:true,timeout:120000
+  });
   ok(init,'NATIVE_PG_INITDB_FAILED');
   fs.writeFileSync(path.join(staging,'pg_hba.conf'),HBA,{mode:0o600});
   fs.appendFileSync(path.join(staging,'postgresql.conf'),'\n'+clusterConfig(s.port));
-  ok(await run('postgres',['--single','-D',staging,'-c','password_encryption=scram-sha-256','postgres'],{
-    input:"ALTER ROLE "+OWNER+" PASSWORD '"+s.password+"';\n",timeout:30000
-  }),'NATIVE_PG_PASSWORD_BOOTSTRAP_FAILED');
   s.systemId=await systemId(staging);
   s.configHash=sha(safeFile(path.join(staging,'postgresql.conf'),1024*1024));
   assertAuthority();
@@ -182,10 +182,10 @@ function createNativePostgresRuntime({runtimeRoot,manifestHash,userData,scope,pr
  async function status(){return (await run('pg_ctl',['-D',data,'status'],{timeout:10000})).code;}
  async function verifyServer(s){
   const result=await run('psql',['-X','-w','-A','-t','-h','127.0.0.1','-p',String(s.port),'-U',OWNER,'-d','postgres','-v','ON_ERROR_STOP=1','-c',
-   "select json_build_object('system',(select system_identifier::text from pg_control_system()),'data',current_setting('data_directory'),'host',current_setting('listen_addresses'),'port',current_setting('port'),'sync',current_setting('synchronous_commit'),'fsync',current_setting('fsync'),'fpw',current_setting('full_page_writes'),'user',current_user,'server',host(inet_server_addr()),'major',current_setting('server_version_num')::int/10000)"],{password:s.password,timeout:15000});
+   "select json_build_object('system',(select system_identifier::text from pg_control_system()),'data',current_setting('data_directory'),'host',current_setting('listen_addresses'),'port',current_setting('port'),'sync',current_setting('synchronous_commit'),'fsync',current_setting('fsync'),'fpw',current_setting('full_page_writes'),'user',current_user,'scram',(select rolpassword like 'SCRAM-SHA-256$%' from pg_authid where rolname=current_user),'server',host(inet_server_addr()),'major',current_setting('server_version_num')::int/10000)"],{password:s.password,timeout:15000});
   if(result.code!==0)fail('NATIVE_PG_SERVER_UNCONFIRMED');
   let row;try{row=JSON.parse(result.stdout.trim());}catch{fail('NATIVE_PG_SERVER_UNCONFIRMED');}
-  if(row.system!==s.systemId||row.user!==OWNER||row.host!=='127.0.0.1'||row.server!=='127.0.0.1'||row.port!==String(s.port)||row.sync!=='on'||row.fsync!=='on'||row.fpw!=='on'||row.major!==MAJOR||!samePath(row.data,data))fail('NATIVE_PG_SERVER_IDENTITY_MISMATCH');
+  if(row.system!==s.systemId||row.user!==OWNER||row.scram!==true||row.host!=='127.0.0.1'||row.server!=='127.0.0.1'||row.port!==String(s.port)||row.sync!=='on'||row.fsync!=='on'||row.fpw!=='on'||row.major!==MAJOR||!samePath(row.data,data))fail('NATIVE_PG_SERVER_IDENTITY_MISMATCH');
   return row;
  }
  async function startCurrent(){
