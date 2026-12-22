@@ -322,3 +322,34 @@ for (const mode of [{lang:'en',width:1280,height:650},{lang:'ar',width:390,heigh
     expect(writes).toEqual([]);
   });
 }
+
+test('Arabic account review uses active organization and readable bounded candidate list',async({page})=>{
+  await page.setViewportSize({width:1280,height:900});
+  const {writes}=await fixture(page,'ar','light','restaurant');
+  const orgRequests:unknown[]=[];
+  await page.route('**/rpc/*organization_account_sync*',async route=>{writes.push(route.request().url());return route.fulfill({status:403,json:{message:'No writes in layout test'}});});
+  await page.route('**/rpc/get_organization_account_sync_workbench_v2',async route=>{
+    const args=route.request().postDataJSON() as {p_organization_id:string|null,p_limit:number};
+    orgRequests.push(args.p_organization_id);
+    const source=(code:string)=>({code,name:`حساب تجريبي ${code}`,name_en:`Demo ${code}`,account_type:'asset',is_system:true,is_active:true});
+    const candidates=Array.from({length:23},(_,i)=>({branch_account_id:`synthetic-${i}`,branch_id:branch,branch_name:'فرع تجريبي',organization_id:branch,organization_name:'مؤسسة تجريبية',code:String(1000+i),mapping_status:'UNMAPPED_BRANCH_ACCOUNT',plan_status:'READY',operation:'LINK_NEW',source:source(String(1000+i)),master:null}));
+    return route.fulfill({json:{success:true,organizations:[{id:branch,name:'مؤسسة تجريبية'}],requests:[],candidates,can_review:true,shadow_only:true}});
+  });
+  await page.goto('/#/accounts');
+  await page.getByTestId('organization-account-sync-toggle').click();
+  const panel=page.getByTestId('organization-account-sync-workbench');
+  await expect(panel.getByTestId('coa-loaded-count')).toHaveText('23 من 23 نتيجة محمّلة');
+  expect(orgRequests.length).toBeGreaterThan(0);
+  expect(orgRequests.every(value=>value===branch)).toBe(true);
+  await expect(panel.getByText('غير مربوط بدليل المؤسسة',{exact:true})).toHaveCount(20);
+  await expect(panel.getByText('UNMAPPED_BRANCH_ACCOUNT',{exact:true})).toHaveCount(0);
+  await panel.getByTestId('coa-candidate-pagination').getByRole('button',{name:'التالي'}).click();
+  await expect(panel.getByText('جاهز للتقديم للموافقة',{exact:true})).toHaveCount(3);
+  await panel.getByRole('searchbox',{name:'بحث في الحسابات'}).fill('1022');
+  await expect(panel.getByText('غير مربوط بدليل المؤسسة',{exact:true})).toHaveCount(1);
+  await panel.getByRole('button',{name:'عرض الفروق'}).click();
+  await expect(panel.getByRole('button',{name:'إرسال للموافقة'})).toBeDisabled();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(writes).toEqual([]);
+  await page.screenshot({path:'/tmp/premier-account-review-ar.png',animations:'disabled'});
+});
