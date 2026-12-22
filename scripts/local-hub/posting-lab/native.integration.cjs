@@ -3,15 +3,20 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {Pool}=require('pg');
 const {assertLocalUrl,createLocalPostingLab}=require('./engine.cjs');
+const {createReplayLab}=require('./replay.cjs');
 const {readFileSync}=require('node:fs'),path=require('node:path');
 const connectionString=assertLocalUrl(process.env.SUPABASE_DB_URL);
+const centralUrl=new URL(connectionString);centralUrl.pathname='/premier_central_posting_lab';
+const centralConnectionString=assertLocalUrl(centralUrl.toString(),'central');
 test('Premier native sale, split payments, atomic outbox, retries and stock/accounting parity',async()=>{
- const pool=new Pool({connectionString,max:5});
+ const pool=new Pool({connectionString,max:5}),centralPool=new Pool({connectionString:centralConnectionString,max:5});
+ const centralEngine=createLocalPostingLab({mode:'isolated-posting-lab',side:'central',pool:centralPool,connectionString:centralConnectionString});
  const engine=createLocalPostingLab({mode:'isolated-posting-lab',pool,connectionString});
  const actor={organizationId:randomUUID(),branchId:randomUUID(),userId:randomUUID()};
  const {organizationId:org,branchId:branch,userId:user}=actor,warehouse=randomUUID(),product=randomUUID(),tag=randomUUID().slice(0,8);
- const db=await pool.connect();
+ const db=await pool.connect(),centralDb=await centralPool.connect();
  try{
+  async function seed(db){
   await db.query(readFileSync(path.join(__dirname,'schema.sql'),'utf8'));
   await db.query('BEGIN');
   try{
@@ -31,12 +36,14 @@ test('Premier native sale, split payments, atomic outbox, retries and stock/acco
    assert.equal(seed.rows[0].result?.success,true,JSON.stringify(seed.rows[0].result));
    await db.query('COMMIT');
   }catch(e){await db.query('ROLLBACK');throw e;}
+  }
+  await seed(db);await seed(centralDb);
   const base={p_client_operation_key:'sale:'+randomUUID(),p_invoice_number:'LOCAL-'+tag,p_branch_id:branch,
    p_warehouse_id:warehouse,p_customer_id:null,p_salesperson_id:user,p_subtotal:20,p_discount_amount:0,p_discount_type:'amount',
    p_tax_amount:0,p_bonus_amount:0,p_total:20,p_payments:[{payment_method:'cash',amount:8},{payment_method:'card',amount:12}],
    p_status:'completed',p_items:[{product_id:product,quantity:1,unit_name:'piece',discount_amount:0,modifier_option_ids:[]}],
    p_shift_id:null,p_order_type:'takeaway',p_table_id:null,p_order_id:null,p_guest_count:1};
-  async function counts(){return (await db.query("select (select count(*)::int from public.sales where branch_id=$1) sales,(select count(*)::int from local_posting_lab.outbox where branch_id=$1) outbox,(select quantity::float8 from public.inventory where warehouse_id=$2 and product_id=$3) stock",[branch,warehouse,product])).rows[0];}
+  async function counts(conn=db){return (await conn.query("select (select count(*)::int from public.sales where branch_id=$1) sales,(select count(*)::int from local_posting_lab.outbox where branch_id=$1) outbox,(select quantity::float8 from public.inventory where warehouse_id=$2 and product_id=$3) stock",[branch,warehouse,product])).rows[0];}
   assert.deepEqual(await counts(),{sales:0,outbox:0,stock:5});
   await assert.rejects(engine.post({...actor,organizationId:randomUUID()},'split',base),/LOCAL_PERMISSION_DENIED/);
   await assert.rejects(engine.post({...actor,userId:randomUUID()},'split',{...base,p_salesperson_id:null}),/LOCAL_PERMISSION_DENIED/);
@@ -88,5 +95,40 @@ test('Premier native sale, split payments, atomic outbox, retries and stock/acco
   assert.deepEqual(await counts(),{sales:3,outbox:3,stock:2});
   const total=(await db.query('select count(*)::int n,count(distinct sale_id)::int distinct_sales from local_posting_lab.outbox where branch_id=$1',[branch])).rows[0];
   assert.deepEqual(total,{n:3,distinct_sales:3});
- }finally{db.release();await pool.end();}
+  // An independent database starts with the same canonical schema and seed.
+  // Its receipts are written by the same RPC and operation key, not copied rows.
+  assert.deepEqual(await counts(centralDb),{sales:0,outbox:0,stock:5});
+  const replay=createReplayLab({mode:'isolated-posting-lab',localConnectionString:connectionString,localPool:pool,central:centralEngine});
+  // Central commits, then the connection drops before the local ACK.
+  const lostAck=createReplayLab({mode:'isolated-posting-lab',localConnectionString:connectionString,localPool:pool,central:{side:'central',async post(...args){
+   await centralEngine.post(...args);throw Error('CI_CENTRAL_REPLY_LOST');
+  }}});
+  await assert.rejects(lostAck.syncNext(actor),/CI_CENTRAL_REPLY_LOST/);
+  assert.deepEqual(await counts(centralDb),{sales:1,outbox:1,stock:4});
+  assert.equal((await db.query("select count(*)::int n from local_posting_lab.outbox where acknowledged_at is null")).rows[0].n,3);
+  for(let i=0;i<3;i++)assert.equal((await replay.syncNext(actor)).status,'acknowledged');
+  assert.deepEqual(await replay.syncNext(actor),{status:'empty'});
+  assert.deepEqual(await counts(centralDb),await counts(db));
+  assert.equal((await db.query("select count(*)::int n from local_posting_lab.outbox where acknowledged_at is not null and central_sale_id is not null")).rows[0].n,3);
+  assert.equal((await engine.post(actor,'split',base)).sync_state,'acknowledged');
+  // Compare actual totals by invoice and account key, rather than copying
+  // local primary keys (which differ on the two database instances).
+  async function projection(conn){return (await conn.query(`select s.invoice_number, s.total::numeric::text total,
+    (select coalesce(sum(amount),0)::numeric::text from public.sale_payments where sale_id=s.id) paid,
+    (select coalesce(sum(l.debit-l.credit),0)::numeric::text from public.journal_entry_lines l join public.journal_entries j on j.id=l.journal_entry_id where j.reference_id=s.id) journal,
+    (select coalesce(sum(l.debit-l.credit),0)::numeric::text from public.journal_entry_lines l join public.journal_entries j on j.id=l.journal_entry_id where j.reference_id=s.id and l.account_id=public.resolve_account_key($1,'cash')) cash,
+    (select coalesce(sum(l.debit-l.credit),0)::numeric::text from public.journal_entry_lines l join public.journal_entries j on j.id=l.journal_entry_id where j.reference_id=s.id and l.account_id=public.resolve_account_key($1,'bank')) bank
+    from public.sales s where s.branch_id=$1 order by s.invoice_number`,[branch])).rows;}
+  assert.deepEqual(await projection(centralDb),await projection(db));
+  // Simulate central and local writing independently. The central invoice
+  // allocation would diverge: refuse and ROLLBACK the replay, retain pending.
+  const competing={...normal,p_client_operation_key:'sale:'+randomUUID(),p_invoice_number:'CENTRAL-'+tag,p_paid_amount:20,p_payment_method:'cash'};
+  const independent=await centralEngine.post(actor,'normal',competing);
+  const unsynced=await engine.post(actor,'normal',{...competing,p_client_operation_key:'sale:'+randomUUID(),p_invoice_number:'OFFLINE-'+tag});
+  assert.equal(independent.invoice_number,'#104');assert.equal(unsynced.invoice_number,'#104');
+  const beforeConflict=await counts(centralDb);
+  await assert.rejects(replay.syncNext(actor),/LOCAL_INVOICE_RECONCILIATION_REQUIRED/);
+  assert.deepEqual(await counts(centralDb),beforeConflict);
+  assert.equal((await db.query("select count(*)::int n from local_posting_lab.outbox where acknowledged_at is null")).rows[0].n,1);
+ }finally{db.release();centralDb.release();await pool.end();await centralPool.end();}
 });

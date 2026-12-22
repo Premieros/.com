@@ -2,7 +2,7 @@
 // Isolated PostgreSQL parity harness, not an installed branch service.
 // Uses the existing Premier RPCs: no parallel inventory/accounting logic.
 const crypto = require('node:crypto');
-const DATABASE = 'premier_local_posting_lab';
+const DATABASES = Object.freeze({local:'premier_local_posting_lab',central:'premier_central_posting_lab'});
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuid = v => typeof v === 'string' && UUID.test(v);
 const fields = ['p_client_operation_key','p_invoice_number','p_branch_id','p_warehouse_id','p_customer_id','p_salesperson_id','p_subtotal','p_discount_amount','p_discount_type','p_tax_amount','p_bonus_amount','p_total'];
@@ -13,10 +13,12 @@ const string = (v,n) => typeof v === 'string' && v.length > 0 && v.length <= n &
 const plain = v => v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
 const only = (v,names) => plain(v) && Object.keys(v).every(k => names.includes(k));
 const fail = code => { throw Error(code); };
-function assertLocalUrl(url) {
+function assertLocalUrl(url, side='local') {
+ const database=DATABASES[side];
+ if(!database) fail('LOCAL_POSTING_LAB_DATABASE_REQUIRED');
  const u = new URL(url);
  if (!['postgres:','postgresql:'].includes(u.protocol) || !['localhost','127.0.0.1','[::1]'].includes(u.hostname) ||
-   u.pathname !== '/'+DATABASE || u.search || u.hash) fail('LOCAL_POSTING_LAB_DATABASE_REQUIRED');
+   u.pathname !== '/'+database || u.search || u.hash) fail('LOCAL_POSTING_LAB_DATABASE_REQUIRED');
  return url;
 }
 function stable(v) {
@@ -60,10 +62,12 @@ function prepare(actor, kind, input) {
 }
 // The caller is a trusted fixture/controller, not an HTTP body. It must resolve
 // the actor through real authorization prior to any future runtime integration.
-function createLocalPostingLab({connectionString, pool, mode}={}) {
+function createLocalPostingLab({connectionString, pool, mode, side='local'}={}) {
  if(mode!=='isolated-posting-lab'||typeof pool?.connect!=='function') fail('LOCAL_POSTING_LAB_REQUIRED');
- assertLocalUrl(connectionString);
- async function post(actor,kind,input) {
+ assertLocalUrl(connectionString,side);
+ const database=DATABASES[side];
+ async function post(actor,kind,input,expectedInvoice=null) {
+  if(expectedInvoice!==null&&(side!=='central'||!string(expectedInvoice,100))) fail('LOCAL_EXPECTED_INVOICE_INVALID');
   actor=Object.freeze({organizationId:actor?.organizationId,branchId:actor?.branchId,userId:actor?.userId});
   const req=prepare(actor,kind,input);
   const db=await pool.connect();
@@ -73,7 +77,7 @@ function createLocalPostingLab({connectionString, pool, mode}={}) {
    await db.query('BEGIN');started=true;
    await db.query("SET LOCAL statement_timeout='20s'; SET LOCAL lock_timeout='10s'");
    const guard=await db.query("select current_database() db, exists(select 1 from local_posting_lab.marker where singleton and version=1) enabled");
-   if(guard.rows[0]?.db!==DATABASE||guard.rows[0]?.enabled!==true) fail('LOCAL_POSTING_LAB_DATABASE_REQUIRED');
+   if(guard.rows[0]?.db!==database||guard.rows[0]?.enabled!==true) fail('LOCAL_POSTING_LAB_DATABASE_REQUIRED');
    await db.query("select pg_advisory_xact_lock(hashtextextended($1,0))",['local-posting:'+actor.branchId+':'+req.key]);
    // Use the transaction-local auth context from the repository's *CI-only*
    // Supabase auth stub. Never apply that stub to an actual Supabase project.
@@ -85,8 +89,9 @@ function createLocalPostingLab({connectionString, pool, mode}={}) {
    const previous=(await db.query('select * from local_posting_lab.outbox where branch_id=$1 and operation_key=$2',[actor.branchId,req.key])).rows[0];
    if(previous){
     if(previous.actor_id!==actor.userId||previous.request_hash!==req.hash||previous.organization_id!==actor.organizationId) fail('LOCAL_OPERATION_CONFLICT');
+    if(expectedInvoice!==null&&previous.response.invoice_number!==expectedInvoice) fail('LOCAL_INVOICE_RECONCILIATION_REQUIRED');
     await rollback();
-    return {...previous.response,idempotent_replay:true,local_posted:true,sync_state:'pending'};
+    return {...previous.response,idempotent_replay:true,local_posted:true,sync_state:previous.acknowledged_at?'acknowledged':'pending'};
    }
    await db.query('SET LOCAL ROLE authenticated');
    const rows=(await db.query(req.sql,req.argValues)).rows;
@@ -96,6 +101,7 @@ function createLocalPostingLab({connectionString, pool, mode}={}) {
    // bypass/old inconsistency. Never manufacture a replacement sale/receipt.
    if(result.idempotent_replay===true||result.client_operation_key!==req.key||!uuid(result.sale_id)||!string(result.invoice_number,100))
      fail('LOCAL_POSTING_RECONCILIATION_REQUIRED');
+   if(expectedInvoice!==null&&result.invoice_number!==expectedInvoice) fail('LOCAL_INVOICE_RECONCILIATION_REQUIRED');
    await db.query('RESET ROLE');
    const confirmed=(await db.query('select id from public.sales where id=$1 and branch_id=$2 and invoice_number=$3',[result.sale_id,actor.branchId,result.invoice_number])).rows;
    if(confirmed.length!==1) fail('LOCAL_POSTING_RECONCILIATION_REQUIRED');
@@ -109,6 +115,6 @@ function createLocalPostingLab({connectionString, pool, mode}={}) {
    throw e;
   }finally{db.release(discard?Error('LOCAL_CONNECTION_UNCONFIRMED'):undefined);}
  }
- return Object.freeze({post});
+ return Object.freeze({post,side});
 }
 module.exports={assertLocalUrl,prepare,createLocalPostingLab};

@@ -49,5 +49,8 @@ jobs:
           node scripts/db/apply-migration.js --file supabase/ci/disable_subscription_guard.sql
           node scripts/db/apply-migration.js --file supabase/ci/seed_raw_material_branch.sql
           node scripts/db/apply-migration.js --file supabase/ci/permission_first_role_fixture.sql
-      - name: Test native posting and atomic queue through real PostgreSQL
+      - name: Clone only the migrated disposable database for independent central simulation
+        run: |
+          node --input-type=module -e "import pg from 'pg'; const u=new URL(process.env.SUPABASE_DB_URL); if(u.hostname!=='127.0.0.1'||u.pathname!=='/premier_local_posting_lab')throw Error('CI_DATABASE_BOUNDARY'); u.pathname='/postgres'; const db=new pg.Client({connectionString:u.toString()}); await db.connect(); try { await db.query('CREATE DATABASE premier_central_posting_lab TEMPLATE premier_local_posting_lab'); } finally { await db.end(); }"
+      - name: Test native posting, atomic outbox and central comparison through real PostgreSQL
         run: node --test scripts/local-hub/posting-lab/native.integration.cjs

@@ -59,3 +59,12 @@ test('a post-commit loss is not falsely reported as failure or reissued',async()
  assert.ok(calls.findIndex(x=>x.startsWith('insert into local_posting_lab.outbox'))<calls.indexOf('COMMIT'));
  assert.equal(calls.includes('ROLLBACK'),false);
 });
+test('simulated central authority is separate, and both sides refuse remote databases',()=>{
+ const {createReplayLab}=require('./replay.cjs');
+ const local='postgresql://postgres@localhost/premier_local_posting_lab';
+ const central='postgresql://postgres@localhost/premier_central_posting_lab';
+ assert.equal(assertLocalUrl(central,'central'),central);
+ assert.throws(()=>assertLocalUrl(local,'central'),/LOCAL_POSTING_LAB_DATABASE_REQUIRED/);
+ assert.throws(()=>assertLocalUrl(central),/LOCAL_POSTING_LAB_DATABASE_REQUIRED/);
+ assert.throws(()=>createReplayLab({mode:'isolated-posting-lab',localConnectionString:local,localPool:{connect(){}},central:{side:'local',post(){}}}),/LOCAL_REPLAY_LAB_REQUIRED/);
+});
