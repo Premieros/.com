@@ -140,3 +140,18 @@ it('rejects arbitrary stock/warehouse writes and exposes exact inventory adjustm
   expect((await (await modernCall('tools/call',{name:'adjust_stock',arguments:{...args,expected_quantity:undefined}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
   expect((await (await modernCall('tools/call',{name:'update_warehouse',arguments:{branch_id:branch,operation_id:op,entity_id:branch,is_default:true}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
 });
+
+it('uses only the canonical scoped expense tool and rejects missing account or fake amounts',async()=>{
+  const scoped={...context,tools:['expense_context','post_expense','list_expense_accounts']};
+  const f=vi.fn().mockImplementation(async(_url:string,init:RequestInit)=>{
+    const args=JSON.parse(String(init.body));return Response.json(args.p_tool==='context'?scoped:{success:true});
+  });vi.stubGlobal('fetch',f);
+  const args={branch_id:branch,operation_id:op,shift_id:branch,category:'supplies',amount:2,payment_method:'cash',expense_account_id:branch,treasury_account_id:branch,expense_date:'2026-12-22'};
+  expect((await (await modernCall('tools/call',{name:'post_expense',arguments:args})).json()).result.structuredContent.success).toBe(true);
+  const callArgs=JSON.parse(f.mock.calls[f.mock.calls.length-1][1].body as string);
+  expect(callArgs.p_tool).toBe('post_expense');expect(callArgs.p_operation_id).toBe(op);
+  expect((await (await modernCall('tools/call',{name:'post_expense',arguments:{...args,amount:0}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  expect((await (await modernCall('tools/call',{name:'post_expense',arguments:{...args,treasury_account_id:undefined}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  expect((await (await modernCall('tools/call',{name:'expense_context',arguments:{branch_id:branch}})).json()).result.structuredContent.success).toBe(true);
+  expect(f.mock.calls[f.mock.calls.length-1][0]).toMatch(/\/rpc\/premier_mcp_call$/);
+});

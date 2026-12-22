@@ -169,6 +169,27 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     await q("insert into public.purchases(id,invoice_number,branch_id,supplier_id,status,total,paid_amount) values($1,$2,$3,$4,'completed',100,0)",[creditPurchase,'CI-'+creditPurchase,branch,supplier]);
     await q("insert into public.treasury_accounts(branch_id,account_id,account_type,account_name,opening_balance) values($1,public.resolve_account_key($1,'cash'),'cash','CI treasury',100) on conflict(branch_id,account_id) do update set opening_balance=100",[branch]);
     const treasury=(await q("select id from public.treasury_accounts where branch_id=$1 and account_id=public.resolve_account_key($1,'cash')",[branch])).rows[0].id;
+    const expenseAccount=(await q("select id from public.chart_of_accounts where branch_id=$1 and account_type='expense' and is_active order by code limit 1",[branch])).rows[0].id;
+    const day=(await q('select public.get_current_business_day($1) v',[branch])).rows[0].v;
+    expect(day).toMatchObject({success:true,shift_id:shift});
+    expect(await call('expense_context',branch)).toMatchObject({success:true,business_day:{business_date:day.business_date},shift_id:shift});
+    expect(await read('list_expense_accounts',branch)).toMatchObject({success:true,data:expect.arrayContaining([{id:expenseAccount}].map(x=>expect.objectContaining(x)))});
+    expect(await read('list_expense_treasuries',branch)).toMatchObject({success:true,data:expect.arrayContaining([expect.objectContaining({id:treasury})])});
+    expect(await read('list_expense_routes',branch)).toMatchObject({success:true});
+    const expenseOp=randomUUID(), expenseArgs={shift_id:shift,category:'supplies',description:'CI actual expense',amount:2,payment_method:'cash',expense_account_id:expenseAccount,treasury_account_id:treasury,expense_date:day.business_date};
+    expect(await call('post_expense',other,expenseArgs,randomUUID())).toMatchObject({error:'NO_OPEN_SHIFT'});
+    expect(await call('post_expense',branch,{...expenseArgs,expense_account_id:randomUUID()},randomUUID())).toMatchObject({error:'EXPENSE_ROUTING_NOT_ALLOWED'});
+    expect(await call('post_expense',branch,{...expenseArgs,expense_date:'2020-01-01'},randomUUID())).toMatchObject({error:'EXPENSE_DATE_CONFIRMATION_REQUIRED'});
+    const expense=await call('post_expense',branch,expenseArgs,expenseOp);
+    expect(expense).toMatchObject({success:true,expense_id:expect.any(String),journal_entry_id:expect.any(String)});
+    expect(await call('post_expense',branch,expenseArgs,expenseOp)).toMatchObject({success:true,expense_id:expense.expense_id,replayed:true});
+    expect(await call('post_expense',branch,{...expenseArgs,amount:3},expenseOp)).toMatchObject({error:'OPERATION_MISMATCH'});
+    expect((await q("select amount::int amount,created_by,status from public.expenses where id=$1",[expense.expense_id])).rows[0]).toEqual({amount:2,created_by:admin,status:'posted'});
+    expect((await q("select count(*)::int n from public.expenses where branch_id=$1 and description='CI actual expense'",[branch])).rows[0].n).toBe(1);
+    const expenseJournal=await q("select count(*)::int n,coalesce(sum(debit-credit),0)::numeric balance from public.journal_entry_lines where journal_entry_id=$1",[expense.journal_entry_id]);
+    expect(expenseJournal.rows[0].n).toBeGreaterThan(0);expect(Number(expenseJournal.rows[0].balance)).toBe(0);
+    expect((await q("select count(*)::int n from public.shift_operations where reference_type='expense' and reference_id=$1",[expense.expense_id])).rows[0].n).toBe(1);
+    expect(await read('list_expenses',branch)).toMatchObject({success:true,data:[{id:expense.expense_id,status:'posted',category:'supplies'}]});
     const receipt={party_id:customer,invoice_id:creditSale,amount:20,method:'cash'};
     const paid={party_id:supplier,invoice_id:creditPurchase,amount:14,account_id:treasury};
     const receiptResult=await call('receive_customer_payment',branch,receipt,receiptOp);
@@ -191,6 +212,7 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect(await call('create_customer',branch,{name:'Denied'},randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await call('create_category',branch,{name:'Denied'},randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await call('adjust_stock',branch,adjust,randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
+    expect(await call('post_expense',branch,expenseArgs,randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await call('update_supplier',branch,{party_id:newSupplier.supplier_id,name:'Denied'},randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await call('create_sale',branch,sale,randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await read('list_products',other)).toMatchObject({success:false,error:'BRANCH_NOT_ALLOWED'});
@@ -219,6 +241,19 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     await identity(staff,true,sid2);
     expect(await call('create_customer',branch,staffArgs,staffOp)).toMatchObject({error:'NOT_ALLOWED'});
     expect(await call('operation_status',branch,{},staffOp)).toMatchObject({error:'NOT_ALLOWED'});
+    await identity(admin,false);
+    await q("update public.roles set permissions='[\"expenses.manage\"]'::jsonb where role=$1",[role]);
+    await identity(staff,true,sid2);
+    // An operation ID is actor-scoped, including the downstream expense key.
+    // Knowing another actor's UUID cannot alias their previously posted expense.
+    const staffExpense=await call('post_expense',branch,{...expenseArgs,amount:1,description:'CI different clerk expense'},expenseOp);
+    expect(staffExpense).toMatchObject({success:true,expense_id:expect.any(String)});
+    expect(staffExpense.expense_id).not.toBe(expense.expense_id);
+    expect((await q('select created_by,amount::int amount from public.expenses where id=$1',[staffExpense.expense_id])).rows[0]).toEqual({created_by:staff,amount:1});
+    await identity(admin,false);
+    await q("update public.roles set permissions='[\"products.view\"]'::jsonb where role=$1",[role]);
+    await identity(staff,true,sid2);
+
 
     await identity(admin,false);expect(await manage('disable')).toMatchObject({success:true});
     await identity(admin,true);expect(await call('context',null)).toMatchObject({success:false,error:'UNAUTHORIZED'});

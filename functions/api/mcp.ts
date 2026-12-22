@@ -43,7 +43,11 @@ const descriptors = [
   list('list_customers','Search customer names, IDs and customer classification within the selected branch.',{search:{...str,maxLength:100}}),
   list('list_suppliers','Search supplier names and IDs within the selected branch.',{search:{...str,maxLength:100}}),
   list('list_shifts','List branch shifts and their status.'),
-  list('list_expenses','List branch expense amounts.'),
+  list('list_expenses','List branch expenses, amounts, category, date, status and shift.'),
+  {name:'expense_context',description:'Read selected branch recorded business date, latest open shift and expense categories. Does not initialize or change the business day.',inputSchema:obj(branch,['branch_id']),annotations:{readOnlyHint:true}},
+  list('list_expense_accounts','List active expense chart accounts available for selection.'),
+  list('list_expense_treasuries','List active branch treasury payment sources without exposing balances.'),
+  list('list_expense_routes','List saved active expense category routing rules.'),
   {name:'financial_report',description:'Read recorded financial reconciliation, maximum 31 days. Use ISO timestamps.',
     inputSchema:obj({...branch,from:{...str,format:'date-time'},to:{...str,format:'date-time'}},['branch_id','from','to']),annotations:{readOnlyHint:true}},
   {name:'diagnose_branch',description:'Super admin only: read branch health counters for shifts, stock and sales.',
@@ -52,6 +56,11 @@ const descriptors = [
   write('update_category','Edit category name/description only, without changing branch or kitchen routing.',{entity_id:idStr,name:{...str,maxLength:200},name_en:{...str,minLength:0,maxLength:200},description:{...str,minLength:0,maxLength:500}},['entity_id']),
   write('create_warehouse','Create an active warehouse in the selected branch.',{name:{...str,maxLength:200},address:{...str,minLength:0,maxLength:500}},['name']),
   write('update_warehouse','Edit warehouse name/address only, without changing branch, active status or default.',{entity_id:idStr,name:{...str,maxLength:200},address:{...str,minLength:0,maxLength:500}},['entity_id']),
+  write('post_expense','Post an actual expense through Premier’s canonical open-shift accounting workflow. Select real accounts, date and actual payment method. If the expense date differs from the active business date, ask the user before supplying different_date_confirmation.',{
+    shift_id:idStr,category:{...str,enum:['rent','utilities','salaries','supplies','maintenance','marketing','transport','other']},
+    description:{...str,minLength:0,maxLength:500},amount:{...num,minimum:0.01,maximum:1000000000},payment_method:{...str,enum:['cash','card','transfer']},
+    expense_account_id:idStr,treasury_account_id:idStr,expense_date:{...str,minLength:10,maxLength:10},notes:{...str,minLength:0,maxLength:1000},
+    different_date_confirmation:{...str,enum:['confirmed']}},['shift_id','category','amount','payment_method','expense_account_id','treasury_account_id','expense_date']),
   write('adjust_stock','Perform a canonical ready-product inventory adjustment from an actual observed count. Supply inventory ID, current expected quantity from list_stock, new nonnegative physical quantity, and a reason; never invent stock.',{inventory_id:idStr,expected_quantity:num,new_quantity:{...num,minimum:0,maximum:1000000000},reason:{...str,minLength:1,maxLength:500}},['inventory_id','expected_quantity','new_quantity','reason']),
   write('create_customer','Create a regular customer in the selected branch with zero opening balance. Find an existing customer before creating a duplicate.',partyFields,['name']),
   write('update_customer','Update only contact details of a regular customer in the selected branch. Omitted fields stay unchanged; an empty optional value clears it.',{party_id:idStr,...partyFields},['party_id']),
@@ -95,7 +104,7 @@ async function readBody(request: Request): Promise<unknown> {
   } finally { reader.releaseLock(); }
 }
 async function run(authorization:string,tool:string,branchId:string|null,args:RecordValue,operationId:string|null):Promise<RecordValue> {
-  const isRead=descriptors.some(d=>d.name===tool&&d.annotations.readOnlyHint)&&!['list_branches','whoami','operation_status','branch_capabilities'].includes(tool);
+  const isRead=descriptors.some(d=>d.name===tool&&d.annotations.readOnlyHint)&&!['list_branches','whoami','operation_status','branch_capabilities','expense_context'].includes(tool);
   const rpc = isRead?'premier_mcp_query':'premier_mcp_call';
   const phase = tool==='context'?'context':isRead?'read':'operation';
   const controller = new AbortController();
