@@ -259,3 +259,55 @@
   .premier-section-link { transition:none; }
   .premier-section-link[aria-current="page"]::after { animation:none; }
 }
+
+/* Content-first density: defaults apply only on reviewed back-office routes.
+   All navigation, filters, counters, actions and footers remain present. */
+@media screen {
+  [data-premier-fluid-workspace="true"] [data-testid="app-header"] {
+    top:6px; height:56px; border-radius:16px; padding-inline:12px;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="app-content-shell"] { padding-top:65px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-main"] { padding:6px 12px max(12px,env(safe-area-inset-bottom)); }
+  [data-premier-fluid-workspace="true"] [data-testid="design-content-surface"] > * + * { margin-block-start:8px; }
+  [data-premier-fluid-workspace="true"] .premier-section-navigation { padding-block:0; }
+  [data-premier-fluid-workspace="true"] .premier-section-title { font-size:14px; line-height:1.45; }
+  [data-premier-fluid-workspace="true"] .premier-section-link { min-height:38px; padding-block:4px; }
+  [data-premier-fluid-workspace="true"] .premier-list-surface { border:none; background:transparent; box-shadow:none; border-radius:0; }
+  [data-premier-fluid-workspace="true"] .premier-list-body > [aria-busy] { padding:0; }
+  [data-premier-fluid-workspace="true"] .premier-list-body > :last-child:not([aria-busy]) {
+    border:0; background:transparent; padding-inline:0; padding-block:4px;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table"] {
+    box-shadow:none; border-color:rgb(var(--ui-border));
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-toolbar"] { margin-block-end:4px; }
+  [data-premier-fluid-workspace="true"] [data-testid="purchases-search-panel"] {
+    padding:0; border:0; background:transparent;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-footer"] { padding-block:5px; }
+}
+@media screen and (min-width:1024px) {
+  [data-premier-fluid-workspace="true"] [data-testid="app-sidebar"] { top:72px; bottom:10px; inset-inline-start:10px; gap:8px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-sidebar"][data-desktop-collapsed="true"] { width:64px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-sidebar"][data-desktop-collapsed="false"] { width:200px; }
+  [data-premier-fluid-workspace="true"]:has([data-testid="app-sidebar"][data-desktop-collapsed="true"]) [data-testid="app-content-shell"] { margin-inline-start:82px; }
+  [data-premier-fluid-workspace="true"]:has([data-testid="app-sidebar"][data-desktop-collapsed="false"]) [data-testid="app-content-shell"] { margin-inline-start:218px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-navigation"],
+  [data-premier-fluid-workspace="true"] .premier-sidebar-footer { border-radius:14px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-sidebar"][data-desktop-collapsed="true"] [data-testid="app-navigation"] {
+    padding-inline:5px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-section-navigation {
+    display:flex; align-items:center; gap:16px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-section-title { flex-shrink:0; margin-block:0; }
+  [data-premier-fluid-workspace="true"] .premier-section-links { flex:1; min-width:0; gap:0 10px; }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger)>div { padding:10px; }
+}
+@media screen and (max-width:639px) {
+  [data-premier-fluid-workspace="true"] [data-testid="app-main"] { padding-inline:8px; }
+  [data-premier-fluid-workspace="true"] .premier-section-links { gap:0 4px; }
+  [data-premier-fluid-workspace="true"] [data-testid="products-search-panel"] { flex-basis:auto; flex:1 1 100%; }
+  [data-premier-fluid-workspace="true"] .premier-page-tools:has([data-testid="products-search-panel"]) [data-testid="workspace-filters"] { margin-inline-start:auto; }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-mobile-filters"] { padding:6px; }
+}

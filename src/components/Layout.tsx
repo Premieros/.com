@@ -142,7 +142,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
     const saved = readSidebarPreference(`${preferenceKey}:hidden`, null);
     return typeof saved === 'boolean' ? saved : null;
   });
-  const desktopSidebarHidden = desktopSidebarPreference ?? false;
+  // Reviewed registers start wide, like a compact icon rail. A user's
+  // explicit preference still wins; the dashboard keeps its original default.
+  const fluidWorkspace = FLUID_WORKSPACE_ROUTES.has(location.pathname);
+  const desktopSidebarHidden = desktopSidebarPreference ?? fluidWorkspace;
   const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     const breakpoint = window.matchMedia('(min-width: 1024px)');
@@ -354,7 +357,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={FLUID_WORKSPACE_ROUTES.has(location.pathname) ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"

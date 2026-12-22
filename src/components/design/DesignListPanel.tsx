@@ -10,7 +10,7 @@ export function DesignListPanel({ children, footer, busy = false, testId, classN
   className?: string;
 }) {
   return (
-    <DesignPanel testId={testId} className={className} bodyClassName="min-w-0">
+    <DesignPanel testId={testId} className={['premier-list-surface', className].filter(Boolean).join(' ')} bodyClassName="min-w-0 premier-list-body">
       <div aria-busy={busy} className="min-w-0 px-3 py-3 sm:px-4">
         {children}
       </div>

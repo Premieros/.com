@@ -63,3 +63,6 @@ The owner reviewed screenshots and requested more natural search placement, read
 
 ### 9. Section navigation and motion (Echora reference)
 The existing authorized sidebar remains the primary directory. Each back-office section shows its actual permitted pages as compact inline navigation links (active underline, RTL/LTR, wrapping on phone). Links use the same filtered menu items and canonical routes; no duplicated data panels, hidden screens, or permission expansion. Dashboard, cashier, kitchen display, live orders, and device/settings screens do not receive the new navigation. Route entrance is a subtle 160ms non-blocking opacity change only on reviewed fluid routes; the selected underline animates for 180ms. Reduced-motion disables both; neither can delay navigation or requests.
+
+### 10. Content-first workspace density
+Reviewed registers default to a 64px icon rail on desktop when no explicit user preference exists; the user can expand it to 200px, and dashboard default remains unchanged. A 56px header, inline section heading/tabs above the data, reduced gutters and removal of redundant list-card chrome increase record width. No filtering, data, navigation, pagination or action is removed. The desktop product test requires over 90% viewport width for content and verifies the same sidebar can expand/collapse.

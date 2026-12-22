@@ -105,6 +105,17 @@ for (const mode of [
       expect(Math.abs(first!.y-second!.y)).toBeLessThan(3);
       expect(first!.height).toBeLessThan(105);
     }
+    if (mode.width >= 1024) {
+      const sidebar = page.getByTestId('app-sidebar');
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
+      await expect.poll(async () => (await page.getByTestId('design-content-surface').boundingBox())!.width / mode.width).toBeGreaterThan(0.90);
+      await expect.poll(async () => (await panel.boundingBox())!.y).toBeLessThan(285);
+      await page.getByTestId('desktop-sidebar-toggle').click();
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
+      await expect(sidebar.getByTestId('nav-item-products')).toBeVisible();
+      await page.getByTestId('desktop-sidebar-toggle').click();
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
+    }
     if (mode.width >= 640) await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
     else await expect(panel.getByTestId('premier-ant-table')).toBeHidden();
     await search.fill(barcode);
