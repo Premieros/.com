@@ -112,7 +112,7 @@ export function StatCard({ title, value, icon, color = 'navy', trend, compactOnM
   const c = colorMap[color] || colorMap.navy;
 
   return (
-    <Card className={clsx('hover:shadow-ui-md transition-all duration-200', compactOnMobile ? 'p-2.5 sm:p-5' : 'p-5', c.accent)}>
+    <Card className={clsx('premier-stat-card hover:shadow-ui-md transition-all duration-200', compactOnMobile ? 'p-2.5 sm:p-5' : 'p-5', c.accent)}>
       <div className={clsx('flex items-center', compactOnMobile ? 'gap-1.5 sm:gap-2.5' : 'gap-2.5')}>
         <div className={clsx('w-8 h-8 rounded-full flex items-center justify-center shrink-0', c.bg, c.icon)}>
           {icon}

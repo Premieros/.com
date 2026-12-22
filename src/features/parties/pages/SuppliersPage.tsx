@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { businessDateISO } from '@/lib/businessTime';
 import { sumOpenBalances } from '../openBalances';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
@@ -261,7 +262,7 @@ export function SuppliersPage() {
       </div>}
       {showEvaluation ? (
         <DesignPanel testId="suppliers-evaluation-panel">
-          <DataTable tableId="supplier-evaluation" columns={evaluationColumns} data={evaluation} loading={evLoading} emptyMessage={t('noData')} enableExport={can('purchases.evaluation')} exportFilename="supplier-evaluation" />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} tableId="supplier-evaluation" columns={evaluationColumns} data={evaluation} loading={evLoading} emptyMessage={t('noData')} enableExport={can('purchases.evaluation')} exportFilename="supplier-evaluation" />
         </DesignPanel>
       ) : (
         <>
@@ -390,7 +391,7 @@ export function SuppliersPage() {
                 </div>
               )
             ) : (
-            <DataTable
+            <DataTable renderDesktopTable={renderPremierDesktopTable}
               tableId="suppliers"
               columns={columns}
               data={filtered}

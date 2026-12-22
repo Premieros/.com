@@ -311,3 +311,53 @@
   [data-premier-fluid-workspace="true"] .premier-page-tools:has([data-testid="products-search-panel"]) [data-testid="workspace-filters"] { margin-inline-start:auto; }
   [data-premier-fluid-workspace="true"] [data-testid="data-table-mobile-filters"] { padding:6px; }
 }
+
+/* Registers, not dashboards: keep operational information at the front,
+   not the card chrome. Same active states, totals and accessible controls. */
+@media screen {
+  [data-premier-fluid-workspace="true"] .premier-panel-surface:not(.premier-list-surface) {
+    border-radius:12px;
+    box-shadow:none;
+    min-inline-size:0;
+  }
+  [data-premier-fluid-workspace="true"] .premier-panel-surface:has(> .premier-panel-body [data-testid="data-table"]):not(.premier-list-surface) > .premier-panel-body {
+    padding:10px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-panel-surface:has(> .premier-panel-body [data-testid="data-table"]):not(.premier-list-surface) > .premier-panel-body [data-testid="data-table"] {
+    border:0; box-shadow:none; border-radius:10px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-stat-card {
+    padding:12px;
+    min-width:0;
+    border-radius:12px;
+    box-shadow:none;
+  }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:first-child > p {
+    white-space:normal; overflow:visible; text-overflow:unset; overflow-wrap:break-word;
+    line-height:1.55;
+  }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:nth-child(2) { margin-block-start:8px; gap:6px; }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:nth-child(2) > p { font-size:clamp(1rem,2vw,1.45rem); letter-spacing:0; line-height:1.3; overflow-wrap:anywhere; }
+  [data-premier-fluid-workspace="true"] :is(div,section):has(> .premier-stat-card):not(:has(> :not(.premier-stat-card))) {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:8px; margin-block-end:8px;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="customers-table-panel"] > div:first-child,
+  [data-premier-fluid-workspace="true"] [data-testid="suppliers-table-panel"] > div:first-child { gap:8px; margin-block-end:8px; }
+  [data-premier-fluid-workspace="true"] :is([data-testid="customers-table-panel"],[data-testid="suppliers-table-panel"]) [role="tablist"] button { border-radius:8px; min-height:40px; box-shadow:none; }
+  [data-premier-fluid-workspace="true"] :is([data-testid="customers-table-panel"],[data-testid="suppliers-table-panel"]) [role="group"] button { min-width:44px; min-height:44px; border-radius:8px; }
+  [data-premier-fluid-workspace="true"] .premier-section-links { flex-wrap:nowrap; align-items:center; min-width:0; max-width:100%; }
+  [data-premier-fluid-workspace="true"] .premier-section-links > div { min-width:0; }
+  [data-premier-fluid-workspace="true"] .premier-section-links .premier-section-link { flex-shrink:0; margin-block-end:0; }
+  [data-premier-fluid-workspace="true"] .premier-section-links .premier-section-link[aria-current="page"]::after { inset-block-end:0; }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-scroll"] { background:rgb(var(--ui-surface)); }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-scroll"]:focus-visible { outline:2px solid rgb(var(--ui-primary)); outline-offset:1px; }
+}
+@media screen and (max-width:639px) {
+  [data-premier-fluid-workspace="true"] :is(div,section):has(> .premier-stat-card):not(:has(> :not(.premier-stat-card))) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  [data-premier-fluid-workspace="true"] .premier-stat-card { padding:10px; }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:first-child { gap:6px; }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:nth-child(2)>p { font-size:1.125rem; }
+  [data-premier-fluid-workspace="true"] .premier-panel-surface:has(> .premier-panel-body [data-testid="data-table"]):not(.premier-list-surface) > .premier-panel-body { padding:6px; }
+  [data-premier-fluid-workspace="true"] .premier-section-links > button { width:32px; height:36px; }
+  [data-premier-fluid-workspace="true"] .premier-section-link { min-height:38px; }
+}

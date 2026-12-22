@@ -1,6 +1,6 @@
 import './premierWorkspaceClivo.css';
 import './design/premierFluidWorkspace.css';
-import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
+import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceScrollRow, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { useBranchWebsitePublication } from '@/features/qr/useBranchWebsitePublication';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -45,6 +45,10 @@ const FLUID_WORKSPACE_ROUTES = new Set<string>([
   APP_ROUTES.pricing, APP_ROUTES.purchases, APP_ROUTES.purchaseRequests,
   APP_ROUTES.rfqs, APP_ROUTES.receiving, APP_ROUTES.sales,
   APP_ROUTES.reports, APP_ROUTES.reportView, APP_ROUTES.financialReports,
+  APP_ROUTES.customers, APP_ROUTES.suppliers, APP_ROUTES.businessRecords,
+  APP_ROUTES.accounts, APP_ROUTES.payments, APP_ROUTES.treasury, APP_ROUTES.journal,
+  APP_ROUTES.reconciliation, APP_ROUTES.employeeReceivables, APP_ROUTES.openingBalances,
+  APP_ROUTES.expenses, APP_ROUTES.shifts, APP_ROUTES.branches, APP_ROUTES.users, APP_ROUTES.auditLog,
 ]);
 
 // Sections are real route links, not duplicate in-page tab state. Exclude
@@ -769,7 +773,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
             {sectionTitle && sectionLinks.length > 1 && (
               <nav className="premier-section-navigation print:hidden" data-testid="workspace-section-navigation" aria-label={sectionTitle}>
                 <div className="premier-section-title">{sectionTitle}</div>
-                <div className="premier-section-links">
+                <WorkspaceScrollRow className="premier-section-links" activePath={location.pathname}>
                   {sectionLinks.map(({ route, label, item }) => (
                     <Link key={route} to={route} data-testid={`workspace-section-${item.id}`}
                       aria-current={route === workspace?.route ? 'page' : undefined}
@@ -778,7 +782,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                       {businessMenuLabel(runtime, item.id, lang, label[ar ? 0 : 1])}
                     </Link>
                   ))}
-                </div>
+                </WorkspaceScrollRow>
               </nav>
             )}
             <div className="premier-page-tools" data-testid="page-top-controls" role="group" aria-label={ar ? 'أدوات الصفحة' : 'Page tools'}>
