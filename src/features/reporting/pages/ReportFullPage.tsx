@@ -85,7 +85,7 @@ export function ReportFullPage() {
       <PageHeader
         title={selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')}
         primaryAction={<div className="flex min-w-0 flex-nowrap items-center gap-1.5" data-testid="report-picker-row">
-          <button type="button" onClick={() => navigate(validDates ? `/reports?${new URLSearchParams({ from: currentPeriod.from, to: currentPeriod.to })}` : '/reports')}
+          <button type="button" onClick={() => navigate(validDates ? `/reports?${new URLSearchParams({ from, to })}` : '/reports')}
             data-testid="report-back-to-center"
             aria-label={isAr ? 'العودة إلى التقارير' : 'Back to reports'}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-page-alt px-2.5 text-xs font-bold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-surface sm:h-10 sm:px-3.5">
