@@ -40,3 +40,9 @@ Reference: official Odoo 19 [search, filters and grouping](https://www.odoo.com/
 - Preservation audit now includes all seven original page/filter sources (including Reports Center, Detailed Report wrapper and FinancialReportsPage), using the SAME original main baseline `dab5794`, not a new post-change baseline. No routes were deleted.
 
 Remaining work: test all financial report variants, all real branch/activity profiles, all device widths, keyboard and screen-reader flows, export/printing parity, real-device performance, and complete the unrelated modules as separate batches. Do not treat this review draft as authorization to publish.
+
+## 6. Shared Premier header and sidebar
+- Preserve the existing floating frame and original mark, shared title, branch selector, Search, approvals, active-orders, quick-create and account actions. At narrow widths the three header areas remain bounded; no additional global header buttons. Branch selector placement stays on the existing page/header surface, not both.
+- Keep the exact menu registry, role/module checks, page routes, daily/secondary links, one-open-section behavior, per-user reorder/collapse and compact rail. Improve desktop list density, active-page marker, complete tooltips and keep “More” visible when expanded, with a count and a single icon.
+- Mobile drawer remains touch-scrollable and Escape-returnable; keyboard Tab stays in the drawer. Same original permission-checked quick-create menu, connection/sync status, full account and help are accessible within the existing account/branch disclosure. No new business action or capability.
+- **Dashboard is excluded by owner direction.** Dashboard content, data loaders, widgets, indicators, dashboard-specific styles and its existing controls are not redesigned. Only shared shell applies. POS/KDS workflow and printing remain out of scope.

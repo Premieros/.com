@@ -219,3 +219,27 @@ test('Arabic mobile reports keep directory, comparison, pivot and financial stat
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(writes).toEqual([]);
 });
+
+for(const lang of ['ar','en'] as const) {
+  test(`Shared Premier header stays accessible and non-overlapping (${lang})`,async({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    const {writes}=await fixture(page,lang,'light');
+    await page.goto('/#/reports/view?type=sales&from=2026-12-19&to=2026-12-21');
+    const header=page.getByTestId('app-header');
+    await expect(header.getByTestId('page-title')).toBeVisible();
+    for(const width of [320,390,768,1024,1440]){
+      await page.setViewportSize({width,height:844});
+      const boxes=await Promise.all(['app-header-navigation','contextual-header-controls','app-header-utilities'].map(id=>header.getByTestId(id).boundingBox()));
+      expect(boxes.every(Boolean)).toBe(true);
+      const sorted=boxes.map(box=>box!).sort((a,b)=>a.x-b.x);
+      expect(sorted[0].x).toBeGreaterThanOrEqual(0);
+      expect(sorted[2].x+sorted[2].width).toBeLessThanOrEqual(width+1);
+      expect(sorted[0].x+sorted[0].width).toBeLessThanOrEqual(sorted[1].x+1);
+      expect(sorted[1].x+sorted[1].width).toBeLessThanOrEqual(sorted[2].x+1);
+      await expect(header.getByTestId('premier-header-logo')).toBeVisible();
+      await expect(header.getByRole('heading',{level:1})).toHaveCount(1);
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    }
+    expect(writes).toEqual([]);
+  });
+}

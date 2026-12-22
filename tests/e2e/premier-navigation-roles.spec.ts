@@ -79,7 +79,8 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       await more.focus();
       await page.keyboard.press('Enter');
       await expect(more.locator('..')).toHaveAttribute('open', '');
-      await expect(moreText).toBeHidden();
+      await expect(moreText).toBeVisible();
+      await expect(more.locator('.premier-sidebar-more-count')).toBeVisible();
       await expect(more).toBeFocused();
       await expect(more.locator('.lucide-more-horizontal')).toBeVisible();
       await more.click();
@@ -93,6 +94,27 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     await expect(nav).toBeVisible();
     await expect(sections.first()).toHaveAttribute('data-testid', `nav-group-${mainSection}`);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    const closeDrawer=page.getByTestId('sidebar-close');
+    await expect(closeDrawer).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(()=>page.evaluate(()=>document.querySelector('[data-testid="app-sidebar"]')?.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(closeDrawer).toBeFocused();
+    const accountControls=nav.getByTestId('mobile-sidebar-controls');
+    await accountControls.locator('summary').first().click();
+    await expect(accountControls.getByTestId('mobile-connection-status')).toBeVisible();
+    await expect(accountControls.getByTestId('mobile-language-toggle')).toBeVisible();
+    await expect(accountControls.getByTestId('mobile-theme-toggle')).toBeVisible();
+    if (role === 'branch_manager') {
+      await accountControls.getByTestId('mobile-open-account').click();
+      const account=page.getByRole('dialog',{name:'الحساب'});
+      await expect(account.getByTestId('save-appearance-language')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(account).toHaveCount(0);
+      await expect(page.getByTestId('sidebar-open')).toBeFocused();
+      await page.getByTestId('sidebar-open').click();
+    }
+    if (await accountControls.evaluate(el=>el.hasAttribute('open'))) await accountControls.locator('summary').first().click();
     if (role === 'branch_manager') {
       await openDepartment('inventory');
       await expect(nav.getByTestId('nav-group-toggle-finance')).toHaveAttribute('aria-expanded', 'false');
@@ -100,7 +122,7 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       await openDepartment('finance');
       const mobileMore = nav.getByTestId('nav-group-more-finance');
       await mobileMore.click();
-      await expect(mobileMore.getByText('المزيد', { exact: true })).toBeHidden();
+      await expect(mobileMore.getByText('المزيد', { exact: true })).toBeVisible();
       await expect(nav.getByTestId('nav-group-toggle-inventory')).toHaveAttribute('aria-expanded', 'false');
     }
     if (process.env.CLIVO_SCREENSHOT_DIR) {
