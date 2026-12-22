@@ -4,7 +4,7 @@ This is an isolated, **read-only visual prototype**, not a replacement for Premi
 
 ## Design direction
 
-- Keep Premier's copper accent (`#a8481c`), existing geometric mark, Cairo font and Arabic-first RTL; support English/LTR.
+- Keep Premier's existing Clivo workspace palette, floating header, circular geometric mark, copper accent (`#a8481c`), Cairo Arabic and Urbanist Latin typography. The new components must inherit the actual production design tokens rather than invent a new identity. Support Arabic-first RTL and English/LTR.
 - Use Ant Design 6 and MIT-licensed ProComponents 3 (ProTable) as reusable components rather than installing the Umi-based Ant Design Pro application into Premier.
 - The report pattern is inspired by Odoo (filter scope, explicit run, grouping, data table/chart, drill-through), not a copy of its code.
 - One page title, compact filters, visible totals and status, meaningful action and responsive mobile cards instead of clipped tables.
@@ -38,4 +38,4 @@ If Chromium is already installed, set `CHROMIUM_PATH` to its executable. The pre
 3. Compare same synthetic test database row counts, finance/stock totals, permissions, CSV export, filter persistence and mobile behavior before and after. Keep report filters, query and displayed totals from a single applied scope.
 4. Move inventory/reports/other pages gradually behind reviewable changes. POS checkout/KDS/printing remain outside this design experiment. No merge or deploy until the owner reviews the prototype and accepts the functional migration.
 
-This prototype uses the existing copper palette and mark with an Arabic Cairo font; example business names and amounts are fictional. Layout review follows the unslop craft guidance by Damir Sokolovsky (CC BY 4.0).
+This prototype uses the actual Premier Clivo shell palette and mark with the existing Cairo and Urbanist fonts; example business names and amounts are fictional. Layout review follows the unslop craft guidance by Damir Sokolovsky (CC BY 4.0).
