@@ -1,6 +1,6 @@
 # Premier MCP capability coverage
 
-Goal: a user can perform every supported daily business operation through the same permissions, branch, module, approval, accounting, inventory, and audit rules as Premier UI. **This is a route-level inventory, not a claim of complete action parity.** The first extension contains four new business tools and branch-level discovery; the second contains category/warehouse descriptive operations, inventory adjustment, category list and exact invoice read; the third adds actual expense posting, branch business-day context and accounting selectors; current supported routes below are only partial. All unimplemented operations must remain unavailable.
+Goal: a user can perform every supported daily business operation through the same permissions, branch, module, approval, accounting, inventory, and audit rules as Premier UI. **This is a route-level inventory, not a claim of complete action parity.** The first extension contains four new business tools and branch-level discovery; the second contains category/warehouse descriptive operations, inventory adjustment, category list and exact invoice read; the third adds actual expense posting, branch business-day context and accounting selectors; the fourth adds guarded ready-product edits and safe archival/removal; current supported routes below are only partial. All unimplemented operations must remain unavailable.
 
 Source: `src/core/navigation/routes.ts`, 81 static route definitions; menu hints from `src/core/navigation/menu.config.ts`. A route may contain many actions, so confirm each write through its canonical function, permission gate, and negative-path integration tests before exposing it.
 
@@ -32,7 +32,7 @@ Source: `src/core/navigation/routes.ts`, 81 static route definitions; menu hints
 | manufacturingCenter | `/manufacturing-center` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
 | floorPlan | `/floor-plan` | floor_plan.view | Not exposed: inspect and map actual UI actions |
 | orderBoard | `/order-board` | floor_plan.view | Not exposed: inspect and map actual UI actions |
-| products | `/products` | products.view | list_products, create_product (ready, optional category); edit, archive, units, recipes, modifiers and bulk operations pending |
+| products | `/products` | products.view | list_products, create_product (ready, optional category); candidate get_product, update_ready_product, remove_product (archive referenced); units, recipes, modifiers and bulk operations pending |
 | pricing | `/pricing` | products.view | Not exposed: inspect and map actual UI actions |
 | productModifiers | `/product-modifiers` | products.modifiers.manage | Not exposed: inspect and map actual UI actions |
 | productModifierOptions | `/product-modifier-options` | products.modifiers.manage | Not exposed: inspect and map actual UI actions |
