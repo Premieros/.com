@@ -38,7 +38,7 @@ type BranchScopedArAgingRow = ArAgingRow & { branch_id: string; branch_name: str
 type BranchScopedApAgingRow = ApAgingRow & { branch_id: string; branch_name: string };
 type BranchScopedCashFlowRow = CashFlowRow & { branch_id: string; branch_name: string };
 
-export function FinancialReportsPage({ hideViewPicker = false, compactFilters = false }: { hideViewPicker?: boolean; compactFilters?: boolean } = {}) {
+export function FinancialReportsPage({ hideViewPicker = false, compactFilters = false, onAppliedPeriodChange }: { hideViewPicker?: boolean; compactFilters?: boolean; onAppliedPeriodChange?: (range: { from: string; to: string }) => void } = {}) {
   const { t, lang } = useLanguage();
   const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
@@ -82,6 +82,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     setFrom(allowed.from);
     setTo(allowed.to);
   }, [hasCustomerPreset, searchParams, history]);
+  useEffect(() => { onAppliedPeriodChange?.({ from, to }); }, [from, to, onAppliedPeriodChange]);
   const [loading, setLoading] = useState(false);
   const [reportError, setReportError] = useState(false);
   const [reportFailure, setReportFailure] = useState<ReportFailure | null>(null);

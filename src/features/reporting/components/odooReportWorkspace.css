@@ -86,3 +86,11 @@
   .premier-page-tools:has([data-report-page-tools="true"]) [data-testid="workspace-primary-target"] { max-width:100%; }
   [data-testid="report-picker-row"] .report-type-picker { width:min(70vw,245px); }
 }
+/* On phones, the output menu already contains both Excel/CSV and Print.
+   Keep those actions available there rather than crowding the compact row. */
+@media screen and (max-width:639px) {
+  .premier-page-tools:has([data-testid="report-full-actions"]) :is([data-testid="report-quick-export-excel"], [data-testid="report-quick-print"]) { display:none; }
+  .premier-page-tools:has([data-testid="report-full-actions"]) [data-testid="report-inline-result-tools"] > label:first-of-type { width:105px; }
+  .premier-page-tools:has([data-testid="report-full-actions"]) [data-testid="toggle-detail-filters"],
+  .premier-page-tools:has([data-testid="report-full-actions"]) [data-testid="report-output-actions"] { min-width:36px; justify-content:center; padding-inline:8px; }
+}

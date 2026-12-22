@@ -1,5 +1,5 @@
 import { ArrowRight, CalendarRange } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { Modal } from '@/components/Modal';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -33,6 +33,13 @@ export function ReportFullPage() {
   const from = params.get('from') || addIsoDays(businessDateISO(), -6);
   const to = params.get('to') || businessDateISO();
   const allowedDates = history.clampRange(from, to);
+  const routePeriodKey = `${type ?? ''}:${financialView ?? ''}:${from}:${to}`;
+  const [appliedPeriod, setAppliedPeriod] = useState<{ key: string; from: string; to: string } | null>(null);
+  const rememberPeriod = useCallback((range: { from: string; to: string }) => {
+    setAppliedPeriod(previous => previous?.key === routePeriodKey && previous.from === range.from && previous.to === range.to
+      ? previous : { key: routePeriodKey, ...range });
+  }, [routePeriodKey]);
+  const currentPeriod = appliedPeriod?.key === routePeriodKey ? { from: appliedPeriod.from, to: appliedPeriod.to } : allowedDates;
   const allowedReport = REPORT_REGISTRY.find((item) =>
     item.key === type && item.permissions.every((permission) => can(permission as Permission))
     && businessReportAllowed(runtime, item.key, item.category)
@@ -52,7 +59,7 @@ export function ReportFullPage() {
 
   const comparisonOptions = (['previous', 'year'] as const).map((mode) => {
     try {
-      const period = comparisonPeriod({ from, to }, mode);
+      const period = comparisonPeriod(currentPeriod, mode);
       const clamped = history.clampRange(period.from, period.to);
       return { mode, period, allowed: validDates && clamped.from === period.from && clamped.to === period.to };
     } catch {
@@ -69,7 +76,7 @@ export function ReportFullPage() {
   };
 
   const pickReport = (selection: ReportSelection | null) => {
-    const dates = validDates ? { from, to } : { from: allowedDates.from, to: allowedDates.to };
+    const dates = { from: currentPeriod.from, to: currentPeriod.to };
     navigate(selection ? `/reports/view?${new URLSearchParams({ ...selection, ...dates })}` : `/reports?${new URLSearchParams(dates)}`);
   };
 
@@ -78,7 +85,7 @@ export function ReportFullPage() {
       <PageHeader
         title={selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')}
         primaryAction={<div className="flex min-w-0 flex-nowrap items-center gap-1.5" data-testid="report-picker-row">
-          <button type="button" onClick={() => navigate(validDates ? `/reports?${new URLSearchParams({ from, to })}` : '/reports')}
+          <button type="button" onClick={() => navigate(validDates ? `/reports?${new URLSearchParams({ from: currentPeriod.from, to: currentPeriod.to })}` : '/reports')}
             data-testid="report-back-to-center"
             aria-label={isAr ? 'العودة إلى التقارير' : 'Back to reports'}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-page-alt px-2.5 text-xs font-bold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-surface sm:h-10 sm:px-3.5">
@@ -120,10 +127,10 @@ export function ReportFullPage() {
           {isAr ? 'الفترة المحددة غير صحيحة أو خارج نطاق الوصول المسموح.' : 'Invalid dates or history outside your allowed access.'}
         </p>
       ) : financialAllowed ? (
-        <FinancialReportsPage hideViewPicker compactFilters />
+        <FinancialReportsPage hideViewPicker compactFilters key={routePeriodKey} onAppliedPeriodChange={rememberPeriod} />
       ) : !isFinancial && allowedReport ? (
         <ReportsPage key={allowedReport.key} controlledReportType={allowedReport.key as ReportType}
-          controlledFrom={from} controlledTo={to} standalone />
+          controlledFrom={from} controlledTo={to} onAppliedPeriodChange={rememberPeriod} standalone />
       ) : (
         <p role="alert" className="rounded-xl border border-ui-border bg-ui-surface p-5 text-sm text-ui-muted">
           {isAr ? 'التقرير غير متاح لهذه الصلاحيات أو نوع النشاط.' : 'Report unavailable for your permissions or business type.'}

@@ -38,7 +38,7 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
   });
 
   it('retains current reporting engines and places the report directory in an optional picker', () => {
-    expect(full).toContain('<FinancialReportsPage hideViewPicker compactFilters />');
+    expect(full).toContain('<FinancialReportsPage hideViewPicker compactFilters key={routePeriodKey}');
     expect(full).toContain('<ReportsPage key={allowedReport.key}');
     expect(center).toContain('data-testid="premier-reports-directory"');
     expect(center).toContain('data-testid="toggle-reports-directory"');
@@ -86,7 +86,7 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(full).toContain('standalone />');
     expect(routes).toContain('path="/reports/view"');
     expect(detail).toContain('data-testid="toggle-detail-filters"');
-    expect(full).toContain('compactFilters />');
+    expect(full).toContain('compactFilters key={routePeriodKey}');
     expect(detail).toContain('exportExcel: handleExportExcel');
     expect(detail).toContain('print: handlePrint');
     expect(detail).toContain('save: handleSaveCustomReport');

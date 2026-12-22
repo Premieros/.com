@@ -357,6 +357,13 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await expect(tools.getByTestId('report-view-pivot')).toBeVisible();
     await expect(tools.getByTestId('report-quick-export-excel')).toBeEnabled();
     await expect(tools.getByTestId('report-quick-print')).toBeEnabled();
+    if(mode.width<640) {
+      await tools.getByTestId('report-output-actions').click();
+      const outputs=page.getByRole('dialog',{name:'الأعمدة والإخراج'});
+      await expect(outputs.getByRole('button',{name:/Excel/})).toBeEnabled();
+      await expect(outputs.getByRole('button',{name:'طباعة',exact:true})).toBeEnabled();
+      await page.keyboard.press('Escape');
+    }
     const [bar, select, search, summary]=await Promise.all([tools.boundingBox(),picker.boundingBox(),input.boundingBox(),page.getByTestId('report-source-summary').boundingBox()]);
     expect(bar && select && search && summary).toBeTruthy();
     if(mode.width>=640) expect(Math.abs((select!.y+select!.height/2)-(search!.y+search!.height/2))).toBeLessThan(5);
@@ -365,13 +372,18 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await input.fill('DEMO-121');
     await page.screenshot({path:`/tmp/premier-compact-report-${mode.lang}.png`,animations:'disabled'});
     await expect(page.getByTestId('report-source-summary')).toBeVisible();
+    await page.getByTestId('toggle-detail-filters').click();
+    await page.getByTestId('detail-filters-popup').locator('input[type=date]').first().fill('2026-12-20');
+    await page.getByTestId('detail-filters-popup').getByRole('button',{name:mode.lang==='ar'?'عرض التقرير':'Run report'}).click();
+    await expect(page.getByTestId('detail-filters-popup')).toBeHidden();
+    await expect(page.getByTestId('report-view-toolbar')).toContainText('2026-12-20');
     await picker.selectOption('financial:trial_balance');
     await expect(picker).toHaveValue('financial:trial_balance');
-    await expect(page).toHaveURL(/section=financial&view=trial_balance&from=2026-12-19&to=2026-12-21/);
+    await expect(page).toHaveURL(/section=financial&view=trial_balance&from=2026-12-20&to=2026-12-21/);
     await expect(page.getByTestId('financial-reports-page')).toBeVisible();
     await picker.selectOption('sales_by_payment');
     await expect(picker).toHaveValue('sales_by_payment');
-    await expect(page).toHaveURL(/type=sales_by_payment&from=2026-12-19&to=2026-12-21/);
+    await expect(page).toHaveURL(/type=sales_by_payment&from=2026-12-20&to=2026-12-21/);
     await picker.selectOption('overview');
     await expect(picker).toHaveValue('overview');
     await expect(page.getByTestId('premier-reports-content')).toBeVisible();

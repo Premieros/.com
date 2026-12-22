@@ -8,7 +8,7 @@ import { DeferredDesktopTable, OptionalDesktopTableBoundary } from '@/components
 import { useDesktopPresentation } from '@/components/design/useDesktopPresentation';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ResponsiveContainer, BarChart as RechartsBarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
-import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2, Table2 } from 'lucide-react';
+import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2, Table2, Columns3 } from 'lucide-react';
 import { costing, reporting, supabase } from '@/api';
 import { useAuth } from '@/context/AuthContext';
 import { stashReportReturnView, takeReportReturnView } from '../reportReturnView';
@@ -90,10 +90,11 @@ interface ReportsPageProps {
   controlledTo?: string;
   lockDateRange?: boolean;
   onActionsReady?: (actions: ReportsPageActions | null) => void;
+  onAppliedPeriodChange?: (range: { from: string; to: string }) => void;
   standalone?: boolean;
 }
 
-export function ReportsPage({ controlledReportType, onReportTypeChange, controlledFrom, controlledTo, onActionsReady, standalone = false, lockDateRange = false }: ReportsPageProps = {}) {
+export function ReportsPage({ controlledReportType, onReportTypeChange, controlledFrom, controlledTo, onActionsReady, onAppliedPeriodChange, standalone = false, lockDateRange = false }: ReportsPageProps = {}) {
   /* REPORT-BRANCH-AUDIT-2026 */
   const { t, lang } = useLanguage();
   const can = useCan();
@@ -371,6 +372,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     };
     try {
       const allowed = history.clampRange(from, to);
+      onAppliedPeriodChange?.(allowed);
       if (allowed.from !== from) setFrom(allowed.from);
       if (allowed.to !== to) setTo(allowed.to);
       const { startIso: fromTs, endExclusiveIso: toExclusiveTs } = reportDateRangeUtc(allowed.from, allowed.to);
@@ -1701,12 +1703,13 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
       className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
       <SlidersHorizontal className="h-3.5 w-3.5 text-ui-primary" aria-hidden="true" />
-      <span>{lang === 'ar' ? 'الفترة والفلاتر' : 'Period & filters'}</span>
+      <span className={standalone ? 'sr-only sm:not-sr-only' : ''}>{lang === 'ar' ? 'الفترة والفلاتر' : 'Period & filters'}</span>
     </button>
     <button type="button" data-testid="report-output-actions" aria-haspopup="dialog" aria-expanded={reportToolsOpen}
       onClick={() => setReportToolsOpen(true)}
       className="inline-flex min-h-9 items-center rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
-      {lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'}
+      {standalone && <Columns3 className="h-4 w-4 sm:hidden" aria-hidden="true" />}
+      <span className={standalone ? 'sr-only sm:not-sr-only' : ''}>{lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'}</span>
     </button>
     {can('reports.export') && (
       <button type="button" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}
@@ -1727,7 +1730,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       </button>
     )}
     {standalone && <div className="flex shrink-0 flex-nowrap items-center gap-1.5" data-testid="report-inline-result-tools">{viewControls}{tableControls}</div>}
-    {showDate && (
+    {showDate && !standalone && (
       <span dir="ltr" data-testid="report-active-period" className="hidden shrink-0 whitespace-nowrap text-xs text-ui-muted xl:inline">
         {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
       </span>

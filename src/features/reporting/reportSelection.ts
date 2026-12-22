@@ -28,4 +28,3 @@ export const FINANCIAL_REPORTS: Array<{ key: FinancialView; ar: string; en: stri
 ];
 
 export type ReportSelection = { type: ReportType } | { section: 'financial'; view: FinancialView };
-
