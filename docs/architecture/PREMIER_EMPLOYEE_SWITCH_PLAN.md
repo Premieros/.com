@@ -1,0 +1,110 @@
+# Branch-scoped Super Admin employee switching — security lab
+
+**Status: read-only proof, not a working employee account switch.** Neither the
+app UI nor a canonical migration is changed. The SQL candidate refuses to run
+without Premier's disposable CI Auth stub; the dedicated workflow uses only a
+loopback PostgreSQL database. No employee credentials, actual auth session,
+signed token, production data, or global Auth configuration is involved.
+
+## Why not overwrite the current profile?
+
+Premier's Auth provider loads `public.users` by the real Supabase session user.
+The UI then consumes that identity and role. Database routines and row policies
+use the authenticated `auth.uid()`, not a React context value. A repository
+inventory found 287 direct `supabase.from(` references in src and 1,596
+`auth.uid()` occurrences across 418 historical migration files; counts are
+source occurrences, not unique currently installed functions. Replacing only
+the profile makes the interface look like an employee while calls still run as
+super admin. That is a security and accounting defect, not impersonation.
+
+Issuing the employee's ordinary Supabase session is also wrong: the token could
+be used after pressing return, may authorize their other branches, and erases
+the difference between operator and employee in audit trails. Do not retrieve
+or reset employee PINs/passwords and do not use a service-role credential in
+the browser. Do not alter the global `auth.uid` function, relax RLS, grant
+super-admin permissions to an employee, or install a second Auth hook.
+
+## Built and tested in this lab
+
+- An authenticated, live Super Admin session can enumerate active branch-role
+  employees, 20 per page, in one active selected organization/branch. Explicit
+  same-organization grants count; a foreign organization's grant does not.
+  Owners, super admins, inactive users and global roles are excluded.
+- Start creates a short-lived, opaque preview identifier tied to the actor's
+  real Supabase Auth session, selected branch and effective employee. It is
+  not an access token. One active preview per admin browser session, explicit
+  return before another, idempotent start/return, ten-minute TTL. Every read
+  revalidates the signed-in actor's current session/role, effective employee
+  role and branch grant. No stale or nested preview and no OAuth agent access.
+- The context returns current employee role/permission metadata, not secrets.
+  One narrow read-only catalog operation demonstrates the target permission
+  `products.view`, selected organization module, fixed selected branch and
+  existing canonical product RLS. In the **CI-only** Auth stub the private
+  non-login/non-owner reader uses a transaction-local effective identity, then
+  restores the original actor claims. Direct authenticated users cannot invoke
+  that reader or access session/audit tables.
+- Lifecycle logs record actual admin, effective employee, branch and preview
+  identity; start and return are recorded once. Actual catalog-read events
+  record row count without storing sensitive row payloads. No business
+  mutation, normal app authorization, existing employee session, or credentials
+  is changed.
+
+Tests exercise the actual canonical migrations and synthetic tenants on a
+disposable PostgreSQL. They check candidate scope, invalid/inactive users,
+same-branch selected access, cross-branch and foreign explicit grants, missing
+employee permissions, organization module change, grant and employee
+deactivation, identical/conflicting replay, nested start, different actor or
+browser session, return and expiry, private grants, actor restoration, and
+business/auth records unchanged. These tests do **not** prove hosted Auth JWT
+claim semantics, browser auth, realtime, Storage, or full employee operation.
+
+## Implementation route to true operation (not yet built)
+
+1. **Private broker and isolated operating mode.** Implement start/context/end
+   on a reviewed private database registry. Verify the administrator's current
+   signed token and server session on every request; pin the employee and
+   selected branch server-side, never from an untrusted role label or local
+   storage field. The delegated executor accepts only an opaque id bound to
+   that session, not an employee bearer token. Record both identities.
+2. **Explicit operation gateway and effective identity.** Add one operation
+   allowlist at a time. Use a non-assumable, non-owner NOBYPASSRLS database
+   executor and the existing canonical access/business procedures. Only inside
+   its protected transaction, establish the effective employee request
+   identity using the current hosted Auth claim semantics; restore actual
+   identity on every completion/error. Validate the selected branch and ALL
+   dependent ids against it even for employees with extra branch grants. No
+   arbitrary SQL/table name/parameterized RPC passthrough. Test against actual
+   hosted Auth and pooled PostgREST transaction boundaries before releasing.
+   No global JWT signing or RLS changes are required for this gateway approach;
+   ordinary employee and administrator sessions remain as they are.
+3. **Front-end integration with fail-closed routing.** The administrator chooses
+   a single explicit branch, selects an eligible employee, and sees a persistent
+   banner naming both identities, selected branch and return control. Actual
+   delegated calls must use the broker exclusively, with no fallback to the
+   original Supabase admin client on error. Existing normal API, Realtime,
+   Storage subscriptions and offline queue must be disconnected or disabled
+   during delegated mode until a scoped equivalent is built. Hard-block
+   unsupported routes/actions and pending offline mutations. UI must never
+   claim delegation merely because the displayed profile changed. Test reload,
+   multi-tab, session expiry, revoked grants, return/resume and network loss.
+4. **Expand from a safe vertical slice.** First validate catalog, then one
+   reversible catalog mutation with employee permission, immutable branch,
+   stable operation id and duplicate recovery. Next verify POS orders, shifts,
+   payment and accounting as separate modules: each must preserve invoice,
+   stock, treasury, journal and actual operator audit; no financial operation
+   should be enabled simply because a screen is visible. Disallow global
+   account/role/organization administration, deleting tenants, password
+   changes, privileged settings and arbitrary network/external calls in
+   delegated mode. Verify cash/card operations and printing separately.
+5. **Release gate.** Run security/adversarial tests for every exposed operation:
+   no direct admin fallback in delegated transport, no cross-branch IDs,
+   revalidation/revocation during use, restore after error/timeout,
+   no credentials exposed, no duplicate accounting, immutable audit both
+   identities. Confirm real browser entry/return using a disposable branch.
+   Only then propose a reviewed canonical migration and explicit approval
+   for production. No change to existing production Auth or app in this PR.
+
+The full scope is substantially larger than an interface toggle. A constrained
+read-only support pilot is the safe first step; until the gateway is complete,
+the customer-facing account-switch control must remain unavailable rather
+than silently running as administrator.
