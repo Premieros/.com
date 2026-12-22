@@ -168,3 +168,16 @@ it('product maintenance requires revision and explicit destructive removal, neve
   const tools=(await (await modernCall('tools/list')).json()).result.tools;
   expect(tools.find((t:{name:string})=>t.name==='remove_product').annotations.destructiveHint).toBe(true);
 });
+
+it('opens only the selected branch shared shift using a fixed operation ID and no opening money',async()=>{
+  const scoped={...context,tools:['open_shift']};
+  const f=vi.fn().mockImplementation(async(_url:string,init:RequestInit)=>{
+    const args=JSON.parse(String(init.body));return Response.json(args.p_tool==='context'?scoped:{success:true,shift_id:branch});
+  });vi.stubGlobal('fetch',f);
+  const args={branch_id:branch,operation_id:op,notes:'Start shift'};
+  expect((await (await modernCall('tools/call',{name:'open_shift',arguments:args})).json()).result.structuredContent.success).toBe(true);
+  const forwarded=JSON.parse(f.mock.calls[f.mock.calls.length-1][1].body as string);
+  expect(forwarded).toMatchObject({p_tool:'open_shift',p_branch_id:branch,p_operation_id:op,p_args:{notes:'Start shift'}});
+  expect((await (await modernCall('tools/call',{name:'open_shift',arguments:{...args,opening_amount:100}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  expect((await (await modernCall('tools/call',{name:'open_shift',arguments:{...args,operation_id:undefined}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+});
