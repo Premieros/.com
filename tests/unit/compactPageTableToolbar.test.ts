@@ -31,9 +31,12 @@ describe('compact above-table page controls', () => {
     expect(header).toContain('className="sr-only"');
   });
 
-  it('scrolls rows inside a bounded table while keeping bold column labels and the footer visible', () => {
+  it('scrolls rows inside a bounded table and hands vertical scrolling back to the page while keeping labels and the footer visible', () => {
     expect(dataTable).toContain('data-testid="data-table-scroll"');
-    expect(dataTable).toContain('overflow-auto overscroll-contain');
+    expect(dataTable).toContain('overflow-auto overscroll-x-contain overscroll-y-auto');
+    expect(dataTable).toContain('overflow-y-auto overscroll-y-auto');
+    expect(dataTable).not.toContain('overflow-auto overscroll-contain');
+    expect(dataTable).not.toContain('overflow-y-auto overscroll-contain');
     expect(dataTable).toContain('data-table-viewport');
     expect(dataTable).toContain('<tfoot className="sticky bottom-0');
     expect(dataTable).toContain('sticky top-0 z-20');
