@@ -1,11 +1,16 @@
-// Streamable HTTP JSON response transport (MCP 2025-06-18 / 2025-11-25).
+// Streamable HTTP, MCP 2026-07-28 and legacy 2025-06-18 / 2025-11-25.
 // All authorization and business effects are checked transactionally in the
 // allowlisted database gateway. Never accept a user-supplied upstream URL/RPC.
 const origin = 'https://premieros.pages.dev';
 const upstream = 'https://hvqlkapynjfjikqithvd.supabase.co';
 const key = 'sb_publishable_9W6651rcdIsyBoegwGe_qw_MvCPRIPK';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const versions = ['2025-11-25','2025-06-18'];
+const modernVersion = '2026-07-28';
+const legacyVersions = ['2025-11-25','2025-06-18'];
+const versions = [modernVersion,...legacyVersions];
+const identity = {name:'PremierOS',version:'1.0.0'};
+const instructions = 'Choose the authorized branch explicitly. Use same operation_id for the same intended action. Never replay an unknown financial result with a new id.';
+const cacheHints = {ttlMs:0,cacheScope:'private'};
 const challenge = 'Bearer resource_metadata="'+origin+'/.well-known/oauth-protected-resource/api/mcp"';
 const str = {type:'string'} as const;
 const idStr = {...str,format:'uuid'};
@@ -53,11 +58,11 @@ type RecordValue = Record<string,unknown>;
 const record = (v:unknown):v is RecordValue => !!v && typeof v==='object' && !Array.isArray(v);
 const json = (body:unknown,status=200,extra:HeadersInit={})=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}});
 const unauth = ()=>json({error:'invalid_token'},401,{'WWW-Authenticate':challenge});
-const rpcErr=(id:unknown,code:number,message:string)=>json({jsonrpc:'2.0',id:id??null,error:{code,message}});
-const result=(id:unknown,value:unknown)=>json({jsonrpc:'2.0',id,result:value});
-const toolResult=(id:unknown,value:RecordValue)=>result(id,{
+const rpcErr=(id:unknown,code:number,message:string,status=200,data?:RecordValue)=>json({jsonrpc:'2.0',id:id??null,error:{code,message,...(data?{data}:{})}},status);
+const result=(id:unknown,value:RecordValue,modern=false)=>json({jsonrpc:'2.0',id,result:modern?{resultType:'complete',...value,_meta:{'io.modelcontextprotocol/serverInfo':identity}}:value});
+const toolResult=(id:unknown,value:RecordValue,modern=false)=>result(id,{
   content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value,isError:value.success!==true,
-});
+},modern);
 async function readBody(request: Request): Promise<unknown> {
   if (Number(request.headers.get('content-length'))>32768) throw Error('too large');
   const reader=request.body?.getReader();
@@ -76,16 +81,35 @@ async function readBody(request: Request): Promise<unknown> {
 }
 async function run(authorization:string,tool:string,branchId:string|null,args:RecordValue,operationId:string|null):Promise<RecordValue> {
   const isRead=descriptors.some(d=>d.name===tool&&d.annotations.readOnlyHint)&&!['list_branches','whoami','operation_status'].includes(tool);
-  const response=await fetch(upstream+'/rest/v1/rpc/'+(isRead?'premier_mcp_query':'premier_mcp_call'),{
-    method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
-    headers:{apikey:key,Authorization:authorization,'Content-Type':'application/json'},
-    body:JSON.stringify({p_tool:tool,p_branch_id:branchId,p_args:args,...(!isRead?{p_operation_id:operationId}:{})}),
-  });
-  if (response.status===401||response.status===403) return {success:false,error:'UNAUTHORIZED'};
-  if (!response.ok) throw Error('upstream failed');
-  const value:unknown=await response.json();
-  if(!record(value)) throw Error('invalid backend response');
-  return value;
+  const rpc = isRead?'premier_mcp_query':'premier_mcp_call';
+  const phase = tool==='context'?'context':isRead?'read':'operation';
+  const controller = new AbortController();
+  const timeout = setTimeout(()=>controller.abort(),12000);
+  try {
+    const response=await fetch(upstream+'/rest/v1/rpc/'+rpc,{
+      method:'POST',redirect:'manual',signal:controller.signal,
+      headers:{apikey:key,Authorization:authorization,'Content-Type':'application/json',Accept:'application/json'},
+      body:JSON.stringify({p_tool:tool,p_branch_id:branchId,p_args:args,...(!isRead?{p_operation_id:operationId}:{})}),
+    });
+    // Never follow redirects carrying a bearer token. Record only controlled
+    // labels, HTTP status and a five-character PostgREST error code.
+    if (response.status===401||response.status===403) return {success:false,error:'UNAUTHORIZED'};
+    if (!response.ok) {
+      const error:unknown=await response.json().catch(()=>null);
+      const code=record(error)&&typeof error.code==='string'&&/^[A-Z0-9]{5}$/.test(error.code)?error.code:undefined;
+      console.warn(JSON.stringify({event:'premier_mcp_upstream_http',phase,status:response.status,...(code?{code}:{})}));
+      throw Error('upstream failed');
+    }
+    const value:unknown=await response.json();
+    if(!record(value)) {
+      console.warn(JSON.stringify({event:'premier_mcp_invalid_upstream',phase}));
+      throw Error('invalid backend response');
+    }
+    return value;
+  } catch(error) {
+    console.warn(JSON.stringify({event:'premier_mcp_upstream_failure',phase,kind:controller.signal.aborted?'timeout':error instanceof TypeError?'network_or_runtime':'response'}));
+    throw error;
+  } finally { clearTimeout(timeout); }
 }
 function valid(schema:RecordValue,value:unknown):boolean {
   if(schema.type==='object'){
@@ -114,13 +138,24 @@ export async function onRequest({request}:{request:Request}):Promise<Response>{
   if(request.method!=='POST')return json({error:'method_not_allowed'},405,{Allow:'POST'});
   if(!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')??''))return json({error:'invalid_content_type'},415);
   const proto=request.headers.get('mcp-protocol-version');
-  if(proto&&!versions.includes(proto))return json({error:'unsupported_protocol_version'},400);
   let body:unknown;
   try{body=await readBody(request);}catch{return rpcErr(null,-32700,'Invalid or oversized JSON');}
   if(!record(body)||body.jsonrpc!=='2.0'||typeof body.method!=='string')return rpcErr(null,-32600,'Invalid request');
   const id=body.id;
   if(id!==undefined&&typeof id!=='string'&&typeof id!=='number')return rpcErr(null,-32600,'Invalid id');
   const params=record(body.params)?body.params:{};
+  const meta=record(params._meta)?params._meta:{};
+  const bodyVersion=meta['io.modelcontextprotocol/protocolVersion'];
+  const modern=proto===modernVersion||bodyVersion===modernVersion||body.method==='server/discover';
+  if(proto&&!versions.includes(proto))return rpcErr(id,-32022,'Unsupported protocol version',400,{requested:proto,supported:versions});
+  if(modern) {
+    if (proto!==modernVersion||bodyVersion!==modernVersion||
+        request.headers.get('mcp-method')!==body.method||
+        (body.method==='tools/call'&&request.headers.get('mcp-name')!==params.name)) {
+      return rpcErr(id,-32020,'MCP header mismatch',400);
+    }
+    if (!record(meta['io.modelcontextprotocol/clientCapabilities']))return rpcErr(id,-32602,'Missing client capabilities',400);
+  }
   try{
     const context=await run(authorization,'context',null,{},null);
     if(context.success!==true)return unauth();
@@ -130,29 +165,30 @@ export async function onRequest({request}:{request:Request}):Promise<Response>{
       if(body.method.startsWith('notifications/'))return new Response(null,{status:202});
       return rpcErr(null,-32600,'Request id required');
     }
-    if(body.method==='initialize')return result(id,{
-      protocolVersion:versions.includes(String(params.protocolVersion))?params.protocolVersion:versions[0],
-      capabilities:{tools:{listChanged:false}},
-      serverInfo:{name:'PremierOS',version:'1.0.0'},
-      instructions:'Choose the authorized branch explicitly. Use same operation_id for the same intended action. Never replay an unknown financial result with a new id.',
+    if(body.method==='server/discover')return result(id,{
+      supportedVersions:versions,capabilities:{tools:{listChanged:false}},instructions,...cacheHints,
+    },true);
+    if(body.method==='initialize'&&!modern)return result(id,{
+      protocolVersion:legacyVersions.includes(String(params.protocolVersion))?params.protocolVersion:legacyVersions[0],
+      capabilities:{tools:{listChanged:false}},serverInfo:identity,instructions,
     });
-    if(body.method==='ping')return result(id,{});
-    if(body.method==='tools/list')return result(id,{tools:descriptors.filter(t=>permitted.has(t.name))});
-    if(body.method!=='tools/call')return rpcErr(id,-32601,'Method not found');
+    if(body.method==='ping')return result(id,{},modern);
+    if(body.method==='tools/list')return result(id,{tools:descriptors.filter(t=>permitted.has(t.name)),...(modern?cacheHints:{})},modern);
+    if(body.method!=='tools/call')return rpcErr(id,-32601,'Method not found',modern?404:200);
     const selected=descriptors.find(t=>t.name===params.name);
-    if(!selected||!permitted.has(selected.name))return toolResult(id,{success:false,error:'TOOL_NOT_ALLOWED'});
+    if(!selected||!permitted.has(selected.name))return toolResult(id,{success:false,error:'TOOL_NOT_ALLOWED'},modern);
     const supplied=params.arguments??{};
-    if(!record(supplied)||!valid(selected.inputSchema,supplied))return toolResult(id,{success:false,error:'INVALID_ARGUMENTS'});
-    if(selected.name==='whoami')return toolResult(id,context);
+    if(!record(supplied)||!valid(selected.inputSchema,supplied))return toolResult(id,{success:false,error:'INVALID_ARGUMENTS'},modern);
+    if(selected.name==='whoami')return toolResult(id,context,modern);
     const {branch_id,operation_id,...args}=supplied;
     try {
       const value=await run(authorization,selected.name,typeof branch_id==='string'?branch_id:null,args,typeof operation_id==='string'?operation_id:null);
       if(value.error==='UNAUTHORIZED')return unauth();
-      return toolResult(id,value);
+      return toolResult(id,value,modern);
     } catch {
       return toolResult(id,{success:false,error:'OUTCOME_UNCONFIRMED',
         instruction:typeof operation_id==='string'?'Check operation_status with the SAME operation_id before proceeding.':'Service unavailable; retry only the read.',
-        ...(typeof operation_id==='string'?{operation_id}:{})});
+        ...(typeof operation_id==='string'?{operation_id}:{})},modern);
     }
   }catch{return json({error:'backend_unavailable'},503);}
 }
