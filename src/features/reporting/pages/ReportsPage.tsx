@@ -1668,38 +1668,67 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     </div>
   );
 
+  const viewControls = (<div className="inline-flex shrink-0 flex-nowrap items-center gap-1 rounded-lg border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة عرض التقرير' : 'Report view'}>
+            {([{key:'list',icon:List,ar:'قائمة',en:'List'},{key:'pivot',icon:Table2,ar:'محوري',en:'Pivot'},{key:'graph',icon:BarChart3,ar:'رسم بياني',en:'Graph'}] as const).map(view =>
+              <button key={view.key} type="button" data-testid={`report-view-${view.key}`} aria-label={lang === 'ar' ? view.ar : view.en} title={lang === 'ar' ? view.ar : view.en} aria-pressed={(showAnalysis ? analysisView : 'list') === view.key}
+                disabled={view.key !== 'list' && !canAnalyze}
+                onClick={() => setAnalysisView(view.key)}
+                className="flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold text-ui-muted hover:text-ui-text aria-pressed:bg-ui-surface aria-pressed:text-ui-primary disabled:cursor-not-allowed disabled:opacity-40">
+                <view.icon className="h-4 w-4" aria-hidden="true" /><span className={standalone ? 'sr-only' : ''}>{lang === 'ar' ? view.ar : view.en}</span>
+              </button>
+            )}
+          </div>);
+  const tableControls = <><label className={standalone ? 'w-[150px] shrink-0 min-w-0' : 'flex min-w-0 flex-1 flex-col gap-1 text-xs font-semibold text-ui-muted sm:max-w-md'}>
+            <span className={standalone ? 'sr-only' : ''}>{lang === 'ar' ? 'بحث داخل نتائج التقرير' : 'Search report results'}</span>
+            <input type="search" value={tableSearch}
+              onChange={(event) => { setTableSearch(event.target.value); setTablePage(1); }}
+              placeholder={standalone ? (lang === 'ar' ? 'بحث النتائج' : 'Search results') : (lang === 'ar' ? 'ابحث عن فاتورة أو صنف أو مبلغ...' : 'Search invoice, item or amount...')}
+              className="h-10 w-full min-w-0 rounded-lg border border-ui-border bg-ui-page-alt px-3 text-sm text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring"
+              data-testid="report-table-search" />
+          </label>
+          <label className={`${showAnalysis ? 'hidden' : 'flex'} shrink-0 flex-col gap-1 text-xs font-semibold text-ui-muted`}>
+            <span className={standalone ? 'sr-only' : ''}>{lang === 'ar' ? 'صفوف الصفحة' : 'Rows per page'}</span>
+            <select value={tablePageSize}
+              onChange={(event) => { setTablePageSize(Number(event.target.value)); setTablePage(1); }}
+              className="h-10 rounded-lg border border-ui-border bg-ui-page-alt px-2 text-sm text-ui-text"
+              data-testid="report-table-page-size">
+              {[10, 25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label></>;
+
   const headerActions = <>
     <button type="button" data-testid="toggle-detail-filters"
       aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
-      className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
+      className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
       <SlidersHorizontal className="h-3.5 w-3.5 text-ui-primary" aria-hidden="true" />
-      <span>{lang === 'ar' ? 'الفلاتر' : 'Filters'}</span>
+      <span>{lang === 'ar' ? 'الفترة والفلاتر' : 'Period & filters'}</span>
     </button>
     <button type="button" data-testid="report-output-actions" aria-haspopup="dialog" aria-expanded={reportToolsOpen}
       onClick={() => setReportToolsOpen(true)}
       className="inline-flex min-h-9 items-center rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
       {lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'}
     </button>
-    {!standalone && can('reports.export') && (
+    {can('reports.export') && (
       <button type="button" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}
         data-testid="report-quick-export-excel"
         title={t('exportExcel')}
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-ui-primary px-3.5 text-xs font-bold text-ui-primary-fg shadow-ui-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50">
+        className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-full bg-ui-primary px-3.5 text-xs font-bold text-ui-primary-fg shadow-ui-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50">
         <Download className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{lang === 'ar' ? 'تصدير سريع' : 'Excel export'}</span>
+        <span className={standalone ? 'sr-only' : ''}>{lang === 'ar' ? 'تصدير سريع' : 'Excel export'}</span>
       </button>
     )}
-    {!standalone && can('reports.print') && (
+    {can('reports.print') && (
       <button type="button" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}
         data-testid="report-quick-print"
         title={t('print')}
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt disabled:cursor-not-allowed disabled:opacity-50">
+        className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt disabled:cursor-not-allowed disabled:opacity-50">
         <Printer className="h-3.5 w-3.5 text-ui-muted" aria-hidden="true" />
-        <span>{lang === 'ar' ? 'طباعة سريعة' : 'Quick print'}</span>
+        <span className={standalone ? 'sr-only' : ''}>{lang === 'ar' ? 'طباعة سريعة' : 'Quick print'}</span>
       </button>
     )}
+    {standalone && <div className="flex shrink-0 flex-nowrap items-center gap-1.5" data-testid="report-inline-result-tools">{viewControls}{tableControls}</div>}
     {showDate && (
-      <span dir="ltr" data-testid="report-active-period" className="hidden whitespace-nowrap text-xs text-ui-muted md:inline">
+      <span dir="ltr" data-testid="report-active-period" className="hidden shrink-0 whitespace-nowrap text-xs text-ui-muted xl:inline">
         {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
       </span>
     )}
@@ -1802,37 +1831,28 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         </details>
       )}
 
-      <Card className="p-4 border-ui-border bg-ui-surface shadow-ui">
-        <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-ui-border pb-3" data-testid="report-view-toolbar">
+      <Card className="p-3 border-ui-border bg-ui-surface shadow-ui">
+        <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-ui-border pb-2" data-testid="report-view-toolbar">
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-ui-text">{reportTypes.find(item => item.key === reportType)?.label ?? t('reports')}</h2>
-            <p className="mt-1 text-xs text-ui-muted">{reportBranchLabel} · <span dir="ltr">{appliedReport.current.from} — {appliedReport.current.to}</span></p>
+            {!standalone && <h2 className="text-sm font-bold text-ui-text">{reportTypes.find(item => item.key === reportType)?.label ?? t('reports')}</h2>}
+            <p className="text-xs text-ui-muted">{reportBranchLabel} · <span dir="ltr">{appliedReport.current.from} — {appliedReport.current.to}</span></p>
           </div>
-          <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة عرض التقرير' : 'Report view'}>
-            {([{key:'list',icon:List,ar:'قائمة',en:'List'},{key:'pivot',icon:Table2,ar:'محوري',en:'Pivot'},{key:'graph',icon:BarChart3,ar:'رسم بياني',en:'Graph'}] as const).map(view =>
-              <button key={view.key} type="button" data-testid={`report-view-${view.key}`} aria-pressed={(showAnalysis ? analysisView : 'list') === view.key}
-                disabled={view.key !== 'list' && !canAnalyze}
-                onClick={() => setAnalysisView(view.key)}
-                className="flex min-h-10 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-ui-muted hover:text-ui-text aria-pressed:bg-ui-surface aria-pressed:text-ui-primary disabled:cursor-not-allowed disabled:opacity-40">
-                <view.icon className="h-4 w-4" aria-hidden="true" />{lang === 'ar' ? view.ar : view.en}
-              </button>
-            )}
-          </div>
+          {!standalone && viewControls}
         </div>
-        {!loading && !reportError && <div data-testid="report-source-summary" className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {!loading && !reportError && <div data-testid="report-source-summary" className="mb-3 grid grid-cols-2 gap-2">
           <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-2">
             <p className="text-xs font-semibold text-ui-muted">{summaryPresentation.totalLabel}</p>
-            <strong className="mt-0.5 block break-words text-xl tabular-nums text-ui-text">{summaryPresentation.totalIsQuantity
+            <strong className="mt-0.5 block break-words text-base sm:text-xl tabular-nums text-ui-text">{summaryPresentation.totalIsQuantity
               ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(summary.total)
               : formatFinancialCurrency(summary.total, currency, lang)}</strong>
           </div>
           <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-2">
             <p className="text-xs font-semibold text-ui-muted">{summaryPresentation.countLabel}</p>
-            <strong className="mt-0.5 block text-xl tabular-nums text-ui-text">{summary.count}</strong>
+            <strong className="mt-0.5 block text-base sm:text-xl tabular-nums text-ui-text">{summary.count}</strong>
           </div>
-          {summaryPresentation.note && <p className="text-xs text-ui-muted sm:col-span-2" role="note">{summaryPresentation.note}</p>}
+          {summaryPresentation.note && <p className="text-xs text-ui-muted col-span-2" role="note">{summaryPresentation.note}</p>}
         </div>}
-        <div className="mb-3 flex min-w-0 flex-wrap items-center gap-1.5" data-testid="report-applied-filters">
+        <div className="mb-2 flex min-w-0 flex-wrap items-center gap-1.5 empty:hidden" data-testid="report-applied-filters">
           {REPORT_FILTER_DIMS[reportType].flatMap(dim => {
             const value = appliedReport.current.filters[dim];
             if (!value) return [];
@@ -1842,24 +1862,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             </button>;
           })}
         </div>
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3 border-b border-ui-border pb-3" data-testid="report-table-controls">
-          <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-semibold text-ui-muted sm:max-w-md">
-            {lang === 'ar' ? 'بحث داخل نتائج التقرير' : 'Search report results'}
-            <input type="search" value={tableSearch}
-              onChange={(event) => { setTableSearch(event.target.value); setTablePage(1); }}
-              placeholder={lang === 'ar' ? 'ابحث عن فاتورة أو صنف أو مبلغ...' : 'Search invoice, item or amount...'}
-              className="h-10 min-w-0 rounded-lg border border-ui-border bg-ui-page-alt px-3 text-sm text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring"
-              data-testid="report-table-search" />
-          </label>
-          <label className={`${showAnalysis ? 'hidden' : 'flex'} flex-col gap-1 text-xs font-semibold text-ui-muted`}>
-            {lang === 'ar' ? 'صفوف الصفحة' : 'Rows per page'}
-            <select value={tablePageSize}
-              onChange={(event) => { setTablePageSize(Number(event.target.value)); setTablePage(1); }}
-              className="h-10 rounded-lg border border-ui-border bg-ui-page-alt px-3 text-sm text-ui-text"
-              data-testid="report-table-page-size">
-              {[10, 25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
-            </select>
-          </label>
+        <div className="mb-2 flex flex-wrap items-end justify-between gap-2 border-b border-ui-border pb-2" data-testid="report-table-controls">
+          {!standalone && tableControls}
           <p className="w-full text-xs text-ui-muted">
             {showAnalysis ? (lang === 'ar' ? `تحليل كل الـ ${presentedRows.length} نتيجة المحمّلة والمصرّح بها، وليس صفحة واحدة.` : `Analyzing all ${presentedRows.length} loaded authorized rows, not a single page.`) : reportError ? (lang === 'ar' ? `عرض ${pagedRows.first}–${pagedRows.last} من ${pagedRows.total} سجل متاح.` : `Showing ${pagedRows.first}–${pagedRows.last} of ${pagedRows.total} available records.`) : lang === 'ar'
               ? `عرض ${pagedRows.first}–${pagedRows.last} من ${pagedRows.total} نتيجة محمّلة ومصرّح بها. الإجمالي المالي بالأعلى من مصدر التقرير ولا يتغير ببحث الجدول.`

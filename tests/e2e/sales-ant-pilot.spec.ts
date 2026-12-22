@@ -158,7 +158,11 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await page.setViewportSize({width:1440,height:900});
   const {writes}=await fixture(page,'en','light');
   await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
-  const directory=page.getByTestId('reports-inline-directory');
+  const selector=page.getByTestId('reports-single-type-select');
+  await expect(selector).toHaveValue('overview');
+  await expect(page.getByTestId('reports-inline-directory')).toHaveCount(0);
+  await page.getByTestId('toggle-reports-directory').click();
+  const directory=page.getByTestId('premier-reports-directory');
   await expect(directory).toBeVisible();
   const search=directory.getByRole('searchbox');
   await search.fill('Sales Report');
@@ -172,6 +176,7 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await page.screenshot({path:'/tmp/premier-odoo-directory.png',animations:'disabled'});
   await sale.click();
   await expect(page).toHaveURL(/type=sales.*from=2026-12-19.*to=2026-12-21/);
+  await expect(selector).toHaveValue('sales');
   await expect(page.getByTestId('report-source-summary')).toBeVisible();
   await page.getByTestId('report-table-page-size').selectOption('10');
   await page.getByTestId('report-view-pivot').click();
@@ -330,6 +335,47 @@ for (const lang of ['ar','en'] as const) {
     await expect(dailyValue).toContainText(isAr?'ج.م':'EGP');
     const printed=await printRows(dailyLabel);
     expect(printed).toEqual([isAr?'125.50 ج.م':'125.50 EGP']);
+    expect(writes).toEqual([]);
+  });
+}
+
+for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
+  test(`Compact report picker switches operational and financial reports with tools above results (${mode.lang})`, async ({page})=>{
+    await page.setViewportSize({width:mode.width,height:900});
+    const {writes}=await fixture(page,mode.lang,'light');
+    await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+    const picker=page.getByTestId('reports-single-type-select');
+    await expect(picker).toHaveValue('overview');
+    await expect(page.getByTestId('reports-inline-directory')).toHaveCount(0);
+    await picker.selectOption('sales');
+    await expect(picker).toHaveValue('sales');
+    await expect(page).toHaveURL(/type=sales&from=2026-12-19&to=2026-12-21/);
+    await expect(page.getByTestId('report-source-summary')).toBeVisible();
+    const tools=page.getByTestId('workspace-actions');
+    const input=tools.getByTestId('report-table-search');
+    await expect(input).toBeVisible();
+    await expect(tools.getByTestId('report-view-pivot')).toBeVisible();
+    await expect(tools.getByTestId('report-quick-export-excel')).toBeEnabled();
+    await expect(tools.getByTestId('report-quick-print')).toBeEnabled();
+    const [bar, select, search, summary]=await Promise.all([tools.boundingBox(),picker.boundingBox(),input.boundingBox(),page.getByTestId('report-source-summary').boundingBox()]);
+    expect(bar && select && search && summary).toBeTruthy();
+    if(mode.width>=640) expect(Math.abs((select!.y+select!.height/2)-(search!.y+search!.height/2))).toBeLessThan(5);
+    else { expect(select!.x).toBeGreaterThanOrEqual(0); expect(select!.x+select!.width).toBeLessThanOrEqual(mode.width); expect(select!.y).toBeLessThan(search!.y); }
+    expect(summary!.y).toBeGreaterThanOrEqual(bar!.y+bar!.height);
+    await input.fill('DEMO-121');
+    await page.screenshot({path:`/tmp/premier-compact-report-${mode.lang}.png`,animations:'disabled'});
+    await expect(page.getByTestId('report-source-summary')).toBeVisible();
+    await picker.selectOption('financial:trial_balance');
+    await expect(picker).toHaveValue('financial:trial_balance');
+    await expect(page).toHaveURL(/section=financial&view=trial_balance&from=2026-12-19&to=2026-12-21/);
+    await expect(page.getByTestId('financial-reports-page')).toBeVisible();
+    await picker.selectOption('sales_by_payment');
+    await expect(picker).toHaveValue('sales_by_payment');
+    await expect(page).toHaveURL(/type=sales_by_payment&from=2026-12-19&to=2026-12-21/);
+    await picker.selectOption('overview');
+    await expect(picker).toHaveValue('overview');
+    await expect(page.getByTestId('premier-reports-content')).toBeVisible();
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     expect(writes).toEqual([]);
   });
 }

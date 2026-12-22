@@ -14,6 +14,9 @@ import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useLanguage } from '@/context/LanguageContext';
 import { businessDateISO, addIsoDays } from '@/lib/businessTime';
 import { comparisonPeriod } from '../reportComparison';
+import { ReportTypeSelect } from '../components/ReportTypeSelect';
+import { FINANCIAL_REPORTS, type ReportSelection } from '../reportSelection';
+import '../components/odooReportWorkspace.css';
 
 export function ReportFullPage() {
   const [compareOpen, setCompareOpen] = useState(false);
@@ -34,19 +37,10 @@ export function ReportFullPage() {
     item.key === type && item.permissions.every((permission) => can(permission as Permission))
     && businessReportAllowed(runtime, item.key, item.category)
   );
-  const financialNames: Record<string, { ar: string; en: string }> = {
-    trial_balance: { ar: 'ميزان المراجعة', en: 'Trial Balance' },
-    ledger: { ar: 'دفتر الأستاذ', en: 'General Ledger' },
-    treasury_statement: { ar: 'كشف حساب بنك / خزنة', en: 'Bank / Treasury Statement' },
-    inventory_movement: { ar: 'حركة صنف', en: 'Item Movement' },
-    income: { ar: 'قائمة الدخل', en: 'Income Statement' },
-    balance_sheet: { ar: 'الميزانية', en: 'Balance Sheet' },
-    ar_aging: { ar: 'أعمار ديون العملاء', en: 'AR Aging' },
-    ap_aging: { ar: 'أعمار ديون الموردين', en: 'AP Aging' },
-    aging_summary: { ar: 'ملخص الذمم', en: 'Aging Summary' },
-    cash_flow: { ar: 'التدفقات النقدية', en: 'Cash Flow' },
-    party_statement: { ar: 'كشف حساب عميل / مورد', en: 'Party Statement' },
-  };
+  const permittedOperational = REPORT_REGISTRY.filter(item => item.permissions.every(permission => can(permission as Permission))
+    && businessReportAllowed(runtime, item.key, item.category));
+  const permittedFinancial = can('reports.financial') ? FINANCIAL_REPORTS.filter(item => businessFinancialViewAllowed(runtime, item.key)) : [];
+  const financialNames = Object.fromEntries(FINANCIAL_REPORTS.map(item => [item.key, item]));
   const selectedReportTitle = isFinancial && financialView
     ? (isAr ? financialNames[financialView]?.ar : financialNames[financialView]?.en)
     : (isAr ? allowedReport?.title : allowedReport?.titleEn);
@@ -74,11 +68,16 @@ export function ReportFullPage() {
     navigate(`/reports/view?${next.toString()}`);
   };
 
+  const pickReport = (selection: ReportSelection | null) => {
+    const dates = validDates ? { from, to } : { from: allowedDates.from, to: allowedDates.to };
+    navigate(selection ? `/reports/view?${new URLSearchParams({ ...selection, ...dates })}` : `/reports?${new URLSearchParams(dates)}`);
+  };
+
   return (
     <section className="min-w-0 space-y-3" dir={isAr ? 'rtl' : 'ltr'} data-testid="report-full-page">
       <PageHeader
         title={selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')}
-        primaryAction={
+        primaryAction={<div className="flex min-w-0 flex-nowrap items-center gap-1.5" data-testid="report-picker-row">
           <button type="button" onClick={() => navigate(validDates ? `/reports?${new URLSearchParams({ from, to })}` : '/reports')}
             data-testid="report-back-to-center"
             aria-label={isAr ? 'العودة إلى التقارير' : 'Back to reports'}
@@ -86,8 +85,10 @@ export function ReportFullPage() {
             <ArrowRight className={`h-3.5 w-3.5 ${isAr ? '' : 'rotate-180'}`} aria-hidden="true" />
             <span className="hidden min-[460px]:inline">{isAr ? 'التقارير' : 'Reports'}</span>
           </button>
-        }
-        actions={<>
+          <ReportTypeSelect isAr={isAr} value={isFinancial ? `financial:${financialView}` : type || 'unavailable'}
+            operational={permittedOperational} financial={permittedFinancial} onPick={pickReport} />
+        </div>}
+        actions={<div data-testid="report-full-actions" data-report-page-tools="true" className="flex shrink-0 items-center gap-1.5">
           {validDates && (allowedReport || financialAllowed) && (
             <button type="button" aria-haspopup="dialog" aria-expanded={compareOpen} data-testid="report-period-comparison"
               aria-label={isAr ? 'مقارنة الفترة' : 'Compare period'}
@@ -97,7 +98,7 @@ export function ReportFullPage() {
               <span className="hidden sm:inline">{isAr ? 'مقارنة الفترة' : 'Compare period'}</span>
             </button>
           )}
-        </>}
+        </div>}
       />
       <Modal open={compareOpen} onClose={() => setCompareOpen(false)} title={isAr ? 'مقارنة الفترة' : 'Compare period'} manageFocus>
         <div className="grid gap-1" dir={isAr ? 'rtl' : 'ltr'}>

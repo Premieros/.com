@@ -37,7 +37,7 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(layout).toContain("bg-ui-primary font-semibold text-ui-primary-fg");
   });
 
-  it('retains current reporting engines and places the report directory on the visual left', () => {
+  it('retains current reporting engines and places the report directory in an optional picker', () => {
     expect(full).toContain('<FinancialReportsPage hideViewPicker compactFilters />');
     expect(full).toContain('<ReportsPage key={allowedReport.key}');
     expect(center).toContain('data-testid="premier-reports-directory"');
@@ -64,7 +64,9 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(center).toContain('data-testid="apply-summary-filters"');
     expect(center).toContain('controlledFrom={dateRange.from}');
     expect(center).toContain('data-testid="reports-filters-popup"');
-    expect(center).not.toContain('data-testid="reports-single-type-select"');
+    expect(center).toContain('<ReportTypeSelect');
+    expect(full).toContain('<ReportTypeSelect');
+    expect(center).not.toContain('data-testid="reports-inline-directory"');
     expect(showcase).not.toContain("supabase.from(");
     expect(showcase).not.toMatch(/(?:579,300|66,550|4,892)/);
   });
