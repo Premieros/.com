@@ -6,6 +6,9 @@ const branch = '00000000-0000-0000-0000-000000000042';
 
 for (const lang of ['ar', 'en'] as const) {
   test(`Premier mobile drawer owns scrolling in ${lang}`, async ({ page }) => {
+    // This single regression covers the drawer, reports, and the full floor-plan
+    // editing lifecycle. Give the scenario time without relaxing assertions.
+    test.setTimeout(90_000);
     await page.setViewportSize({ width: 360, height: 460 });
     const areaId = '00000000-0000-0000-0000-000000000043';
     const tableId = '00000000-0000-0000-0000-000000000044';
@@ -139,9 +142,9 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(html).toHaveCSS('overflow-y', 'hidden');
     const mobileAccount = drawer.getByTestId('mobile-sidebar-controls');
     await expect(mobileAccount.getByTestId('mobile-theme-toggle')).toBeHidden();
-    await mobileAccount.locator('summary').click();
+    await mobileAccount.locator(':scope > summary').click();
     await expect(mobileAccount.getByTestId('mobile-theme-toggle')).toBeVisible();
-    await mobileAccount.locator('summary').click();
+    await mobileAccount.locator(':scope > summary').click();
     await expect(drawer).toHaveCSS('touch-action', 'pan-y');
     await expect(drawer).toHaveCSS('overscroll-behavior-y', 'contain');
     await expect(page.getByTestId('mobile-sidebar-backdrop')).toHaveCSS('touch-action', 'none');

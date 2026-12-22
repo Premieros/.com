@@ -15,7 +15,7 @@ export interface ReportAntPresentation {
   renderCell: (row: Record<string, unknown>, key: string) => ReactNode;
   totals: ReadonlyMap<string, number>;
   totalLabel: string;
-  formatTotal: (value: number) => ReactNode;
+  formatTotal: (value: number, key: string) => ReactNode;
 }
 type ViewRow = { id: string; original: Record<string, unknown> };
 
@@ -28,7 +28,7 @@ export function PremierReportAntTable({rows,columns,paginationKey,isRtl,sort,dir
   }));
   // Source financial totals can refer to the complete report, not the displayed
   // 10/25/50/100 rows. Keep the exact supplied total and scope label.
-  const authoritativeTotals=columns.flatMap(key=>totals.has(key)?[{key,label:key,sum:totals.get(key)!,format:formatTotal}]:[]);
+  const authoritativeTotals=columns.flatMap(key=>totals.has(key)?[{key,label:key,sum:totals.get(key)!,format:(value: number)=>formatTotal(value,key)}]:[]);
   return <PremierAntTable
     rows={view} columns={displayColumns} totals={authoritativeTotals}
     showCheckbox={false} allSelected={false} toggleAll={()=>{}} toggleRow={()=>{}}

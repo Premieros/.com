@@ -13,7 +13,7 @@ const rows = Array.from({ length: 21 }, (_, i) => ({
   customer:{name:`Synthetic customer ${i+1}`}, source_order:null, sale_items:[],
 }));
 
-async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark') {
+async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false) {
   const email='sales-ui-fixture@example.test';
   const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
   const base64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -36,7 +36,8 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark') {
     if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
     if(url.pathname.endsWith('/record_login_success'))return json({success:true});
     if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role:'super_admin',is_active:true,branch_id:branch}]);
-    if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true}]);
+    if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})}]);
+    if(restaurant&&url.pathname.endsWith('/organizations'))return json({name:'Synthetic Restaurant',business_type:'restaurant',business_profile:null});
     if(url.pathname.endsWith('/warehouses'))return json([{id:warehouse,branch_id:branch,name:'Synthetic warehouse',is_active:true}]);
     if(url.pathname.endsWith('/get_trial_balance')){
       const args=route.request().postDataJSON() as Record<string,unknown>;
@@ -245,6 +246,87 @@ for(const lang of ['ar','en'] as const) {
       await expect(header.getByRole('heading',{level:1})).toHaveCount(1);
       await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     }
+    expect(writes).toEqual([]);
+  });
+}
+
+for (const lang of ['ar','en'] as const) {
+  test(`Cashier refund counts stay counts in list, pivot, graph and print; closing refunds remain money (${lang})`, async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});
+    const {writes}=await fixture(page,lang,'light',true);
+    const cashiers = ['Cashier A','Cashier B'];
+    const sales = [0,0,1].map((cashier,i)=>({
+      branch_id:branch, cashier_id:`fixture-${cashier}`, warehouse_id:warehouse, total:100+i*10,
+      refunded_amount:20+i, status:'returned', payment_method:'cash', created_at:'2026-12-20T12:00:00Z',
+      users:{full_name:cashiers[cashier]},
+    }));
+    await page.route('**/rest/v1/sales*', async route=>{
+      const url=new URL(route.request().url());
+      if(!(url.searchParams.get('select')||'').includes('users:users!fk_sales_cashier'))return route.fallback();
+      expect(url.searchParams.get('branch_id')).toBe(`in.(${branch})`);
+      await route.fulfill({json:sales,headers:{'content-range':'0-2/3'}});
+    });
+    await page.route('**/rest/v1/rpc/get_day_closing_range_report', async route=>{
+      const args=route.request().postDataJSON();
+      expect(args.p_branch_id).toBe(branch);
+      await route.fulfill({json:{branch_id:branch,from_date:args.p_from_date,to_date:args.p_to_date,rows:[{
+        business_date:'2026-12-20',daily_close_status:'closed',gross_sales:500,discounts:0,taxes:0,
+        returns:125.5,net_sales:374.5,cash:374.5,card:0,transfer:0,credit:0,legacy_bank:0,other_payment:0,
+        expenses:0,cash_purchases:0,cash_after_outflows:374.5,invoice_count:5,shift_count:1,
+      }]}});
+    });
+    const isAr=lang==='ar', label=isAr?'المرتجعات':'Refunds';
+    await page.goto('/#/reports/view?type=cashier_performance&from=2026-12-20&to=2026-12-20');
+    const table=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+    await expect(table.getByText('Cashier A',{exact:true})).toBeVisible();
+    const headers=await table.locator('thead th').allTextContents();
+    const index=headers.findIndex(value=>value.startsWith(label));
+    expect(index).toBeGreaterThanOrEqual(0);
+    for(const [i,name] of cashiers.entries()) {
+      await expect(table.locator('tbody tr[data-row-key]').filter({hasText:name}).locator('td').nth(index)).toHaveText(String(2-i));
+    }
+    await expect(table.getByTestId('data-table-total-'+label)).toHaveText('3');
+    await page.getByTestId('report-view-pivot').click();
+    await page.getByTestId('report-pivot-row').selectOption(isAr?'الموظف':'Employee');
+    await page.getByTestId('report-pivot-measure').selectOption(label);
+    const pivot=page.getByTestId('report-pivot-table');
+    await expect(pivot.getByRole('row').filter({hasText:'Cashier A'}).locator('td').last()).toHaveText('2');
+    await expect(pivot.getByRole('row').filter({hasText:'Cashier B'}).locator('td').last()).toHaveText('1');
+    await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('3');
+    await page.getByTestId('report-view-graph').click();
+    const graph=page.getByTestId('report-pivot-graph');
+    await expect(graph.getByRole('listitem').filter({hasText:'Cashier A'}).locator('strong')).toHaveText('2');
+    await expect(graph.getByRole('listitem').filter({hasText:'Cashier B'}).locator('strong')).toHaveText('1');
+    await expect(page.getByTestId('report-analysis-total')).toHaveText('3');
+    const printRows=async(column:string)=>{
+      await page.evaluate(()=>{
+        window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;
+      });
+      await page.getByTestId('report-output-actions').click();
+      await page.getByRole('button',{name:isAr?'طباعة':'Print',exact:true}).click();
+      const values=await page.evaluate((key)=>{
+        const html=document.body.dataset.syntheticPrint||'';
+        const printed=new DOMParser().parseFromString(html,'text/html');
+        const index=Array.from(printed.querySelectorAll('thead th')).findIndex(h=>h.textContent===key);
+        if(index<0)throw new Error('Missing printed column '+key);
+        return Array.from(printed.querySelectorAll('tbody tr')).map(row=>row.querySelectorAll('td')[index]?.textContent);
+      }, column);
+      await page.keyboard.press('Escape');
+      return values;
+    };
+    expect((await printRows(label)).sort()).toEqual(['1','2']);
+    await page.goto('/#/reports/view?type=daily_closing_range&from=2026-12-20&to=2026-12-20');
+    const dailyLabel=isAr?'المرتجعات':'Returns';
+    const daily=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+    await expect(daily.getByTestId('data-table-total-'+dailyLabel)).toContainText('125.50');
+    const dailyHeaders=await daily.locator('thead th').allTextContents();
+    const dailyIndex=dailyHeaders.findIndex(value=>value.startsWith(dailyLabel));
+    expect(dailyIndex).toBeGreaterThanOrEqual(0);
+    const dailyValue=daily.locator('tbody tr[data-row-key]').first().locator('td').nth(dailyIndex);
+    await expect(dailyValue).toContainText('125.50');
+    await expect(dailyValue).toContainText(isAr?'ج.م':'EGP');
+    const printed=await printRows(dailyLabel);
+    expect(printed).toEqual([isAr?'125.50 ج.م':'125.50 EGP']);
     expect(writes).toEqual([]);
   });
 }

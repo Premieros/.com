@@ -3,13 +3,14 @@ import { aggregateAuthorizedReportRows, reportPivotDimensions, REPORT_ROW_COUNT 
 
 export type ReportAnalysisView = 'list' | 'pivot' | 'graph';
 
-export function ReportAnalysisPanel({ rows, columns, measures, isAr, view, formatMoney, formatDimensionLabel }: {
+export function ReportAnalysisPanel({ rows, columns, measures, isAr, view, formatMoney, countMeasures, formatDimensionLabel }: {
   rows: ReadonlyArray<Record<string, unknown>>;
   columns: readonly string[];
   measures: ReadonlyMap<string, number>;
   isAr: boolean;
   view: Exclude<ReportAnalysisView, 'list'>;
   formatMoney: (value: number) => string;
+  countMeasures?: ReadonlySet<string>;
   formatDimensionLabel?: (key: string, value: string) => string;
 }) {
   const dimensions = useMemo(() => reportPivotDimensions(rows, columns), [rows, columns]);
@@ -24,7 +25,7 @@ export function ReportAnalysisPanel({ rows, columns, measures, isAr, view, forma
   const countLabel = isAr ? 'عدد الصفوف المحمّلة' : 'Loaded row count';
   const groupLabel = (key: string, value: string | null) => value === null ? (isAr ? 'غير محدد' : 'Unspecified') : (formatDimensionLabel?.(key, value) ?? value);
   const formatter = (amount: number) => measure === REPORT_ROW_COUNT
-    ? amount.toLocaleString(isAr ? 'ar-EG' : 'en-US') : formatMoney(amount);
+    ? amount.toLocaleString(isAr ? 'ar-EG' : 'en-US') : countMeasures?.has(measure) ? amount.toLocaleString('en-US') : formatMoney(amount);
   const measureLabel = measure === REPORT_ROW_COUNT ? countLabel : measure;
   const maxBar = result.ok ? Math.max(1, ...result.data.groups.map(item => Math.abs(item.total))) : 1;
   const controlClass = 'min-h-10 w-full min-w-0 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-sm text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring';

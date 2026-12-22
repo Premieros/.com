@@ -1367,6 +1367,11 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     });
   }
 
+  // A translated label is not a unit. The report-specific export schema
+  // already identifies integer columns: in cashier performance "المرتجعات"
+  // is a number of invoices, while daily closing reports actual money.
+  const integerKeys = getReportExcelProfile(reportType, lang as 'ar' | 'en').integerColumns;
+  const cashierCountKeys = reportType === 'cashier_performance' ? new Set(integerKeys) : new Set<string>();
   const moneyKeys = [
     lang === 'ar' ? 'الإجمالي' : 'Total', lang === 'ar' ? 'المبلغ' : 'Amount',
     lang === 'ar' ? 'الإجمالي الأصلي' : 'Original Total', lang === 'ar' ? 'المرتجع' : 'Refunded',
@@ -1404,7 +1409,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     lang === 'ar' ? 'قيمة الاستهلاك النظري' : 'Theoretical Value',
     lang === 'ar' ? 'قيمة الاستهلاك الفعلي' : 'Actual Value',
     lang === 'ar' ? 'فرق القيمة' : 'Value Difference',
-  ];
+  ].filter(key => !integerKeys.includes(key));
 
   const summaryPresentation = reportType === 'sales_by_product' && appliedReport.current.filters.recorded_modifier_combinations
     ? { totalLabel: lang === 'ar' ? 'صافي البنود المسجل' : 'Recorded Line Net', countLabel: lang === 'ar' ? 'المجموعات' : 'Groups', totalIsQuantity: false, note: undefined }
@@ -1475,11 +1480,16 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     'آخر تكلفة معتمدة', 'Latest Authoritative Cost', 'تكلفة الوحدة للمقارنة', 'Comparison Unit Cost',
   ]);
   const totalsByColumn = new Map(columns.flatMap((key) => {
-    if (reportBranchIds.length !== 1 || !moneyKeys.includes(key) || nonAdditiveMoneyColumns.has(key)) return [];
+    const isCount = cashierCountKeys.has(key);
+    if (reportBranchIds.length !== 1 || (!isCount && (!moneyKeys.includes(key) || nonAdditiveMoneyColumns.has(key)))) return [];
     const values = presentedRows.map((row) => row[key]);
-    if (!values.length || !values.every((value): value is number => typeof value === 'number' && Number.isFinite(value))) return [];
-    return [[key, values.reduce((sum, value) => sum + value, 0)] as const];
+    if (!values.length || !values.every((value): value is number => typeof value === 'number' && Number.isFinite(value)
+      && (!isCount || (Number.isSafeInteger(value) && value >= 0)))) return [];
+    const sum = values.reduce((total, value) => total + value, 0);
+    return !Number.isFinite(sum) || (isCount && !Number.isSafeInteger(sum)) ? [] : [[key, sum] as const];
   }));
+  const formatReportTotal = (value: number, key: string) => cashierCountKeys.has(key)
+    ? value.toLocaleString('en-US') : formatFinancialCurrency(value, currency, lang);
   const reportTotalLabel = lang === 'ar' ? 'إجمالي النتائج المعروضة' : 'Filtered results total';
 
   // Keep raw canonical dimensions for filtering, sorting, grouping and export.
@@ -1581,7 +1591,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
                     <tr>
                       {columns.map((key, index) => (
                         <td key={key} className={`whitespace-nowrap px-3 py-2.5 text-sm font-extrabold tabular-nums ${index === 0 ? 'sticky start-0 bg-ui-page-alt' : ''}`}>
-                          {totalsByColumn.has(key) ? formatFinancialCurrency(totalsByColumn.get(key), currency, lang) : index === 0 ? reportTotalLabel : null}
+                          {totalsByColumn.has(key) ? formatReportTotal(totalsByColumn.get(key)!, key) : index === 0 ? reportTotalLabel : null}
                         </td>
                       ))}
                     </tr>
@@ -1862,7 +1872,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         {showAnalysis ? (
           <ReportAnalysisPanel key={reportType} rows={presentedRows} columns={columns} measures={totalsByColumn}
             isAr={lang === 'ar'} view={analysisView} formatMoney={value => formatFinancialCurrency(value, currency, lang)}
-            formatDimensionLabel={formatReportDimensionLabel} />
+            countMeasures={cashierCountKeys} formatDimensionLabel={formatReportDimensionLabel} />
         ) : loading ? (
           <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" /></div>
         ) : presentedRows.length === 0 ? (
@@ -1921,7 +1931,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
                       paginationKey={pagedRows.page} isRtl={lang === 'ar'}
                       sort={tableSort} direction={tableSortDirection} changeSort={changeSort}
                       renderCell={renderReportCell} totals={totalsByColumn} totalLabel={reportTotalLabel}
-                      formatTotal={(value) => formatFinancialCurrency(value, currency, lang)} />
+                      formatTotal={formatReportTotal} />
                   </Suspense>
                 </OptionalDesktopTableBoundary>
               ) : renderLegacyReportTable()}
@@ -1929,7 +1939,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             {totalsByColumn.size > 0 && (
               <dl className="mt-2 space-y-1 border-t border-ui-border px-2 py-2 text-xs sm:hidden" aria-label={reportTotalLabel}>
                 {[...totalsByColumn].map(([key, value]) => (
-                  <div key={key} className="flex justify-between gap-2"><dt>{key}</dt><dd className="font-bold">{formatFinancialCurrency(value, currency, lang)}</dd></div>
+                  <div key={key} className="flex justify-between gap-2"><dt>{key}</dt><dd className="font-bold">{formatReportTotal(value, key)}</dd></div>
                 ))}
               </dl>
             )}
