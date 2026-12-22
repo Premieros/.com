@@ -27,7 +27,7 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     let dbRole='authenticated';
     const identity=async(user:string,oauth:boolean,session:string=sid)=>{
       dbRole=oauth?'premier_mcp_agent':'authenticated';
-      await q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[user,JSON.stringify({sub:user,role:dbRole,session_id:session,...(oauth?{client_id:client}:{})})]);
+      await q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true),set_config('request.jwt.claims',$2,true)",[user,JSON.stringify({sub:user,role:dbRole,session_id:session,...(oauth?{client_id:client}:{})})]);
     };
     const rpc=async(sql:string,args:unknown[]=[])=>{
       await q(`SET LOCAL ROLE ${dbRole}`);
