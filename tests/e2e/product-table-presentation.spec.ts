@@ -317,5 +317,65 @@ for (const mode of [{locale:'en',width:1280,height:520},{locale:'ar',width:390,h
     await viewport.evaluate(el=>{el.scrollTop=0;});
     await page.mouse.wheel(0,-450);
     await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThan(before);
+    // The reverse boundary must also hand off: finish the rows and keep
+    // wheeling down without moving outside the scrollable table.
+    await page.waitForTimeout(400);
+    await viewport.evaluate(el=>{
+      const maxPage=document.documentElement.scrollHeight-innerHeight;
+      window.scrollTo(0,Math.max(0,Math.min(maxPage-32,window.scrollY+el.getBoundingClientRect().top-100)));
+    });
+    // Let the measured table viewport settle before placing it at its exact bottom.
+    await viewport.evaluate(async el=>{
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+      el.scrollTop=el.scrollHeight;
+    });
+    await expect.poll(()=>viewport.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThanOrEqual(1);
+    const bottomBox=(await viewport.boundingBox())!;
+    await page.mouse.move(bottomBox.x+bottomBox.width/2,Math.min(mode.height-75,Math.max(95,bottomBox.y+Math.min(bottomBox.height/2,100))));
+    const beforeBottom=await page.evaluate(()=>window.scrollY);
+    expect(beforeBottom).toBeLessThan(await page.evaluate(()=>document.documentElement.scrollHeight-innerHeight));
+    await page.mouse.wheel(0,400);
+    // Fractional row geometry can consume a pixel on the first wheel pulse.
+    // Continuing the same gesture from the same pointer location must scroll the page.
+    await page.waitForTimeout(300);
+    await page.mouse.wheel(0,400);
+    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(beforeBottom);
+  });
+}
+
+for (const lang of ['en','ar'] as const) {
+  test(`column filter opens beside its own header with usable viewport placement (${lang})`,async({page})=>{
+    await page.setViewportSize({width:1280,height:720});
+    await fixture(page,lang,'light');
+    await page.goto('/#/products');
+    await page.getByTitle(lang==='ar'?'عرض الجدول':'List view').click();
+    const table=page.getByTestId('products-table-panel').getByTestId('premier-ant-table');
+    await expect(table).toBeVisible();
+    const triggers=table.locator('thead button[data-column-filter]');
+    // Exercise two different columns including a trailing one; the menu must
+    // follow the active header rather than the table's outer corner.
+    for(const button of [triggers.nth(1),triggers.last()]){
+      await button.click();
+      const menu=page.getByTestId('data-table-filter-menu');
+      await expect(menu).toBeVisible();
+      const anchor=(await button.locator('xpath=ancestor::th[1]').boundingBox())!;
+      const popup=(await menu.boundingBox())!;
+      expect(popup.x).toBeGreaterThanOrEqual(7);
+      expect(popup.x+popup.width).toBeLessThanOrEqual(1273);
+      expect(popup.y).toBeGreaterThanOrEqual(7);
+      expect(popup.y+popup.height).toBeLessThanOrEqual(713);
+      expect(popup.x).toBeLessThan(anchor.x+anchor.width);
+      expect(popup.x+popup.width).toBeGreaterThan(anchor.x);
+      const edgeGap=Math.min(Math.abs(popup.y-(anchor.y+anchor.height)),Math.abs(popup.y+popup.height-anchor.y));
+      expect(edgeGap).toBeLessThan(12);
+      await expect(menu.getByRole('checkbox').first()).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(button).toBeFocused();
+    }
+    await triggers.nth(1).click();
+    await expect(page.getByTestId('data-table-filter-menu')).toBeVisible();
+    await page.getByTestId('products-search').click();
+    await expect(page.getByTestId('data-table-filter-menu')).toHaveCount(0);
   });
 }
