@@ -63,6 +63,19 @@ try {
   assert.equal(after.status,200);assert.equal(after.data.success,true);assert.equal(after.data.advanced,true);
   const read=await rpc('premier_mcp_query',{p_tool:'list_products',p_branch_id:branch,p_args:{}},oauth);
   assert.equal(read.status,200);assert.equal(read.data.success,true);
+  const customerOperation=randomUUID();
+  const partyRequest={p_tool:'create_customer',p_branch_id:branch,p_args:{name:'Synthetic HTTP customer'},p_operation_id:customerOperation};
+  const partyCreated=await rpc('premier_mcp_call',partyRequest,oauth);
+  assert.equal(partyCreated.status,200);assert.equal(partyCreated.data.success,true);
+  const partyReplay=await rpc('premier_mcp_call',partyRequest,oauth);
+  assert.equal(partyReplay.data.customer_id,partyCreated.data.customer_id);assert.equal(partyReplay.data.replayed,true);
+  const partyRead=await rpc('premier_mcp_query',{p_tool:'list_customers',p_branch_id:branch,p_args:{search:'Synthetic HTTP customer'}},oauth);
+  assert.equal(partyRead.data.data.length,1);assert.equal(partyRead.data.data[0].id,partyCreated.data.customer_id);
+  const cap=await rpc('premier_mcp_call',{p_tool:'branch_capabilities',p_branch_id:branch,p_args:{}},oauth);
+  assert.equal(cap.data.success,true);assert.ok(cap.data.tools.some(t=>t.tool==='create_customer'&&t.write));
+  const directParty=await fetch(base+'/customers?select=id&limit=1',{headers:{authorization:'Bearer '+oauth}});assert.equal(directParty.status,403);
+  const wrongBranch=await rpc('premier_mcp_call',{...partyRequest,p_branch_id:randomUUID(),p_operation_id:randomUUID()},oauth);
+  assert.equal(wrongBranch.data.error,'BRANCH_NOT_ALLOWED');
   const denied=await fetch(base+'/products?select=id&limit=1',{headers:{authorization:`Bearer ${oauth}`,'request.jwt.claims':'{"role":"authenticated"}'}});assert.equal(denied.status,403);
   const browser=await fetch(base+'/products?select=id&limit=1',{headers:{authorization:`Bearer ${normal}`}});assert.equal(browser.status,200);
   const wrongRole=await rpc('premier_mcp_call',{p_tool:'context'},token({role:'authenticated',client_id:client}));assert.equal(wrongRole.status,403);
@@ -71,5 +84,5 @@ try {
   const revoke=await rpc('premier_mcp_connections',{p_action:'disable',p_client_id:client},normal);assert.equal(revoke.data.success,true);
   const disabled=await rpc('premier_mcp_call',{p_tool:'context'},oauth);assert.equal(disabled.data.error,'UNAUTHORIZED');
   const grants=(await db.query("select has_schema_privilege('premier_mcp_agent','auth','USAGE') a,has_table_privilege('premier_mcp_agent','public.products','SELECT') p")).rows[0];assert.deepEqual(grants,{a:false,p:false});
-  console.log('PASS signed HTTP: reproduced old 403 without auth schema USAGE; fixed guard allowed context/read, blocked direct tables, wrong role, absent client, tampered token and revoked link. Normal browser read remained allowed. No grants added.');
+  console.log('PASS signed HTTP: reproduced old 403 without auth schema USAGE; fixed guard allowed context/read, verified party create/replay/search and branch capabilities, blocked direct tables, wrong role, absent client, tampered token and revoked link. Normal browser read remained allowed. No grants added.');
 } finally { if(rest) rest.kill(); await db.end(); }
