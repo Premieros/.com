@@ -130,6 +130,7 @@ for (const mode of [
     await info.attach('product-list', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     await page.goto('/#/products/' + productId);
     const detail = page.getByTestId('product-detail-page');
+    await expect(page.getByTestId('app-shell')).toHaveAttribute('data-premier-fluid-workspace','true');
     await expect(detail.getByText(barcode, { exact: true })).toBeVisible();
     await expect(detail.getByText(unitBarcode, { exact: true })).toBeVisible();
     const unitTable = detail.getByRole('table', { name: mode.locale === 'ar' ? 'وحدات البيع' : 'Sales units' });

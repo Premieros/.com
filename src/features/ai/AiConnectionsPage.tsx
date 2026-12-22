@@ -44,11 +44,11 @@ export function AiConnectionsPage() {
     }catch{setNotice(ar?'لم يتأكد إلغاء الاتصال. أعد التحقق.':'Revocation not confirmed. Check again.');}
     finally{setBusy(null);}
   }
-  return <div className="space-y-4">
+  return <div className="min-w-0 space-y-3" data-testid="ai-connections-page">
     <PageHeader title={ar?'ربط الذكاء الاصطناعي':'Connect AI'}
       subtitle={ar?'استخدم ChatGPT أو Claude مع حساب Premier الحالي.':'Use ChatGPT or Claude with your current Premier account.'}
       actions={<Button onClick={()=>void load()} variant="secondary" disabled={loading}><RefreshCw className="h-4 w-4"/>{ar?'تحديث':'Refresh'}</Button>}/>
-    <Card>
+    <Card className="min-w-0 p-4">
       <div className="space-y-4">
         <div className="flex items-center gap-2 font-bold"><Plug className="h-5 w-5 text-ui-primary"/>{ar?'رابط Premier MCP':'Premier MCP link'}</div>
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -66,7 +66,7 @@ export function AiConnectionsPage() {
       </div>
     </Card>
     {notice&&<p role="status" className="rounded-lg border border-ui-border p-3 text-sm">{notice}</p>}
-    <Card>
+    <Card className="min-w-0 p-4">
       <h2 className="mb-3 font-bold">{ar?'الاتصالات':'Connections'}</h2>
       {loading&&!info?<Loader2 className="h-5 w-5 animate-spin"/>:info?.connections?.length?info.connections.map(c=>
         <div key={c.client_id} className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-border p-3">
@@ -74,7 +74,7 @@ export function AiConnectionsPage() {
           <Button variant="secondary" disabled={!!busy} onClick={()=>void disconnect(c.client_id)}>{busy===c.client_id?(ar?'جاري الإلغاء':'Revoking'):(ar?'إلغاء الربط':'Disconnect')}</Button>
         </div>):<p className="text-sm text-ui-muted">{info?(ar?'لا توجد اتصالات مسجلة.':'No connections yet.'):(ar?'لم يتم تحميل الاتصالات.':'Connections not loaded.')}</p>}
     </Card>
-    <Card>
+    <Card className="min-w-0 p-4">
       <h2 className="mb-3 font-bold">{ar?'آخر 50 عملية عبر MCP':'Latest 50 MCP operations'}</h2>
       {info?.activity?.length?info.activity.map((a,i)=><div key={i} className="border-b border-ui-border py-3 text-sm">
         <div className="flex flex-wrap justify-between gap-1"><span className="font-semibold" dir="ltr">{a.tool}</span><span>{a.outcome==='success'?(ar?'نجح':'Success'):a.outcome==='authorized'?(ar?'استعلام مصرح':'Authorized read'):(ar?'مرفوض':'Rejected')}</span></div>

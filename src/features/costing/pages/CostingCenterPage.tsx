@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, History } from 'lucide-react';
@@ -490,7 +491,7 @@ export function CostingCenterPage() {
           </div>
         </DesignPanel>
         <WorkspaceControls><div data-testid="costing-search-panel"><div className="flex flex-col sm:flex-row gap-3"><DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="costing-search" /><Select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="sm:w-44"><option value="">{t('allBranches')}</option>{visibleBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></div></div></WorkspaceControls>
-        <DesignPanel testId="costing-table-panel"><DataTable columns={overviewColumns} data={filteredOverview.map((r) => ({ ...r, id: r.product_id }))} loading={loading} error={error} emptyMessage={t('noData')} onRowClick={(r) => void openDetail(r.product_id)} /></DesignPanel>
+        <DesignPanel testId="costing-table-panel"><DataTable renderDesktopTable={renderPremierDesktopTable} columns={overviewColumns} data={filteredOverview.map((r) => ({ ...r, id: r.product_id }))} loading={loading} error={error} emptyMessage={t('noData')} onRowClick={(r) => void openDetail(r.product_id)} /></DesignPanel>
       </>}
 
       {tab === 'raw_prices' && <>
@@ -511,13 +512,13 @@ export function CostingCenterPage() {
           </div>
         </div></WorkspaceControls>
         <DesignPanel testId="raw-material-cost-table">
-          <DataTable columns={rawCostColumns} data={filteredRawCosts.map((r) => ({ ...r, id: r.raw_material_id }))} loading={loading} error={error} emptyMessage={t('noData')} onRowClick={(r) => void openRawHistory(r)} />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} columns={rawCostColumns} data={filteredRawCosts.map((r) => ({ ...r, id: r.raw_material_id }))} loading={loading} error={error} emptyMessage={t('noData')} onRowClick={(r) => void openRawHistory(r)} />
         </DesignPanel>
       </>}
 
       {tab === 'orders' && <DesignPanel testId="order-margin-panel">
         <div className="flex flex-col sm:flex-row gap-3 mb-4"><input type="date" value={fromDate} min={history.minDate} onChange={(e) => setFromDate(history.clampRange(e.target.value, toDate).from)} className="border border-ui-border rounded-lg px-3 py-2 bg-ui-page text-sm" /><input type="date" value={toDate} onChange={(e) => { const allowed = history.clampRange(fromDate, e.target.value); setFromDate(allowed.from); setToDate(allowed.to); }} className="border border-ui-border rounded-lg px-3 py-2 bg-ui-page text-sm" /><Select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="sm:w-44"><option value="">{t('allBranches')}</option>{visibleBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select><Button size="sm" onClick={() => void loadOrders()}>{t('search')}</Button></div>
-        <DataTable columns={orderColumns} data={orders.map((r) => ({ ...r, id: r.sale_id }))} loading={loading} error={error} emptyMessage={t('noData')} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={orderColumns} data={orders.map((r) => ({ ...r, id: r.sale_id }))} loading={loading} error={error} emptyMessage={t('noData')} />
       </DesignPanel>}
 
       {tab === 'variance' && <>
@@ -580,7 +581,7 @@ export function CostingCenterPage() {
             <h3 className="font-bold text-ui-text">{isAr ? 'انحراف تكلفة المبيعات' : 'Sales cost variance'}</h3>
             <p className="text-xs text-ui-subtle">{isAr ? 'آخر 500 صف ضمن الفترة. Snapshot التاريخي أدق من المرجع الحالي للمبيعات القديمة.' : 'Latest 500 rows in the period. Historical snapshots are exact; current reference rows are legacy comparisons.'}</p>
           </div>
-          <DataTable columns={saleVarianceColumns} data={saleVariances.map((r) => ({ ...r, id: r.sale_id }))} loading={loading} error={error} emptyMessage={t('noData')} />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} columns={saleVarianceColumns} data={saleVariances.map((r) => ({ ...r, id: r.sale_id }))} loading={loading} error={error} emptyMessage={t('noData')} />
         </DesignPanel>}
 
         {effBranch && <DesignPanel testId="purchase-cost-variance-panel">
@@ -588,13 +589,13 @@ export function CostingCenterPage() {
             <h3 className="font-bold text-ui-text">{isAr ? 'انحراف أسعار المشتريات' : 'Purchase price variance'}</h3>
             <p className="text-xs text-ui-subtle">{isAr ? 'التكلفة الفعلية هنا مطبّعة إلى وحدة المخزون الأساسية قبل مقارنتها بآخر شراء سابق.' : 'Actual purchase cost is normalized to the base inventory unit before comparison with the prior purchase reference.'}</p>
           </div>
-          <DataTable columns={purchaseVarianceColumns} data={purchaseVariances.map((r) => ({ ...r, id: r.purchase_id + '-' + r.raw_material_id }))} loading={loading} error={error} emptyMessage={t('noData')} />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} columns={purchaseVarianceColumns} data={purchaseVariances.map((r) => ({ ...r, id: r.purchase_id + '-' + r.raw_material_id }))} loading={loading} error={error} emptyMessage={t('noData')} />
         </DesignPanel>}
       </>}
 
       {tab === 'supplier' && <DesignPanel testId="supplier-impact-panel">
         <div className="flex flex-col sm:flex-row gap-3 mb-4"><Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="sm:w-72">{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select><Button size="sm" onClick={() => void loadSupplierImpact()}>{t('search')}</Button></div>
-        <DataTable columns={supplierColumns} data={supplierImpact.map((r) => ({ ...r, id: `${r.item_type}-${r.item_id}` }))} loading={loading} error={error} emptyMessage={t('noData')} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={supplierColumns} data={supplierImpact.map((r) => ({ ...r, id: `${r.item_type}-${r.item_id}` }))} loading={loading} error={error} emptyMessage={t('noData')} />
       </DesignPanel>}
 
       <Modal open={rawHistoryTarget !== null} onClose={() => { setRawHistoryTarget(null); setRawHistory([]); }} title={rawHistoryTarget ? `${isAr ? 'تاريخ سعر' : 'Price History'} — ${rawHistoryTarget.raw_material_name}` : ''} size="xl">

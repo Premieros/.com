@@ -2715,6 +2715,833 @@
         "\"opening-balances-posting\"",
         "\"opening-balances-values\""
       ]
+    },
+    {
+      "file": "src/features/accounting/pages/FinanceCenterPage.tsx",
+      "records": {},
+      "tags": {
+        "div": 1,
+        "PageHeader": 1,
+        "CenterGrid": 1,
+        "ErpAgentReadinessPanel": 1
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/inventory/pages/InventoryCenterPage.tsx",
+      "records": {},
+      "tags": {
+        "div": 1,
+        "PageHeader": 1,
+        "CenterGrid": 1
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/trade/pages/ProcurementCenterPage.tsx",
+      "records": {},
+      "tags": {
+        "div": 1,
+        "PageHeader": 1,
+        "CenterGrid": 1
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/parties/pages/PeopleCenterPage.tsx",
+      "records": {},
+      "tags": {
+        "div": 1,
+        "PageHeader": 1,
+        "CenterGrid": 1
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/admin/pages/AdministrationCenterPage.tsx",
+      "records": {},
+      "tags": {
+        "div": 1,
+        "PageHeader": 1,
+        "CenterGrid": 1
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/costing/pages/CostingCenterPage.tsx",
+      "records": {
+        "Button onClick={(e) => { e.stopPropagation(); void openRawHistory(r); }}": 1,
+        "button onClick={() => setTab(key)}": 1,
+        "DesignPageHeader title={t('costingCenter')}": 1,
+        "Button onClick={() => void handleExportRecipeCards()}": 1,
+        "Button onClick={() => { if (tab === 'overview') handleExportOverview(); else if (tab === 'raw_prices') handleExportRawCosts(); else if (tab === 'orders') handleExportOrders(); else if (tab === 'variance') handleExportVariance(); else handleExportSupplier(); }}": 1,
+        "DesignPanel testId=\"costing-summary-panel\"": 1,
+        "DesignSearch onChange={setSearch} | testId=\"costing-search\" | value={search}": 1,
+        "Select onChange={(e) => setBranchId(e.target.value)} | value={branchId}": 4,
+        "DesignPanel testId=\"costing-table-panel\"": 1,
+        "DataTable onRowClick={(r) => void openDetail(r.product_id)}": 1,
+        "DesignPanel testId=\"raw-material-cost-summary\"": 1,
+        "DesignSearch onChange={setSearch} | testId=\"raw-cost-search\" | value={search}": 1,
+        "DesignPanel testId=\"raw-material-cost-table\"": 1,
+        "DataTable onRowClick={(r) => void openRawHistory(r)}": 1,
+        "DesignPanel testId=\"order-margin-panel\"": 1,
+        "input onChange={(e) => setFromDate(history.clampRange(e.target.value, toDate).from)} | value={fromDate}": 2,
+        "input onChange={(e) => { const allowed = history.clampRange(fromDate, e.target.value); setFromDate(allowed.from); setToDate(allowed.to); }} | value={toDate}": 2,
+        "Button onClick={() => void loadOrders()}": 1,
+        "DataTable ": 5,
+        "Button onClick={() => void loadVariance()}": 1,
+        "DesignPanel testId=\"cost-variance-summary\"": 1,
+        "DesignPanel testId=\"sale-cost-variance-panel\"": 1,
+        "DesignPanel testId=\"purchase-cost-variance-panel\"": 1,
+        "DesignPanel testId=\"supplier-impact-panel\"": 1,
+        "Select onChange={(e) => setSupplierId(e.target.value)} | value={supplierId}": 1,
+        "Button onClick={() => void loadSupplierImpact()}": 1,
+        "Modal onClose={() => { setRawHistoryTarget(null); setRawHistory([]); }} | title={rawHistoryTarget ? `${isAr ? 'تاريخ سعر' : 'Price History'} — ${rawHistoryTarget.raw_material_name}` : ''}": 1,
+        "Modal onClose={() => setDetail(null)} | title={detail?.product_name || t('costingCenter')}": 1,
+        "table ": 3
+      },
+      "tags": {
+        "span": 18,
+        "div": 56,
+        "p": 69,
+        "Button": 6,
+        "History": 1,
+        "button": 1,
+        "DesignSurface": 1,
+        "DesignPageHeader": 1,
+        "Download": 2,
+        "DesignPanel": 9,
+        "WorkspaceControls": 3,
+        "DesignSearch": 2,
+        "Select": 5,
+        "option": 9,
+        "DataTable": 7,
+        "input": 4,
+        "h3": 5,
+        "Modal": 2,
+        "table": 3,
+        "thead": 3,
+        "tr": 6,
+        "th": 18,
+        "tbody": 3,
+        "td": 18,
+        "CostBreakdownButton": 2
+      },
+      "testIds": [
+        "\"cost-variance-filters\"",
+        "\"cost-variance-summary\"",
+        "\"costing-center-page\"",
+        "\"costing-search\"",
+        "\"costing-search-panel\"",
+        "\"costing-summary-panel\"",
+        "\"costing-table-panel\"",
+        "\"order-margin-panel\"",
+        "\"purchase-cost-variance-panel\"",
+        "\"raw-cost-search\"",
+        "\"raw-material-cost-search\"",
+        "\"raw-material-cost-summary\"",
+        "\"raw-material-cost-table\"",
+        "\"sale-cost-variance-panel\"",
+        "\"supplier-impact-panel\""
+      ]
+    },
+    {
+      "file": "src/features/inventory/pages/InventoryPage.tsx",
+      "records": {
+        "DesignPageHeader title={t('inventory')}": 1
+      },
+      "tags": {
+        "DesignSurface": 1,
+        "DesignPageHeader": 1,
+        "RawMaterialBranchStockPanel": 1
+      },
+      "testIds": [
+        "\"inventory-page\""
+      ]
+    },
+    {
+      "file": "src/features/catalog/pages/ProductModifiersPage.tsx",
+      "records": {
+        "button onClick={() => { setGroups((prev) => [...prev, newGroup()]); setExpandedId(`new-${groups.length}`); }}": 1,
+        "button onClick={() => setExpandedId(expanded ? null : rowKey)}": 1,
+        "input onChange={(e) => updateGroup(groupIndex, { name: e.target.value })} | value={group.name}": 1,
+        "input onChange={(e) => updateGroup(groupIndex, { name_en: e.target.value })} | value={group.name_en}": 1,
+        "input onChange={(e) => updateGroup(groupIndex, { min_selections: Math.max(0, Number(e.target.value) || 0) })} | value={group.min_selections}": 1,
+        "input onChange={(e) => updateGroup(groupIndex, { max_selections: Math.max(1, Number(e.target.value) || 1) })} | value={group.max_selections}": 1,
+        "button onClick={() => addOption(groupIndex)}": 1,
+        "select onChange={(e) => chooseSource(groupIndex, optionIndex, e.target.value)} | value={option.source_unit_id || ''}": 1,
+        "input onChange={(e) => updateOption(groupIndex, optionIndex, { price_delta: Number(e.target.value) || 0 })} | value={option.price_delta}": 1,
+        "button onClick={() => removeOption(groupIndex, optionIndex)}": 1,
+        "input onChange={(e) => setProductSearch(e.target.value)} | value={productSearch}": 1,
+        "select onChange={(e) => setCategoryFilter(e.target.value)} | value={categoryFilter}": 1,
+        "button onClick={() => updateGroup(groupIndex, { product_ids: Array.from(new Set([...group.product_ids, ...visibleProducts.map((product) => product.id)])) })}": 1,
+        "button onClick={() => setSelectedOnly((value) => !value)}": 1,
+        "input onChange={() => toggleProduct(groupIndex, product.id)}": 1,
+        "button onClick={() => void archiveGroup(group)}": 1,
+        "button onClick={() => void saveGroup(groupIndex)}": 1
+      },
+      "tags": {
+        "div": 24,
+        "h1": 1,
+        "p": 7,
+        "Link": 1,
+        "button": 8,
+        "Plus": 2,
+        "section": 1,
+        "span": 7,
+        "ChevronUp": 1,
+        "ChevronDown": 1,
+        "label": 6,
+        "input": 7,
+        "select": 2,
+        "option": 4,
+        "Trash2": 1,
+        "Search": 1,
+        "Archive": 1,
+        "Save": 1
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/catalog/pages/ProductModifierOptionsPage.tsx",
+      "records": {
+        "input onChange={(e) => setSearch(e.target.value)} | value={search}": 1
+      },
+      "tags": {
+        "div": 12,
+        "h1": 1,
+        "p": 5,
+        "Link": 2,
+        "ArrowLeft": 1,
+        "Search": 1,
+        "input": 1,
+        "span": 3
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/admin/pages/ApprovalCenterPage.tsx",
+      "records": {
+        "DesignPageHeader title={ar ? 'مركز الموافقات والاعتمادات' : 'Approvals & Authorizations Center'}": 1,
+        "Button onClick={() => void load()}": 1,
+        "Select onChange={(e) => setBranchId(e.target.value)} | value={branchId}": 2,
+        "DesignPanel testId=\"approval-center-queue-panel\" | title={ar ? 'قائمة الاعتماد' : 'Approval Queue'}": 1,
+        "table ": 2,
+        "Button onClick={() => void decide(row, true)}": 1,
+        "Button onClick={() => void decide(row, false)}": 1,
+        "DesignPanel testId=\"approval-policy-panel\" | title={ar ? 'سياسات الموافقات' : 'Approval Policies'}": 1,
+        "Select onChange={(e) => setScope(e.target.value)} | value={scope}": 1,
+        "Select onChange={(e) => setMode(e.target.value as ApprovalPolicy['approver_mode'])} | value={mode}": 1,
+        "Select onChange={(e) => setPermission(e.target.value)} | value={permission}": 1,
+        "Select onChange={(e) => setApproverUserId(e.target.value)} | value={approverUserId}": 1,
+        "Input onChange={(e) => setMinAmount(e.target.value)} | value={minAmount}": 1,
+        "Input onChange={(e) => setMaxAmount(e.target.value)} | value={maxAmount}": 1,
+        "Button onClick={() => void create()}": 1,
+        "Button onClick={() => void updateActive(row)}": 1,
+        "button onClick={() => void remove(row.id)}": 1
+      },
+      "tags": {
+        "DesignSurface": 1,
+        "DesignPageHeader": 1,
+        "Button": 5,
+        "RefreshCw": 1,
+        "div": 10,
+        "WorkAuthorizationPreview": 1,
+        "WorkspaceControls": 1,
+        "ShieldCheck": 1,
+        "span": 2,
+        "Select": 6,
+        "option": 11,
+        "DesignPanel": 2,
+        "table": 2,
+        "thead": 2,
+        "tr": 4,
+        "th": 10,
+        "tbody": 2,
+        "td": 10,
+        "Clock3": 1,
+        "pre": 1,
+        "Check": 1,
+        "X": 1,
+        "ApprovalPoliciesPanel": 1,
+        "p": 1,
+        "Input": 2,
+        "Plus": 1,
+        "button": 1,
+        "Trash2": 1
+      },
+      "testIds": [
+        "\"approval-center-filter-panel\"",
+        "\"approval-center-page\"",
+        "\"approval-center-queue-panel\"",
+        "\"approval-policy-panel\""
+      ]
+    },
+    {
+      "file": "src/features/admin/pages/PermissionsPage.tsx",
+      "records": {},
+      "tags": {
+        "RolesTab": 1
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/admin/pages/RolesTab.tsx",
+      "records": {
+        "Card ": 2,
+        "Button onClick={openCreate}": 1,
+        "button onClick={() => { setSelectedRole(role); setPermissionSearch(''); }}": 1,
+        "Button onClick={() => setAll(currentRole, true)}": 1,
+        "Button onClick={() => setAll(currentRole, false)}": 1,
+        "Button onClick={resetDraft}": 1,
+        "Button onClick={() => save(currentRole)}": 1,
+        "Button onClick={() => setDeleting(currentRole)}": 1,
+        "Button onClick={() => applyPosPreset(key)} | title={isAr ? preset.noteAr : preset.noteEn}": 1,
+        "input onChange={(event) => setPermissionSearch(event.target.value)} | value={permissionSearch}": 1,
+        "Button onClick={() => setShowAdvancedDetails((value) => !value)}": 1,
+        "button onClick={() => setGroup(currentRole, group.permissions, !groupAll) }": 1,
+        "input onChange={() => toggle(currentRole, permission)}": 1,
+        "Modal onClose={() => setCreating(false)} | title={isAr ? 'دور جديد' : 'New role'}": 1,
+        "Input onChange={(event) => setCreateForm({ ...createForm, role: event.target.value.replace(/\\s+/g, '_').toLowerCase(), }) } | value={createForm.role}": 1,
+        "Input onChange={(event) => setCreateForm({ ...createForm, name_ar: event.target.value }) } | value={createForm.name_ar}": 1,
+        "Input onChange={(event) => setCreateForm({ ...createForm, name_en: event.target.value }) } | value={createForm.name_en}": 1,
+        "Select onChange={(event) => setCreateForm({ ...createForm, scope: event.target.value as RoleScope, }) } | value={createForm.scope}": 1,
+        "Select onChange={(event) => setCreateForm({ ...createForm, branch_id: event.target.value }) } | value={createForm.branch_id}": 1,
+        "Input onChange={(event) => setCreateForm({ ...createForm, description_ar: event.target.value }) } | value={createForm.description_ar}": 1,
+        "Input onChange={(event) => setCreateForm({ ...createForm, description_en: event.target.value }) } | value={createForm.description_en}": 1,
+        "Button onClick={() => setCreating(false)}": 1,
+        "Button onClick={submitCreate}": 1,
+        "ConfirmDialog onClose={() => setDeleting(null)} | onConfirm={confirmDelete} | title={isAr ? 'حذف الدور' : 'Delete role'}": 1
+      },
+      "tags": {
+        "Card": 2,
+        "div": 38,
+        "p": 13,
+        "h1": 1,
+        "ShieldCheck": 1,
+        "Button": 10,
+        "Plus": 1,
+        "button": 2,
+        "span": 10,
+        "h2": 1,
+        "code": 3,
+        "CheckCheck": 1,
+        "RotateCcw": 1,
+        "Save": 1,
+        "Trash2": 1,
+        "Lock": 2,
+        "AlertTriangle": 1,
+        "Search": 1,
+        "input": 2,
+        "section": 1,
+        "h3": 1,
+        "label": 1,
+        "Modal": 1,
+        "Input": 5,
+        "Select": 2,
+        "option": 4,
+        "ConfirmDialog": 1
+      },
+      "testIds": [
+        "\"permissions-contract-workspace\""
+      ]
+    },
+    {
+      "file": "src/features/admin/pages/SystemHealthPage.tsx",
+      "records": {
+        "Button onClick={() => void runChecks()}": 1,
+        "Card ": 5
+      },
+      "tags": {
+        "CheckCircle2": 1,
+        "XCircle": 1,
+        "AlertTriangle": 1,
+        "RefreshCw": 2,
+        "ScopedSystemHealth": 1,
+        "div": 22,
+        "ShieldCheck": 1,
+        "h1": 1,
+        "p": 3,
+        "Button": 1,
+        "Card": 5,
+        "Database": 1,
+        "h2": 1,
+        "PosOperationalTrendPanel": 1,
+        "BranchHealthPulsePanel": 1,
+        "AdminDataManagementPanel": 1,
+        "Activity": 1,
+        "h3": 1
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/import-export/pages/ImportExportCenterPage.tsx",
+      "records": {
+        "BadgePercent ": 1,
+        "DesignPageHeader title={isAr ? 'مركز الاستيراد والتصدير الموحد' : 'Unified Import & Export Center'}": 1,
+        "Button onClick={loadContextData}": 1,
+        "button onClick={() => setActiveTab('import')}": 1,
+        "button onClick={() => setActiveTab('export')}": 1,
+        "button onClick={() => setActiveTab('templates')}": 1,
+        "button onClick={() => setActiveTab('logs')}": 1,
+        "DesignPanel ": 13,
+        "Button onClick={() => setWizardStep(2)}": 2,
+        "Button onClick={() => setWizardStep(1)}": 1,
+        "Badge ": 6,
+        "Button onClick={() => ExcelService.downloadTemplate(selectedEntity, isAr ? 'ar' : 'en')}": 1,
+        "input onChange={(e) => { const file = e.target.files?.[0]; if (file) handleFileUpload(file); }}": 1,
+        "Button onClick={() => fileInputRef.current?.click()}": 1,
+        "Button onClick={handleLoadSampleData}": 1,
+        "Button onClick={resetWizard}": 2,
+        "select onChange={(e) => handleColumnMappingChange(col.key, e.target.value)} | value={currentMapped}": 1,
+        "Button onClick={() => ExcelService.downloadErrorReport( [...validationSummary.errors, ...validationSummary.warnings], selectedEntity, isAr ? 'ar' : 'en' ) }": 1,
+        "table ": 2,
+        "Button onClick={() => ExcelService.downloadErrorReport(validationSummary.errors, selectedEntity, isAr ? 'ar' : 'en') }": 1,
+        "Button onClick={handleExecuteImport}": 1,
+        "Button onClick={() => ExcelService.downloadErrorReport(finalResult.errors, selectedEntity, isAr ? 'ar' : 'en') }": 1,
+        "Button onClick={() => { if (selectedEntity === 'products') window.location.hash = '/products'; else if (selectedEntity === 'recipes') window.location.hash = '/products'; else if (selectedEntity === 'purchases') window.location.hash = '/purchases'; else setActiveTab('logs'); }}": 1,
+        "button onClick={() => setExportFormat('xlsx')}": 1,
+        "button onClick={() => setExportFormat('csv')}": 1,
+        "select onChange={(e) => setExportFilters({ ...exportFilters, branchId: e.target.value || undefined })} | value={exportFilters.branchId || ''}": 1,
+        "select onChange={(e) => setExportFilters({ ...exportFilters, status: e.target.value as 'all' | 'active' | 'inactive' })} | value={exportFilters.status || 'all'}": 1,
+        "input onChange={(e) => setExportFilters({ ...exportFilters, startDate: history.clampRange(e.target.value || undefined, exportFilters.endDate).from || undefined })} | value={exportFilters.startDate || ''}": 1,
+        "input onChange={(e) => { const allowed = history.clampRange(exportFilters.startDate, e.target.value || undefined); setExportFilters({ ...exportFilters, startDate: allowed.from || undefined, endDate: allowed.to || undefined }); }} | value={exportFilters.endDate || ''}": 1,
+        "Button onClick={handleExportExecution}": 1,
+        "Button onClick={() => ExcelService.downloadTemplate(cfg.id, 'ar')}": 1,
+        "Button onClick={() => ExcelService.downloadTemplate(cfg.id, 'en')}": 1,
+        "Button onClick={() => { localStorage.removeItem('premier_import_export_logs'); setOperationLogs([]); }}": 1,
+        "Button onClick={() => ExcelService.downloadErrorReport(log.errors!, log.entity, isAr ? 'ar' : 'en') }": 1
+      },
+      "tags": {
+        "Package": 1,
+        "FolderTree": 1,
+        "Layers": 1,
+        "UtensilsCrossed": 2,
+        "BadgePercent": 1,
+        "Truck": 1,
+        "Users": 1,
+        "ShoppingCart": 1,
+        "Boxes": 1,
+        "Factory": 1,
+        "ArrowLeftRight": 1,
+        "Receipt": 1,
+        "UserCheck": 1,
+        "FileSpreadsheet": 5,
+        "DesignSurface": 1,
+        "div": 97,
+        "DesignPageHeader": 1,
+        "Button": 19,
+        "RefreshCw": 1,
+        "span": 49,
+        "button": 6,
+        "Upload": 4,
+        "Download": 9,
+        "Clock": 2,
+        "DesignPanel": 13,
+        "Check": 2,
+        "h3": 7,
+        "p": 22,
+        "CheckCircle2": 3,
+        "h4": 9,
+        "ArrowLeft": 2,
+        "ArrowRight": 1,
+        "Badge": 6,
+        "Info": 1,
+        "ul": 1,
+        "li": 1,
+        "h5": 3,
+        "input": 3,
+        "Sparkles": 1,
+        "strong": 3,
+        "X": 1,
+        "SlidersHorizontal": 1,
+        "select": 3,
+        "option": 7,
+        "table": 2,
+        "thead": 2,
+        "tr": 5,
+        "th": 13,
+        "tbody": 2,
+        "td": 18,
+        "AlertTriangle": 1,
+        "Filter": 1,
+        "label": 5,
+        "FileText": 1
+      },
+      "testIds": [
+        "\"import-export-center\""
+      ]
+    },
+    {
+      "file": "src/features/integrations/pages/IntegrationsHubPage.tsx",
+      "records": {
+        "select aria-label={ar ? 'اختيار فرع التكامل' : 'Select integration branch'} | onChange={(event) => setRequestedBranchId(event.target.value)} | value={selectedBranchId}": 1,
+        "button onClick={() => setReloadCentral((value) => value + 1)}": 1,
+        "button onClick={() => setOpenedAppId(null)}": 1,
+        "button data-testid={'remove-integration-' + activeApp.id} | onClick={() => void changeInstallation(activeApp.id, false)}": 1,
+        "button data-testid={'install-integration-' + activeApp.id} | onClick={() => void changeInstallation(activeApp.id, true)}": 1,
+        "input aria-label={ar ? 'البحث عن تطبيق' : 'Search apps'} | onChange={(event) => setSearch(event.target.value)} | value={search}": 1,
+        "button onClick={() => setSection(category.key)}": 1,
+        "button aria-label={(ar ? 'تفاصيل تطبيق ' : 'App details ') + (ar ? app.ar : app.en)} | data-testid={'integration-' + app.id} | onClick={() => setOpenedAppId(app.id)}": 1,
+        "button data-testid=\"review-legacy-integration-import\" | onClick={() => setShowImportReview(true)}": 1,
+        "button data-testid=\"execute-legacy-integration-import\" | onClick={() => void confirmLegacyImport()}": 1,
+        "button onClick={() => setShowImportReview(false)}": 1
+      },
+      "tags": {
+        "FileText": 1,
+        "ShieldCheck": 1,
+        "Truck": 1,
+        "ChevronRight": 1,
+        "ChevronLeft": 1,
+        "div": 23,
+        "PageHeader": 1,
+        "LayoutGrid": 2,
+        "p": 14,
+        "select": 1,
+        "option": 1,
+        "span": 5,
+        "button": 9,
+        "section": 2,
+        "h2": 2,
+        "Check": 2,
+        "h3": 2,
+        "Settings2": 1,
+        "h4": 1,
+        "ol": 1,
+        "li": 2,
+        "Link": 1,
+        "Store": 1,
+        "ArrowLeft": 1,
+        "ArrowRight": 1,
+        "Search": 1,
+        "input": 1,
+        "details": 1,
+        "summary": 1,
+        "ul": 1
+      },
+      "testIds": [
+        "\"apps-catalog-grid\"",
+        "\"confirm-legacy-integration-import\"",
+        "\"empty-app-results\"",
+        "\"execute-legacy-integration-import\"",
+        "\"installed-app-count\"",
+        "\"integration-branch-scope\"",
+        "\"integrations-hub\"",
+        "\"legacy-integration-import\"",
+        "\"review-legacy-integration-import\"",
+        "{'app-detail-' + activeApp.id}",
+        "{'install-integration-' + activeApp.id}",
+        "{'integration-' + app.id}",
+        "{'remove-integration-' + activeApp.id}",
+        "{'setup-integration-' + activeApp.id}"
+      ]
+    },
+    {
+      "file": "src/features/reporting/pages/OrderHoursPage.tsx",
+      "records": {
+        "DesignPageHeader title={ar ? 'أوقات الذروة' : 'Peak order hours'}": 1,
+        "DesignPanel ": 1,
+        "select onChange={(event) => setDays(Number(event.target.value))} | value={days}": 1,
+        "select onChange={(event) => setChannel(event.target.value)} | value={channel}": 1,
+        "select onChange={(event) => setOrderType(event.target.value)} | value={orderType}": 1,
+        "table ": 1
+      },
+      "tags": {
+        "DesignSurface": 1,
+        "DesignPageHeader": 1,
+        "p": 4,
+        "DesignPanel": 1,
+        "div": 2,
+        "label": 3,
+        "select": 3,
+        "option": 8,
+        "span": 1,
+        "table": 1,
+        "caption": 1,
+        "thead": 1,
+        "tr": 2,
+        "th": 3,
+        "tbody": 1,
+        "td": 1
+      },
+      "testIds": [
+        "\"order-hours-page\""
+      ]
+    },
+    {
+      "file": "src/features/reporting/pages/ConsumptionReportPage.tsx",
+      "records": {
+        "button onClick={() => navigate('/reports')}": 1,
+        "select onChange={event => { const type = event.target.value; if (isConsumptionReportType(type)) selectReport(type); else if (recordedAllowed && recordedOptions.some(option => option.key===type)) { const next = new URLSearchParams(params); next.set('type', type); setParams(next); } }} | value={recorded ? recorded.key : selected ?? ''}": 1
+      },
+      "tags": {
+        "section": 1,
+        "PageHeader": 1,
+        "button": 1,
+        "label": 1,
+        "select": 1,
+        "option": 3,
+        "p": 2,
+        "RecordedRawConsumptionPage": 1,
+        "ReportsPage": 1
+      },
+      "testIds": [
+        "\"consumption-report-workspace\""
+      ]
+    },
+    {
+      "file": "src/features/reporting/pages/MonthCloseReviewPage.tsx",
+      "records": {
+        "button onClick={() => navigate(`/reports/period-documents?month=${encodeURIComponent(month)}`)}": 1,
+        "button onClick={() => { if(period&&completeHistory) navigate(`/reports/consumption?type=recorded_raw_consumption&from=${period.from}&to=${period.to}`); }}": 1,
+        "button onClick={() => navigate('/reports')}": 1,
+        "input data-testid=\"month-review-picker\" | onChange={event => { setMonth(event.target.value); setReviewed({}); }} | value={month}": 1,
+        "button onClick={() => openReport(step.key)}": 1,
+        "input onChange={event => setReviewed(previous => ({ ...previous, [step.key]: event.target.checked }))}": 1
+      },
+      "tags": {
+        "section": 1,
+        "PageHeader": 1,
+        "button": 4,
+        "div": 4,
+        "label": 2,
+        "input": 2,
+        "p": 6,
+        "article": 1,
+        "span": 1,
+        "h2": 1
+      },
+      "testIds": [
+        "\"month-close-review-page\"",
+        "\"month-review-picker\""
+      ]
+    },
+    {
+      "file": "src/features/reporting/pages/PeriodCloseDocumentsPage.tsx",
+      "records": {
+        "button onClick={() => navigate(`/reports/month-review?month=${encodeURIComponent(month)}`)}": 1,
+        "select onChange={event => changeReport(event.target.value)} | value={selected.key}": 1,
+        "input onChange={event => { const next = new URLSearchParams(params); next.set('month', event.target.value); setParams(next); }} | value={month}": 1
+      },
+      "tags": {
+        "section": 1,
+        "PageHeader": 1,
+        "button": 1,
+        "label": 2,
+        "select": 1,
+        "option": 1,
+        "div": 4,
+        "input": 1,
+        "dl": 1,
+        "dt": 3,
+        "dd": 3,
+        "p": 3,
+        "RecordedPeriodCloseEvidence": 1,
+        "RecordedRawConsumptionPage": 1,
+        "ReportsPage": 1
+      },
+      "testIds": [
+        "\"period-close-documents\""
+      ]
+    },
+    {
+      "file": "src/features/ai/AiConnectionsPage.tsx",
+      "records": {
+        "Button onClick={()=>void load()}": 1,
+        "Card ": 3,
+        "input aria-label=\"MCP URL\" | value={URL}": 1,
+        "Button onClick={async()=>{try{await navigator.clipboard.writeText(URL);setNotice(ar?'تم نسخ الرابط.':'Link copied.');}catch{setNotice(ar?'انسخ الرابط من الحقل.':'Copy the link from the field.');}}}": 1,
+        "Button onClick={()=>void disconnect(c.client_id)}": 1
+      },
+      "tags": {
+        "div": 9,
+        "PageHeader": 1,
+        "Button": 3,
+        "RefreshCw": 1,
+        "Card": 3,
+        "Plug": 1,
+        "input": 1,
+        "Copy": 1,
+        "ol": 1,
+        "li": 3,
+        "p": 5,
+        "h2": 2,
+        "Loader2": 1,
+        "span": 3
+      },
+      "testIds": []
+    },
+    {
+      "file": "src/features/catalog/pages/ProductDetailPage.tsx",
+      "records": {
+        "button onClick={() => setAttempt(n => n + 1)}": 1,
+        "DesignPageHeader title={(!ar && product.name_en) || product.name}": 1,
+        "Badge ": 2,
+        "Button onClick={() => setCodeMode('barcode')}": 1,
+        "Button onClick={openQr}": 1,
+        "table ": 1,
+        "Modal onClose={() => setCodeMode(null)} | title={t(codeMode === 'qr' ? 'generateQR' : 'barcode')}": 1,
+        "Button onClick={() => window.print()}": 1
+      },
+      "tags": {
+        "DesignSurface": 3,
+        "Link": 3,
+        "p": 5,
+        "BranchProductDetail": 1,
+        "button": 1,
+        "DesignPageHeader": 1,
+        "div": 8,
+        "section": 2,
+        "Badge": 2,
+        "Button": 3,
+        "Barcode": 1,
+        "QrCode": 1,
+        "dl": 1,
+        "dt": 1,
+        "dd": 1,
+        "bdi": 4,
+        "ProductImage": 1,
+        "Package": 1,
+        "h2": 1,
+        "table": 1,
+        "colgroup": 1,
+        "col": 4,
+        "thead": 1,
+        "tr": 2,
+        "th": 5,
+        "tbody": 1,
+        "td": 3,
+        "Modal": 1,
+        "canvas": 1,
+        "img": 1,
+        "ProductDetailCompositionCopy": 1,
+        "ProductDetailOptionGroups": 1
+      },
+      "testIds": [
+        "\"product-detail-page\""
+      ]
+    },
+    {
+      "file": "src/features/catalog/pages/ProductSetupWizardPage.tsx",
+      "records": {
+        "DesignPageHeader title={isAr ? `إضافة ${itemLabel}` : `Add ${itemLabel}`}": 1,
+        "Button onClick={() => navigate('/products')}": 1,
+        "DesignPanel ": 1,
+        "Input onChange={(event) => setForm({ ...form, name: event.target.value })} | value={form.name}": 1,
+        "Input onChange={(event) => setForm({ ...form, name_en: event.target.value })} | value={form.name_en}": 1,
+        "Input onChange={(event) => setForm({ ...form, barcode: event.target.value })} | value={form.barcode}": 1,
+        "Input onChange={(event) => setForm({ ...form, sku: event.target.value })} | value={form.sku}": 1,
+        "Select onChange={(event) => setForm({ ...form, category_id: event.target.value })} | value={form.category_id}": 1,
+        "Select onChange={(event) => setForm((prev) => ({ ...prev, branch_id: event.target.value, category_id: '' }))} | value={form.branch_id}": 1,
+        "Input onChange={(event) => setForm({ ...form, cost_price: Number(event.target.value) || 0 })} | value={form.cost_price || ''}": 1,
+        "Input onChange={(event) => setForm({ ...form, sale_price: Number(event.target.value) || 0 })} | value={form.sale_price || ''}": 1,
+        "Input onChange={(event) => setForm({ ...form, wholesale_price: Number(event.target.value) || 0 })} | value={form.wholesale_price || ''}": 1,
+        "Button onClick={addManufacturedComponent}": 1,
+        "Select onChange={(event) => updateManufacturedComponent(index, { unit_id: event.target.value })} | value={row.unit_id}": 1,
+        "Input onChange={(event) => updateManufacturedComponent(index, { quantity: Number(event.target.value) || 0 })} | value={row.quantity}": 1,
+        "Button onClick={() => removeManufacturedComponent(index)}": 1,
+        "Button onClick={addRawComponent}": 1,
+        "Select onChange={(event) => updateRawComponent(index, { raw_material_id: event.target.value })} | value={row.raw_material_id}": 1,
+        "Input onChange={(event) => updateRawComponent(index, { quantity: Number(event.target.value) || 0 })} | value={row.quantity}": 1,
+        "Input onChange={(event) => updateRawComponent(index, { wastage_percent: Number(event.target.value) || 0 })} | value={row.wastage_percent}": 1,
+        "Button onClick={() => removeRawComponent(index)}": 1,
+        "table ": 1,
+        "Button onClick={() => setStep(previousStep)}": 1,
+        "Button onClick={() => validateStep() && setStep(nextStep)}": 1,
+        "Button onClick={save}": 1
+      },
+      "tags": {
+        "DesignSurface": 1,
+        "DesignPageHeader": 1,
+        "Button": 8,
+        "ChevronLeft": 2,
+        "DesignPanel": 1,
+        "div": 23,
+        "span": 5,
+        "Check": 1,
+        "Input": 10,
+        "Select": 4,
+        "option": 8,
+        "BusinessAttributesFields": 1,
+        "h3": 3,
+        "p": 13,
+        "Plus": 2,
+        "Trash2": 2,
+        "section": 1,
+        "table": 1,
+        "thead": 1,
+        "tr": 2,
+        "th": 1,
+        "tbody": 1,
+        "td": 4,
+        "ChevronRight": 1,
+        "PackagePlus": 1
+      },
+      "testIds": [
+        "\"product-raw-cost-preview\"",
+        "\"product-setup-wizard-page\"",
+        "\"recipe-expected-margin\""
+      ]
+    },
+    {
+      "file": "src/features/accounting/pages/EmployeeReceivableDetailPage.tsx",
+      "records": {
+        "DesignPageHeader title={employee ? `${ar ? 'كشف حساب' : 'Statement'} — ${employee.name}` : (ar ? 'كشف حساب الموظف' : 'Employee Statement')}": 1,
+        "Button onClick={onBack}": 1,
+        "DesignPanel ": 4,
+        "DataTable ": 1
+      },
+      "tags": {
+        "span": 1,
+        "DesignSurface": 1,
+        "DesignPageHeader": 1,
+        "Button": 1,
+        "BackIcon": 1,
+        "div": 1,
+        "DesignPanel": 4,
+        "p": 6,
+        "HandCoins": 1,
+        "DataTable": 1
+      },
+      "testIds": [
+        "\"employee-receivable-detail-page\""
+      ]
+    },
+    {
+      "file": "src/features/reporting/pages/RecordedRawConsumptionPage.tsx",
+      "records": {
+        "form onSubmit={e=>{e.preventDefault();void run();}}": 1,
+        "input onChange={e=>setFrom(e.target.value)} | value={from}": 1,
+        "input onChange={e=>setTo(e.target.value)} | value={to}": 1,
+        "button ": 1,
+        "button aria-label=\"Excel\" | onClick={()=>void run(0,true)}": 1,
+        "table ": 1,
+        "button onClick={()=>void run(result.page-1)}": 1,
+        "button onClick={()=>void run(result.page+1)}": 1
+      },
+      "tags": {
+        "p": 9,
+        "section": 1,
+        "form": 1,
+        "label": 2,
+        "input": 2,
+        "button": 4,
+        "dl": 1,
+        "div": 4,
+        "dt": 3,
+        "dd": 3,
+        "table": 1,
+        "thead": 1,
+        "tr": 3,
+        "th": 2,
+        "tbody": 1,
+        "td": 2,
+        "tfoot": 1,
+        "span": 1
+      },
+      "testIds": [
+        "\"recorded-raw-consumption\""
+      ]
     }
   ]
 }

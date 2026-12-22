@@ -1,5 +1,5 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { Plus, Edit2, Trash2 } from 'lucide-react';
 import { supabase, branches as branchesApi } from '@/api';
 import { useAuth } from '@/context/AuthContext';

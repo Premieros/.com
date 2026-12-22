@@ -13,7 +13,7 @@ const now = new Date().toISOString();
 const arParty = { customer_id: customer, name: 'Fixture Customer', phone: '01000000001', open_amount: 275, bucket_0_30: 125, bucket_31_60: 100, bucket_61_90: 50, bucket_90_plus: 0 };
 const apParty = { supplier_id: supplier, name: 'Fixture Supplier', phone: '01000000002', open_amount: 180, bucket_0_30: 80, bucket_31_60: 100, bucket_61_90: 0, bucket_90_plus: 0 };
 
-async function fixture(page: Page, lang: 'ar' | 'en', theme: 'dark' | 'light', profile: 'default' | 'tourism' = 'default') {
+async function fixture(page: Page, lang: 'ar' | 'en', theme: 'dark' | 'light', profile: 'default' | 'tourism' | 'restaurant' = 'default') {
   const email = 'backoffice-fixture@example.test';
   const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
   const encode = (x: object) => Buffer.from(JSON.stringify(x)).toString('base64url');
@@ -41,12 +41,14 @@ async function fixture(page: Page, lang: 'ar' | 'en', theme: 'dark' | 'light', p
       writes.push(url.pathname); return route.fulfill({status:403,json:{message:'No test writes permitted'}});
     }
     if (name==='users') return rows([{id:uid,email,full_name:'Fixture Manager',role:'super_admin',is_active:true,branch_id:branch,username:'fixture-manager',created_at:now}]);
-    if (name==='branches') return rows([{id:branch,name:'Fixture Branch',name_en:'Fixture Branch',is_active:true,created_at:now,...(profile==='tourism'?{organization_id:branch}:{})}]);
-    if (profile==='tourism' && name==='organizations') return json({name:'Fixture Tourism',business_type:'tourism',business_profile:null});
+    if (name==='branches') return rows([{id:branch,name:'Fixture Branch',name_en:'Fixture Branch',is_active:true,created_at:now,...(profile!=='default'?{organization_id:branch}:{})}]);
+    if (profile!=='default' && name==='organizations') return json({name:'Fixture Organization',business_type:profile,business_profile:null});
     if (profile==='tourism' && name==='business_records') return rows([{id:'fixture-record',organization_id:branch,branch_id:branch,record_type:'booking',title:'Fixture Booking',status:'open',amount:600,currency:'EGP',created_at:now}]);
     if (name==='customers') return rows([{id:customer,name:arParty.name,phone:arParty.phone,branch_id:branch,balance:275,customer_type:'customer',created_at:now}]);
     if (name==='suppliers') return rows([{id:supplier,name:apParty.name,phone:apParty.phone,branch_id:branch,balance:180,created_at:now}]);
     if (name==='chart_of_accounts') return rows([{id:account,branch_id:branch,code:'1001',name:'Fixture Cash',name_en:'Fixture Cash',account_type:'asset',is_active:true,is_system:false,created_at:now}]);
+    if (name==='premier_mcp_connections') return json({success:true,connections:[],activity:[]});
+    if (name==='list_modifier_groups_admin') return json({success:true,groups:[]});
     if (name==='get_trial_balance') return json([{code:'1001',balance:1234,debit:1234,credit:0}]);
     if (name==='get_ar_aging') return json([arParty]);
     if (name==='get_ap_aging') return json([apParty]);
@@ -200,4 +202,71 @@ test('failed aging read never presents a zero financial summary',async({page})=>
   const kpis=page.getByTestId('payments-page').locator('.premier-stat-card');
   await expect(kpis).toHaveCount(4);
   for(const card of await kpis.all()) await expect(card.locator('div').last()).toContainText('—');
+});
+
+
+test('centers have one navigation row and formerly blank destinations open real, authorized pages',async({page},info)=>{
+  await page.setViewportSize({width:1440,height:900});
+  const {writes}=await fixture(page,'ar','light');
+  await page.goto('/#/inventory-center');
+  const stockNav=page.getByTestId('inventory-center-navigation');
+  await expect(stockNav).toBeVisible();
+  await expect(page.getByTestId('workspace-section-navigation')).toHaveCount(0);
+  await expect(page.getByTestId('stock-health-page')).toBeVisible();
+  await expect(page.locator('.premier-center-content')).toHaveAttribute('data-premier-fluid-workspace','true');
+  await expect(stockNav.getByTestId('inventory-center-health')).toHaveAttribute('aria-current','page');
+  await stockNav.getByTestId('inventory-center-warehouses').click();
+  await expect(page.getByTestId('warehouses-page')).toBeVisible();
+  await expect(stockNav.getByTestId('inventory-center-warehouses')).toHaveAttribute('aria-current','page');
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  await expect(stockNav.getByTestId('inventory-center-warehouses')).toBeInViewport();
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('/#/administration');
+  const admin=page.getByTestId('admin-center-navigation');
+  await expect(admin).toBeVisible();
+  await expect(page.getByTestId('workspace-section-navigation')).toHaveCount(0);
+  await admin.getByTestId('admin-center-integrations').click();
+  await expect(page.getByTestId('integrations-hub')).toBeVisible();
+  await expect(admin.getByTestId('admin-center-integrations')).toHaveAttribute('aria-current','page');
+  const clearance = page.getByTestId('integration-zatca-clearance');
+  await expect(clearance.getByText('الفاتورة الضريبية القياسية — Clearance',{exact:true})).toHaveCSS('white-space','normal');
+  await clearance.click();
+  await expect(page.getByTestId('app-detail-zatca-clearance')).toContainText('غير متصل بمزوّد الخدمة');
+  await page.getByRole('button',{name:'كل التطبيقات'}).click();
+  await expect(clearance).toBeVisible();
+  await info.attach('administration-center',{body:await page.screenshot({animations:'disabled',...(previewDir?{path:previewDir+'/Administration-center.png'}:{})}),contentType:'image/png'});
+  await page.goto('/#/people');
+  await expect(page.getByTestId('people-center-navigation')).toBeVisible();
+  await expect(page.getByTestId('customers-page')).toBeVisible();
+  await page.goto('/#/finance');
+  await expect(page.getByTestId('finance-center-navigation')).toBeVisible();
+  await page.getByTestId('finance-center-collections').click();
+  await expect(page.getByTestId('payments-ar-aging-panel')).toContainText(arParty.name);
+  expect(writes).toEqual([]);
+});
+
+test('specialized report, permissions, health, integrations and import/export views use content-first layout',async({page})=>{
+  await page.setViewportSize({width:1280,height:820});
+  const {writes}=await fixture(page,'ar','dark','restaurant');
+  const routes=[
+    [APP_ROUTES.costingCenter,'costing-center-page'], [APP_ROUTES.inventory,'inventory-page'],
+    [APP_ROUTES.productModifiers,'product-modifiers-page'],[APP_ROUTES.productModifierOptions,'product-modifier-options-page'],[APP_ROUTES.products+'/setup','product-setup-wizard-page'],
+    [APP_ROUTES.approvals,'approval-center-page'],[APP_ROUTES.permissions,'permissions-contract-workspace'],
+    [APP_ROUTES.systemHealth,'system-health-page'],[APP_ROUTES.importExport,'import-export-center'],
+    [APP_ROUTES.integrations,'integrations-hub'],[APP_ROUTES.aiConnections,'ai-connections-page'],
+    [APP_ROUTES.orderHours,'order-hours-page'],[APP_ROUTES.consumptionReport,'consumption-report-workspace'],
+    [APP_ROUTES.monthReview,'month-close-review-page'],[APP_ROUTES.periodDocuments,'period-close-documents'],
+  ];
+  for(const [route,id] of routes){
+    await page.goto('/#'+route);
+    const pageRoot=page.getByTestId(id);
+    await expect(pageRoot,route).toBeVisible();
+    await expect(page.getByTestId('app-shell')).toHaveAttribute('data-premier-fluid-workspace','true');
+    await page.setViewportSize({width:390,height:844});
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth),{message:'Viewport overflow: '+route}).toBe(390);
+    await expect(pageRoot).toBeVisible();
+    await page.setViewportSize({width:1280,height:820});
+  }
+  expect(writes).toEqual([]);
 });

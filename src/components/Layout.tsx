@@ -49,7 +49,17 @@ const FLUID_WORKSPACE_ROUTES = new Set<string>([
   APP_ROUTES.accounts, APP_ROUTES.payments, APP_ROUTES.treasury, APP_ROUTES.journal,
   APP_ROUTES.reconciliation, APP_ROUTES.employeeReceivables, APP_ROUTES.openingBalances,
   APP_ROUTES.expenses, APP_ROUTES.shifts, APP_ROUTES.branches, APP_ROUTES.users, APP_ROUTES.auditLog,
+  APP_ROUTES.costingCenter, APP_ROUTES.inventory, APP_ROUTES.productModifiers, APP_ROUTES.productModifierOptions,
+  APP_ROUTES.approvals, APP_ROUTES.permissions, APP_ROUTES.systemHealth, APP_ROUTES.importExport,
+  APP_ROUTES.integrations, APP_ROUTES.aiConnections,
+  APP_ROUTES.orderHours, APP_ROUTES.consumptionReport, APP_ROUTES.monthReview, APP_ROUTES.periodDocuments,
 ]);
+
+// The only reviewed parameterized route is product detail/setup; no
+// wildcard extends the opt-in to POS, settings or other feature routes.
+function usesFluidWorkspace(pathname: string) {
+  return FLUID_WORKSPACE_ROUTES.has(pathname) || /^\/products\/[^/]+$/.test(pathname);
+}
 
 // Sections are real route links, not duplicate in-page tab state. Exclude
 // the operation-critical screens and device settings from new navigation.
@@ -57,6 +67,7 @@ const SECTION_NAV_EXCLUDED = new Set<string>([
   APP_ROUTES.dashboard, APP_ROUTES.pos, APP_ROUTES.kitchenDisplay,
   APP_ROUTES.floorPlan, APP_ROUTES.orderBoard, APP_ROUTES.delivery,
   APP_ROUTES.kitchenStations, APP_ROUTES.settings,
+  APP_ROUTES.inventoryCenter, APP_ROUTES.procurementCenter, APP_ROUTES.financeCenter, APP_ROUTES.peopleCenter, APP_ROUTES.administrationCenter,
 ]);
 const SECTION_TITLES: Partial<Record<string, readonly [string, string]>> = {
   [APP_ROUTES.products]: ['الأصناف والإنتاج', 'Catalog & production'],
@@ -148,8 +159,10 @@ function AccountLayout({ children }: { children: ReactNode }) {
   });
   // Reviewed registers start wide, like a compact icon rail. A user's
   // explicit preference still wins; the dashboard keeps its original default.
-  const fluidWorkspace = FLUID_WORKSPACE_ROUTES.has(location.pathname);
-  const desktopSidebarHidden = desktopSidebarPreference ?? fluidWorkspace;
+  const fluidWorkspace = usesFluidWorkspace(location.pathname);
+  const centerWorkspace = [APP_ROUTES.inventoryCenter,APP_ROUTES.procurementCenter,APP_ROUTES.financeCenter,
+    APP_ROUTES.peopleCenter,APP_ROUTES.administrationCenter].some(route=>route===location.pathname);
+  const desktopSidebarHidden = desktopSidebarPreference ?? (fluidWorkspace || centerWorkspace);
   const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     const breakpoint = window.matchMedia('(min-width: 1024px)');
@@ -277,7 +290,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (lastAnimatedPath.current === location.pathname) return;
     lastAnimatedPath.current = location.pathname;
-    if (!FLUID_WORKSPACE_ROUTES.has(location.pathname) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!usesFluidWorkspace(location.pathname) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const surface = mainContentRef.current?.querySelector('[data-testid="design-content-surface"]');
     const animation = surface?.animate?.([{ opacity: 0.94 }, { opacity: 1 }], {
       duration: 160, easing: 'ease-out',
@@ -361,7 +374,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-premier-center-workspace={centerWorkspace ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"

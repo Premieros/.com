@@ -271,7 +271,7 @@ export function IntegrationsHubPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ui-border bg-ui-surface px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-600/10 text-brand-600">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-ui-primary-soft text-ui-primary">
             <LayoutGrid className="h-6 w-6" />
           </div>
           <div className="min-w-0">
@@ -318,7 +318,7 @@ export function IntegrationsHubPage() {
           </button>
           <div className="rounded-3xl border border-ui-border bg-ui-surface p-5 sm:p-7">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-              <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-[1.7rem] bg-brand-600/10 text-brand-600 shadow-ui-sm">
+              <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-[1.7rem] bg-ui-primary-soft text-ui-primary shadow-ui-sm">
                 {appIcon(activeApp.id)}
               </div>
               <div className="flex-1 space-y-1">
@@ -328,7 +328,7 @@ export function IntegrationsHubPage() {
               </div>
               {installedApps[activeApp.id] ? (
                 <div className="flex flex-wrap gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-xl bg-brand-600/10 px-3 py-2 text-sm font-bold text-brand-600">
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-ui-primary-soft px-3 py-2 text-sm font-bold text-ui-primary">
                     <Check className="h-4 w-4" />{ar ? 'مثبّت' : 'Installed'}
                   </span>
                   <button type="button" data-testid={'remove-integration-' + activeApp.id}
@@ -342,7 +342,7 @@ export function IntegrationsHubPage() {
                 <button type="button" data-testid={'install-integration-' + activeApp.id}
                   disabled={!userId || !selectedBranchId || installBusy || installLoading || Boolean(installError && CENTRAL_INSTALLATIONS_ENABLED)}
                   onClick={() => void changeInstallation(activeApp.id, true)}
-                  className="rounded-xl bg-brand-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
+                  className="rounded-xl bg-ui-primary px-6 py-3 text-sm font-bold text-ui-primary-fg disabled:opacity-50">
                   {ar ? 'تثبيت' : 'Install'}
                 </button>
               )}
@@ -358,7 +358,7 @@ export function IntegrationsHubPage() {
             <section data-testid={'setup-integration-' + activeApp.id}
               className="space-y-4 rounded-2xl border border-ui-border bg-ui-surface p-5">
               <div className="flex items-center gap-2">
-                <Settings2 className="h-5 w-5 text-brand-600" />
+                <Settings2 className="h-5 w-5 text-ui-primary" />
                 <h3 className="text-lg font-bold text-ui-text">{ar ? 'إعدادات التطبيق' : 'App settings'}</h3>
               </div>
               <p className="text-sm text-ui-muted">
@@ -378,7 +378,7 @@ export function IntegrationsHubPage() {
                   : (ar ? 'التثبيت محفوظ في هذا المتصفح فقط.' : 'Installation is saved on this browser only.')}
               </p>
               {INTEGRATION_TILES.delivery.some((app) => app.id === activeApp.id) && (
-                <Link to={APP_ROUTES.delivery} className="inline-flex items-center gap-2 text-sm font-semibold text-brand-600">
+                <Link to={APP_ROUTES.delivery} className="inline-flex items-center gap-2 text-sm font-semibold text-ui-primary">
                   <Store className="h-4 w-4" />{ar ? 'فتح التوصيل الداخلي' : 'Open internal delivery'}
                   {ar ? <ArrowLeft className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
                 </Link>
@@ -393,7 +393,7 @@ export function IntegrationsHubPage() {
             <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
               aria-label={ar ? 'البحث عن تطبيق' : 'Search apps'}
               placeholder={ar ? 'ابحث عن تطبيق...' : 'Search apps...'}
-              className="h-12 w-full rounded-2xl border border-ui-border bg-ui-surface pe-4 ps-12 text-sm text-ui-text outline-none focus:border-brand-600" />
+              className="h-12 w-full rounded-2xl border border-ui-border bg-ui-surface pe-4 ps-12 text-sm text-ui-text outline-none focus:border-ui-primary" />
           </div>
 
           <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label={ar ? 'فئات التطبيقات' : 'App categories'}>
@@ -402,7 +402,7 @@ export function IntegrationsHubPage() {
                 aria-selected={section === category.key}
                 onClick={() => setSection(category.key)}
                 className={'shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition-colors ' +
-                  (section === category.key ? 'bg-brand-600 text-white' : 'border border-ui-border bg-ui-surface text-ui-text hover:bg-ui-page-alt')}>
+                  (section === category.key ? 'bg-ui-primary text-ui-primary-fg' : 'border border-ui-border bg-ui-surface text-ui-text hover:bg-ui-page-alt')}>
                 {ar ? category.ar : category.en}
               </button>
             ))}
@@ -433,16 +433,16 @@ export function IntegrationsHubPage() {
                 <button type="button" key={app.id} onClick={() => setOpenedAppId(app.id)}
                   data-testid={'integration-' + app.id}
                   aria-label={(ar ? 'تفاصيل تطبيق ' : 'App details ') + (ar ? app.ar : app.en)}
-                  className="group flex min-w-0 flex-col items-start gap-3 rounded-2xl border border-ui-border bg-ui-surface p-4 text-start shadow-ui-sm transition hover:-translate-y-0.5 hover:border-brand-600/40 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-[1.25rem] bg-brand-600/10 text-brand-600 transition group-hover:scale-105">
+                  className="group flex min-w-0 flex-col items-start gap-3 rounded-2xl border border-ui-border bg-ui-surface p-4 text-start shadow-ui-sm transition hover:-translate-y-0.5 hover:border-ui-primary/40 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-primary">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-[1.25rem] bg-ui-primary-soft text-ui-primary transition group-hover:scale-105">
                     {appIcon(app.id)}
                   </div>
                   <div className="w-full min-w-0">
-                    <p className="truncate text-sm font-bold text-ui-text" title={ar ? app.ar : app.en}>{ar ? app.ar : app.en}</p>
-                    <p className="mt-1 truncate text-xs text-ui-muted">{appCategory(app.id)}</p>
+                    <p className="min-w-0 break-words whitespace-normal text-sm leading-relaxed font-bold text-ui-text" title={ar ? app.ar : app.en}>{ar ? app.ar : app.en}</p>
+                    <p className="mt-1 min-w-0 break-words whitespace-normal text-xs text-ui-muted">{appCategory(app.id)}</p>
                   </div>
                   <span className={'mt-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ' +
-                    (installedApps[app.id] ? 'bg-brand-600/10 text-brand-600' : 'bg-ui-page-alt text-ui-muted')}>
+                    (installedApps[app.id] ? 'bg-ui-primary-soft text-ui-primary' : 'bg-ui-page-alt text-ui-muted')}>
                     {installedApps[app.id] ? <Check className="h-3 w-3" /> : null}
                     {installedApps[app.id] ? (ar ? 'مثبّت' : 'Installed') : (ar ? 'متاح' : 'Available')}
                   </span>
@@ -474,7 +474,7 @@ export function IntegrationsHubPage() {
                     </ul>
                     <button type="button" onClick={() => void confirmLegacyImport()} disabled={installBusy}
                       data-testid="execute-legacy-integration-import"
-                      className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+                      className="rounded-xl bg-ui-primary px-4 py-2 text-sm font-bold text-ui-primary-fg disabled:opacity-50">
                       {ar ? 'تأكيد الاستيراد للفرع' : 'Confirm branch import'}
                     </button>
                     <button type="button" onClick={() => setShowImportReview(false)} disabled={installBusy}
