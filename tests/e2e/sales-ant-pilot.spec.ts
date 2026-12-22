@@ -191,6 +191,7 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await page.getByTestId('report-view-list').click();
   const results=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
   await expect(results.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  await expect(results.locator('xpath=ancestor::*[@data-table-viewport][1]')).toHaveCSS('overscroll-behavior-y','auto');
   expect(writes).toEqual([]);
 });
 
@@ -206,6 +207,7 @@ test('Arabic mobile reports keep directory, comparison, pivot and financial stat
   await dialog.getByRole('button',{name:/تقرير المبيعات ملخص شامل/i}).click();
   await expect(page.getByTestId('report-period-comparison')).toBeVisible();
   await expect(page.getByTestId('reports-mobile-results')).toBeVisible();
+  await expect(page.getByTestId('reports-mobile-results')).toHaveCSS('overscroll-behavior-y','auto');
   await page.getByTestId('report-view-pivot').click();
   await page.getByTestId('report-pivot-row').selectOption('طريقة الدفع');
   await expect(page.getByTestId('report-pivot-table')).toBeVisible();
@@ -222,6 +224,7 @@ test('Arabic mobile reports keep directory, comparison, pivot and financial stat
   await expect(finance.getByText('خزنة تجريبية',{exact:true})).toBeVisible();
   await expect(finance.getByText('إيراد تجريبي',{exact:true})).toBeVisible();
   await expect(finance.locator('table tbody tr')).toHaveCount(3);
+  await expect(finance.locator('.overflow-x-auto:has(> table)').first()).toHaveCSS('overscroll-behavior-y','auto');
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(writes).toEqual([]);
 });

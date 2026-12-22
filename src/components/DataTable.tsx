@@ -896,7 +896,7 @@ export function DataTable<T extends { id?: string }>({
         )}
 
         <div data-table-viewport={internalScroll ? '' : undefined}
-          className={`space-y-3 ${internalScroll ? 'overflow-y-auto overscroll-contain pe-1' : ''}`}>
+          className={`space-y-3 ${internalScroll ? 'overflow-y-auto overscroll-y-auto pe-1' : ''}`}>
         {displayData.length === 0 ? (
           <div data-testid="table-empty" className="flex flex-col items-center justify-center py-12 text-ui-muted">
             <p className="text-sm font-medium text-ui-text">{hasActiveFilters ? labels.noData : (emptyMessage || 'No data')}</p>
@@ -1024,7 +1024,7 @@ export function DataTable<T extends { id?: string }>({
         </div>
       )}
 
-      <div data-testid="data-table-scroll" data-table-viewport={internalScroll ? '' : undefined} role="region" aria-label={isRtl ? 'صفوف الجدول القابلة للتمرير' : 'Scrollable table rows'} tabIndex={0} className={`ui-accent-top ui-accent-neutral max-w-full overflow-auto overscroll-contain rounded-[18px] border border-ui-border bg-ui-surface shadow-ui-sm [scrollbar-gutter:stable] ${displayMode === 'cards' ? 'hidden' : 'hidden sm:block'}`}>
+      <div data-testid="data-table-scroll" data-table-viewport={internalScroll ? '' : undefined} role="region" aria-label={isRtl ? 'صفوف الجدول القابلة للتمرير' : 'Scrollable table rows'} tabIndex={0} className={`ui-accent-top ui-accent-neutral max-w-full overflow-auto overscroll-x-contain overscroll-y-auto rounded-[18px] border border-ui-border bg-ui-surface shadow-ui-sm [scrollbar-gutter:stable] ${displayMode === 'cards' ? 'hidden' : 'hidden sm:block'}`}>
         {renderDesktopTable && desktopPresentationVisible && displayMode === 'table' ? (
           <OptionalDesktopTableBoundary fallback={<DeferredDesktopTable render={renderLegacyDesktopTable} />}>
             <Suspense fallback={<DeferredDesktopTable render={renderLegacyDesktopTable} />}>

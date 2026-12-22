@@ -17,7 +17,7 @@ const units = [
   { id: '00000000-0000-4000-8000-000000000807', product_id: productId, unit_name: 'حزمة', unit_name_en: 'Bundle', conversion_factor: 12, sale_price: 500, barcode: null, is_base: false, is_active: true },
 ];
 
-async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark', manufacturing = false) {
+async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark', manufacturing = false, longList = false) {
   const email = 'product-fixture@example.test';
   const organization = '00000000-0000-4000-8000-000000000809';
   const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
@@ -65,7 +65,9 @@ async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark',
       const id = url.searchParams.get('id');
       if (id) return route.fulfill({ json: product });
       const products = [product, { ...product, id: otherProduct, category_id: null, name: 'ورق حماية', name_en: 'Packing paper', barcode: '0045678901234', sku: 'PAPER-02' }];
-      const rows = url.searchParams.get('or')?.includes(barcode) ? products.slice(0, 1) : products;
+      const rows = url.searchParams.get('or')?.includes(barcode) ? products.slice(0, 1) : longList
+        ? Array.from({length:20},(_,i)=>({...product,id:`00000000-0000-4000-8000-${String(900+i).padStart(12,'0')}`,sku:`SCROLL-${i}`,name:`Scroll Item ${i}`}))
+        : products;
       return route.fulfill({ json: rows, headers: { 'content-range': '0-' + (rows.length - 1) + '/' + rows.length } });
     }
     if (url.pathname.endsWith('/product_units')) return route.fulfill({ json: units });
@@ -287,3 +289,33 @@ test('Stock balances preserve recorded negative quantities and unknown costs wit
   await page.goto('/#/stock-health');
   await expect(page.getByTestId('stock-health-page').getByRole('link',{name:'Fixture balance A',exact:true})).toHaveAttribute('href', '#/stock-balances?record='+productId);
 });
+
+
+for (const mode of [{locale:'en',width:1280,height:520},{locale:'ar',width:390,height:550}] as const) {
+  test(`table row scrolling hands off to the page at its boundary (${mode.locale})`,async({page})=>{
+    await page.setViewportSize({width:mode.width,height:mode.height});
+    await fixture(page,mode.locale,'light',false,true);
+    await page.goto('/#/products');
+    const panel=page.getByTestId('products-table-panel');
+    await page.getByTitle(mode.locale==='ar'?'عرض الجدول':'List view').click();
+    const viewport=panel.locator('[data-table-viewport]:visible');
+    await expect(viewport).toBeVisible();
+    await expect.poll(()=>viewport.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(150);
+    if(mode.width>=640) await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+    // Move the real page to the lowest visible portion of the table.
+    // A second wheel direction must move rows, then hand off once the rows hit their boundary.
+    await viewport.scrollIntoViewIfNeeded();
+    await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+    const box=(await viewport.boundingBox())!;
+    const y=Math.min(mode.height-75,Math.max(95,box.y+Math.min(box.height/2,100)));
+    await page.mouse.move(box.x+box.width/2,y);
+    await viewport.evaluate(el=>{el.scrollTop=0;});
+    const before=await page.evaluate(()=>window.scrollY);
+    expect(before).toBeGreaterThan(0);
+    await page.mouse.wheel(0,200);
+    await expect.poll(()=>viewport.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+    await viewport.evaluate(el=>{el.scrollTop=0;});
+    await page.mouse.wheel(0,-450);
+    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThan(before);
+  });
+}

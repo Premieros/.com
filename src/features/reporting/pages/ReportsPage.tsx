@@ -1883,7 +1883,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
               : (lang === 'ar' ? `لا توجد سجلات فعلية لهذا التقرير في الفترة ${from} إلى ${to} ونطاق الفروع الحالي. جرّب توسيع الفترة أو تغيير الفرع.` : `No records exist for this report from ${from} to ${to} within the current branch scope. Try another period or branch.`)}</div>
         ) : (
           <div ref={reportRowsRef}>
-            <div data-testid="reports-mobile-results" data-table-viewport="" className="space-y-2 overflow-y-auto overscroll-contain sm:hidden">
+            <div data-testid="reports-mobile-results" data-table-viewport="" className="space-y-2 overflow-y-auto overscroll-y-auto sm:hidden">
               {pagedRows.rows.map((row, index) => (
                 <article key={index} className="rounded-xl border border-ui-border bg-ui-surface p-3 shadow-ui-sm">
                   <dl className="divide-y divide-ui-border">
@@ -1923,7 +1923,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
               ))}
             </div>
 
-            <div data-table-viewport="" className="hidden overflow-auto overscroll-contain sm:block">
+            <div data-table-viewport="" className="hidden overflow-auto overscroll-x-contain overscroll-y-auto sm:block">
               {desktopReportPresentation ? (
                 <OptionalDesktopTableBoundary fallback={<DeferredDesktopTable render={renderLegacyReportTable} />}>
                   <Suspense fallback={<DeferredDesktopTable render={renderLegacyReportTable} />}>
