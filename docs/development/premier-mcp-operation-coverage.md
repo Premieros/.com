@@ -1,6 +1,6 @@
 # Premier MCP capability coverage
 
-Goal: a user can perform every supported daily business operation through the same permissions, branch, module, approval, accounting, inventory, and audit rules as Premier UI. **This is a route-level inventory, not a claim of complete action parity.** The initial extension contains four new business tools and branch-level discovery; current supported routes below are only partial. All unimplemented operations must remain unavailable.
+Goal: a user can perform every supported daily business operation through the same permissions, branch, module, approval, accounting, inventory, and audit rules as Premier UI. **This is a route-level inventory, not a claim of complete action parity.** The first extension contains four new business tools and branch-level discovery; the second contains category/warehouse descriptive operations, inventory adjustment, category list and exact invoice read; current supported routes below are only partial. All unimplemented operations must remain unavailable.
 
 Source: `src/core/navigation/routes.ts`, 81 static route definitions; menu hints from `src/core/navigation/menu.config.ts`. A route may contain many actions, so confirm each write through its canonical function, permission gate, and negative-path integration tests before exposing it.
 
@@ -32,16 +32,16 @@ Source: `src/core/navigation/routes.ts`, 81 static route definitions; menu hints
 | manufacturingCenter | `/manufacturing-center` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
 | floorPlan | `/floor-plan` | floor_plan.view | Not exposed: inspect and map actual UI actions |
 | orderBoard | `/order-board` | floor_plan.view | Not exposed: inspect and map actual UI actions |
-| products | `/products` | products.view | list_products, create_product (ready); edit, archive, units, recipes, modifiers and bulk operations pending |
+| products | `/products` | products.view | list_products, create_product (ready, optional category); edit, archive, units, recipes, modifiers and bulk operations pending |
 | pricing | `/pricing` | products.view | Not exposed: inspect and map actual UI actions |
 | productModifiers | `/product-modifiers` | products.modifiers.manage | Not exposed: inspect and map actual UI actions |
 | productModifierOptions | `/product-modifier-options` | products.modifiers.manage | Not exposed: inspect and map actual UI actions |
-| categories | `/categories` | categories.view | Not exposed: inspect and map actual UI actions |
+| categories | `/categories` | categories.view | Candidate: list_categories, create_category, update_category; kitchen routing and delete pending |
 | components | `/components` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
-| inventory | `/inventory` | inventory.view | list_stock only; adjustments, lots and raw inventory pending |
+| inventory | `/inventory` | inventory.view | list_stock; candidate adjust_stock (ready-product exact current count and reason); lots and raw inventory pending |
 | stockBalances | `/stock-balances` | inventory.view | list_stock (ready inventory only); other balances pending |
 | stockHealth | `/stock-health` | inventory.view | Not exposed: inspect and map actual UI actions |
-| warehouses | `/warehouses` | warehouses.view | list_warehouses only; create, edit, archive pending |
+| warehouses | `/warehouses` | warehouses.view | list_warehouses; candidate create_warehouse and update_warehouse descriptive fields; deactivate/default/archive pending |
 | rawMaterials | `/raw-materials` | raw_materials.view | Not exposed: inspect and map actual UI actions |
 | recipes | `/recipes` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
 | production | `/production` | production.view | Not exposed: inspect and map actual UI actions |
@@ -66,7 +66,7 @@ Source: `src/core/navigation/routes.ts`, 81 static route definitions; menu hints
 | businessRecords | `/business-records` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
 | suppliers | `/suppliers` | suppliers.view | list_suppliers; candidate: create_supplier, update_supplier; opening balances and deletion not exposed |
 | expenses | `/expenses` | expenses.view | list_expenses only; create/edit and approval pending |
-| sales | `/sales` | sales.view | list_sales; candidate: customer attribution on create_sale; refunds, corrections and history detail pending |
+| sales | `/sales` | sales.view | list_sales; candidate: customer attribution on create_sale and get_sale with line pagination; refunds and corrections pending |
 | shifts | `/shifts` | shifts.view | list_shifts only; open/close and day-close pending |
 | reports | `/reports` | inspect canonical action permission | financial_report (reconciliation only); individual reports/filtering/export pending |
 | reportView | `/reports/view` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |

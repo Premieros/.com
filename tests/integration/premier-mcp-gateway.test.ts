@@ -91,6 +91,26 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect(await call('update_supplier',other,{party_id:newSupplier.supplier_id,name:'Wrong'},randomUUID())).toMatchObject({error:'PARTY_NOT_ALLOWED'});
     expect(await call('update_supplier',branch,{party_id:newSupplier.supplier_id,address:'Address'},randomUUID())).toMatchObject({success:true});
     expect(await read('list_suppliers',branch,{search:'MCP Supplier'})).toMatchObject({success:true,data:[{id:newSupplier.supplier_id,name:'CI MCP Supplier'}]});
+    const catOp=randomUUID(), catArgs={name:'CI MCP category',description:'Test category'};
+    const cat=await call('create_category',branch,catArgs,catOp);
+    expect(cat).toMatchObject({success:true,category_id:expect.any(String)});
+    expect(await call('create_category',branch,catArgs,catOp)).toMatchObject({success:true,category_id:cat.category_id,replayed:true});
+    expect(await call('create_category',branch,catArgs,randomUUID())).toMatchObject({error:'CATEGORY_ALREADY_EXISTS'});
+    expect(await call('update_category',branch,{entity_id:cat.category_id,description:'Updated'},randomUUID())).toMatchObject({success:true,category_id:cat.category_id});
+    expect(await call('update_category',other,{entity_id:cat.category_id,name:'Wrong'},randomUUID())).toMatchObject({error:'MASTER_NOT_ALLOWED'});
+    expect(await read('list_categories',branch,{search:'MCP category'})).toMatchObject({success:true,data:[{id:cat.category_id,description:'Updated'}]});
+    const whOp=randomUUID(),whArgs={name:'CI MCP WH new',address:'Old address'};
+    const newWh=await call('create_warehouse',branch,whArgs,whOp);
+    expect(newWh).toMatchObject({success:true,warehouse_id:expect.any(String)});
+    expect(await call('create_warehouse',branch,whArgs,whOp)).toMatchObject({success:true,warehouse_id:newWh.warehouse_id,replayed:true});
+    expect(await call('update_warehouse',branch,{entity_id:newWh.warehouse_id,address:'New address'},randomUUID())).toMatchObject({success:true});
+    expect(await call('update_warehouse',branch,{entity_id:newWh.warehouse_id,is_default:true},randomUUID())).toMatchObject({error:'INVALID_MASTER_FIELDS'});
+    expect(await call('update_warehouse',other,{entity_id:newWh.warehouse_id,name:'Wrong'},randomUUID())).toMatchObject({error:'MASTER_NOT_ALLOWED'});
+    expect((await q('select name,address,is_active,is_default from public.warehouses where id=$1',[newWh.warehouse_id])).rows[0]).toEqual({name:'CI MCP WH new',address:'New address',is_active:true,is_default:false});
+    const categoryProduct=await call('create_product',branch,{name:'CI categorized product',sku:'MCP-CAT-'+randomUUID(),sale_price:6,category_id:cat.category_id},randomUUID());
+    expect(categoryProduct).toMatchObject({success:true,product_id:expect.any(String)});
+    expect((await q('select category_id from public.products where id=$1',[categoryProduct.product_id])).rows[0].category_id).toBe(cat.category_id);
+    expect(await call('create_product',other,{name:'Foreign',sku:'MCP-FOREIGN-'+randomUUID(),sale_price:6,category_id:cat.category_id},randomUUID())).toMatchObject({error:'CATEGORY_NOT_ALLOWED'});
     const op=randomUUID(),productArgs={name:'CI MCP Product',sku:'MCP-'+op,sale_price:20,cost_price:5};
     const product=await call('create_product',branch,productArgs,op);
     expect(product).toMatchObject({success:true,product_id:expect.any(String)});
@@ -116,6 +136,8 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
 
     expect((await q('select customer_id,cashier_id,paid_amount::int paid from public.sales where id=$1',[sold.sale_id])).rows[0]).toEqual({customer_id:regular.customer_id,cashier_id:admin,paid:20});
     expect(await read('list_sales',branch)).toMatchObject({success:true,data:[{id:sold.sale_id,customer_id:regular.customer_id}]});
+    expect(await read('get_sale',branch,{sale_id:sold.sale_id})).toMatchObject({success:true,data:{invoice:{id:sold.sale_id,customer_id:regular.customer_id},items:[{product_id:product.product_id}]}});
+    expect(await read('get_sale',other,{sale_id:sold.sale_id})).toMatchObject({error:'SALE_NOT_FOUND'});
     expect(await call('create_sale',branch,{...sale,payment_method:'credit'},randomUUID())).toMatchObject({error:'CREDIT_EMPLOYEE_ONLY'});
     const foreign=randomUUID();
     await q("insert into public.customers(id,name,branch_id) values($1,'Foreign customer',$2)",[foreign,other]);
@@ -130,6 +152,18 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect((await q('select count(*)::int n from public.sales where branch_id=$1',[branch])).rows[0].n).toBe(2);
     const creditBalance=await q('select count(*)::int n,coalesce(sum(l.debit-l.credit),0)::numeric b from public.journal_entries j join public.journal_entry_lines l on j.id=l.journal_entry_id where j.reference_id=$1',[employeeResult.sale_id]);
     expect(creditBalance.rows[0].n).toBeGreaterThan(0);expect(Number(creditBalance.rows[0].b)).toBe(0);
+    const stockRead=await read('list_stock',branch);
+    const inventoryId=stockRead.data.find((i:{product_id:string})=>i.product_id===product.product_id).inventory_id;
+    const stockOp=randomUUID(),adjust={inventory_id:inventoryId,expected_quantity:3,new_quantity:4,reason:'CI physical recount'};
+    expect(await call('adjust_stock',other,adjust,randomUUID())).toMatchObject({error:'INVENTORY_NOT_ALLOWED'});
+    expect(await call('adjust_stock',branch,{...adjust,expected_quantity:2},randomUUID())).toMatchObject({error:'STOCK_CHANGED',current_quantity:3});
+    expect(await call('adjust_stock',branch,adjust,stockOp)).toMatchObject({success:true,quantity:4});
+    expect(await call('adjust_stock',branch,adjust,stockOp)).toMatchObject({success:true,quantity:4,replayed:true});
+    expect(await stock()).toBe(4);
+    expect((await q("select count(*)::int n from public.audit_log where entity_id=$1 and user_id=$2 and branch_id=$3 and action='adjust'",[inventoryId,admin,branch])).rows[0].n).toBe(1);
+    const stockJournal=await q("select count(distinct j.id)::int n,coalesce(sum(l.debit-l.credit),0)::numeric b from public.journal_entries j join public.journal_entry_lines l on j.id=l.journal_entry_id where j.branch_id=$1 and j.reference_type='adjustment'",[branch]);
+    expect(stockJournal.rows[0].n).toBe(1);expect(Number(stockJournal.rows[0].b)).toBe(0);
+
     const creditSale=randomUUID(),creditPurchase=randomUUID(),receiptOp=randomUUID(),paymentOp=randomUUID();
     await q("insert into public.sales(id,branch_id,customer_id,cashier_id,invoice_number,subtotal,total,paid_amount,payment_method,status) values($1,$2,$3,$4,$5,100,100,0,'credit','completed')",[creditSale,branch,customer,admin,'CI-'+creditSale]);
     await q("insert into public.purchases(id,invoice_number,branch_id,supplier_id,status,total,paid_amount) values($1,$2,$3,$4,'completed',100,0)",[creditPurchase,'CI-'+creditPurchase,branch,supplier]);
@@ -155,6 +189,8 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect(await call('branch_capabilities',other)).toMatchObject({error:'BRANCH_NOT_ALLOWED'});
     expect(await call('create_product',branch,productArgs,randomUUID())).toMatchObject({success:false,error:'NOT_ALLOWED'});
     expect(await call('create_customer',branch,{name:'Denied'},randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
+    expect(await call('create_category',branch,{name:'Denied'},randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
+    expect(await call('adjust_stock',branch,adjust,randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await call('update_supplier',branch,{party_id:newSupplier.supplier_id,name:'Denied'},randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await call('create_sale',branch,sale,randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await read('list_products',other)).toMatchObject({success:false,error:'BRANCH_NOT_ALLOWED'});
