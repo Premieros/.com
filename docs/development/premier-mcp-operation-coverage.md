@@ -1,6 +1,6 @@
 # Premier MCP capability coverage
 
-Goal: a user can perform every supported daily business operation through the same permissions, branch, module, approval, accounting, inventory, and audit rules as Premier UI. **This is a route-level inventory, not a claim of complete action parity.** The first extension contains four new business tools and branch-level discovery; the second contains category/warehouse descriptive operations, inventory adjustment, category list and exact invoice read; current supported routes below are only partial. All unimplemented operations must remain unavailable.
+Goal: a user can perform every supported daily business operation through the same permissions, branch, module, approval, accounting, inventory, and audit rules as Premier UI. **This is a route-level inventory, not a claim of complete action parity.** The first extension contains four new business tools and branch-level discovery; the second contains category/warehouse descriptive operations, inventory adjustment, category list and exact invoice read; the third adds actual expense posting, branch business-day context and accounting selectors; current supported routes below are only partial. All unimplemented operations must remain unavailable.
 
 Source: `src/core/navigation/routes.ts`, 81 static route definitions; menu hints from `src/core/navigation/menu.config.ts`. A route may contain many actions, so confirm each write through its canonical function, permission gate, and negative-path integration tests before exposing it.
 
@@ -65,7 +65,7 @@ Source: `src/core/navigation/routes.ts`, 81 static route definitions; menu hints
 | customers | `/customers` | customers.view | list_customers; candidate: create_customer, update_customer; general customer balance and employee classification changes not exposed |
 | businessRecords | `/business-records` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
 | suppliers | `/suppliers` | suppliers.view | list_suppliers; candidate: create_supplier, update_supplier; opening balances and deletion not exposed |
-| expenses | `/expenses` | expenses.view | list_expenses only; create/edit and approval pending |
+| expenses | `/expenses` | expenses.view | list_expenses; candidate expense_context, list_expense_accounts, list_expense_treasuries, list_expense_routes, post_expense; edit and reversal pending |
 | sales | `/sales` | sales.view | list_sales; candidate: customer attribution on create_sale and get_sale with line pagination; refunds and corrections pending |
 | shifts | `/shifts` | shifts.view | list_shifts only; open/close and day-close pending |
 | reports | `/reports` | inspect canonical action permission | financial_report (reconciliation only); individual reports/filtering/export pending |
