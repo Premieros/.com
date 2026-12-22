@@ -126,3 +126,17 @@ it('routes branch capability discovery to the authenticated fixed gateway',async
   expect(f.mock.calls[1][0]).toMatch(/\/rpc\/premier_mcp_call$/);
   expect(JSON.parse(f.mock.calls[1][1].body)).toEqual({p_tool:'branch_capabilities',p_branch_id:branch,p_args:{},p_operation_id:null});
 });
+
+it('rejects arbitrary stock/warehouse writes and exposes exact inventory adjustment arguments only',async()=>{
+  const scoped={...context,tools:['adjust_stock','create_category','update_warehouse','get_sale']};
+  const f=vi.fn().mockImplementation(async(_url:string,init:RequestInit)=>{
+    const args=JSON.parse(String(init.body));return Response.json(args.p_tool==='context'?scoped:{success:true});
+  });vi.stubGlobal('fetch',f);
+  const args={branch_id:branch,operation_id:op,inventory_id:branch,expected_quantity:3,new_quantity:4,reason:'Physical count'};
+  expect((await (await modernCall('tools/call',{name:'adjust_stock',arguments:args})).json()).result.structuredContent.success).toBe(true);
+  const callArgs=JSON.parse(f.mock.calls[f.mock.calls.length-1][1].body as string);
+  expect(callArgs.p_args).toEqual({inventory_id:branch,expected_quantity:3,new_quantity:4,reason:'Physical count'});
+  expect((await (await modernCall('tools/call',{name:'adjust_stock',arguments:{...args,new_quantity:-1}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  expect((await (await modernCall('tools/call',{name:'adjust_stock',arguments:{...args,expected_quantity:undefined}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  expect((await (await modernCall('tools/call',{name:'update_warehouse',arguments:{branch_id:branch,operation_id:op,entity_id:branch,is_default:true}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+});
