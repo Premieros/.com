@@ -1,5 +1,5 @@
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileText, HandCoins, Plus, UserRound } from 'lucide-react';
 import { supabase } from '@/api';
 import { Button } from '@/components/Button';
@@ -60,7 +60,11 @@ export function EmployeeReceivablesPage() {
   const [selectedBranchId, setSelectedBranchId] = useState(branchFilter || '');
   const effectiveBranchId = branchFilter || selectedBranchId;
   const currency = effectiveSettings(effectiveBranchId || null)?.currency || 'EGP';
-  const [rows, setRows] = useState<EmployeeReceivableRow[]>([]);
+  const [loaded, setLoaded] = useState<{ branch: string; rows: EmployeeReceivableRow[] }>();
+  const [revision, setRevision] = useState(0);
+  const canView = can('accounts.view');
+  const current = canView && loaded?.branch === effectiveBranchId ? loaded : undefined;
+  const rows = useMemo(() => current?.rows ?? [], [current]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [showHistoricalBalances, setShowHistoricalBalances] = useState(false);
@@ -76,54 +80,58 @@ export function EmployeeReceivablesPage() {
     if (branchFilter) setSelectedBranchId(branchFilter);
   }, [branchFilter]);
 
-  const load = useCallback(async () => {
-    if (!effectiveBranchId || !can('accounts.view')) {
-      setRows([]);
+  useEffect(() => {
+    setSettling(null);
+    setSelectedEmployeeId(null);
+    setEmployeeModalOpen(false);
+  }, [effectiveBranchId, canView]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoaded(undefined);
+    if (!effectiveBranchId || !canView) {
+      setLoading(false);
       return;
     }
     setLoading(true);
-    const [customersRes, agingRes] = await Promise.all([
-      supabase
-        .from('customers')
-        .select('id,name,name_en,phone,email,address,notes,branch_id,customer_type')
-        .eq('branch_id', effectiveBranchId)
-        .eq('customer_type', 'employee')
-        .order('name'),
-      supabase.rpc('get_employee_receivable_balances', {
-        p_branch_id: effectiveBranchId,
-        p_as_of: new Date().toISOString().slice(0, 10),
-      }),
-    ]);
-    if (customersRes.error) {
-      show(customersRes.error.message, 'error');
-      setRows([]);
-      setLoading(false);
-      return;
-    }
-    if (agingRes.error) {
-      show(agingRes.error.message, 'error');
-      setRows([]);
-      setLoading(false);
-      return;
-    }
-    const agingRows = (agingRes.data || []) as ArAgingRow[];
-    const agingByCustomer = new Map(agingRows.map((row) => [row.customer_id, row]));
-    const employeeRows = ((customersRes.data || []) as EmployeeCustomer[]).map((customer) => {
-      const aging = agingByCustomer.get(customer.id);
-      return {
-        ...customer,
-        open_amount: Number(aging?.open_amount || 0),
-        bucket_0_30: Number(aging?.bucket_0_30 || 0),
-        bucket_31_60: Number(aging?.bucket_31_60 || 0),
-        bucket_61_90: Number(aging?.bucket_61_90 || 0),
-        bucket_90_plus: Number(aging?.bucket_90_plus || 0),
-      };
+    const load = async () => {
+      const [customersRes, agingRes] = await Promise.all([
+        supabase
+          .from('customers')
+          .select('id,name,name_en,phone,email,address,notes,branch_id,customer_type')
+          .eq('branch_id', effectiveBranchId)
+          .eq('customer_type', 'employee')
+          .order('name'),
+        supabase.rpc('get_employee_receivable_balances', {
+          p_branch_id: effectiveBranchId,
+          p_as_of: new Date().toISOString().slice(0, 10),
+        }),
+      ]);
+      if (customersRes.error) throw customersRes.error;
+      if (agingRes.error) throw agingRes.error;
+      if (!Array.isArray(customersRes.data) || !Array.isArray(agingRes.data)) throw new Error();
+      const agingRows = (agingRes.data || []) as ArAgingRow[];
+      const agingByCustomer = new Map(agingRows.map((row) => [row.customer_id, row]));
+      const employeeRows = ((customersRes.data || []) as EmployeeCustomer[]).map((customer) => {
+        const aging = agingByCustomer.get(customer.id);
+        return {
+          ...customer,
+          open_amount: Number(aging?.open_amount || 0),
+          bucket_0_30: Number(aging?.bucket_0_30 || 0),
+          bucket_31_60: Number(aging?.bucket_31_60 || 0),
+          bucket_61_90: Number(aging?.bucket_61_90 || 0),
+          bucket_90_plus: Number(aging?.bucket_90_plus || 0),
+        };
+      });
+      if (!cancelled) setLoaded({ branch: effectiveBranchId, rows: employeeRows });
+    };
+    void load().catch(() => {
+      if (!cancelled) show(ar ? 'تعذر تحميل ذمم الموظفين' : 'Could not load employee receivables', 'error');
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
     });
-    setRows(employeeRows);
-    setLoading(false);
-  }, [effectiveBranchId, can, show]);
-
-  useEffect(() => { void load(); }, [load]);
+    return () => { cancelled = true; };
+  }, [effectiveBranchId, canView, revision, show, ar]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -161,11 +169,11 @@ export function EmployeeReceivablesPage() {
     }
     show(ar ? 'تم إنشاء حساب الموظف كعميل مصنف «موظف»' : 'Employee customer account created', 'success');
     setEmployeeModalOpen(false);
-    await load();
+    setRevision((n) => n + 1);
   };
 
   const settle = async () => {
-    if (!settling || !effectiveBranchId || !can('sales.payment.receive')) return;
+    if (!settling || !effectiveBranchId || !current || settling.branch_id !== effectiveBranchId || !can('sales.payment.receive')) return;
     const amount = Number(settleForm.amount);
     if (!Number.isFinite(amount) || amount <= 0 || amount > settling.open_amount + 0.009) {
       show(ar ? 'أدخل مبلغًا صحيحًا لا يتجاوز الرصيد المستحق' : 'Enter a valid amount not exceeding the open balance', 'error');
@@ -188,7 +196,7 @@ export function EmployeeReceivablesPage() {
     show(ar ? 'تم تسجيل سداد ذمة الموظف' : 'Employee receivable payment recorded', 'success');
     setSettling(null);
     setSettleForm({ amount: '', payment_method: 'cash', notes: '' });
-    await load();
+    setRevision((n) => n + 1);
   };
 
   const columns: Column<EmployeeReceivableRow>[] = [
@@ -228,7 +236,7 @@ export function EmployeeReceivablesPage() {
         <div className="grid gap-4 md:grid-cols-[minmax(220px,1fr)_minmax(220px,1fr)_auto] md:items-end">
           {!branchFilter ? <Select label={ar ? 'الفرع' : 'Branch'} value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)}><option value="">{ar ? 'اختر الفرع' : 'Select branch'}</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select> : <div />}
           <DesignSearch value={search} onChange={setSearch} placeholder={ar ? 'بحث بالاسم أو الهاتف' : 'Search name or phone'} label={ar ? 'بحث' : 'Search'} />
-          <div className="rounded-xl border border-ui-border bg-ui-page-alt px-4 py-3 text-end"><p className="text-xs text-ui-muted">{ar ? 'إجمالي الذمم' : 'Total Receivables'}</p><p className="text-lg font-black text-ui-danger">{formatCurrency(totalOpen, currency, lang)}</p></div>
+          <div className="rounded-xl border border-ui-border bg-ui-page-alt px-4 py-3 text-end"><p className="text-xs text-ui-muted">{ar ? 'إجمالي الذمم' : 'Total Receivables'}</p><p className="text-lg font-black text-ui-danger">{current ? formatCurrency(totalOpen, currency, lang) : '—'}</p></div>
         </div>
       </WorkspaceControls>
 

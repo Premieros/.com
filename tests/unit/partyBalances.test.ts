@@ -28,3 +28,14 @@ it('nets refunds and uses payment detail only once when available', () => {
     { branchId: '', method: 'card', count: 1, total: 45 },
   ]);
 });
+
+it('combines customer balances across branches without dropping credits or other customers', () => {
+  const groups = [
+    [{ customer_id: 'a', open_amount: 100.3 }, { customer_id: 'b', open_amount: 12 }],
+    [{ customer_id: 'a', open_amount: -20.1 }],
+  ];
+  expect(sumOpenBalances(groups)).toEqual({ a: 80.2, b: 12 });
+  expect(sumOpenBalances(groups.reverse())).toEqual({ a: 80.2, b: 12 });
+  expect(sumOpenBalances([[]])).toEqual({});
+  expect(() => sumOpenBalances([[{ customer_id: '', open_amount: 8 }]])).toThrow();
+});
