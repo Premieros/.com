@@ -10,7 +10,7 @@ import {
 } from '@/lib/employeePreviewTransport';
 import {
   employeePreviewAction, readEmployeeCandidates, readEmployeeCatalog, readEmployeeContext,
-  type EmployeeCandidate, type EmployeeContext, type EmployeeProduct, type ImageResetAttempt, resetEmployeeProductImage,
+  type EmployeeCandidate, type EmployeeContext, type EmployeeProduct, type ImageResetAttempt, resetEmployeeProductImage, type EmployeeStock, readEmployeeStock,
 } from './employeePreviewApi';
 
 type Launch = (branchId:string,branchName:string)=>Promise<string|null>;
@@ -72,6 +72,9 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
   const [products,setProducts]=useState<EmployeeProduct[]>([]);
   const [productOffset,setProductOffset]=useState(0);
   const [catalogLoaded,setCatalogLoaded]=useState(false);
+  const [stock,setStock]=useState<EmployeeStock[]>([]);
+  const [stockLoaded,setStockLoaded]=useState(false);
+  const [stockOffset,setStockOffset]=useState(0);
   const [busy,setBusy]=useState(false);
   const pendingKey='premier_employee_image_attempt_v1:'+record.previewId;
   const [imageAttempt,setImageAttempt]=useState<ImageResetAttempt|null>(null);
@@ -91,7 +94,7 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
   const closeRequested=useRef(false);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;}},[]);
   const wipe=useCallback(()=>{
-    setContext(null);setProducts([]);setCatalogLoaded(false);setProductOffset(0);
+    setContext(null);setProducts([]);setCatalogLoaded(false);setProductOffset(0);setStock([]);setStockLoaded(false);setStockOffset(0);
   },[]);
   const run=useCallback(async(work:()=>Promise<void>)=>{
     if(pending.current || !mounted.current) return;
@@ -121,10 +124,15 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
     if(!mounted.current || closeRequested.current || !navigator.onLine || document.hidden){wipe();return;}
     if(Date.parse(verified.expires_at)<=Date.now()) throw Error('PREVIEW_EXPIRED');
     setContext(verified);
-    if(!verified.catalog_allowed){setProducts([]);setCatalogLoaded(false);setProductOffset(0);return;}
-    if(load){
+    if(!verified.catalog_allowed){setProducts([]);setCatalogLoaded(false);setProductOffset(0);}
+    if(!verified.stock_allowed){setStock([]);setStockLoaded(false);setStockOffset(0);}
+    if(load&&verified.catalog_allowed){
       const result=readEmployeeCatalog(await employeePreviewAction('catalog',record,0));
       if(mounted.current && !closeRequested.current && navigator.onLine && !document.hidden){setProducts(result);setCatalogLoaded(true);setProductOffset(0);}
+    }
+    if(load&&verified.stock_allowed){
+      const result=readEmployeeStock(await employeePreviewAction('stock',record,0),record.branchId);
+      if(mounted.current&&!closeRequested.current&&navigator.onLine&&!document.hidden){setStock(result);setStockLoaded(true);setStockOffset(0);}
     }
   }),[actorReady,record,run,wipe]);
   const readCatalog=(offset:number)=>run(async()=>{
@@ -132,6 +140,11 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
     if(Date.parse(context.expires_at)<=Date.now()) throw Error('PREVIEW_EXPIRED');
     const result=readEmployeeCatalog(await employeePreviewAction('catalog',record,offset));
     if(mounted.current && !closeRequested.current && navigator.onLine && !document.hidden){setProducts(result);setCatalogLoaded(true);setProductOffset(offset);}
+  });
+  const readStock=(offset:number)=>run(async()=>{
+    if(!actorReady||!context?.stock_allowed||!navigator.onLine||document.hidden||closeRequested.current||Date.parse(context.expires_at)<=Date.now())throw Error('PREVIEW_ACCESS_DENIED');
+    const result=readEmployeeStock(await employeePreviewAction('stock',record,offset),record.branchId);
+    if(mounted.current&&!closeRequested.current&&navigator.onLine&&!document.hidden){setStock(result);setStockLoaded(true);setStockOffset(offset);}
   });
   const resetImage=(product?:EmployeeProduct)=>run(async()=>{
     if(!actorReady||!record.previewId||!navigator.onLine||document.hidden||closeRequested.current)throw Error('AUTH_SESSION_INVALID');
@@ -216,7 +229,7 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
         <p className="mt-1 text-sm">{ar?'الفرع المحدد':'Selected branch'}: <strong>{record.branchName||record.branchId}</strong></p>
         <p className="mt-1 text-sm">{ar?'المدير الفعلي':'Actual administrator'}: <strong>{actorName||'—'}</strong></p>
         {validContext&&<p className="mt-1 text-sm" data-testid="employee-preview-identity">{ar?'الموظف الفعلي للصلاحيات':'Effective employee'}: <strong>{context.full_name||context.employee_id}</strong> · {context.role}</p>}
-        <p className="mt-2 text-sm">{ar?'نسخة مختبرية: الكتالوج للقراءة فقط باستثناء إعادة ضبط عرض الصورة إذا سمحت صلاحية الموظف. لا بيع أو دفع أو طباعة أو تعديلات أخرى.':'Lab only: read-only catalog except resetting image presentation when the employee has permission. No other edits, sales, payments or printing.'}</p>
+        <p className="mt-2 text-sm">{ar?'نسخة مختبرية: الكتالوج وأرصدة المخزون للقراءة فقط باستثناء إعادة ضبط عرض الصورة إذا سمحت صلاحية الموظف. لا بيع أو دفع أو طباعة أو تعديلات أخرى.':'Lab only: read-only catalog and stock balances except resetting image presentation when the employee has permission. No other edits, sales, payments or printing.'}</p>
       </section>
       {actorLoading&&<p role="status">{ar?'جاري التحقق من حساب المدير…':'Verifying administrator…'}</p>}
       {!actorLoading&&!actorReady&&<section className="rounded-xl border border-ui-border bg-ui-surface p-4">
@@ -272,6 +285,16 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
           </div>
         </div>}
         {!validContext&&<p className="mt-3">{ar?'البيانات مخفية حتى التحقق من صلاحية المعاينة.':'Data stays hidden until the preview is verified.'}</p>}
+      </section>}
+      {actorReady&&record.previewId&&<section className="rounded-2xl border border-ui-border bg-ui-surface p-4">
+        <h2 className="text-lg font-bold">{ar?'أرصدة المخزون الحالية':'Current stock balances'}</h2>
+        {validContext&&!context.stock_allowed&&<p data-testid="employee-stock-denied">{ar?'صلاحيات الموظف أو وحدات الفرع لا تسمح بالأرصدة.':'Stock balances are unavailable with this employee’s access.'}</p>}
+        {validContext&&context.stock_allowed&&stockLoaded&&<div data-testid="employee-stock-balances" className="overflow-x-auto">
+          <table className="w-full min-w-[650px] text-sm"><thead><tr>{[ar?'الصنف':'Item',ar?'النوع':'Type',ar?'المخزن':'Warehouse',ar?'الرصيد':'Balance',ar?'تكلفة الوحدة':'Unit cost',ar?'قيمة المخزون':'Stock value',ar?'سعر البيع':'Sale price'].map(h=><th className="p-2 text-start" key={h}>{h}</th>)}</tr></thead>
+          <tbody>{stock.map(r=><tr key={[r.item_type,r.item_id,r.warehouse_id].join(':')} className="border-b border-ui-border"><td className="p-2">{r.item_name}</td><td className="p-2">{r.item_type}</td><td className="p-2">{r.warehouse_name||r.warehouse_id}</td><td className="p-2">{r.quantity}</td><td className="p-2">{r.cost_source==='unknown'&&r.quantity!==0?'—':r.unit_cost}</td><td className="p-2">{r.cost_source==='unknown'&&r.quantity!==0?'—':r.current_stock_value}</td><td className="p-2">{r.item_type==='raw'?'—':r.sale_price}</td></tr>)}</tbody></table>
+          {!stock.length&&<p>{ar?'لا توجد أرصدة مطابقة.':'No matching balances.'}</p>}
+          <div className="flex gap-2"><button type="button" className={button} disabled={busy||stockOffset===0} onClick={()=>void readStock(stockOffset-20)}>{ar?'السابق':'Previous'}</button><button type="button" className={button} disabled={busy||stock.length<20} onClick={()=>void readStock(stockOffset+20)}>{ar?'التالي':'Next'}</button></div>
+        </div>}
       </section>}
       {busy&&<p role="status">{ar?'جاري التحقق…':'Verifying…'}</p>}
     </div>

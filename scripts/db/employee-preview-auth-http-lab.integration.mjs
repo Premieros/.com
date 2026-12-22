@@ -41,6 +41,9 @@ test('actual signed GoTrue JWT over real PostgREST HTTP, scoped delegation and r
   await q("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:administrator.id,role:'authenticated'})]);
   await q("insert into public.user_branch_access(user_id,branch_id) values($1,$2),($3,$4) on conflict do nothing",[employee.id,b2,foreignEmployee.id,b1]);
   await q("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id,image_url,image_position_x) values($1,'HTTP product one',$1::uuid::text,1,2,2,true,'ready',$4,'https://ci.invalid/image',15),($2,'HTTP product two',$2::uuid::text,1,2,2,true,'ready',$5,'https://ci.invalid/image',15),($3,'HTTP product foreign',$3::uuid::text,1,2,2,true,'ready',$6,'https://ci.invalid/image',15)",[p1,p2,p3,b1,b2,foreign]);
+    const [wh1,wh2,wh3]=Array.from({length:3},()=>randomUUID());
+    await q("insert into public.warehouses(id,branch_id,name,is_active) values($1,$4,'Lab warehouse one',true),($2,$5,'Lab warehouse two',true),($3,$6,'Lab foreign warehouse',true)",[wh1,wh2,wh3,b1,b2,foreign]);
+    await q("insert into public.inventory(product_id,warehouse_id,branch_id,quantity) values($1,$4,$7,-3),($2,$5,$8,7),($3,$6,$9,19)",[p1,p2,p3,wh1,wh2,wh3,b1,b2,foreign]);
   const claims=JSON.parse(Buffer.from(administrator.token.split('.')[1],'base64url').toString());
   assert.ok(claims.session_id);assert.equal(claims.sub,administrator.id);
   assert.equal((await q('select user_id from auth.sessions where id=$1',[claims.session_id])).rows[0].user_id,administrator.id);
@@ -66,6 +69,14 @@ test('actual signed GoTrue JWT over real PostgREST HTTP, scoped delegation and r
     assert.equal(regular.status,200);assert.deepEqual(regular.data,[{id:p3}]);
     const regularEmployee=await request(rest+'/products?select=id&id=eq.'+p3,undefined,employee.token);
     assert.equal(regularEmployee.status,200);assert.deepEqual(regularEmployee.data,[]);
+  });
+  await t.test('actual HTTP stock balances follow canonical view and immutable branch',async()=>{
+    const denied=await preview(administrator.token,'stock',b1,null,previewId);assert.equal(denied.data.error,'EMPLOYEE_PERMISSION_REQUIRED');
+    await q("update public.roles set permissions='[\"products.view\",\"products.edit\",\"inventory.view\"]' where role=$1",[employeeRole]);
+    const stock=await preview(administrator.token,'stock',b1,null,previewId);assert.equal(stock.data.success,true);
+    assert.deepEqual(stock.data.rows.map(r=>[r.item_id,r.branch_id,r.warehouse_id,Number(r.quantity)]),[[p1,b1,wh1,-3]]);
+    assert.equal((await preview(administrator.token,'stock',b2,null,previewId)).data.error,'PREVIEW_SCOPE_MISMATCH');
+    assert.equal((await q("select count(*)::int n from private.employee_preview_events where preview_id=$1 and event_kind='stock_read' and actor_id=$2 and employee_id=$3 and branch_id=$4",[previewId,administrator.id,employee.id,b1])).rows[0].n,1);
   });
   await t.test('actual HTTP action, one audit under both identities, denied other branch, exact retry',async()=>{
     const requestId=randomUUID();

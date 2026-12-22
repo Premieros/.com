@@ -35,13 +35,13 @@ CREATE TABLE private.employee_preview_events (
   actor_id uuid NOT NULL,
   employee_id uuid NOT NULL,
   branch_id uuid NOT NULL,
-  event_kind text NOT NULL CHECK(event_kind IN ('began','returned','expired','authorization_changed','catalog_read')),
+  event_kind text NOT NULL CHECK(event_kind IN ('began','returned','expired','authorization_changed','catalog_read','stock_read')),
   occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   row_count integer CHECK(row_count >= 0)
 );
 CREATE UNIQUE INDEX employee_preview_lifecycle_event_once
   ON private.employee_preview_events(preview_id,event_kind)
-  WHERE event_kind <> 'catalog_read';
+  WHERE event_kind NOT IN ('catalog_read','stock_read');
 ALTER TABLE private.employee_preview_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.employee_preview_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.employee_preview_sessions,private.employee_preview_events FROM PUBLIC,anon,authenticated,service_role;
@@ -113,6 +113,41 @@ ALTER FUNCTION private.employee_preview_read_catalog(uuid,uuid,integer) OWNER TO
 REVOKE CREATE ON SCHEMA private FROM premier_employee_preview_reader;
 GRANT EXECUTE ON FUNCTION private.employee_preview_read_catalog(uuid,uuid,integer) TO postgres;
 
+CREATE FUNCTION private.employee_preview_read_stock(p_employee_id uuid,p_branch_id uuid,p_offset integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+SET search_path='' SET row_security=on
+SET "request.jwt.claims"='{}' SET "request.jwt.claim"='{}'
+SET "request.jwt.claim.sub"='' SET "request.jwt.claim.role"=''
+SET "app.user_id"='' SET "app.jwt"='{}' AS $$
+DECLARE v_claims text:=jsonb_build_object('sub',p_employee_id,'role','authenticated')::text;
+  rows jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claims',v_claims,true);
+  PERFORM set_config('request.jwt.claim',v_claims,true);
+  PERFORM set_config('request.jwt.claim.sub',p_employee_id::text,true);
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
+  PERFORM set_config('app.user_id',p_employee_id::text,true);
+  PERFORM set_config('app.jwt',v_claims,true);
+  IF auth.uid() IS DISTINCT FROM p_employee_id OR public.is_pos_admin() OR
+     public.can_permission('inventory.view') IS DISTINCT FROM true OR
+     public.user_may_access_branch(p_branch_id) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'DELEGATED_READ_BOUNDARY_REJECTED';
+  END IF;
+  SELECT COALESCE(jsonb_agg(to_jsonb(t)),'[]') INTO rows FROM (
+    SELECT v.item_type,v.item_id,v.item_name,v.branch_id,v.warehouse_id,w.name AS warehouse_name,
+           v.quantity,v.unit_cost,v.sale_price,v.cost_source,v.current_stock_value
+    FROM public.v_current_stock_position v
+    JOIN public.warehouses w ON w.id=v.warehouse_id AND w.branch_id=v.branch_id
+    WHERE v.branch_id=p_branch_id ORDER BY v.item_type,v.item_id,v.warehouse_id LIMIT 20 OFFSET p_offset
+  ) t;
+  RETURN rows;
+END $$;
+REVOKE ALL ON FUNCTION private.employee_preview_read_stock(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT CREATE ON SCHEMA private TO premier_employee_preview_reader;
+ALTER FUNCTION private.employee_preview_read_stock(uuid,uuid,integer) OWNER TO premier_employee_preview_reader;
+REVOKE CREATE ON SCHEMA private FROM premier_employee_preview_reader;
+GRANT EXECUTE ON FUNCTION private.employee_preview_read_stock(uuid,uuid,integer) TO postgres;
+
 -- Fixed read-only operations. The browser remains authenticated as the actual
 -- super admin; ordinary application APIs are NOT delegated. No token issued.
 CREATE FUNCTION public.premier_employee_preview(
@@ -149,7 +184,7 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('success',false,'error','SUPER_ADMIN_ONLY');
   END IF;
-  IF p_action NOT IN ('list','begin','context','catalog','end') OR p_action IS NULL OR
+  IF p_action NOT IN ('list','begin','context','catalog','stock','end') OR p_action IS NULL OR
      p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 10000 THEN
     RETURN jsonb_build_object('success',false,'error','INVALID_REQUEST');
   END IF;
@@ -262,7 +297,25 @@ BEGIN
       'full_name',v_target.full_name,'role',v_target.role_name,'permissions',v_target.permissions,'expires_at',v_preview.expires_at,
       'catalog_allowed',COALESCE(v_target.permissions,'[]'::jsonb) ? 'products.view'
         AND v_org IS NOT NULL AND EXISTS(SELECT 1 FROM public.get_organization_module_catalog(v_org) c
-          WHERE c.feature_key='catalog' AND c.enabled));
+          WHERE c.feature_key='catalog' AND c.enabled),
+      'stock_allowed',COALESCE(v_target.permissions,'[]'::jsonb) ? 'inventory.view'
+        AND v_org IS NOT NULL AND EXISTS(SELECT 1 FROM public.get_organization_module_catalog(v_org) c WHERE c.feature_key='inventory' AND c.enabled));
+  END IF;
+
+  IF p_action='stock' THEN
+    IF NOT COALESCE(v_target.permissions,'[]'::jsonb) ? 'inventory.view' THEN
+      RETURN jsonb_build_object('success',false,'error','EMPLOYEE_PERMISSION_REQUIRED');
+    END IF;
+    SELECT organization_id INTO v_org FROM public.branches WHERE id=v_preview.branch_id AND is_active;
+    IF v_org IS NULL OR NOT EXISTS(SELECT 1 FROM public.get_organization_module_catalog(v_org) c WHERE c.feature_key='inventory' AND c.enabled) THEN
+      RETURN jsonb_build_object('success',false,'error','MODULE_UNAVAILABLE');
+    END IF;
+    v_rows:=private.employee_preview_read_stock(v_preview.employee_id,v_preview.branch_id,p_offset);
+    IF auth.uid() IS DISTINCT FROM v_actor OR auth.jwt() IS DISTINCT FROM v_jwt THEN
+      RAISE EXCEPTION 'DELEGATED_READ_ACTOR_NOT_RESTORED';
+    END IF;
+    PERFORM private.employee_preview_log(v_preview,'stock_read',jsonb_array_length(v_rows));
+    RETURN jsonb_build_object('success',true,'mode','read_only_permission_preview','branch_id',v_preview.branch_id,'rows',v_rows);
   END IF;
 
   -- One intentionally narrow operational read. No SQL/RPC supplied by caller;

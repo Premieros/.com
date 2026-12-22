@@ -5,9 +5,9 @@ export type EmployeeCandidate = { employee_id: string; full_name: string | null;
 export type EmployeeProduct = { id: string; name: string; sku: string | null; barcode: string | null; sale_price: number; image_position_x:number; image_position_y:number; image_zoom:number; has_image:boolean };
 export type EmployeeContext = {
   actor_id: string; employee_id: string; branch_id: string; preview_id: string;
-  full_name: string | null; role: string; permissions: string[]; expires_at: string; catalog_allowed: boolean;
+  full_name: string | null; role: string; permissions: string[]; expires_at: string; catalog_allowed: boolean; stock_allowed:boolean;
 };
-type PreviewAction = 'list' | 'begin' | 'context' | 'catalog' | 'end';
+type PreviewAction = 'list' | 'begin' | 'context' | 'catalog' | 'stock' | 'end';
 type Reply = Partial<EmployeeContext> & {
   success?: boolean; mode?: string; error?: string; rows?: unknown[]; not_started?: boolean; replayed?: boolean;
 };
@@ -46,12 +46,12 @@ export function readEmployeeCandidates(reply: Reply): EmployeeCandidate[] {
 }
 export function readEmployeeContext(reply: Reply): EmployeeContext {
   if (!Array.isArray(reply.permissions) || reply.permissions.some(value=>typeof value!=='string')
-    || typeof reply.catalog_allowed!=='boolean' || typeof reply.role!=='string'
+    || typeof reply.catalog_allowed!=='boolean' || typeof reply.stock_allowed!=='boolean' || typeof reply.role!=='string'
     || (reply.full_name!==null && typeof reply.full_name!=='string')) throw Error('PREVIEW_PROTOCOL_MISMATCH');
   return {
     actor_id:reply.actor_id!,employee_id:reply.employee_id!,branch_id:reply.branch_id!,preview_id:reply.preview_id!,
     full_name:reply.full_name,role:reply.role,permissions:reply.permissions,
-    expires_at:reply.expires_at!,catalog_allowed:reply.catalog_allowed,
+    expires_at:reply.expires_at!,catalog_allowed:reply.catalog_allowed,stock_allowed:reply.stock_allowed,
   };
 }
 export function readEmployeeCatalog(reply: Reply): EmployeeProduct[] {
@@ -79,4 +79,14 @@ export async function resetEmployeeProductImage(record:EmployeePreviewRecord,att
   if(error||!data||typeof data!=='object')throw Error('IMAGE_RESULT_UNCONFIRMED');
   if(data.success!==true)throw Error(data.error||'IMAGE_RESULT_UNCONFIRMED');
   if(data.product_id!==attempt.productId||data.request_id!==attempt.id||data.image_view?.x!==0||data.image_view?.y!==0||Number(data.image_view?.zoom)!==1)throw Error('IMAGE_RESULT_UNCONFIRMED');
+}
+
+export type EmployeeStock={item_id:string;item_type:'product'|'raw'|'manufactured';item_name:string;branch_id:string;warehouse_id:string;warehouse_name:string|null;quantity:number;unit_cost:number;sale_price:number;cost_source:string;current_stock_value:number};
+export function readEmployeeStock(reply:Reply,branchId:string):EmployeeStock[]{
+  if(!Array.isArray(reply.rows)||reply.rows.length>20)throw Error('PREVIEW_PROTOCOL_MISMATCH');
+  return reply.rows.map(value=>{
+    const r=value as EmployeeStock;
+    if(!r||r.branch_id!==branchId||typeof r.item_id!=='string'||typeof r.item_name!=='string'||typeof r.warehouse_id!=='string'||!['product','raw','manufactured'].includes(r.item_type)||typeof r.cost_source!=='string'||![r.quantity,r.unit_cost,r.sale_price,r.current_stock_value].every(n=>n!==null&&Number.isFinite(Number(n))))throw Error('PREVIEW_PROTOCOL_MISMATCH');
+    return {...r,quantity:Number(r.quantity),unit_cost:Number(r.unit_cost),sale_price:Number(r.sale_price),current_stock_value:Number(r.current_stock_value)};
+  });
 }

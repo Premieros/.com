@@ -1,0 +1,2405 @@
+{
+  "schemaVersion": 1,
+  "source": "src/app/routes.tsx; src/core/navigation/routes.ts; src/core/modules/module.config.ts; source page files",
+  "notice": "Static route/operation evidence is not an authorization proof; indirect hooks and RPCs need review. All ordinary app routes remain blocked in preview; only listed lab operations are tested. No production release.",
+  "entries": [
+    {
+      "route": "/login",
+      "routeKey": "login",
+      "component": "LoginPage",
+      "componentSource": "src/features/auth/pages/LoginPage.tsx",
+      "routeGuard": "public_only",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/register",
+      "routeKey": "register",
+      "component": "RegisterPage",
+      "componentSource": "src/features/auth/pages/RegisterPage.tsx",
+      "routeGuard": "public_only",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "register_trial_tenant"
+      ],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/website-editor",
+      "routeKey": null,
+      "component": "WebsiteEditorBridgePage",
+      "componentSource": "src/features/qr/WebsiteEditorBridgePage.tsx",
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/customer-support/:branchId",
+      "routeKey": null,
+      "component": "PublicSupportPage",
+      "componentSource": "src/features/support/PublicSupportPage.tsx",
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/order",
+      "routeKey": "customerOrder",
+      "component": "CustomerOrderPage",
+      "componentSource": "src/features/customer/pages/CustomerOrderPage.tsx",
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "categories",
+        "order_items",
+        "products"
+      ],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/track",
+      "routeKey": null,
+      "component": "CustomerTrackPage",
+      "componentSource": "src/features/customer/pages/CustomerTrackPage.tsx",
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/track/:orderId",
+      "routeKey": null,
+      "component": "CustomerTrackPage",
+      "componentSource": "src/features/customer/pages/CustomerTrackPage.tsx",
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/website-contact/:branchId",
+      "routeKey": null,
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "website.edit"
+      ],
+      "permissionMode": "any",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/v2",
+      "routeKey": "frontendV2",
+      "component": "V2GatewayPage",
+      "componentSource": "src/v2/pages/V2GatewayPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/v2/pos",
+      "routeKey": "frontendV2",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "pos.view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/v2/shifts",
+      "routeKey": "frontendV2",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "shifts.view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/dashboard",
+      "routeKey": "dashboard",
+      "component": "DashboardPage",
+      "componentSource": "src/features/dashboard/pages/DashboardEnhancedPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "dashboard.view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/operations",
+      "routeKey": "operationsCenter",
+      "component": "OperationsCenterPage",
+      "componentSource": "src/features/operations/pages/OperationsCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "dashboard.view"
+      ],
+      "permissionMode": "all",
+      "module": "pos",
+      "staticComponentPermissions": [
+        "customers.view",
+        "floor_plan.view",
+        "inventory.view",
+        "pos.view",
+        "products.view",
+        "purchases.view",
+        "suppliers.view",
+        "warehouses.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/inventory-center",
+      "routeKey": "inventoryCenter",
+      "component": "InventoryCenterPage",
+      "componentSource": "src/features/inventory/pages/InventoryCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [
+        "inventory.ledger.view",
+        "inventory.view",
+        "warehouses.view",
+        "waste.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/procurement-center",
+      "routeKey": "procurementCenter",
+      "component": "ProcurementCenterPage",
+      "componentSource": "src/features/trade/pages/ProcurementCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "purchases.view"
+      ],
+      "permissionMode": "all",
+      "module": "purchases",
+      "staticComponentPermissions": [
+        "accounts.view",
+        "purchases.receiving",
+        "purchases.requests",
+        "purchases.rfq",
+        "purchases.view",
+        "suppliers.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/people",
+      "routeKey": "peopleCenter",
+      "component": "PeopleCenterPage",
+      "componentSource": "src/features/parties/pages/PeopleCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "customers.view",
+        "suppliers.view"
+      ],
+      "permissionMode": "any",
+      "module": null,
+      "staticComponentPermissions": [
+        "customers.view",
+        "suppliers.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/finance",
+      "routeKey": "financeCenter",
+      "component": "FinanceCenterPage",
+      "componentSource": "src/features/accounting/pages/FinanceCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "accounts.view",
+        "expenses.view",
+        "sales.view",
+        "shifts.view",
+        "reports.view",
+        "reports.financial",
+        "reports.costing"
+      ],
+      "permissionMode": "any",
+      "module": null,
+      "staticComponentPermissions": [
+        "accounts.view",
+        "expenses.view",
+        "reports.costing",
+        "reports.financial",
+        "reports.view",
+        "sales.view",
+        "shifts.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/administration",
+      "routeKey": "administrationCenter",
+      "component": "AdministrationCenterPage",
+      "componentSource": "src/features/admin/pages/AdministrationCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "branches.manage",
+        "users.view",
+        "roles.permissions.manage",
+        "approvals.review",
+        "audit.view",
+        "settings.manage"
+      ],
+      "permissionMode": "any",
+      "module": null,
+      "staticComponentPermissions": [
+        "approvals.review",
+        "audit.view",
+        "branches.manage",
+        "roles.permissions.manage",
+        "settings.manage",
+        "users.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/manufacturing-center",
+      "routeKey": "manufacturingCenter",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/pos",
+      "routeKey": "pos",
+      "component": "PosWorkspacePage",
+      "componentSource": "src/features/pos/pages/PosWorkspacePage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "pos.view"
+      ],
+      "permissionMode": "all",
+      "module": "pos",
+      "staticComponentPermissions": [
+        "approvals.review"
+      ],
+      "staticDirectDataCalls": [
+        "catalog.getPosCatalogChanges",
+        "categories",
+        "customers",
+        "dining_areas",
+        "floorPlan.setOrderStatus",
+        "pos.getActiveShift",
+        "product_unit_links",
+        "products",
+        "v_current_stock_position"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/pos/:orderId",
+      "routeKey": "pos",
+      "component": "PosWorkspacePage",
+      "componentSource": "src/features/pos/pages/PosWorkspacePage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "pos.view"
+      ],
+      "permissionMode": "all",
+      "module": "pos",
+      "staticComponentPermissions": [
+        "approvals.review"
+      ],
+      "staticDirectDataCalls": [
+        "catalog.getPosCatalogChanges",
+        "categories",
+        "customers",
+        "dining_areas",
+        "floorPlan.setOrderStatus",
+        "pos.getActiveShift",
+        "product_unit_links",
+        "products",
+        "v_current_stock_position"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/delivery",
+      "routeKey": "delivery",
+      "component": "DeliveryWorkspacePage",
+      "componentSource": "src/features/operations/delivery/DeliveryWorkspacePage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "pos.view"
+      ],
+      "permissionMode": "all",
+      "module": "pos",
+      "staticComponentPermissions": [
+        "pos.order.create",
+        "pos.order.edit",
+        "settings.manage"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/drive-thru",
+      "routeKey": "driveThru",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "pos.view"
+      ],
+      "permissionMode": "all",
+      "module": "pos",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/order-board",
+      "routeKey": "orderBoard",
+      "component": "OrderBoardPage",
+      "componentSource": "src/features/pos/pages/OrderBoardPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "floor_plan.view"
+      ],
+      "permissionMode": "all",
+      "module": "pos",
+      "staticComponentPermissions": [
+        "pos.kds_view",
+        "pos.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/floor-plan",
+      "routeKey": "floorPlan",
+      "component": "ActiveOrdersPage",
+      "componentSource": "src/features/pos/pages/ActiveOrdersPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "floor_plan.view"
+      ],
+      "permissionMode": "all",
+      "module": "pos",
+      "staticComponentPermissions": [
+        "floor_plan.manage",
+        "pos.cancel_order",
+        "pos.order.create",
+        "pos.order.transfer",
+        "pos.payment.take"
+      ],
+      "staticDirectDataCalls": [
+        "dining_areas",
+        "floorPlan.addTable",
+        "floorPlan.archiveTable",
+        "floorPlan.createAreaWithTables",
+        "floorPlan.removeCustomArea",
+        "floorPlan.renameArea",
+        "floorPlan.saveDrawing",
+        "floorPlan.setBackground",
+        "floorPlan.setMainAreaTableCount",
+        "floorPlan.setOrderStatus",
+        "floorPlan.setTableStatus",
+        "floorPlan.transferOrderOperator",
+        "floorPlan.updateTable",
+        "pos.listOrderTransferTargets",
+        "products"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/kitchen",
+      "routeKey": null,
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "pos.kds_view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/tables",
+      "routeKey": null,
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "floor_plan.view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/products",
+      "routeKey": "products",
+      "component": "ProductsPage",
+      "componentSource": "src/features/catalog/pages/ProductsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "products.view"
+      ],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [
+        "categories.view",
+        "products.create",
+        "products.delete",
+        "products.edit",
+        "products.export",
+        "products.import",
+        "products.modifiers.manage",
+        "products.print",
+        "products.view",
+        "raw_materials.view",
+        "recipes.manage"
+      ],
+      "staticDirectDataCalls": [
+        "catalog.createProductOperational",
+        "catalog.editProductOperational",
+        "catalog.getProductDirectRawComponents",
+        "catalog.getProductLiveCosts",
+        "catalog.getProductOperationalComposition",
+        "categories",
+        "delete_or_archive_product",
+        "inventory",
+        "inventory_units",
+        "product_components",
+        "product_unit_links",
+        "product_units",
+        "products",
+        "raw_materials",
+        "warehouses"
+      ],
+      "classification": "limited_lab_proven",
+      "allowedDelegatedOperations": [
+        {
+          "name": "catalog_preview",
+          "permission": "products.view",
+          "module": "catalog",
+          "branch": "pinned branch + employee RLS",
+          "contract": "public.products (active and projected fields)",
+          "audit": "private.employee_preview_events:catalog_read"
+        },
+        {
+          "name": "reset_image_view",
+          "permission": [
+            "products.view",
+            "products.edit"
+          ],
+          "module": "catalog",
+          "branch": "pinned branch + employee RLS + compare-and-swap",
+          "contract": "public.products image_position_x/image_position_y/image_zoom only",
+          "audit": "private.employee_preview_image_actions (both identities, stable request ID)"
+        }
+      ],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Only listed operations; all ordinary route actions remain blocked and hosted staging is unverified."
+    },
+    {
+      "route": "/products/:productId",
+      "routeKey": "products",
+      "component": "ProductDetailPage",
+      "componentSource": "src/features/catalog/pages/ProductDetailPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "products.view"
+      ],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [
+        "products.edit",
+        "products.print"
+      ],
+      "staticDirectDataCalls": [
+        "product_units",
+        "products"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/pricing",
+      "routeKey": "pricing",
+      "component": "PricingPage",
+      "componentSource": "src/features/catalog/pages/PricingPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "products.view"
+      ],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [
+        "products.edit",
+        "products.view",
+        "raw_materials.manage",
+        "raw_materials.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/products/setup",
+      "routeKey": "products",
+      "component": "ProductSetupWizardPage",
+      "componentSource": "src/features/catalog/pages/ProductSetupWizardPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "products.create"
+      ],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [
+        "products.create",
+        "recipes.manage"
+      ],
+      "staticDirectDataCalls": [
+        "catalog.createProductOperational",
+        "catalog.getProductDirectRawComponents",
+        "categories",
+        "inventory_units",
+        "raw_materials"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/product-modifiers",
+      "routeKey": "productModifiers",
+      "component": "ProductModifiersPage",
+      "componentSource": "src/features/catalog/pages/ProductModifiersPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "products.modifiers.manage"
+      ],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [
+        "products.modifiers.manage"
+      ],
+      "staticDirectDataCalls": [
+        "catalog.archiveModifierGroup",
+        "catalog.listInventoryUnits",
+        "catalog.listModifierGroupsAdmin",
+        "catalog.saveModifierGroup",
+        "categories",
+        "products"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/product-modifier-options",
+      "routeKey": "productModifierOptions",
+      "component": "ProductModifierOptionsPage",
+      "componentSource": "src/features/catalog/pages/ProductModifierOptionsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "products.modifiers.manage"
+      ],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "catalog.listInventoryUnits",
+        "catalog.listModifierGroupsAdmin"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/categories",
+      "routeKey": "categories",
+      "component": "CategoriesPage",
+      "componentSource": "src/features/catalog/pages/CategoriesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "categories.view"
+      ],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [
+        "categories.manage",
+        "categories.view"
+      ],
+      "staticDirectDataCalls": [
+        "categories"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/components",
+      "routeKey": "components",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/inventory-units",
+      "routeKey": "inventoryUnits",
+      "component": "InventoryUnitsPage",
+      "componentSource": "src/features/catalog/pages/InventoryUnitsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "raw_materials.view"
+      ],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [
+        "raw_materials.manage"
+      ],
+      "staticDirectDataCalls": [
+        "inventory_unit_recipes",
+        "inventory_units",
+        "raw_materials"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/waste-center",
+      "routeKey": "wasteCenter",
+      "component": "WasteCenterPage",
+      "componentSource": "src/features/inventory/pages/WasteCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "waste.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [
+        "waste.approve",
+        "waste.create",
+        "waste.report"
+      ],
+      "staticDirectDataCalls": [
+        "approve_waste",
+        "create_waste_entry",
+        "get_waste_report",
+        "inventory_units",
+        "warehouses",
+        "waste_categories"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/kitchen-display",
+      "routeKey": "kitchenDisplay",
+      "component": "KitchenDisplayPage",
+      "componentSource": "src/features/inventory/pages/KitchenDisplayPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "pos.kds_view"
+      ],
+      "permissionMode": "all",
+      "module": "kds",
+      "staticComponentPermissions": [
+        "pos.kds_update",
+        "pos.kds_view"
+      ],
+      "staticDirectDataCalls": [
+        "get_kitchen_queue",
+        "get_kitchen_transfer_notices",
+        "get_my_kitchen_stations"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/kitchen-stations",
+      "routeKey": "kitchenStations",
+      "component": "KitchenStationsPage",
+      "componentSource": "src/features/catalog/pages/KitchenStationsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "settings.manage"
+      ],
+      "permissionMode": "all",
+      "module": "kds",
+      "staticComponentPermissions": [
+        "settings.manage"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/stock-health",
+      "routeKey": "stockHealth",
+      "component": "StockHealthPage",
+      "componentSource": "src/features/inventory/pages/StockHealthPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [
+        "history.unlimited",
+        "inventory.ledger.view",
+        "inventory.transfer.create",
+        "procurement.request.create",
+        "purchases.manage"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/stock-balances",
+      "routeKey": "stockBalances",
+      "component": "StockBalancesPage",
+      "componentSource": "src/features/inventory/pages/StockBalancesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "limited_lab_proven",
+      "allowedDelegatedOperations": [
+        {
+          "name": "current_stock_balances",
+          "permission": "inventory.view",
+          "module": "inventory",
+          "branch": "pinned branch + employee RLS + same-branch warehouse",
+          "contract": "public.v_current_stock_position + public.warehouses (source of StockBalancesPage)",
+          "audit": "private.employee_preview_events:stock_read"
+        }
+      ],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Only listed operations; all ordinary route actions remain blocked and hosted staging is unverified."
+    },
+    {
+      "route": "/inventory",
+      "routeKey": "inventory",
+      "component": "InventoryPage",
+      "componentSource": "src/features/inventory/pages/InventoryPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/warehouses",
+      "routeKey": "warehouses",
+      "component": "WarehousesPage",
+      "componentSource": "src/features/inventory/pages/WarehousesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "warehouses.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [
+        "warehouses.manage",
+        "warehouses.view"
+      ],
+      "staticDirectDataCalls": [
+        "warehouses"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/raw-materials",
+      "routeKey": "rawMaterials",
+      "component": "RawMaterialsPage",
+      "componentSource": "src/features/manufacturing/pages/RawMaterialsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "raw_materials.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [
+        "raw_materials.manage"
+      ],
+      "staticDirectDataCalls": [
+        "branches",
+        "catalog.createRawMaterial",
+        "costing.setRawMaterialPrice",
+        "inventory.adjustRawStock",
+        "measurement_units",
+        "raw_material_batches",
+        "raw_material_inventory",
+        "raw_materials"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/recipes",
+      "routeKey": "recipes",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/production",
+      "routeKey": "production",
+      "component": "ProductionOrdersPage",
+      "componentSource": "src/features/manufacturing/pages/ProductionOrdersPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "production.view"
+      ],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [
+        "production.manage"
+      ],
+      "staticDirectDataCalls": [
+        "inventory_unit_productions",
+        "inventory_units",
+        "produce_inventory_unit",
+        "warehouses"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/production/units",
+      "routeKey": "productionUnits",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": "catalog",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/transfers",
+      "routeKey": "transfers",
+      "component": "TransfersPage",
+      "componentSource": "src/features/inventory/pages/TransfersPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [
+        "inventory.transfer.approve",
+        "inventory.transfer.create"
+      ],
+      "staticDirectDataCalls": [
+        "branches",
+        "inventory.approveTransfer",
+        "inventory.createTransfer",
+        "inventory.rejectTransfer",
+        "raw_material_current_costs",
+        "raw_materials",
+        "warehouses"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/inventory-ledger",
+      "routeKey": "inventoryLedger",
+      "component": "InventoryLedgerPage",
+      "componentSource": "src/features/inventory/pages/InventoryLedgerPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.ledger.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "branches"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/stock-counts",
+      "routeKey": "stockCounts",
+      "component": "StockCountsPage",
+      "componentSource": "src/features/inventory/pages/StockCountsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [
+        "inventory.count.apply",
+        "inventory.count.approve",
+        "inventory.count.create",
+        "inventory.count.reject"
+      ],
+      "staticDirectDataCalls": [
+        "branches",
+        "inventory.applyStockCount",
+        "inventory.approveStockCount",
+        "inventory.createStockCount",
+        "inventory.editStockCountDraftItems",
+        "inventory.rejectStockCount",
+        "inventory.submitStockCount",
+        "products",
+        "raw_materials",
+        "warehouses"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/inventory-batches",
+      "routeKey": "inventoryBatches",
+      "component": "InventoryBatchesPage",
+      "componentSource": "src/features/inventory/pages/InventoryBatchesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/stock-valuation",
+      "routeKey": "stockValuation",
+      "component": "StockValuationPage",
+      "componentSource": "src/features/inventory/pages/StockValuationPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.ledger.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "get_stock_valuation",
+        "warehouses"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/low-stock-alerts",
+      "routeKey": "lowStockAlerts",
+      "component": "LowStockAlertsPage",
+      "componentSource": "src/features/inventory/pages/LowStockAlertsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "inventory.view"
+      ],
+      "permissionMode": "all",
+      "module": "inventory",
+      "staticComponentPermissions": [
+        "procurement.request.create",
+        "purchases.manage"
+      ],
+      "staticDirectDataCalls": [
+        "branches",
+        "inventory.getLowStockAlerts",
+        "inventory.getLowStockSummary",
+        "procurement.createPurchaseRequest",
+        "products",
+        "raw_material_current_costs",
+        "suppliers",
+        "warehouses"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/costing",
+      "routeKey": "costingCenter",
+      "component": "CostingCenterPage",
+      "componentSource": "src/features/costing/pages/CostingCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "reports.costing"
+      ],
+      "permissionMode": "all",
+      "module": "costing",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "branches",
+        "costing.getCostVarianceSummaryV2",
+        "costing.getOrderMargin",
+        "costing.getOverview",
+        "costing.getProductDetail",
+        "costing.getPurchaseCostVarianceV2",
+        "costing.getRawMaterialCostHistory",
+        "costing.getRawMaterialCostOverview",
+        "costing.getSaleCostVarianceV2",
+        "costing.getSalesSummary",
+        "costing.getSupplierPriceImpact",
+        "measurement_units",
+        "raw_materials",
+        "suppliers"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/branches",
+      "routeKey": "branches",
+      "component": "BranchesPage",
+      "componentSource": "src/features/admin/pages/BranchesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "branches.manage"
+      ],
+      "permissionMode": "all",
+      "module": "branch_management",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "branches"
+      ],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/purchases",
+      "routeKey": "purchases",
+      "component": "PurchasesPage",
+      "componentSource": "src/features/trade/pages/PurchasesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "purchases.view"
+      ],
+      "permissionMode": "all",
+      "module": "purchases",
+      "staticComponentPermissions": [
+        "purchases.delete",
+        "purchases.manage",
+        "purchases.receiving",
+        "raw_materials.manage",
+        "raw_materials.view",
+        "reports.costing",
+        "suppliers.manage",
+        "suppliers.view",
+        "warehouses.manage",
+        "warehouses.view"
+      ],
+      "staticDirectDataCalls": [
+        "measurement_units",
+        "procurement.updatePurchaseOrderStatus",
+        "products",
+        "purchase_items",
+        "raw_materials",
+        "suppliers",
+        "trade.deletePurchase",
+        "trade.guardPurchaseSave",
+        "trade.nextDocumentNumber",
+        "trade.processPurchaseReturn",
+        "trade.updatePurchase",
+        "warehouses"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/purchases/requests",
+      "routeKey": "purchaseRequests",
+      "component": "PurchaseRequestsPage",
+      "componentSource": "src/features/trade/pages/PurchaseRequestsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "purchases.requests"
+      ],
+      "permissionMode": "all",
+      "module": "purchases",
+      "staticComponentPermissions": [
+        "procurement.request.create",
+        "purchases.manage",
+        "purchases.rfq"
+      ],
+      "staticDirectDataCalls": [
+        "procurement.createPurchaseRequest",
+        "procurement.createRfq",
+        "procurement.updatePurchaseRequestStatus",
+        "products",
+        "purchase_request_items",
+        "raw_materials",
+        "suppliers"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/purchases/rfqs",
+      "routeKey": "rfqs",
+      "component": "RfqsPage",
+      "componentSource": "src/features/trade/pages/RfqsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "purchases.rfq"
+      ],
+      "permissionMode": "all",
+      "module": "purchases",
+      "staticComponentPermissions": [
+        "purchases.manage"
+      ],
+      "staticDirectDataCalls": [
+        "procurement.createRfq",
+        "procurement.getRfqComparison",
+        "procurement.recordSupplierQuotation",
+        "procurement.selectSupplierQuotation",
+        "procurement.updateRfqStatus",
+        "products",
+        "purchase_requests",
+        "raw_materials",
+        "suppliers"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/purchases/receiving",
+      "routeKey": "receiving",
+      "component": "ReceivingPage",
+      "componentSource": "src/features/trade/pages/ReceivingPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "purchases.receiving"
+      ],
+      "permissionMode": "all",
+      "module": "purchases",
+      "staticComponentPermissions": [
+        "purchases.receiving"
+      ],
+      "staticDirectDataCalls": [
+        "procurement.getPurchaseBackorders",
+        "procurement.getPurchaseReceipts",
+        "procurement.getSupplierEvaluation",
+        "procurement.receivePurchaseOrder"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/customers",
+      "routeKey": "customers",
+      "component": "CustomersPage",
+      "componentSource": "src/features/parties/pages/CustomersPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "customers.view"
+      ],
+      "permissionMode": "all",
+      "module": "customers",
+      "staticComponentPermissions": [
+        "customers.export",
+        "customers.manage",
+        "customers.view",
+        "reports.financial",
+        "sales.view"
+      ],
+      "staticDirectDataCalls": [
+        "accounting.getArAging",
+        "customers"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/business-records",
+      "routeKey": "businessRecords",
+      "component": "BusinessRecordsPage",
+      "componentSource": "src/features/operations/pages/BusinessRecordsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "customers.view",
+        "suppliers.view",
+        "products.view"
+      ],
+      "permissionMode": "any",
+      "module": "customers",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "business_records",
+        "customers",
+        "products",
+        "suppliers"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/suppliers",
+      "routeKey": "suppliers",
+      "component": "SuppliersPage",
+      "componentSource": "src/features/parties/pages/SuppliersPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "suppliers.view"
+      ],
+      "permissionMode": "all",
+      "module": "suppliers",
+      "staticComponentPermissions": [
+        "accounts.view",
+        "purchases.evaluation",
+        "purchases.view",
+        "suppliers.manage",
+        "suppliers.view"
+      ],
+      "staticDirectDataCalls": [
+        "accounting.getApAging",
+        "procurement.getSupplierEvaluation",
+        "suppliers"
+      ],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/expenses",
+      "routeKey": "expenses",
+      "component": "ExpensesPage",
+      "componentSource": "src/features/trade/pages/ExpensesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "expenses.view"
+      ],
+      "permissionMode": "all",
+      "module": "expenses",
+      "staticComponentPermissions": [
+        "expenses.edit",
+        "expenses.manage",
+        "expenses.routing.manage"
+      ],
+      "staticDirectDataCalls": [
+        "accounting.editShiftExpense",
+        "accounting.getExpenseRoutingRules",
+        "accounting.postShiftExpense",
+        "accounting.reverseShiftExpense",
+        "accounting.upsertExpenseRoutingRule",
+        "chart_of_accounts",
+        "expenses",
+        "pos.getActiveShift",
+        "shifts.getCurrentBusinessDay",
+        "treasury_accounts"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/sales",
+      "routeKey": "sales",
+      "component": "SalesPage",
+      "componentSource": "src/features/trade/pages/SalesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "sales.view"
+      ],
+      "permissionMode": "all",
+      "module": "pos",
+      "staticComponentPermissions": [
+        "pos.receipt.print",
+        "pos.reprint",
+        "refunds.approve",
+        "sales.payment.receive",
+        "sales.refund.create",
+        "sales.view"
+      ],
+      "staticDirectDataCalls": [
+        "branch_settings",
+        "change_sale_payment_method",
+        "request_manager_approval",
+        "sales",
+        "settings",
+        "trade.archiveReturnedSale",
+        "trade.processRefund"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/shifts",
+      "routeKey": "shifts",
+      "component": "ShiftsPage",
+      "componentSource": "src/features/trade/pages/ShiftsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "shifts.view"
+      ],
+      "permissionMode": "all",
+      "module": "shift_management",
+      "staticComponentPermissions": [
+        "shifts.close",
+        "shifts.close_with_open_orders",
+        "shifts.day_close",
+        "shifts.open",
+        "shifts.report.shift"
+      ],
+      "staticDirectDataCalls": [
+        "pos.getActiveShift",
+        "shifts.close",
+        "shifts.closeWithOpenOrders",
+        "shifts.dayClose",
+        "shifts.getCurrentBusinessDay",
+        "shifts.open",
+        "users"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/reports/peak-hours",
+      "routeKey": "orderHours",
+      "component": "OrderHoursPage",
+      "componentSource": "src/features/reporting/pages/OrderHoursPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "reports.view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [
+        "history.unlimited",
+        "pos.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/reports",
+      "routeKey": "reports",
+      "component": "ReportsCenterPage",
+      "componentSource": "src/features/reporting/pages/ReportsCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "reports.view",
+        "reports.financial"
+      ],
+      "permissionMode": "any",
+      "module": "reports",
+      "staticComponentPermissions": [
+        "reports.financial",
+        "reports.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/reports/view",
+      "routeKey": null,
+      "component": "ReportFullPage",
+      "componentSource": "src/features/reporting/pages/ReportFullPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "reports.view",
+        "reports.financial"
+      ],
+      "permissionMode": "any",
+      "module": null,
+      "staticComponentPermissions": [
+        "reports.financial"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/reports/consumption",
+      "routeKey": null,
+      "component": "ConsumptionReportPage",
+      "componentSource": "src/features/reporting/pages/ConsumptionReportPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "reports.view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [
+        "reports.costing",
+        "reports.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/reports/month-review",
+      "routeKey": null,
+      "component": "MonthCloseReviewPage",
+      "componentSource": "src/features/reporting/pages/MonthCloseReviewPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "reports.view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [
+        "reports.costing",
+        "reports.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/reports/period-documents",
+      "routeKey": null,
+      "component": "PeriodCloseDocumentsPage",
+      "componentSource": "src/features/reporting/pages/PeriodCloseDocumentsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "reports.view"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [
+        "reports.costing",
+        "reports.financial"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/financial-reports",
+      "routeKey": "financialReports",
+      "component": "ReportsCenterPage",
+      "componentSource": "src/features/reporting/pages/ReportsCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "reports.financial"
+      ],
+      "permissionMode": "all",
+      "module": "advanced_reports",
+      "staticComponentPermissions": [
+        "reports.financial",
+        "reports.view"
+      ],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/accounting",
+      "routeKey": "accounting",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "reports.financial"
+      ],
+      "permissionMode": "all",
+      "module": "accounting",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/accounts",
+      "routeKey": "accounts",
+      "component": "AccountsPage",
+      "componentSource": "src/features/accounting/pages/AccountsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "accounts.view"
+      ],
+      "permissionMode": "all",
+      "module": "accounting",
+      "staticComponentPermissions": [
+        "accounts.manage"
+      ],
+      "staticDirectDataCalls": [
+        "accounting.getTrialBalance",
+        "chart_of_accounts"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/opening-balances",
+      "routeKey": "openingBalances",
+      "component": "OpeningBalancesPage",
+      "componentSource": "src/features/accounting/pages/OpeningBalancesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "accounts.view"
+      ],
+      "permissionMode": "all",
+      "module": "accounting",
+      "staticComponentPermissions": [
+        "accounts.manage"
+      ],
+      "staticDirectDataCalls": [
+        "accounting.previewOpeningBalances",
+        "accounting.seedOpeningBalances"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/employee-receivables",
+      "routeKey": "employeeReceivables",
+      "component": "EmployeeReceivablesPage",
+      "componentSource": "src/features/accounting/pages/EmployeeReceivablesPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "accounts.view"
+      ],
+      "permissionMode": "all",
+      "module": "accounting",
+      "staticComponentPermissions": [
+        "accounts.view",
+        "customers.manage",
+        "history.unlimited",
+        "sales.payment.receive"
+      ],
+      "staticDirectDataCalls": [
+        "customers",
+        "get_employee_receivable_balances",
+        "receive_employee_receivable_payment"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/payments",
+      "routeKey": "payments",
+      "component": "PaymentsPage",
+      "componentSource": "src/features/accounting/pages/PaymentsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "accounts.view"
+      ],
+      "permissionMode": "all",
+      "module": "accounting",
+      "staticComponentPermissions": [
+        "accounting.treasury.main_cash.pay",
+        "accounting.treasury.transfer",
+        "procurement.payment.create",
+        "sales.payment.receive"
+      ],
+      "staticDirectDataCalls": [
+        "accounting.getAccessibleTreasuryAccounts",
+        "accounting.getApAging",
+        "accounting.getArAging",
+        "accounting.guardPayment"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/journal",
+      "routeKey": "journal",
+      "component": "JournalPage",
+      "componentSource": "src/features/accounting/pages/JournalPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "accounts.view"
+      ],
+      "permissionMode": "all",
+      "module": "accounting",
+      "staticComponentPermissions": [
+        "accounting.journal.post",
+        "accounting.reconciliation.manage"
+      ],
+      "staticDirectDataCalls": [
+        "accounting.getJournals",
+        "accounting.postManualJournal",
+        "accounting.reverseJournalEntry",
+        "chart_of_accounts",
+        "journal_entries"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/treasury",
+      "routeKey": "treasury",
+      "component": "TreasuryPage",
+      "componentSource": "src/features/accounting/pages/TreasuryPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "accounts.view"
+      ],
+      "permissionMode": "all",
+      "module": "accounting",
+      "staticComponentPermissions": [
+        "accounting.treasury.transfer",
+        "accounts.manage"
+      ],
+      "staticDirectDataCalls": [
+        "accounting.getAccessibleTreasuryAccounts",
+        "accounting.getBranchTreasuryDayCloseReconciliation",
+        "accounting.processTreasuryDeposit",
+        "accounting.processTreasuryTransferV2",
+        "accounting.processTreasuryWithdrawal"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/reconciliation",
+      "routeKey": "reconciliation",
+      "component": "ReconciliationPage",
+      "componentSource": "src/features/accounting/pages/ReconciliationPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "accounts.view"
+      ],
+      "permissionMode": "all",
+      "module": "accounting",
+      "staticComponentPermissions": [
+        "accounting.reconciliation.manage"
+      ],
+      "staticDirectDataCalls": [
+        "accounting.addStatementLine",
+        "accounting.completeBankReconciliation",
+        "accounting.createBankReconciliation",
+        "accounting.getBankReconciliation",
+        "accounting.matchBankLine"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/users",
+      "routeKey": "users",
+      "component": "UsersPage",
+      "componentSource": "src/features/admin/pages/UsersPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "users.view"
+      ],
+      "permissionMode": "all",
+      "module": "employees",
+      "staticComponentPermissions": [
+        "users.branches.manage",
+        "users.create",
+        "users.manage"
+      ],
+      "staticDirectDataCalls": [
+        "admin.createUser",
+        "admin.deleteUser",
+        "admin.updateUserPassword",
+        "get_user_branch_access",
+        "set_user_branch_access",
+        "users"
+      ],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/permissions",
+      "routeKey": "permissions",
+      "component": "PermissionsPage",
+      "componentSource": "src/features/admin/pages/PermissionsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "roles.permissions.manage"
+      ],
+      "permissionMode": "all",
+      "module": "advanced_permissions",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/employees",
+      "routeKey": "employees",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "users.view"
+      ],
+      "permissionMode": "all",
+      "module": "employees",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/approvals",
+      "routeKey": "approvals",
+      "component": "ApprovalCenterPage",
+      "componentSource": "src/features/admin/pages/ApprovalCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "approvals.review"
+      ],
+      "permissionMode": "all",
+      "module": "approvals",
+      "staticComponentPermissions": [
+        "approvals.policy.manage",
+        "approvals.review",
+        "work.authorization.approve",
+        "work.authorization.manage"
+      ],
+      "staticDirectDataCalls": [
+        "approval_policies",
+        "decide_operational_approval",
+        "get_operational_approval_queue",
+        "users"
+      ],
+      "classification": "blocked_sensitive_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/audit-log",
+      "routeKey": "auditLog",
+      "component": "AuditLogPage",
+      "componentSource": "src/features/reporting/pages/AuditLogPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "audit.view"
+      ],
+      "permissionMode": "all",
+      "module": "audit_logs",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_unreviewed",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/ai-connections",
+      "routeKey": "aiConnections",
+      "component": "AiConnectionsPage",
+      "componentSource": "src/features/ai/AiConnectionsPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "premier_mcp_connections"
+      ],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/settings",
+      "routeKey": "settings",
+      "component": "SettingsControlCenterPage",
+      "componentSource": "src/features/admin/pages/SettingsControlCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "settings.manage"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [
+        "settings.manage",
+        "users.view",
+        "website.edit"
+      ],
+      "staticDirectDataCalls": [
+        "branch_website_theme_save",
+        "branch_website_theme_settings"
+      ],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/settings/integrations",
+      "routeKey": "integrations",
+      "component": "IntegrationsHubPage",
+      "componentSource": "src/features/integrations/pages/IntegrationsHubPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "settings.manage"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/super-admin",
+      "routeKey": "superAdmin",
+      "component": "SuperAdminConsolePage",
+      "componentSource": "src/features/admin/pages/SuperAdminConsolePage.tsx",
+      "routeGuard": "super_admin_only",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "audit_log",
+        "branches",
+        "organization_members",
+        "organizations",
+        "system_settings",
+        "users"
+      ],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/settings/basic",
+      "routeKey": "basicSettings",
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "settings.manage"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/system-health",
+      "routeKey": "systemHealth",
+      "component": "SystemHealthPage",
+      "componentSource": "src/features/admin/pages/SystemHealthPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "settings.manage"
+      ],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "/import-export",
+      "routeKey": "importExport",
+      "component": "ImportExportCenterPage",
+      "componentSource": "src/features/import-export/pages/ImportExportCenterPage.tsx",
+      "routeGuard": "authenticated_and_module_guard",
+      "permissions": [
+        "settings.manage"
+      ],
+      "permissionMode": "all",
+      "module": "data_exchange",
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [
+        "branches",
+        "categories",
+        "customers",
+        "products",
+        "raw_materials",
+        "suppliers",
+        "users",
+        "warehouses"
+      ],
+      "classification": "blocked_privileged",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    },
+    {
+      "route": "*",
+      "routeKey": null,
+      "component": null,
+      "componentSource": null,
+      "routeGuard": "public_or_redirect",
+      "permissions": [],
+      "permissionMode": "all",
+      "module": null,
+      "staticComponentPermissions": [],
+      "staticDirectDataCalls": [],
+      "classification": "outside_delegated_scope",
+      "allowedDelegatedOperations": [],
+      "ordinaryRouteBranchRlsAndAuditNotFullyReviewed": true,
+      "unsafeToDelegateWithAdminClient": true,
+      "requiredAudit": "Original administrator, effective employee, pinned branch, operation identity and result",
+      "remainingGate": "Trace complete hooks/services/RPC/RLS and dependent IDs; review actor and audit semantics; no delegated route until dedicated broker test."
+    }
+  ]
+}

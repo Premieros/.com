@@ -35,6 +35,9 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
     await q("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id) values($1,'Lab product one',$1::uuid::text,1,2,2,true,'ready',$4),($2,'Lab product two',$2::uuid::text,1,2,2,true,'ready',$5),($3,'Lab foreign product',$3::uuid::text,1,2,2,true,'ready',$6)",[p1,p2,pForeign,b1,b2,foreign]);
 
 
+    const [wh1,wh2,wh3]=Array.from({length:3},()=>randomUUID());
+    await q("insert into public.warehouses(id,branch_id,name,is_active) values($1,$4,'Lab warehouse one',true),($2,$5,'Lab warehouse two',true),($3,$6,'Lab foreign warehouse',true)",[wh1,wh2,wh3,b1,b2,foreign]);
+    await q("insert into public.inventory(product_id,warehouse_id,branch_id,quantity) values($1,$4,$7,-3),($2,$5,$8,7),($3,$6,$9,19)",[p1,p2,pForeign,wh1,wh2,wh3,b1,b2,foreign]);
     await q("update public.products set image_url='https://ci.invalid/image.png',image_position_x=15,image_position_y=-10,image_zoom=1.25 where id=$1",[p1]);
     const project=process.env.VITE_SUPABASE_URL||'https://hvqlkapynjfjikqithvd.supabase.co';
     const email=admin+'@ci.invalid';
@@ -107,9 +110,13 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
     await expect(page.getByTestId('employee-preview-catalog')).not.toContainText('Lab foreign product');
     await expect(page.getByTestId('user-menu-button')).toHaveCount(0);
     await expect(page.getByTestId('employee-image-reset-'+p1)).toHaveCount(0);
-    await q("update public.roles set permissions='[\"products.view\",\"products.edit\"]' where role=$1",[allowedRole]);
+    await expect(page.getByTestId('employee-stock-denied')).toBeVisible();
+    await q("update public.roles set permissions='[\"products.view\",\"products.edit\",\"inventory.view\"]' where role=$1",[allowedRole]);
     await page.getByTestId('employee-preview-refresh').click();
     await expect(page.getByTestId('employee-image-reset-'+p1)).toBeEnabled();
+    await expect(page.getByTestId('employee-stock-balances')).toContainText('Lab warehouse one');
+    await expect(page.getByTestId('employee-stock-balances')).toContainText('-3');
+    await expect(page.getByTestId('employee-stock-balances')).not.toContainText('Lab warehouse two');
     await page.getByTestId('employee-image-reset-'+p1).click();
     await expect(page.getByTestId('employee-image-retry')).toBeVisible();
     await expect(page.getByTestId('employee-preview-error')).toBeVisible();
@@ -126,6 +133,8 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
     await q("update public.roles set permissions='[]' where role=$1",[allowedRole]);
     await page.getByTestId('employee-preview-refresh').click();
     await expect(page.getByTestId('employee-preview-catalog-denied')).toBeVisible();
+    await expect(page.getByTestId('employee-stock-denied')).toBeVisible();
+    await expect(page.getByTestId('employee-stock-balances')).toHaveCount(0);
     await expect(page.getByTestId('employee-preview-catalog')).toHaveCount(0);
     await q("update public.roles set permissions='[\"products.view\"]' where role=$1",[allowedRole]);
     await page.getByTestId('employee-preview-refresh').click();

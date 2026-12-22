@@ -150,6 +150,29 @@ test is a local optional acceptance test, not a hosted Auth or actual
 production Edge Functions deployment. Hosted staging verification and full
 module coverage are still required.
 
+## Second delegated vertical: current stock balances
+
+The stock balance screen is a real read of the canonical
+`public.v_current_stock_position` security-invoker view and same-branch
+warehouse join used by StockBalancesPage. It returns signed balance,
+current unit cost, current stock value, offer price and cost-source metadata,
+including raw/manufactured types when the canonical view and employee RLS
+provide them. The same exact branch pin applies to both item and warehouse;
+the module/permission gate is the selected organization's inventory feature
+plus `inventory.view`. This is a read only, 20 rows per request, with
+separate stock-read audit events linked to both identities. The product-balance fixture proves a negative signed balance, selected warehouse, permission/module denial, extra branch grant denial and audit. All 14 PostgreSQL tests, Chromium, and 6 real GoTrue/PostgREST HTTP tests passed. Raw and manufactured row kinds use the same canonical union contract, but their end-to-end fixtures remain untested. No adjustment,
+transfer, counting or history write is supported. Missing module or permission
+hides the section's data; there is no admin fallback.
+
+The generated machine-readable `employee-delegation-coverage.json` indexes
+the current declared routes, route permission/module gates, page source
+paths, static direct data calls/permission hints, tested allowlist operations
+and unsafe/unreviewed surfaces. Run
+`node scripts/db/generate-employee-delegation-coverage.mjs --check` to
+check it against source. Unreviewed ordinary route operations remain blocked,
+even on the two covered pages; static inspection does not establish RLS or
+audit safety for indirect hooks and services.
+
 ## Implementation route to full operation (not yet built)
 
 1. **Private broker and isolated operating mode.** Implement start/context/end

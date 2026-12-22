@@ -53,6 +53,9 @@ test('employee preview lab: real PostgreSQL authorization, scope, effective perm
     await identity(admin,adminSid);
     await q("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id) values($1,'Lab product one',$1::uuid::text,1,2,2,true,'ready',$4),($2,'Lab product two',$2::uuid::text,1,2,2,true,'ready',$5),($3,'Lab foreign product',$3::uuid::text,1,2,2,true,'ready',$6)",[p1,p2,pForeign,b1,b2,foreign]);
 
+    const [wh1,wh2,wh3]=Array.from({length:3},()=>randomUUID());
+    await q("insert into public.warehouses(id,branch_id,name,is_active) values($1,$4,'Lab warehouse one',true),($2,$5,'Lab warehouse two',true),($3,$6,'Lab foreign warehouse',true)",[wh1,wh2,wh3,b1,b2,foreign]);
+    await q("insert into public.inventory(product_id,warehouse_id,branch_id,quantity) values($1,$4,$7,-3),($2,$5,$8,7),($3,$6,$9,19)",[p1,p2,pForeign,wh1,wh2,wh3,b1,b2,foreign]);
     await t.test('candidate list only active employees in selected branch and same organization',async()=>{
       const list=await call('list',b1);
       assert.equal(list.success,true);
@@ -102,13 +105,29 @@ test('employee preview lab: real PostgreSQL authorization, scope, effective perm
       await q("delete from public.organization_feature_overrides where organization_id=$1 and feature_id=(select id from public.features where key='catalog')",[org]);
       assert.equal((await call('catalog',b1,null,previewId)).success,true);
     });
+    await t.test('stock uses canonical signed current-position RLS, exact branch and live module permission',async()=>{
+      failure(await call('stock',b1,null,previewId),'EMPLOYEE_PERMISSION_REQUIRED');
+      await q("update public.roles set permissions='[\"products.view\",\"inventory.view\"]' where role=$1",[allowedRole]);
+      assert.equal((await call('context',b1,null,previewId)).stock_allowed,true);
+      const stock=await call('stock',b1,null,previewId);
+      assert.equal(stock.success,true);
+      assert.deepEqual(stock.rows.map(r=>[r.item_id,r.branch_id,r.warehouse_id,Number(r.quantity)]),[[p1,b1,wh1,-3]]);
+      failure(await call('stock',b2,null,previewId),'PREVIEW_SCOPE_MISMATCH');
+      await q("insert into public.organization_feature_overrides(organization_id,feature_id,enabled) select $1,id,false from public.features where key='inventory'",[org]);
+      failure(await call('stock',b1,null,previewId),'MODULE_UNAVAILABLE');
+      await q("delete from public.organization_feature_overrides where organization_id=$1 and feature_id=(select id from public.features where key='inventory')",[org]);
+      assert.equal((await call('stock',b1,null,previewId)).success,true);
+      await q("update public.roles set permissions='[\"products.view\"]' where role=$1",[allowedRole]);
+      failure(await call('stock',b1,null,previewId),'EMPLOYEE_PERMISSION_REQUIRED');
+      assert.equal((await q('select auth.uid() id')).rows[0].id,admin);
+    });
     await t.test('return revokes immediate access and produces one audit event only',async()=>{
       const end=await call('end',b1,null,previewId);assert.equal(end.success,true);assert.equal(end.replayed,false);
       assert.equal((await call('end',b1,null,previewId)).replayed,true);
       failure(await call('context',b1,null,previewId),'PREVIEW_CLOSED');
       failure(await call('begin',b1,worker,null,startReq),'PREVIEW_CLOSED');
       const counts=(await q('select event_kind,count(*)::int n from private.employee_preview_events where preview_id=$1 group by event_kind order by event_kind',[previewId])).rows;
-      assert.deepEqual(counts,[{event_kind:'began',n:1},{event_kind:'catalog_read',n:2},{event_kind:'returned',n:1}]);
+      assert.deepEqual(counts,[{event_kind:'began',n:1},{event_kind:'catalog_read',n:2},{event_kind:'returned',n:1},{event_kind:'stock_read',n:2}]);
       const wrong=(await q('select count(*)::int n from private.employee_preview_events where preview_id=$1 and (actor_id<>$2 or employee_id<>$3 or branch_id<>$4)',[previewId,admin,worker,b1])).rows[0].n;
       assert.equal(wrong,0);
       assert.equal((await q('select auth.uid() id')).rows[0].id,admin);
