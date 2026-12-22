@@ -5,6 +5,8 @@ on:
     paths:
       - 'scripts/db/candidates/premier_employee_delegation_preview_NOT_FOR_PRODUCTION.sql'
       - 'scripts/db/employee-preview-lab.integration.mjs'
+      - 'scripts/db/employee-preview-action-lab.integration.mjs'
+      - 'scripts/db/candidates/premier_employee_delegation_action_NOT_FOR_PRODUCTION.sql'
       - '.github/workflows/employee-preview-lab.yml'
       - 'supabase/migrations/**'
       - 'tests/e2e/employee-preview-lab.spec.ts'
@@ -56,6 +58,10 @@ jobs:
         run: node scripts/db/apply-migration.js --file scripts/db/candidates/premier_employee_delegation_preview_NOT_FOR_PRODUCTION.sql
       - name: Verify effective permission, scope, revocation, and original actor audit
         run: node --test scripts/db/employee-preview-lab.integration.mjs
+      - name: Apply narrowly scoped image action candidate in CI only
+        run: node scripts/db/apply-migration.js --file scripts/db/candidates/premier_employee_delegation_action_NOT_FOR_PRODUCTION.sql
+      - name: Verify actual delegated image action and claim restoration
+        run: node --test scripts/db/employee-preview-action-lab.integration.mjs
       - name: Build loopback-only browser lab
         env:
           VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co

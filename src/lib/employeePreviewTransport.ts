@@ -55,7 +55,7 @@ export function employeePreviewAllowsRequest(input: RequestInfo | URL, init: Req
     const url = new URL(request?.url ?? input.toString());
     if (url.origin !== new URL(configuredUrl).origin) return false;
     const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
-    if (method === 'POST' && url.pathname === '/rest/v1/rpc/premier_employee_preview' && !url.search) return true;
+    if (method === 'POST' && ['/rest/v1/rpc/premier_employee_preview','/rest/v1/rpc/premier_employee_preview_adjust_image'].includes(url.pathname) && !url.search) return true;
     if (method === 'POST' && url.pathname === '/auth/v1/token'
       && url.searchParams.get('grant_type') === 'refresh_token'
       && [...url.searchParams.keys()].every(key=>key==='grant_type')) return true;

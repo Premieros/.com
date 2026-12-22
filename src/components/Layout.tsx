@@ -858,7 +858,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
               }}
               title={branchScope.selectedBranchIds.length!==1?(ar?'اختر فرعًا واحدًا أولًا':'Select exactly one branch first'):undefined}
               className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt disabled:opacity-50">
-              <Users className="h-4 w-4"/> {ar?'معاينة موظف (قراءة فقط)':'Employee preview (read-only)'}
+              <Users className="h-4 w-4"/> {ar?'معاينة موظف (مختبر محدود)':'Employee preview (limited lab)'}
             </button>
           )}
           <button data-testid="language-toggle" type="button" onClick={() => setLang(ar ? 'en' : 'ar')}

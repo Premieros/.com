@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { currentEmployeePreview, type EmployeePreviewRecord } from '@/lib/employeePreviewTransport';
 
 export type EmployeeCandidate = { employee_id: string; full_name: string | null; role_name: string };
-export type EmployeeProduct = { id: string; name: string; sku: string | null; barcode: string | null; sale_price: number };
+export type EmployeeProduct = { id: string; name: string; sku: string | null; barcode: string | null; sale_price: number; image_position_x:number; image_position_y:number; image_zoom:number; has_image:boolean };
 export type EmployeeContext = {
   actor_id: string; employee_id: string; branch_id: string; preview_id: string;
   full_name: string | null; role: string; permissions: string[]; expires_at: string; catalog_allowed: boolean;
@@ -62,6 +62,21 @@ export function readEmployeeCatalog(reply: Reply): EmployeeProduct[] {
       throw Error('PREVIEW_PROTOCOL_MISMATCH');
     }
     return {id:row.id,name:row.name,sku:typeof row.sku==='string'?row.sku:null,
-      barcode:typeof row.barcode==='string'?row.barcode:null,sale_price:Number(row.sale_price)};
+      barcode:typeof row.barcode==='string'?row.barcode:null,sale_price:Number(row.sale_price),
+      image_position_x:Number(row.image_position_x),image_position_y:Number(row.image_position_y),
+      image_zoom:Number(row.image_zoom),has_image:row.has_image===true};
   });
+}
+
+export type ImageResetAttempt={id:string;productId:string;x:number;y:number;zoom:number};
+export async function resetEmployeeProductImage(record:EmployeePreviewRecord,attempt:ImageResetAttempt):Promise<void>{
+  const live=currentEmployeePreview();
+  if(!live?.previewId||live.previewId!==record.previewId||live.actorId!==record.actorId||live.branchId!==record.branchId) throw Error('PREVIEW_LOCAL_SCOPE_MISMATCH');
+  const {data,error}=await supabase.rpc('premier_employee_preview_adjust_image',{
+    p_preview_id:record.previewId,p_branch_id:record.branchId,p_request_id:attempt.id,p_product_id:attempt.productId,
+    p_before_x:attempt.x,p_before_y:attempt.y,p_before_zoom:attempt.zoom,p_after_x:0,p_after_y:0,p_after_zoom:1,
+  });
+  if(error||!data||typeof data!=='object')throw Error('IMAGE_RESULT_UNCONFIRMED');
+  if(data.success!==true)throw Error(data.error||'IMAGE_RESULT_UNCONFIRMED');
+  if(data.product_id!==attempt.productId||data.request_id!==attempt.id||data.image_view?.x!==0||data.image_view?.y!==0||Number(data.image_view?.zoom)!==1)throw Error('IMAGE_RESULT_UNCONFIRMED');
 }

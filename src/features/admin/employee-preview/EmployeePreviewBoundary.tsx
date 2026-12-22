@@ -10,7 +10,7 @@ import {
 } from '@/lib/employeePreviewTransport';
 import {
   employeePreviewAction, readEmployeeCandidates, readEmployeeCatalog, readEmployeeContext,
-  type EmployeeCandidate, type EmployeeContext, type EmployeeProduct,
+  type EmployeeCandidate, type EmployeeContext, type EmployeeProduct, type ImageResetAttempt, resetEmployeeProductImage,
 } from './employeePreviewApi';
 
 type Launch = (branchId:string,branchName:string)=>Promise<string|null>;
@@ -73,6 +73,18 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
   const [productOffset,setProductOffset]=useState(0);
   const [catalogLoaded,setCatalogLoaded]=useState(false);
   const [busy,setBusy]=useState(false);
+  const pendingKey='premier_employee_image_attempt_v1:'+record.previewId;
+  const [imageAttempt,setImageAttempt]=useState<ImageResetAttempt|null>(null);
+  const [imageSaved,setImageSaved]=useState(false);
+  useEffect(()=>{
+    setImageSaved(false);
+    if(!record.previewId){setImageAttempt(null);return;}
+    try{
+      const raw=sessionStorage.getItem(pendingKey), value=raw?JSON.parse(raw) as ImageResetAttempt:null;
+      setImageAttempt(value&&typeof value.id==='string'&&typeof value.productId==='string'&&[value.x,value.y,value.zoom].every(Number.isFinite)?value:null);
+    }catch{setImageAttempt(null);}
+  },[pendingKey,record.previewId]);
+
   const [error,setError]=useState<string|null>(null);
   const pending=useRef(false);
   const mounted=useRef(true);
@@ -121,9 +133,28 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
     const result=readEmployeeCatalog(await employeePreviewAction('catalog',record,offset));
     if(mounted.current && !closeRequested.current && navigator.onLine && !document.hidden){setProducts(result);setCatalogLoaded(true);setProductOffset(offset);}
   });
+  const resetImage=(product?:EmployeeProduct)=>run(async()=>{
+    if(!actorReady||!record.previewId||!navigator.onLine||document.hidden||closeRequested.current)throw Error('AUTH_SESSION_INVALID');
+    const verified=readEmployeeContext(await employeePreviewAction('context',record));
+    if(!verified.catalog_allowed||!verified.permissions.includes('products.edit'))throw Error('EMPLOYEE_PERMISSION_REQUIRED');
+    if(!mounted.current||!navigator.onLine||document.hidden||closeRequested.current){wipe();return;}
+    const attempt=imageAttempt??(product?.has_image?{id:crypto.randomUUID(),productId:product.id,x:product.image_position_x,y:product.image_position_y,zoom:product.image_zoom}:null);
+    if(!attempt||![attempt.x,attempt.y,attempt.zoom].every(Number.isFinite))throw Error('INVALID_REQUEST');
+    if(!imageAttempt){sessionStorage.setItem(pendingKey,JSON.stringify(attempt));setImageAttempt(attempt);}
+    setImageSaved(false);
+    // Do not retry automatically or issue a new ID when result is uncertain.
+    await resetEmployeeProductImage(record,attempt);
+    sessionStorage.removeItem(pendingKey);setImageAttempt(null);
+    if(!mounted.current||!navigator.onLine||document.hidden||closeRequested.current){wipe();return;}
+    setImageSaved(true);setContext(verified);
+    const fresh=readEmployeeCatalog(await employeePreviewAction('catalog',record,productOffset));
+    if(!mounted.current||!navigator.onLine||document.hidden||closeRequested.current){wipe();return;}
+    setProducts(fresh);setCatalogLoaded(true);
+  });
   const end=()=>run(async()=>{
     closeRequested.current=true;wipe();setEmployees([]);
     if(record.requestId) await employeePreviewAction('end',record);
+    sessionStorage.removeItem(pendingKey);
     if(mounted.current) release();
   });
   const signOut=()=>run(async()=>{
@@ -161,6 +192,8 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
 
   const message=(code:string)=>{
     const messages:Record<string,[string,string]>={
+      IMAGE_RESULT_UNCONFIRMED:['نتيجة ضبط الصورة غير مؤكدة. تحقق بنفس الطلب دون تكرار العملية.','Image adjustment is unconfirmed. Verify the same request; do not repeat it.'],
+      PRODUCT_ACCESS_OR_VERSION_CHANGED:['تغيرت بيانات الصورة أو لم يعد الصنف متاحًا. راجع الكتالوج.','Image changed or product unavailable. Review the catalog.'],
       PREVIEW_EXPIRED:['انتهت مهلة المعاينة. ارجع لحسابك أولًا.','Preview expired. Return to your account first.'],
       PREVIEW_CLOSED:['تم إلغاء المعاينة. ارجع لحسابك.','The preview has been revoked. Return to your account.'],
       EMPLOYEE_NOT_ALLOWED:['لم يعد الموظف صالحًا لهذا الفرع.','This employee is no longer allowed in this branch.'],
@@ -179,11 +212,11 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
           onClick={end}>{ar?'رجوع إلى حساب المدير':'Return to administrator'}</button>
       </header>
       <section data-testid="employee-preview-banner" className="rounded-2xl border border-ui-warning bg-ui-warning-soft p-4">
-        <h1 className="text-lg font-extrabold">{ar?'معاينة موظف | للقراءة فقط':'Employee preview | Read-only'}</h1>
+        <h1 className="text-lg font-extrabold">{ar?'معاينة موظف | تشغيل محدود':'Employee preview | Limited operation'}</h1>
         <p className="mt-1 text-sm">{ar?'الفرع المحدد':'Selected branch'}: <strong>{record.branchName||record.branchId}</strong></p>
         <p className="mt-1 text-sm">{ar?'المدير الفعلي':'Actual administrator'}: <strong>{actorName||'—'}</strong></p>
         {validContext&&<p className="mt-1 text-sm" data-testid="employee-preview-identity">{ar?'الموظف الفعلي للصلاحيات':'Effective employee'}: <strong>{context.full_name||context.employee_id}</strong> · {context.role}</p>}
-        <p className="mt-2 text-sm">{ar?'هذه نسخة مختبرية لا تتيح البيع أو الدفع أو التعديل أو الطباعة.':'This lab does not enable sales, payments, edits, or printing.'}</p>
+        <p className="mt-2 text-sm">{ar?'نسخة مختبرية: الكتالوج للقراءة فقط باستثناء إعادة ضبط عرض الصورة إذا سمحت صلاحية الموظف. لا بيع أو دفع أو طباعة أو تعديلات أخرى.':'Lab only: read-only catalog except resetting image presentation when the employee has permission. No other edits, sales, payments or printing.'}</p>
       </section>
       {actorLoading&&<p role="status">{ar?'جاري التحقق من حساب المدير…':'Verifying administrator…'}</p>}
       {!actorLoading&&!actorReady&&<section className="rounded-xl border border-ui-border bg-ui-surface p-4">
@@ -216,12 +249,20 @@ function EmployeePreviewScreen({record,actorReady,actorLoading,actorName,update,
           <button className={button} disabled={busy||closeRequested.current} data-testid="employee-preview-refresh" type="button" onClick={()=>void verify(true)}>{ar?'تحقق وتحديث':'Verify and refresh'}</button>
         </div>
         {validContext&&!context.catalog_allowed&&<p data-testid="employee-preview-catalog-denied" className="mt-3">{ar?'صلاحيات هذا الموظف أو الوحدات المتاحة لا تسمح بعرض الكتالوج.':'Catalog is not available with this employee’s permissions or module access.'}</p>}
+        {imageSaved&&<p data-testid="employee-image-saved" role="status">{ar?'تم تأكيد إعادة ضبط الصورة.':'Image reset confirmed.'}</p>}
+        {imageAttempt&&<div className="mt-3 border border-ui-warning rounded-xl p-3">
+          <p>{ar?'هناك طلب تعديل صورة لم يتم تأكيد نتيجته.':'An image adjustment result is not confirmed.'}</p>
+          <button type="button" className={button} data-testid="employee-image-retry" disabled={busy||!actorReady||closeRequested.current} onClick={()=>void resetImage()}>{ar?'تحقق من نفس الطلب':'Verify same request'}</button>
+        </div>}
         {validContext&&context.catalog_allowed&&catalogLoaded&&<div data-testid="employee-preview-catalog" className="mt-3 space-y-3">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] border-collapse text-sm text-start">
-              <thead className="bg-ui-page-alt"><tr>{[ar?'الصنف':'Product','SKU',ar?'الباركود':'Barcode',ar?'سعر البيع':'Sale price'].map(h=><th key={h} className="p-2 text-start">{h}</th>)}</tr></thead>
+              <thead className="bg-ui-page-alt"><tr>{[ar?'الصنف':'Product','SKU',ar?'الباركود':'Barcode',ar?'سعر البيع':'Sale price',ar?'عرض الصورة':'Image view'].map(h=><th key={h} className="p-2 text-start">{h}</th>)}</tr></thead>
               <tbody>{products.map(p=><tr key={p.id} className="border-b border-ui-border">
-                <td className="p-2">{p.name}</td><td className="p-2">{p.sku||'—'}</td><td className="p-2">{p.barcode||'—'}</td><td className="p-2">{p.sale_price}</td></tr>)}</tbody>
+                <td className="p-2">{p.name}</td><td className="p-2">{p.sku||'—'}</td><td className="p-2">{p.barcode||'—'}</td><td className="p-2">{p.sale_price}</td>
+                <td className="p-2">{p.has_image&&context.permissions.includes('products.edit')&&
+                  <button type="button" className={button} data-testid={'employee-image-reset-'+p.id} disabled={busy||!!imageAttempt||(p.image_position_x===0&&p.image_position_y===0&&p.image_zoom===1)}
+                    onClick={()=>void resetImage(p)}>{ar?'إعادة ضبط عرض الصورة':'Reset image view'}</button>}</td></tr>)}</tbody>
             </table>
           </div>
           {!products.length&&<p>{ar?'لا توجد أصناف في هذه الصفحة.':'No products on this page.'}</p>}

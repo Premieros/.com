@@ -64,6 +64,50 @@ The frontend is explicitly enabled at build time and only on loopback. The Super
 
 The browser experiment uses a synthetic Auth fixture feeding actual PostgreSQL CI authorization and canonical RLS. It is not a hosted Auth proof and does not enable business writes; it must remain a separate draft, with no production migration or deploy.
 
+## One narrowly scoped actual non-financial operation (backend lab)
+
+A second **CI-only** candidate proves a real product image-position/zoom
+update through the existing canonical RLS and `products.view` +
+`products.edit` permissions, using the existing valid position and zoom ranges.
+It accepts only a pinned product ID and explicit before/after visual fields.
+No arbitrary update, stock, sale price, cost price, image URL, financial or
+identity mutation is available. The previous image state is a compare-and-swap
+precondition, preventing stale overwrite. The same request is recorded
+atomically with product update and actor + employee + branch + product +
+before/after values; replay returns the original receipt without rewriting.
+Different inputs with the same key are rejected.
+
+The protected transaction-local executor scopes modern and legacy claim GUCs
+and CI-only app settings at function entry, verifies employee permissions,
+runs the existing RLS, and automatically restores original identity on exit.
+The dedicated gateway also checks audience, expiry, and the current
+administrator's session via the preview context; no signing key, employee
+bearer token, or admin credential is minted. A disposable PostgreSQL fixture
+uses current/legacy Supabase Auth claim shapes, NOT a real signed or hosted
+JWT; the test replaces Auth fixture functions only inside a rolled-back
+transaction. It verifies exactly one image write and audit, unchanged prices,
+cross-branch denial even with extra grants, stale state, permission loss,
+expired or malformed claims, removed administrator session and private grants.
+
+In the loopback-only frontend, the only enabled write control is an explicit
+reset of an existing product image's presentation to its default coordinates
+and zoom. The rest of the app remains unavailable. A lost response preserves
+the same request ID in session storage, with no automatic retry. The confirmed
+receipt allows the UI to refresh the catalog. Before enabling this limited
+control in a hosted environment, verify current product image version and
+receipt recovery on a separate authorized staging project (actual signed administrator
+JWT and PostgREST pooled connections, refresh/sign-out/role removal; revoke
+delegated session then verify denial). Validate concurrent requests and pooled
+context restoration after exceptions and cancellation. Review function-owner
+capabilities and avoid changing hosted auth.uid/auth.jwt or generating tokens.
+Supabase documents session_id linkage to auth.sessions:
+https://supabase.com/docs/guides/auth/sessions and claim extraction:
+https://github.com/supabase/auth/blob/master/migrations/20220224000811_update_auth_functions.up.sql .
+Neither candidate SQL file is a canonical migration or approved staging/production
+deployment. A full account switch still requires every operational gateway and
+actual full-flow acceptance; the current app must not enter ordinary routes
+under admin credentials while declaring itself an employee.
+
 ## Implementation route to full operation (not yet built)
 
 1. **Private broker and isolated operating mode.** Implement start/context/end

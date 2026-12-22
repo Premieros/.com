@@ -99,7 +99,7 @@ BEGIN
       RAISE EXCEPTION 'DELEGATED_READ_BOUNDARY_REJECTED';
     END IF;
     SELECT COALESCE(jsonb_agg(to_jsonb(t)),'[]') INTO rows FROM (
-      SELECT id,name,sku,barcode,sale_price FROM public.products
+      SELECT id,name,sku,barcode,sale_price,image_position_x,image_position_y,image_zoom,(image_url IS NOT NULL) AS has_image FROM public.products
       WHERE branch_id=p_branch_id AND is_active ORDER BY name,id LIMIT 20 OFFSET p_offset
     ) t;
   EXCEPTION WHEN OTHERS THEN

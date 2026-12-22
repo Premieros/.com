@@ -10,7 +10,7 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
   const q=(sql:string,args:any[]=[])=>db.query(sql,args);
   const [org,otherOrg,b1,b2,foreign,admin,otherAdmin,worker,denied,inactive,foreignWorker,owner,adminSid,otherAdminSid,workerSid,adminSid2,p1,p2,pForeign]=Array.from({length:19},()=>randomUUID());
   const allowedRole='delegation_browser_'+randomUUID().slice(0,8), deniedRole='delegation_browser_'+randomUUID().slice(0,8);
-  const identity=async(user:string,sid:string)=>q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[user,JSON.stringify({sub:user,role:'authenticated',session_id:sid})]);
+  const identity=async(user:string,sid:string)=>q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[user,JSON.stringify({sub:user,role:'authenticated',aud:'authenticated',exp:Math.floor(Date.now()/1000)+3600,session_id:sid})]);
   try {
     expect((await q('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
     await q('BEGIN');
@@ -35,6 +35,7 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
     await q("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id) values($1,'Lab product one',$1::uuid::text,1,2,2,true,'ready',$4),($2,'Lab product two',$2::uuid::text,1,2,2,true,'ready',$5),($3,'Lab foreign product',$3::uuid::text,1,2,2,true,'ready',$6)",[p1,p2,pForeign,b1,b2,foreign]);
 
 
+    await q("update public.products set image_url='https://ci.invalid/image.png',image_position_x=15,image_position_y=-10,image_zoom=1.25 where id=$1",[p1]);
     const project=process.env.VITE_SUPABASE_URL||'https://hvqlkapynjfjikqithvd.supabase.co';
     const email=admin+'@ci.invalid';
     const user={id:admin,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
@@ -43,6 +44,7 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
     const session={access_token:[encode({alg:'none',typ:'JWT'}),encode({...user,sub:admin,exp,session_id:adminSid}),'lab-only-signature'].join('.'),refresh_token:'lab-only-refresh',expires_at:exp,expires_in:3600,token_type:'bearer',user};
     const calls:string[]=[], unexpected:string[]=[];
     let exclusive=false;
+    const imageCalls:string[]=[];
     await page.addInitScript(({branch})=>{
       localStorage.setItem('pos_lang','en');localStorage.setItem('pos_lang_preference_locked','1');
       localStorage.setItem('pos_theme','light');localStorage.setItem('pos_theme_preference_locked','1');
@@ -60,6 +62,16 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
       if(url.pathname.endsWith('/auth/v1/user'))return json(user);
       if(name==='get_login_email')return json({success:true,email});
       if(name==='record_login_success')return json({success:true});
+      if(name==='premier_employee_preview_adjust_image'){
+        const body=route.request().postDataJSON();
+        imageCalls.push(body.p_request_id);
+        await identity(admin,adminSid);await q('SET LOCAL ROLE authenticated');
+        let value;
+        try {value=(await q('select public.premier_employee_preview_adjust_image($1,$2,$3,$4,$5::smallint,$6::smallint,$7,$8::smallint,$9::smallint,$10) v',[body.p_preview_id,body.p_branch_id,body.p_request_id,body.p_product_id,body.p_before_x,body.p_before_y,body.p_before_zoom,body.p_after_x,body.p_after_y,body.p_after_zoom])).rows[0].v;}
+        finally{await q('RESET ROLE');}
+        if(imageCalls.length===1){expect(value.success).toBe(true);return route.abort();}
+        return json(value);
+      }
       if(name==='premier_employee_preview'){
         const body=route.request().postDataJSON();
         calls.push(body.p_action);
@@ -94,6 +106,21 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
     await expect(page.getByTestId('employee-preview-catalog')).not.toContainText('Lab product two');
     await expect(page.getByTestId('employee-preview-catalog')).not.toContainText('Lab foreign product');
     await expect(page.getByTestId('user-menu-button')).toHaveCount(0);
+    await expect(page.getByTestId('employee-image-reset-'+p1)).toHaveCount(0);
+    await q("update public.roles set permissions='[\"products.view\",\"products.edit\"]' where role=$1",[allowedRole]);
+    await page.getByTestId('employee-preview-refresh').click();
+    await expect(page.getByTestId('employee-image-reset-'+p1)).toBeEnabled();
+    await page.getByTestId('employee-image-reset-'+p1).click();
+    await expect(page.getByTestId('employee-image-retry')).toBeVisible();
+    await expect(page.getByTestId('employee-preview-error')).toBeVisible();
+    await page.getByTestId('employee-image-retry').click();
+    await expect(page.getByTestId('employee-image-saved')).toBeVisible();
+    await expect(page.getByTestId('employee-image-reset-'+p1)).toBeDisabled();
+    expect(imageCalls).toHaveLength(2);expect(imageCalls[0]).toBe(imageCalls[1]);
+    const imageAudit=(await q('select actor_id,employee_id,branch_id,product_id from private.employee_preview_image_actions where actor_id=$1',[admin])).rows;
+    expect(imageAudit).toEqual([{actor_id:admin,employee_id:worker,branch_id:b1,product_id:p1}]);
+    const saved=(await q('select image_position_x,image_position_y,image_zoom from public.products where id=$1',[p1])).rows[0];
+    expect([saved.image_position_x,saved.image_position_y,Number(saved.image_zoom)]).toEqual([0,0,1]);
     await page.evaluate(()=>{location.hash='#/products';});
     await expect(page.getByTestId('employee-preview-screen')).toBeVisible();
     await q("update public.roles set permissions='[]' where role=$1",[allowedRole]);
