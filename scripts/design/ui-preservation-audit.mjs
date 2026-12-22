@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const inventoryFile='docs/design/premier-page-inventory.json';
 const pilotFile='docs/design/pilot-baselines.json';
-const pilots=['src/features/trade/pages/SalesPage.tsx','src/features/inventory/pages/StockValuationPage.tsx','src/features/reporting/pages/ReportsPage.tsx','src/features/reporting/ReportFilterBar.tsx'];
+const pilots=['src/features/trade/pages/SalesPage.tsx','src/features/inventory/pages/StockValuationPage.tsx','src/features/reporting/pages/ReportsPage.tsx','src/features/reporting/ReportFilterBar.tsx','src/features/reporting/pages/ReportsCenterPage.tsx','src/features/reporting/pages/ReportFullPage.tsx','src/features/accounting/pages/FinancialReportsPage.tsx'];
 const protectedAttr=/^(data-testid|testId|aria-label|title|value|color|icon|permission|permissionsAny|on[A-Z].*)$/;
 const protectedTag=/^(?:button|input|select|textarea|a|form|table|Button|Input|Select|Textarea|Modal|ConfirmDialog|DataTable|DesignPagination|DesignPageHeader|DesignSearch|StatCard|ReportCard|DesignPanel|Card|Tabs|ReportFilterBar|.*Kpi.*|.*Chart.*|.*Indicator.*|.*Badge.*)$/i;
 const clean=(s)=>s.replace(/\s+/g,' ').trim();

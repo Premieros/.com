@@ -1,0 +1,46 @@
+/* Financial statements keep their original rows, labels, accounting formulas
+   and drill-down actions. Apply the same quiet Premier report presentation
+   only within this workspace; never style POS, printing, or global tables. */
+@media screen {
+  .premier-financial-report .overflow-x-auto:has(> table) {
+    max-inline-size: 100%;
+    max-block-size: min(70vh, 720px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid rgb(var(--ui-border));
+    border-radius: 8px;
+  }
+  .premier-financial-report table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .premier-financial-report thead th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: rgb(var(--ui-page-alt));
+    text-transform: none;
+    letter-spacing: normal;
+    white-space: nowrap;
+    padding-block: 10px;
+  }
+  .premier-financial-report tbody td,
+  .premier-financial-report tbody th {
+    padding-block: 9px;
+  }
+  .premier-financial-report td.text-end {
+    white-space: nowrap;
+  }
+  .premier-financial-report tfoot td,
+  .premier-financial-report tfoot th {
+    font-weight: 700;
+    background: rgb(var(--ui-page-alt));
+    border-block-start: 1px solid rgb(var(--ui-border));
+  }
+  @media (max-width: 639px) {
+    .premier-financial-report table { min-inline-size: max-content; }
+    .premier-financial-report table th,
+    .premier-financial-report table td { padding-inline: 9px; }
+  }
+}

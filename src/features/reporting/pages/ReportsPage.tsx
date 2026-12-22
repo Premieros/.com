@@ -8,7 +8,7 @@ import { DeferredDesktopTable, OptionalDesktopTableBoundary } from '@/components
 import { useDesktopPresentation } from '@/components/design/useDesktopPresentation';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ResponsiveContainer, BarChart as RechartsBarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
-import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2, Table2 } from 'lucide-react';
 import { costing, reporting, supabase } from '@/api';
 import { useAuth } from '@/context/AuthContext';
 import { stashReportReturnView, takeReportReturnView } from '../reportReturnView';
@@ -43,6 +43,7 @@ import {
 import type { SavedReportConfig } from '../useCustomReports';
 import { CustomReportBar } from '../CustomReportBar';
 import { ReportFilterBar } from '../ReportFilterBar';
+import { ReportAnalysisPanel, type ReportAnalysisView } from '../components/ReportAnalysisPanel';
 import { loadExpenseCategoryOptions, loadReportFilterOptions } from '../services/reportFilterOptions';
 import { classifyReportFailure, describeReportFailure, type ReportFailure } from '../reportFailure';
 import { loadExpenseReportRows, loadPurchaseReportRows, loadSalesReportRows } from '../services/reportCoreLoaders';
@@ -116,6 +117,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const [period, setPeriod] = useState<PeriodKey>('custom');
   const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [tableSearch, setTableSearch] = useState(restored?.search ?? '');
+  const [analysisView, setAnalysisView] = useState<ReportAnalysisView>('list');
   const [tableSort, setTableSort] = useState<string | null>(restored?.sort ?? null);
   const [tableSortDirection, setTableSortDirection] = useState<ReportSortDirection>(restored?.sortDirection ?? 'asc');
   const [tablePage, setTablePage] = useState(restored?.page ?? 1);
@@ -1414,6 +1416,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const allColumns = orderReportColumns(data.length > 0 ? Object.keys(data[0]) : [], columnOrder);
   const columns = visibleColumns ? allColumns.filter((column) => visibleColumns.includes(column)) : allColumns;
   const hiddenCount = visibleColumns ? allColumns.length - columns.length : 0;
+  const canAnalyze = !loading && !reportError && presentedRows.length > 0 && columns.length > 0;
+  const showAnalysis = analysisView !== 'list' && canAnalyze;
   const reportMobilePrimaryColumns = columns.slice(0, 4);
   const reportMobileSecondaryColumns = columns.slice(4);
   const allDefault = lang === 'ar' ? 'الكل' : 'All';
@@ -1464,7 +1468,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
 
   // Aggregate only columns whose values are additive across report rows.
   const desktopReportPresentation = useDesktopPresentation(true);
-  const reportRowsRef = useTableViewport(!loading && presentedRows.length > 0);
+  const reportRowsRef = useTableViewport(!loading && presentedRows.length > 0 && !showAnalysis);
   const nonAdditiveMoneyColumns = new Set([
     'متوسط الفاتورة', 'Avg Invoice', 'Avg Order', 'سعر البيع', 'Sale Price', 'الهامش', 'Margin',
     'تكلفة الوحدة', 'Unit Cost', 'تكلفة الوحدة الحالية FIFO', 'Current FIFO Unit Cost',
@@ -1777,6 +1781,45 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       )}
 
       <Card className="p-4 border-ui-border bg-ui-surface shadow-ui">
+        <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-ui-border pb-3" data-testid="report-view-toolbar">
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-ui-text">{reportTypes.find(item => item.key === reportType)?.label ?? t('reports')}</h2>
+            <p className="mt-1 text-xs text-ui-muted">{reportBranchLabel} · <span dir="ltr">{appliedReport.current.from} — {appliedReport.current.to}</span></p>
+          </div>
+          <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة عرض التقرير' : 'Report view'}>
+            {([{key:'list',icon:List,ar:'قائمة',en:'List'},{key:'pivot',icon:Table2,ar:'محوري',en:'Pivot'},{key:'graph',icon:BarChart3,ar:'رسم بياني',en:'Graph'}] as const).map(view =>
+              <button key={view.key} type="button" data-testid={`report-view-${view.key}`} aria-pressed={(showAnalysis ? analysisView : 'list') === view.key}
+                disabled={view.key !== 'list' && !canAnalyze}
+                onClick={() => setAnalysisView(view.key)}
+                className="flex min-h-10 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-ui-muted hover:text-ui-text aria-pressed:bg-ui-surface aria-pressed:text-ui-primary disabled:cursor-not-allowed disabled:opacity-40">
+                <view.icon className="h-4 w-4" aria-hidden="true" />{lang === 'ar' ? view.ar : view.en}
+              </button>
+            )}
+          </div>
+        </div>
+        {!loading && !reportError && <div data-testid="report-source-summary" className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-2">
+            <p className="text-xs font-semibold text-ui-muted">{summaryPresentation.totalLabel}</p>
+            <strong className="mt-0.5 block break-words text-xl tabular-nums text-ui-text">{summaryPresentation.totalIsQuantity
+              ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(summary.total)
+              : formatFinancialCurrency(summary.total, currency, lang)}</strong>
+          </div>
+          <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-2">
+            <p className="text-xs font-semibold text-ui-muted">{summaryPresentation.countLabel}</p>
+            <strong className="mt-0.5 block text-xl tabular-nums text-ui-text">{summary.count}</strong>
+          </div>
+          {summaryPresentation.note && <p className="text-xs text-ui-muted sm:col-span-2" role="note">{summaryPresentation.note}</p>}
+        </div>}
+        <div className="mb-3 flex min-w-0 flex-wrap items-center gap-1.5" data-testid="report-applied-filters">
+          {REPORT_FILTER_DIMS[reportType].flatMap(dim => {
+            const value = appliedReport.current.filters[dim];
+            if (!value) return [];
+            return <button type="button" key={dim} onClick={openDetailFilters}
+              className="max-w-full truncate rounded-lg border border-ui-border bg-ui-page-alt px-2.5 py-1.5 text-xs font-semibold text-ui-text">
+              {filterLabel(dim)}: {filterOptions(dim).find(option => option.value === value)?.label ?? (lang === 'ar' ? 'مفعّل' : 'Applied')}
+            </button>;
+          })}
+        </div>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3 border-b border-ui-border pb-3" data-testid="report-table-controls">
           <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-semibold text-ui-muted sm:max-w-md">
             {lang === 'ar' ? 'بحث داخل نتائج التقرير' : 'Search report results'}
@@ -1786,7 +1829,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
               className="h-10 min-w-0 rounded-lg border border-ui-border bg-ui-page-alt px-3 text-sm text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring"
               data-testid="report-table-search" />
           </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-ui-muted">
+          <label className={`${showAnalysis ? 'hidden' : 'flex'} flex-col gap-1 text-xs font-semibold text-ui-muted`}>
             {lang === 'ar' ? 'صفوف الصفحة' : 'Rows per page'}
             <select value={tablePageSize}
               onChange={(event) => { setTablePageSize(Number(event.target.value)); setTablePage(1); }}
@@ -1796,7 +1839,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             </select>
           </label>
           <p className="w-full text-xs text-ui-muted">
-            {reportError ? (lang === 'ar' ? `عرض ${pagedRows.first}–${pagedRows.last} من ${pagedRows.total} سجل متاح.` : `Showing ${pagedRows.first}–${pagedRows.last} of ${pagedRows.total} available records.`) : lang === 'ar'
+            {showAnalysis ? (lang === 'ar' ? `تحليل كل الـ ${presentedRows.length} نتيجة المحمّلة والمصرّح بها، وليس صفحة واحدة.` : `Analyzing all ${presentedRows.length} loaded authorized rows, not a single page.`) : reportError ? (lang === 'ar' ? `عرض ${pagedRows.first}–${pagedRows.last} من ${pagedRows.total} سجل متاح.` : `Showing ${pagedRows.first}–${pagedRows.last} of ${pagedRows.total} available records.`) : lang === 'ar'
               ? `عرض ${pagedRows.first}–${pagedRows.last} من ${pagedRows.total} نتيجة محمّلة ومصرّح بها. الإجمالي المالي بالأعلى من مصدر التقرير ولا يتغير ببحث الجدول.`
               : `Showing ${pagedRows.first}–${pagedRows.last} of ${pagedRows.total} loaded authorized rows. Financial total above comes from the report source and is unaffected by table search.`}
             {tableSearch.trim() && (lang === 'ar'
@@ -1804,7 +1847,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
               : ' Export and print include searched rows only, without an unmatched financial total.')}
           </p>
         </div>
-        {loading ? (
+        {showAnalysis && analysisView !== 'list' ? (
+          <ReportAnalysisPanel key={reportType} rows={presentedRows} columns={columns} measures={totalsByColumn}
+            isAr={lang === 'ar'} view={analysisView} formatMoney={value => formatFinancialCurrency(value, currency, lang)} />
+        ) : loading ? (
           <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" /></div>
         ) : presentedRows.length === 0 ? (
           <div className="text-center py-12 text-ui-subtle text-sm">{data.length > 0

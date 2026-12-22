@@ -1,3 +1,4 @@
+import '@/features/reporting/components/odooReportWorkspace.css';
 import { WorkspaceControls, WorkspaceFilterTarget } from '@/components/WorkspaceToolbar';
 import { classifyReportFailure, describeReportFailure, type ReportFailure } from '@/features/reporting/reportFailure';
 import { useEffect, useState, useCallback, useRef, useContext } from 'react';
@@ -699,7 +700,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const exportAction = <Button variant="outline" size="sm" disabled={loading || reportError || !effectiveBranchFilter || (hasCustomerPreset && !partyStmt)} onClick={exportData}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>;
 
   return (
-    <DesignSurface testId="financial-reports-page">
+    <DesignSurface testId="financial-reports-page" className="premier-financial-report">
       {hideViewPicker && compactFilters ? (
         <WorkspaceControls>
           <span dir="ltr" className="hidden whitespace-nowrap text-xs text-ui-muted md:inline">

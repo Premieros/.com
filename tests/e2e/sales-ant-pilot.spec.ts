@@ -38,6 +38,11 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark') {
     if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role:'super_admin',is_active:true,branch_id:branch}]);
     if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true}]);
     if(url.pathname.endsWith('/warehouses'))return json([{id:warehouse,branch_id:branch,name:'Synthetic warehouse',is_active:true}]);
+    if(url.pathname.endsWith('/get_trial_balance')){
+      const args=route.request().postDataJSON() as Record<string,unknown>;
+      if(args.p_branch_id!==branch)return json([]);
+      return json([{code:'1000',name:'خزنة تجريبية',name_en:'Synthetic cash',account_type:'asset',debit:150,credit:0,balance:150},{code:'4000',name:'إيراد تجريبي',name_en:'Synthetic revenue',account_type:'revenue',debit:0,credit:150,balance:-150}]);
+    }
     if(url.pathname.endsWith('/get_stock_valuation')){
       const args=route.request().postDataJSON() as Record<string,unknown>;
       if(args.p_branch_id!==branch||args.p_warehouse_id&&args.p_warehouse_id!==warehouse)return json([]);
@@ -145,5 +150,72 @@ test('operational sales report keeps result scope, original invoice link, sort a
   await page.getByTestId('report-table-search').fill('DEMO-121');
   await expect(table.locator('tbody tr[data-row-key]')).toHaveCount(1);
   await expect(table.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('Odoo-style report directory preserves authorized report selection, favorites and original source filters', async ({page},info) => {
+  await page.setViewportSize({width:1440,height:900});
+  const {writes}=await fixture(page,'en','light');
+  await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+  const directory=page.getByTestId('reports-inline-directory');
+  await expect(directory).toBeVisible();
+  const search=directory.getByRole('searchbox');
+  await search.fill('Sales Report');
+  const sale=directory.getByRole('button',{name:/Sales Report Comprehensive sales summary/i});
+  await expect(sale).toBeVisible();
+  const favorite=sale.locator('..').getByRole('button',{name:'Add favorite'});
+  await favorite.click();
+  await directory.getByTestId('reports-favorites-only').click();
+  await expect(sale).toBeVisible();
+  await expect(directory.getByTestId('reports-directory-count')).toContainText('1 reports');
+  await page.screenshot({path:'/tmp/premier-odoo-directory.png',animations:'disabled'});
+  await sale.click();
+  await expect(page).toHaveURL(/type=sales.*from=2026-12-19.*to=2026-12-21/);
+  await expect(page.getByTestId('report-source-summary')).toBeVisible();
+  await page.getByTestId('report-table-page-size').selectOption('10');
+  await page.getByTestId('report-view-pivot').click();
+  await page.getByTestId('report-pivot-row').selectOption('Payment Method');
+  await page.getByTestId('report-pivot-column').selectOption('Status');
+  await expect(page.getByTestId('report-pivot-table')).toBeVisible();
+  await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('21');
+  await expect(page.getByTestId('report-table-page-size')).toBeHidden();
+  await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('21');
+  await page.getByTestId('report-pivot-measure').selectOption('Refunded');
+  await expect(page.getByTestId('report-pivot-grand-total')).toContainText('120');
+  await info.attach('pivot-workspace',{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
+  await page.screenshot({path:'/tmp/premier-odoo-pivot.png',animations:'disabled'});
+  await page.getByTestId('report-view-graph').click();
+  await expect(page.getByTestId('report-pivot-graph')).toBeVisible();
+  await expect(page.getByTestId('report-analysis-total')).toContainText('120');
+  await page.getByTestId('report-view-list').click();
+  const results=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(results.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('Arabic mobile reports keep directory, comparison, pivot and financial statement without overflow', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  const {writes}=await fixture(page,'ar','dark');
+  await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+  await expect(page.getByTestId('reports-inline-directory')).toBeHidden();
+  await page.getByTestId('toggle-reports-directory').click();
+  const dialog=page.getByRole('dialog',{name:'نوع التقرير'});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('searchbox').fill('تقرير المبيعات');
+  await dialog.getByRole('button',{name:/تقرير المبيعات ملخص شامل/i}).click();
+  await expect(page.getByTestId('report-period-comparison')).toBeVisible();
+  await expect(page.getByTestId('reports-mobile-results')).toBeVisible();
+  await page.getByTestId('report-view-pivot').click();
+  await page.getByTestId('report-pivot-row').selectOption('طريقة الدفع');
+  await expect(page.getByTestId('report-pivot-table')).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:'/tmp/premier-odoo-mobile.png',animations:'disabled'});
+  await page.goto('/#/reports/view?section=financial&view=trial_balance&from=2026-12-19&to=2026-12-21');
+  const finance=page.getByTestId('financial-reports-page');
+  await expect(finance).toBeVisible();
+  await expect(finance.getByText('خزنة تجريبية',{exact:true})).toBeVisible();
+  await expect(finance.getByText('إيراد تجريبي',{exact:true})).toBeVisible();
+  await expect(finance.locator('table tbody tr')).toHaveCount(3);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(writes).toEqual([]);
 });
