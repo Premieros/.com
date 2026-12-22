@@ -108,6 +108,48 @@ deployment. A full account switch still requires every operational gateway and
 actual full-flow acceptance; the current app must not enter ordinary routes
 under admin credentials while declaring itself an employee.
 
+## Actual signed local HTTP verification (not hosted production)
+
+An additional isolated test used GoTrue v2.200.0 with its upstream Auth
+migrations, PostgREST 16.8 with a single pooled connection, and native
+PostgreSQL 17.6. No actual customer, production key, online Supabase service
+or external endpoint was used. The synthetic GoTrue sign-up/password-login
+issued genuine signed JWTs and actual auth.sessions rows. PostgreSQL's
+real Upstream auth.uid/auth.jwt functions were not replaced; the lab marker
+was installed only to authorize the CI-only candidates.
+
+The catalog reader now uses function-local modern/legacy request claim GUCs
+alongside the CI fixture GUCs and automatically restores them on return.
+The signed HTTP test confirmed that ordinary employee JWTs could not start
+an administrator preview; changing sub/session_id without resigning was
+rejected (HTTP 401), as were spoofed headers. Admin starts scoped preview,
+reads only the selected branch through canonical employee RLS, and executes
+exactly one image reset using the fixed RPC. An exact replay did not write
+again, an extra branch grant still did not permit cross-branch product
+access, and revoking edit permission blocked the action. Real GoTrue logout
+deleted the underlying session and subsequent preview RPC denied the
+otherwise signed JWT. A direct ordinary admin request remained an admin
+request despite spoofed preview/employee headers: it was never interpreted
+as delegated execution. Therefore **the normal admin session is still
+privileged outside the dedicated UI; this test does not establish universal
+server-enforced replacement of that session**.
+
+Five signed HTTP tests passed locally. The reproducible test file is
+`scripts/db/employee-preview-auth-http-lab.integration.mjs`; it requires
+three explicit loopback URLs (SUPABASE_DB_URL, EMPLOYEE_LAB_AUTH_URL and
+EMPLOYEE_LAB_REST_URL), a fresh disposable GoTrue database with the actual
+upstream Auth migrations, reviewed Premier CI replay and both candidate
+SQL files. GoTrue's local configuration uses the auth schema search path,
+default JWT audience/role authenticated, a random local secret shared only
+with PostgREST, and email autoconfirm/noop mail. PostgREST uses a distinct
+NOINHERIT authenticator role with a one-connection pool. A bare-metal
+bootstrap may create a separate public GoTrue migration-history table;
+keep it separate from Premier's public.schema_migrations in the disposable
+lab only. Fail closed rather than running against a real hosted DB. This
+test is a local optional acceptance test, not a hosted Auth or actual
+production Edge Functions deployment. Hosted staging verification and full
+module coverage are still required.
+
 ## Implementation route to full operation (not yet built)
 
 1. **Private broker and isolated operating mode.** Implement start/context/end
@@ -155,6 +197,6 @@ under admin credentials while declaring itself an employee.
    for production. No change to existing production Auth or app in this PR.
 
 The full scope is substantially larger than an interface toggle. A constrained
-read-only support pilot is the safe first step; until the gateway is complete,
+support pilot with one explicitly limited image action is the safe first step; until the gateway is complete,
 the customer-facing account-switch control must remain unavailable rather
 than silently running as administrator.

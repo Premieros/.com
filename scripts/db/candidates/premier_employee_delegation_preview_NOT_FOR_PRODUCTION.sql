@@ -73,9 +73,9 @@ REVOKE ALL ON FUNCTION private.employee_preview_log(private.employee_preview_ses
 
 -- Separate, non-assumable, non-owner reader inherits the ordinary employee
 -- table policies. It cannot bypass RLS and has no direct browser/API grant.
--- These app.* settings exist ONLY in the disposable CI Auth stub. Production
--- would need a separately reviewed transaction-local identity boundary; no
--- changes to auth.uid(), JWT signing, global RLS or hosted Auth are made here.
+-- Function-local modern and legacy PostgREST claim settings and CI-only
+-- app.* settings are scoped for this one operation; no token is issued.
+-- Never change auth.uid(), JWT signing, global RLS or hosted Auth.
 CREATE ROLE premier_employee_preview_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
 GRANT premier_employee_preview_reader TO postgres;
 GRANT authenticated TO premier_employee_preview_reader;
@@ -83,32 +83,28 @@ GRANT USAGE ON SCHEMA auth,public,private TO premier_employee_preview_reader;
 
 CREATE FUNCTION private.employee_preview_read_catalog(p_employee_id uuid,p_branch_id uuid,p_offset integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
-SET search_path='' SET row_security=on AS $$
-DECLARE old_user text := current_setting('app.user_id',true);
-  old_jwt text := current_setting('app.jwt',true);
+SET search_path='' SET row_security=on
+SET "request.jwt.claims"='{}' SET "request.jwt.claim"='{}'
+SET "request.jwt.claim.sub"='' SET "request.jwt.claim.role"=''
+SET "app.user_id"='' SET "app.jwt"='{}' AS $$
+DECLARE v_claims text:=jsonb_build_object('sub',p_employee_id,'role','authenticated')::text;
   rows jsonb;
 BEGIN
-  -- Do not return or cache an employee credential. Scope the existing RLS
-  -- identity to this authorized operation, and restore the actual actor.
+  PERFORM set_config('request.jwt.claims',v_claims,true);
+  PERFORM set_config('request.jwt.claim',v_claims,true);
+  PERFORM set_config('request.jwt.claim.sub',p_employee_id::text,true);
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
   PERFORM set_config('app.user_id',p_employee_id::text,true);
-  PERFORM set_config('app.jwt',jsonb_build_object('sub',p_employee_id,'role','authenticated')::text,true);
-  BEGIN
-    IF auth.uid() IS DISTINCT FROM p_employee_id OR public.is_pos_admin() OR
-       public.can_permission('products.view') IS DISTINCT FROM true OR
-       public.user_may_access_branch(p_branch_id) IS DISTINCT FROM true THEN
-      RAISE EXCEPTION 'DELEGATED_READ_BOUNDARY_REJECTED';
-    END IF;
-    SELECT COALESCE(jsonb_agg(to_jsonb(t)),'[]') INTO rows FROM (
-      SELECT id,name,sku,barcode,sale_price,image_position_x,image_position_y,image_zoom,(image_url IS NOT NULL) AS has_image FROM public.products
-      WHERE branch_id=p_branch_id AND is_active ORDER BY name,id LIMIT 20 OFFSET p_offset
-    ) t;
-  EXCEPTION WHEN OTHERS THEN
-    PERFORM set_config('app.user_id',COALESCE(old_user,''),true);
-    PERFORM set_config('app.jwt',COALESCE(old_jwt,''),true);
-    RAISE;
-  END;
-  PERFORM set_config('app.user_id',COALESCE(old_user,''),true);
-  PERFORM set_config('app.jwt',COALESCE(old_jwt,''),true);
+  PERFORM set_config('app.jwt',v_claims,true);
+  IF auth.uid() IS DISTINCT FROM p_employee_id OR public.is_pos_admin() OR
+     public.can_permission('products.view') IS DISTINCT FROM true OR
+     public.user_may_access_branch(p_branch_id) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'DELEGATED_READ_BOUNDARY_REJECTED';
+  END IF;
+  SELECT COALESCE(jsonb_agg(to_jsonb(t)),'[]') INTO rows FROM (
+    SELECT id,name,sku,barcode,sale_price,image_position_x,image_position_y,image_zoom,(image_url IS NOT NULL) AS has_image FROM public.products
+    WHERE branch_id=p_branch_id AND is_active ORDER BY name,id LIMIT 20 OFFSET p_offset
+  ) t;
   RETURN rows;
 END $$;
 REVOKE ALL ON FUNCTION private.employee_preview_read_catalog(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
