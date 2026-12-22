@@ -3,7 +3,7 @@
 // PostgreSQL configuration, cloud connection, or production migration path.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),net=require('node:net');
 const {execFile}=require('node:child_process');
-const FORMAT=1,MAJOR=17,OWNER='premier_local_owner';
+const FORMAT=1,MAJOR=17,OWNER='postgres';
 const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const fail=code=>{throw Error(code);};
 const id=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{3,80}$/.test(value);
