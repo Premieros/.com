@@ -12,7 +12,9 @@ test('Premier native sale, split payments, atomic outbox, retries and stock/acco
  const pool=new Pool({connectionString,max:5}),centralPool=new Pool({connectionString:centralConnectionString,max:5});
  const centralEngine=createLocalPostingLab({mode:'isolated-posting-lab',side:'central',pool:centralPool,connectionString:centralConnectionString});
  const engine=createLocalPostingLab({mode:'isolated-posting-lab',pool,connectionString});
- const actor={organizationId:randomUUID(),branchId:randomUUID(),userId:randomUUID()};
+ const actor=process.env.PREMIER_CI_POSTING_ACTOR&&process.env.CI==='true'?
+  JSON.parse(process.env.PREMIER_CI_POSTING_ACTOR):{organizationId:randomUUID(),branchId:randomUUID(),userId:randomUUID()};
+ assert.ok([actor.organizationId,actor.branchId,actor.userId].every(x=>typeof x==='string'&&/^[0-9a-f-]{36}$/i.test(x)));
  const {organizationId:org,branchId:branch,userId:user}=actor,warehouse=randomUUID(),product=randomUUID(),tag=randomUUID().slice(0,8);
  const db=await pool.connect(),centralDb=await centralPool.connect();
  try{

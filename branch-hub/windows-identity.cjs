@@ -228,7 +228,7 @@ function createProtectedHubStore({userData,protector,now=Date.now}={}){
  function describe(){
   const x=stored({required:false});
   if(!x)return null;
-  return {...displayIdentity(x),registered:!!x.old,suspended:!!x.stopped,expiresAt:x.old?.enrollment.expiresAt??null,
+  return {...displayIdentity(x),registered:!!x.old,hubId:x.old?.enrollment.hubId??null,suspended:!!x.stopped,expiresAt:x.old?.enrollment.expiresAt??null,
    snapshotExpiresAt:x.old?.snapshot.expiresAt??null};
  }
  function registrationRequest(){
