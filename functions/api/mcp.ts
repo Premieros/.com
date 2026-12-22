@@ -18,6 +18,9 @@ const num = {type:'number'};
 const branch = {branch_id:idStr};
 const page = {offset:{type:'integer',minimum:0,maximum:10000,default:0}};
 const operation = {operation_id:idStr};
+const partyFields = {name:{...str,minLength:1,maxLength:200},name_en:{...str,minLength:0,maxLength:200},
+  phone:{...str,minLength:0,maxLength:100},email:{...str,minLength:0,maxLength:200},
+  address:{...str,minLength:0,maxLength:500},tax_number:{...str,minLength:0,maxLength:100},notes:{...str,minLength:0,maxLength:1000}};
 const obj = (properties: Record<string,object>, required: string[] = []) =>
   ({type:'object',properties,required,additionalProperties:false});
 const list = (name:string, description:string, more:Record<string,object> = {})=>({
@@ -29,23 +32,28 @@ const write = (name:string, description:string, properties:Record<string,object>
 const descriptors = [
   {name:'list_branches',description:'List accessible active branches, 20 per page.',inputSchema:obj(page),annotations:{readOnlyHint:true}},
   {name:'whoami',description:'Check live account role and available Premier tools.',inputSchema:obj({}),annotations:{readOnlyHint:true}},
+  {name:'branch_capabilities',description:'List the permitted read/write operations in the selected branch after checking active modules. Use before planning business operations.',inputSchema:obj(branch,['branch_id']),annotations:{readOnlyHint:true}},
   list('list_products','Search active products by name, SKU or barcode. 20 per page.',{search:{...str,maxLength:100}}),
   list('list_stock','List stock balances in branch warehouses, 20 per page.'),
   list('list_warehouses','List branch warehouses.'),
   list('list_sales','List the latest 20 non-archived sales in the selected branch.'),
   list('list_purchases','List branch purchase invoices.'),
-  list('list_customers','List customer names and IDs within the branch.'),
-  list('list_suppliers','List supplier names and IDs within the branch.'),
+  list('list_customers','Search customer names, IDs and customer classification within the selected branch.',{search:{...str,maxLength:100}}),
+  list('list_suppliers','Search supplier names and IDs within the selected branch.',{search:{...str,maxLength:100}}),
   list('list_shifts','List branch shifts and their status.'),
   list('list_expenses','List branch expense amounts.'),
   {name:'financial_report',description:'Read recorded financial reconciliation, maximum 31 days. Use ISO timestamps.',
     inputSchema:obj({...branch,from:{...str,format:'date-time'},to:{...str,format:'date-time'}},['branch_id','from','to']),annotations:{readOnlyHint:true}},
   {name:'diagnose_branch',description:'Super admin only: read branch health counters for shifts, stock and sales.',
     inputSchema:obj(branch,['branch_id']),annotations:{readOnlyHint:true}},
+  write('create_customer','Create a regular customer in the selected branch with zero opening balance. Find an existing customer before creating a duplicate.',partyFields,['name']),
+  write('update_customer','Update only contact details of a regular customer in the selected branch. Omitted fields stay unchanged; an empty optional value clears it.',{party_id:idStr,...partyFields},['party_id']),
+  write('create_supplier','Create a supplier in the selected branch with zero opening balance. Find an existing supplier before creating a duplicate.',partyFields,['name']),
+  write('update_supplier','Update only contact details of a supplier in the selected branch. Omitted fields stay unchanged; an empty optional value clears it.',{party_id:idStr,...partyFields},['party_id']),
   write('create_product','Create an active ready product using the canonical Premier catalog workflow.',
     {name:{...str,minLength:1,maxLength:200},sku:{...str,minLength:1,maxLength:100},barcode:{...str,maxLength:100},sale_price:{...num,minimum:0},cost_price:{...num,minimum:0}},['name','sku','sale_price']),
-  write('create_sale','Record a completed in-store sale in an existing open shift. Only record cash or card already received; does not charge a card, send kitchen tickets, or open print preview. Prices and tax verified by Premier. If total differs, report current_total to the user.',
-    {shift_id:idStr,warehouse_id:idStr,payment_method:{...str,enum:['cash','card']},expected_total:{...num,exclusiveMinimum:0},items:{type:'array',minItems:1,maxItems:50,items:obj({product_id:idStr,quantity:{...num,exclusiveMinimum:0}},['product_id','quantity'])}},['shift_id','warehouse_id','payment_method','expected_total','items']),
+  write('create_sale','Record a completed in-store sale in an existing open shift, optionally linked to a customer from the same branch. Record cash or card only when actually received; credit is allowed ONLY for a customer classified as employee and records zero paid. Does not charge a card, send kitchen tickets, or open print preview. Prices and tax verified by Premier. If total differs, report current_total to the user.',
+    {shift_id:idStr,warehouse_id:idStr,customer_id:idStr,payment_method:{...str,enum:['cash','card','credit']},expected_total:{...num,exclusiveMinimum:0},items:{type:'array',minItems:1,maxItems:50,items:obj({product_id:idStr,quantity:{...num,exclusiveMinimum:0}},['product_id','quantity'])}},['shift_id','warehouse_id','payment_method','expected_total','items']),
   write('create_purchase','Record a ready-product purchase through Premier protected purchase workflow, with cash or credit only. Tax and total must match the source invoice.',
     {supplier_id:idStr,warehouse_id:idStr,payment_method:{...str,enum:['cash','credit']},tax_amount:{...num,minimum:0},expected_total:{...num,exclusiveMinimum:0},items:{type:'array',minItems:1,maxItems:50,items:obj({product_id:idStr,quantity:{...num,exclusiveMinimum:0},unit_cost:{...num,minimum:0}},['product_id','quantity','unit_cost'])}},['supplier_id','warehouse_id','payment_method','expected_total','items']),
   write('receive_customer_payment','Record an actual customer collection through the protected payment workflow; never charge an external payment method.',
@@ -80,7 +88,7 @@ async function readBody(request: Request): Promise<unknown> {
   } finally { reader.releaseLock(); }
 }
 async function run(authorization:string,tool:string,branchId:string|null,args:RecordValue,operationId:string|null):Promise<RecordValue> {
-  const isRead=descriptors.some(d=>d.name===tool&&d.annotations.readOnlyHint)&&!['list_branches','whoami','operation_status'].includes(tool);
+  const isRead=descriptors.some(d=>d.name===tool&&d.annotations.readOnlyHint)&&!['list_branches','whoami','operation_status','branch_capabilities'].includes(tool);
   const rpc = isRead?'premier_mcp_query':'premier_mcp_call';
   const phase = tool==='context'?'context':isRead?'read':'operation';
   const controller = new AbortController();
@@ -160,7 +168,7 @@ export async function onRequest({request}:{request:Request}):Promise<Response>{
     const context=await run(authorization,'context',null,{},null);
     if(context.success!==true)return unauth();
     const permitted=new Set(Array.isArray(context.tools)?context.tools:[]);
-    permitted.add('whoami');permitted.add('list_branches');permitted.add('operation_status');
+    permitted.add('whoami');permitted.add('list_branches');permitted.add('operation_status');permitted.add('branch_capabilities');
     if(id===undefined){
       if(body.method.startsWith('notifications/'))return new Response(null,{status:202});
       return rpcErr(null,-32600,'Request id required');

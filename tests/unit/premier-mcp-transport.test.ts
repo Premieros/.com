@@ -22,7 +22,7 @@ it('rejects a foreign origin, invalid protocol version and arbitrary tool parame
 it('only discovers tools allowed by live account permissions',async()=>{
   vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json(context)));
   const r=await (await call('tools/list')).json();
-  expect(r.result.tools.map((t:{name:string})=>t.name)).toEqual(['list_branches','whoami','list_products','create_sale','operation_status']);
+  expect(r.result.tools.map((t:{name:string})=>t.name)).toEqual(['list_branches','whoami','branch_capabilities','list_products','create_sale','operation_status']);
   const rejected=await (await call('tools/call',{name:'diagnose_branch',arguments:{branch_id:branch}})).json();
   expect(rejected.result.structuredContent.error).toBe('TOOL_NOT_ALLOWED');
 });
@@ -62,7 +62,7 @@ it('supports modern discovery, private tool listing, and stateless tool calls wi
   expect(discovery.result).toMatchObject({resultType:'complete',supportedVersions:[modernVersion,'2025-11-25','2025-06-18'],ttlMs:0,cacheScope:'private',capabilities:{tools:{listChanged:false}},_meta:{'io.modelcontextprotocol/serverInfo':{name:'PremierOS'}}});
   const list=await (await modernCall('tools/list')).json();
   expect(list.result).toMatchObject({resultType:'complete',ttlMs:0,cacheScope:'private'});
-  expect(list.result.tools.map((t:{name:string})=>t.name)).toEqual(['list_branches','whoami','list_products','create_sale','operation_status']);
+  expect(list.result.tools.map((t:{name:string})=>t.name)).toEqual(['list_branches','whoami','branch_capabilities','list_products','create_sale','operation_status']);
   const who=await (await modernCall('tools/call',{name:'whoami',arguments:{}})).json();
   expect(who.result).toMatchObject({resultType:'complete',structuredContent:{role:'cashier'}});
   expect(f).toHaveBeenCalledTimes(3);
@@ -97,4 +97,32 @@ it('never follows an upstream redirect and logs only a safe status on upstream f
     expect(logs.mock.calls.flat().join(' ')).not.toContain('untrusted.example');
     expect(logs.mock.calls.flat().join(' ')).not.toContain(auth);
   }finally{logs.mockRestore();}
+});
+
+it('discovers only authorized party writes and validates fields; no arbitrary balance or branch injection',async()=>{
+  const partyContext={...context,tools:['list_customers','create_customer','update_customer','create_sale']};
+  const f=vi.fn().mockImplementation(async(_url:string,init:RequestInit)=>{
+    const args=JSON.parse(String(init.body));
+    return Response.json(args.p_tool==='context'?partyContext:{success:true,customer_id:branch});
+  });vi.stubGlobal('fetch',f);
+  const list=await (await modernCall('tools/list')).json();
+  expect(list.result.tools.map((x:{name:string})=>x.name)).toContain('create_customer');
+  expect(list.result.tools.map((x:{name:string})=>x.name)).not.toContain('create_supplier');
+  const valid=await (await modernCall('tools/call',{name:'create_customer',arguments:{branch_id:branch,operation_id:op,name:'ARAD',phone:''}})).json();
+  expect(valid.result.structuredContent.success).toBe(true);
+  const sent=JSON.parse(f.mock.calls.at(-1)![1].body as string);
+  expect(sent).toEqual({p_tool:'create_customer',p_branch_id:branch,p_operation_id:op,p_args:{name:'ARAD',phone:''}});
+  const invalid=await (await modernCall('tools/call',{name:'create_customer',arguments:{branch_id:branch,operation_id:op,name:'ARAD',balance:99}})).json();
+  expect(invalid.result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  const unauthorized=await (await modernCall('tools/call',{name:'create_supplier',arguments:{branch_id:branch,operation_id:op,name:'Supplier'}})).json();
+  expect(unauthorized.result.structuredContent.error).toBe('TOOL_NOT_ALLOWED');
+});
+
+it('routes branch capability discovery to the authenticated fixed gateway',async()=>{
+  const f=vi.fn().mockResolvedValueOnce(Response.json(context)).mockResolvedValueOnce(Response.json({success:true,tools:[{tool:'list_products',write:false}]}));
+  vi.stubGlobal('fetch',f);
+  const response=await (await modernCall('tools/call',{name:'branch_capabilities',arguments:{branch_id:branch}})).json();
+  expect(response.result.structuredContent.success).toBe(true);
+  expect(f.mock.calls[1][0]).toMatch(/\/rpc\/premier_mcp_call$/);
+  expect(JSON.parse(f.mock.calls[1][1].body)).toEqual({p_tool:'branch_capabilities',p_branch_id:branch,p_args:{},p_operation_id:null});
 });
