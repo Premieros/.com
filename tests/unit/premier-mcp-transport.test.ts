@@ -110,7 +110,7 @@ it('discovers only authorized party writes and validates fields; no arbitrary ba
   expect(list.result.tools.map((x:{name:string})=>x.name)).not.toContain('create_supplier');
   const valid=await (await modernCall('tools/call',{name:'create_customer',arguments:{branch_id:branch,operation_id:op,name:'ARAD',phone:''}})).json();
   expect(valid.result.structuredContent.success).toBe(true);
-  const sent=JSON.parse(f.mock.calls.at(-1)![1].body as string);
+  const sent=JSON.parse(f.mock.calls[f.mock.calls.length - 1][1].body as string);
   expect(sent).toEqual({p_tool:'create_customer',p_branch_id:branch,p_operation_id:op,p_args:{name:'ARAD',phone:''}});
   const invalid=await (await modernCall('tools/call',{name:'create_customer',arguments:{branch_id:branch,operation_id:op,name:'ARAD',balance:99}})).json();
   expect(invalid.result.structuredContent.error).toBe('INVALID_ARGUMENTS');
