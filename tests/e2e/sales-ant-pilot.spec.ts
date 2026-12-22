@@ -1,0 +1,149 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
+const uid = '00000000-0000-4000-8000-000000009001';
+const branch = '00000000-0000-4000-8000-000000009002';
+const warehouse = '00000000-0000-4000-8000-000000009003';
+const rows = Array.from({ length: 21 }, (_, i) => ({
+  id: `00000000-0000-4000-8000-${String(9100+i).padStart(12,'0')}`,
+  invoice_number: `DEMO-${121-i}`, source_order_id: null, subtotal: 100+i, discount_amount: 0,
+  tax_amount: 0, total: 100+i, paid_amount: 100+i, refunded_amount: i===20?120:0, payment_method:'cash',
+  status:i===20?'returned':'completed', notes:null, created_at:new Date(Date.UTC(2026,11,20,12,0,21-i)).toISOString(),
+  customer_id:null, branch_id:branch, order_type:'quick', guest_count:null, is_archived:false,
+  customer:{name:`Synthetic customer ${i+1}`}, source_order:null, sale_items:[],
+}));
+
+async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark') {
+  const email='sales-ui-fixture@example.test';
+  const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
+  const base64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
+  const exp=Math.floor(Date.now()/1000)+3600;
+  const session={access_token:[base64({alg:'none',typ:'JWT'}),base64({...user,sub:uid,exp}),'mock-sales-signature'].join('.'),refresh_token:'mock-sales-refresh',expires_in:3600,expires_at:exp,token_type:'bearer',user};
+  const queries:URL[]=[];
+  const writes:string[]=[];
+  await page.addInitScript(({lang,theme})=>{
+    localStorage.setItem('pos_lang',lang);localStorage.setItem('pos_lang_preference_locked','1');
+    localStorage.setItem('pos_theme',theme);localStorage.setItem('pos_theme_preference_locked','1');
+  },{lang,theme});
+  await page.routeWebSocket(/\/realtime\/v1\/websocket/,ws=>ws.onMessage(()=>{}));
+  await page.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(['127.0.0.1','localhost'].includes(url.hostname))return route.continue();
+    const json=(value:unknown)=>route.fulfill({json:value});
+    if(url.origin!==project)return route.fulfill({status:200,contentType:route.request().resourceType()==='stylesheet'?'text/css':'application/javascript',body:''});
+    if(url.pathname.endsWith('/token'))return json(session);
+    if(url.pathname.endsWith('/auth/v1/user'))return json(user);
+    if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
+    if(url.pathname.endsWith('/record_login_success'))return json({success:true});
+    if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role:'super_admin',is_active:true,branch_id:branch}]);
+    if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true}]);
+    if(url.pathname.endsWith('/warehouses'))return json([{id:warehouse,branch_id:branch,name:'Synthetic warehouse',is_active:true}]);
+    if(url.pathname.endsWith('/get_stock_valuation')){
+      const args=route.request().postDataJSON() as Record<string,unknown>;
+      if(args.p_branch_id!==branch||args.p_warehouse_id&&args.p_warehouse_id!==warehouse)return json([]);
+      return json([{product_id:'00000000-0000-4000-8000-000000009004',product_name:'Synthetic Stock A',barcode:'12345',sku:'STOCK-A',warehouse_id:warehouse,warehouse_name:'Synthetic warehouse',branch_id:branch,quantity:7,unit_cost:5,total_value:35},{product_id:'00000000-0000-4000-8000-000000009005',product_name:'Synthetic Stock B',barcode:'12346',sku:'STOCK-B',warehouse_id:warehouse,warehouse_name:'Synthetic warehouse',branch_id:branch,quantity:2,unit_cost:10,total_value:20}]);
+    }
+    if(url.pathname.endsWith('/sales')){
+      if(route.request().method()!=='GET'&&route.request().method()!=='HEAD'){writes.push(route.request().method());return route.fulfill({status:403,json:{message:'writes forbidden in fixture'}})}
+      queries.push(url);
+      const params=url.searchParams;
+      const reportQuery=(params.get('select')||'').includes('cashier:users!fk_sales_cashier');
+      if(!['eq.'+branch,'in.('+branch+')'].includes(params.get('branch_id')||'')||(!reportQuery&&params.get('is_archived')!=='eq.false'))return json([]);
+      if(params.get('id'))return json(rows.filter(r=>params.get('id')==='eq.'+r.id));
+      const filter=params.get('status');
+      let result=filter?rows.filter(r=>filter==='eq.'+r.status):rows;
+      const or=params.get('or')??'';
+      if(or.includes('created_at.lt'))result=result.slice(20);
+      if(or.includes('invoice_number.ilike'))result=result.filter(r=>or.includes(r.invoice_number));
+      const offset=Number(params.get('offset')||0),limit=Number(params.get('limit')||20);
+      return route.fulfill({json:result.slice(offset,offset+limit),headers:{'content-range':`0-${Math.max(0,result.length-1)}/${result.length}`}});
+    }
+    return json([]);
+  });
+  await page.goto('/#/login');
+  await page.locator('#login-username').fill('sales-ui-fixture');
+  await page.locator('#login-pin').fill('1234');
+  await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();
+  await expect(page).toHaveURL(/#\/dashboard$/);
+  return { queries,writes };
+}
+for(const mode of [{lang:'en',theme:'light',width:1440},{lang:'ar',theme:'dark',width:390}] as const){
+ test(`Sales UI pilot preserves all four indicators, invoice actions and authorized source scope (${mode.lang}/${mode.width})`,async({page},info)=>{
+   await page.setViewportSize({width:mode.width,height:900});
+   const {queries,writes}=await fixture(page,mode.lang,mode.theme);
+   await page.goto('/#/sales');
+   const panel=page.getByTestId('sales-table-panel');
+   await expect(panel).toBeVisible();
+   await expect(panel.getByText('DEMO-121',{exact:true}).filter({visible:true}).first()).toBeVisible();
+   await expect(page.locator('html')).toHaveAttribute('dir',mode.lang==='ar'?'rtl':'ltr');
+   for(const title of mode.lang==='ar'?['الفواتير المعروضة','إجمالي الفواتير','إجمالي المحصل','المرتجعات']:['Loaded invoices','Total amount','Collected','Refunded'])await expect(page.getByText(title,{exact:true}).first()).toBeVisible();
+   await expect(page.getByTestId('sales-search')).toBeVisible();
+   await expect(page.getByTestId('sales-view-date')).toBeVisible();
+   await expect(page.getByTestId('sales-toggle-filters')).toBeVisible();
+   await expect(page.getByTestId('design-pagination')).toBeVisible();
+   if(mode.width>600){
+     await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+     await expect(panel.getByTestId('premier-ant-table').locator('tbody tr[data-row-key]')).toHaveCount(20);
+     await expect(panel.getByTestId('premier-ant-table').getByRole('button',{name:'Filter: Total'})).toBeVisible();
+     await expect(panel.getByTestId('data-table-total-total')).toBeVisible();
+     const locator=panel.getByTestId('premier-ant-table').locator('tbody tr[data-row-key]').first();
+     await expect(locator.getByTitle('Preview customer receipt')).toBeVisible();
+     await expect(locator.getByTitle('Reprint receipt')).toBeVisible();
+     await expect(locator.getByTitle('Refund item or invoice')).toBeVisible();
+     await locator.focus();await locator.press('Enter');
+     await expect(page.getByRole('dialog',{name:'Invoice Details'})).toBeVisible();
+     await page.keyboard.press('Escape');
+     await expect(page.getByRole('dialog',{name:'Invoice Details'})).toBeHidden();
+   }else{
+     await expect(panel.getByTestId('premier-ant-table')).toBeHidden();
+     await expect(panel.getByTestId('data-table-mobile-filters')).toBeVisible();
+     await expect(panel.getByRole('button',{name:'فتح السجل'}).filter({visible:true}).first()).toBeVisible();
+   }
+   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+   expect(queries.some(q=>q.searchParams.get('limit')==='20'&&q.searchParams.get('is_archived')==='eq.false'&&q.searchParams.get('branch_id')===`in.(${branch})`)).toBe(true);
+   expect(writes).toEqual([]);
+   await info.attach('sales-pilot',{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
+ });
+}
+
+test('stock valuation pilot retains current-cost indicators, branch scope, warehouse filter, search and Excel action',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const {writes}=await fixture(page,'en','light');
+  await page.goto('/#/stock-valuation');
+  const panel=page.getByTestId('valuation-table-panel');
+  await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+  await expect(page.getByTestId('valuation-summary-panel')).toContainText('55');
+  await expect(page.getByTestId('valuation-summary-panel')).toContainText('9');
+  await expect(panel.getByText('Synthetic Stock A',{exact:true}).filter({visible:true}).first()).toBeVisible();
+  await expect(panel.getByText('Synthetic Stock B',{exact:true}).filter({visible:true}).first()).toBeVisible();
+  await page.getByTestId('workspace-filters').locator('summary').click();
+  await page.getByTestId('valuation-search').fill('12345');
+  await expect(panel.getByTestId('premier-ant-table').locator('tbody tr[data-row-key]')).toHaveCount(1);
+  await expect(page.getByTestId('valuation-summary-panel')).toContainText('55');
+  await expect(page.getByRole('button',{name:/Export.*Excel/i}).first()).toBeEnabled();
+  expect(writes).toEqual([]);
+});
+
+test('operational sales report keeps result scope, original invoice link, sort and unpaged totals',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const {writes}=await fixture(page,'en','light');
+  await page.goto('/#/reports/view?type=sales&from=2026-12-19&to=2026-12-21');
+  const table=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(table).toBeVisible();
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  await expect(table.getByRole('button',{name:'Sort by Invoice',exact:true})).toBeVisible();
+  await expect(page.getByTestId('report-table-search')).toBeVisible();
+  await expect(page.getByTestId('report-table-page-size')).toBeVisible();
+  await page.getByTestId('report-table-page-size').selectOption('10');
+  await expect(table.locator('tbody tr[data-row-key]')).toHaveCount(10);
+  const total=table.locator('[data-testid="data-table-total-Refunded"]');
+  await expect(total).toBeVisible();
+  const before=await total.innerText();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-111'})).toBeVisible();
+  expect(await total.innerText()).toBe(before);
+  await page.getByTestId('report-table-search').fill('DEMO-121');
+  await expect(table.locator('tbody tr[data-row-key]')).toHaveCount(1);
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  expect(writes).toEqual([]);
+});

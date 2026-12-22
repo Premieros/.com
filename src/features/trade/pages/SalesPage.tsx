@@ -1,5 +1,5 @@
 import { useMovementActors } from '@/hooks/useMovementActors';
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Trash2, FileText, Edit2, RotateCcw, Eye, Printer, RefreshCw, CalendarDays, Filter, ReceiptText, Wallet, Banknote } from 'lucide-react';
 import { supabase } from '@/api';
@@ -59,6 +59,10 @@ interface SaleRow {
   source_order?: { order_number: string } | null;
   sale_items?: { id: string; product_id: string | null; product_name_snapshot: string | null; product_sku_snapshot: string | null; product_barcode_snapshot: string | null; unit_name: string; quantity: number; unit_price: number; discount_amount: number; refunded_quantity: number; refunded_amount: number; total: number; product?: { name: string } | null }[];
 }
+
+// Load the optional desktop renderer only when the desktop DataTable requests it.
+const PremierSalesAntTable = lazy(() => import('@/components/design/PremierAntTable')
+  .then(({ PremierAntTable }) => ({ default: PremierAntTable<SaleRow> })));
 
 const saleItemHistoricalName = (item: NonNullable<SaleRow['sale_items']>[number], lang: string) =>
   item.product_name_snapshot?.trim() || (lang === 'ar' ? 'اسم الصنف غير مسجل وقت البيع' : 'Item name was not recorded at sale time');
@@ -893,6 +897,7 @@ export function SalesPage() {
           <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')}
             onRowClick={openViewSale} showCheckbox selectedIds={selectedIds} onSelectionChange={setSelectedIds}
             tableId="sales-invoices-layout" fitColumns
+            renderDesktopTable={(presentation) => <PremierSalesAntTable {...presentation} />}
             columnTotals={branchScope.selectedBranchIds.length === 1 ? [
               { key: 'total', label: isAr ? 'إجمالي الفواتير المعروضة' : 'Visible invoices total', value: (row) => Number(row.total), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
               { key: 'paid_amount', label: isAr ? 'إجمالي المدفوع المعروض' : 'Visible paid total', value: (row) => Number(row.paid_amount), format: (sum) => formatFinancialCurrency(sum, currency, lang) },

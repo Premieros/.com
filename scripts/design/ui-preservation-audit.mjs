@@ -1,0 +1,60 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import ts from 'typescript';
+
+const inventoryFile='docs/design/premier-page-inventory.json';
+const pilotFile='docs/design/pilot-baselines.json';
+const pilots=['src/features/trade/pages/SalesPage.tsx','src/features/inventory/pages/StockValuationPage.tsx','src/features/reporting/pages/ReportsPage.tsx','src/features/reporting/ReportFilterBar.tsx'];
+const protectedAttr=/^(data-testid|testId|aria-label|title|value|color|icon|permission|permissionsAny|on[A-Z].*)$/;
+const protectedTag=/^(?:button|input|select|textarea|a|form|table|Button|Input|Select|Textarea|Modal|ConfirmDialog|DataTable|DesignPagination|DesignPageHeader|DesignSearch|StatCard|ReportCard|DesignPanel|Card|Tabs|ReportFilterBar|.*Kpi.*|.*Chart.*|.*Indicator.*|.*Badge.*)$/i;
+const clean=(s)=>s.replace(/\s+/g,' ').trim();
+function walk(dir) {
+ return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);
+}
+function scan(file, source) {
+ const tree=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const records={},tags={},ids=new Set();
+ const add=(obj,key)=>{obj[key]=(obj[key]??0)+1};
+ const visit=(node)=>{
+  if(ts.isJsxOpeningElement(node)||ts.isJsxSelfClosingElement(node)){
+   const tag=node.tagName.getText(tree);
+   add(tags,tag);
+   if(protectedTag.test(tag)){
+    const attrs=node.attributes.properties.filter(a=>ts.isJsxAttribute(a)&&a.name&&protectedAttr.test(a.name.getText(tree))).map(a=>clean(a.getText(tree))).sort();
+    add(records,tag+' '+attrs.join(' | '));
+   }
+   for(const attr of node.attributes.properties){
+    if(ts.isJsxAttribute(attr)&&['data-testid','testId'].includes(attr.name.getText(tree))&&attr.initializer)ids.add(clean(attr.initializer.getText(tree)));
+   }
+  }
+  ts.forEachChild(node,visit);
+ };
+ visit(tree);
+ return {records,tags,testIds:[...ids].sort()};
+}
+const files=walk('src').filter(f=>f.endsWith('Page.tsx')).sort();
+const base=process.argv.includes('--capture')?process.argv[process.argv.indexOf('--capture')+1]:null;
+if(base){
+ const fromGit=file=>execFileSync('git',['show',`${base}:${file}`],{encoding:'utf8',maxBuffer:8*1024*1024});
+ const all=files.map(file=>{const s=scan(file,fromGit(file));return {file,tagCounts:s.tags,testIds:s.testIds}});
+ fs.writeFileSync(inventoryFile,JSON.stringify({base,pages:all},null,2)+'\n');
+ fs.writeFileSync(pilotFile,JSON.stringify({base,pilots:pilots.map(file=>({file,...scan(file,fromGit(file))}))},null,2)+'\n');
+ console.log('Captured',all.length,'page sources and complete protected JSX pilot inventory from',base);
+}else{
+ const baselines=JSON.parse(fs.readFileSync(pilotFile,'utf8')).pilots;
+ const missing=[];
+ for(const baseline of baselines){
+   const current=scan(baseline.file,fs.readFileSync(baseline.file,'utf8'));
+   for(const [fingerprint,count] of Object.entries(baseline.records)){
+     // Any removed card, action, permission-bearing control or altered callback
+     // requires an explicit reviewed migration mapping and functional parity test.
+     if((current.records[fingerprint]??0)<count)missing.push(baseline.file+' '+fingerprint);
+   }
+   for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
+ }
+ const inventory=JSON.parse(fs.readFileSync(inventoryFile,'utf8'));
+ for(const page of inventory.pages)if(!fs.existsSync(page.file))missing.push('page '+page.file);
+ if(missing.length){console.error('Removed/changed protected UI surface:',missing);process.exit(1)}
+ console.log('PASS: all',inventory.pages.length,'baseline page files remain; protected JSX fingerprints and test IDs preserved for',baselines.map(b=>path.basename(b.file)+': '+Object.keys(b.records).length+' / '+b.testIds.length).join(', ')+'. This is a source guard, not functional proof.');
+}

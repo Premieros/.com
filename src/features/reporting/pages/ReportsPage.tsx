@@ -3,7 +3,9 @@ import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { loadRecordedModifierSales, summarizeRecordedModifierSales } from '../services/recordedModifierSales';
 import { readBranchBatches } from '../readBranchBatches';
 import { retryTransientRead } from '../services/retryTransientRead';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { DeferredDesktopTable, OptionalDesktopTableBoundary } from '@/components/design/OptionalDesktopTable';
+import { useDesktopPresentation } from '@/components/design/useDesktopPresentation';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ResponsiveContainer, BarChart as RechartsBarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react';
@@ -66,6 +68,8 @@ import {
   netSaleItemRevenue,
   netSalePayment,
 } from '../numericIntegrity';
+
+const PremierReportAntTable = lazy(() => import('@/components/design/PremierReportAntTable').then(({ PremierReportAntTable }) => ({ default: PremierReportAntTable })));
 
 type FinancialReportType = 'trial_balance' | 'ledger' | 'treasury_statement' | 'inventory_movement' | 'income' | 'balance_sheet' | 'ar_aging' | 'ap_aging' | 'aging_summary' | 'cash_flow' | 'party_statement';
 type PeriodKey = 'custom' | 'today' | 'yesterday' | 'last7' | 'last30' | 'this_month' | 'last_month' | 'this_year';
@@ -1459,6 +1463,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   };
 
   // Aggregate only columns whose values are additive across report rows.
+  const desktopReportPresentation = useDesktopPresentation(true);
   const reportRowsRef = useTableViewport(!loading && presentedRows.length > 0);
   const nonAdditiveMoneyColumns = new Set([
     'متوسط الفاتورة', 'Avg Invoice', 'Avg Order', 'سعر البيع', 'Sale Price', 'الهامش', 'Margin',
@@ -1524,6 +1529,50 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     onActionsReady(controls);
     return () => onActionsReady(null);
   }, [onActionsReady, loading, reportError, canExportHeader, canPrintHeader]);
+
+  const renderLegacyReportTable = () => (
+              <table className="w-full min-w-max text-sm" data-testid="report-results-table">
+                <thead className="sticky top-0 z-10 bg-ui-page-alt">
+                  <tr className="border-b border-ui-border">
+                    {columns.map((key, columnIndex) => (
+                      <th key={key} scope="col" aria-sort={tableSort === key ? (tableSortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                        className={`px-3 py-2 text-start text-xs font-bold text-ui-muted ${columnIndex === 0 ? 'sticky start-0 z-10 min-w-[190px] bg-ui-page-alt' : 'whitespace-nowrap'}`}>
+                        <button type="button" onClick={() => changeSort(key)}
+                          className="inline-flex items-center gap-1 hover:text-ui-primary"
+                          aria-label={lang === 'ar' ? `ترتيب حسب ${key}` : `Sort by ${key}`}>
+                          {key}<span aria-hidden="true">{tableSort === key ? (tableSortDirection === 'asc' ? ' ▲' : ' ▼') : ' ⇅'}</span>
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedRows.rows.map((row, index) => (
+                    <tr key={index} className="border-b border-ui-border/60 hover:bg-ui-page-alt">
+                      {columns.map((key, columnIndex) => {
+
+                        return (
+                          <td key={columnIndex} data-primary={columnIndex === 0} className={`px-3 py-2.5 text-ui-text ${columnIndex === 0 ? 'sticky start-0 bg-ui-surface font-semibold' : 'tabular-nums'}`}>
+                            {renderReportCell(row, key)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+                {totalsByColumn.size > 0 && (
+                  <tfoot className="sticky bottom-0 z-[5] border-t-2 border-ui-border-strong bg-ui-page-alt text-ui-text shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
+                    <tr>
+                      {columns.map((key, index) => (
+                        <td key={key} className={`whitespace-nowrap px-3 py-2.5 text-sm font-extrabold tabular-nums ${index === 0 ? 'sticky start-0 bg-ui-page-alt' : ''}`}>
+                          {totalsByColumn.has(key) ? formatFinancialCurrency(totalsByColumn.get(key), currency, lang) : index === 0 ? reportTotalLabel : null}
+                        </td>
+                      ))}
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+  );
 
   const filterPanel = (
     <div data-testid="detail-filters-popup" className="space-y-2">
@@ -1806,47 +1855,17 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             </div>
 
             <div data-table-viewport="" className="hidden overflow-auto overscroll-contain sm:block">
-              <table className="w-full min-w-max text-sm" data-testid="report-results-table">
-                <thead className="sticky top-0 z-10 bg-ui-page-alt">
-                  <tr className="border-b border-ui-border">
-                    {columns.map((key, columnIndex) => (
-                      <th key={key} scope="col" aria-sort={tableSort === key ? (tableSortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
-                        className={`px-3 py-2 text-start text-xs font-bold text-ui-muted ${columnIndex === 0 ? 'sticky start-0 z-10 min-w-[190px] bg-ui-page-alt' : 'whitespace-nowrap'}`}>
-                        <button type="button" onClick={() => changeSort(key)}
-                          className="inline-flex items-center gap-1 hover:text-ui-primary"
-                          aria-label={lang === 'ar' ? `ترتيب حسب ${key}` : `Sort by ${key}`}>
-                          {key}<span aria-hidden="true">{tableSort === key ? (tableSortDirection === 'asc' ? ' ▲' : ' ▼') : ' ⇅'}</span>
-                        </button>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedRows.rows.map((row, index) => (
-                    <tr key={index} className="border-b border-ui-border/60 hover:bg-ui-page-alt">
-                      {columns.map((key, columnIndex) => {
-
-                        return (
-                          <td key={columnIndex} data-primary={columnIndex === 0} className={`px-3 py-2.5 text-ui-text ${columnIndex === 0 ? 'sticky start-0 bg-ui-surface font-semibold' : 'tabular-nums'}`}>
-                            {renderReportCell(row, key)}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-                {totalsByColumn.size > 0 && (
-                  <tfoot className="sticky bottom-0 z-[5] border-t-2 border-ui-border-strong bg-ui-page-alt text-ui-text shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
-                    <tr>
-                      {columns.map((key, index) => (
-                        <td key={key} className={`whitespace-nowrap px-3 py-2.5 text-sm font-extrabold tabular-nums ${index === 0 ? 'sticky start-0 bg-ui-page-alt' : ''}`}>
-                          {totalsByColumn.has(key) ? formatFinancialCurrency(totalsByColumn.get(key), currency, lang) : index === 0 ? reportTotalLabel : null}
-                        </td>
-                      ))}
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
+              {desktopReportPresentation ? (
+                <OptionalDesktopTableBoundary fallback={<DeferredDesktopTable render={renderLegacyReportTable} />}>
+                  <Suspense fallback={<DeferredDesktopTable render={renderLegacyReportTable} />}>
+                    <PremierReportAntTable rows={pagedRows.rows} columns={columns}
+                      paginationKey={pagedRows.page} isRtl={lang === 'ar'}
+                      sort={tableSort} direction={tableSortDirection} changeSort={changeSort}
+                      renderCell={renderReportCell} totals={totalsByColumn} totalLabel={reportTotalLabel}
+                      formatTotal={(value) => formatFinancialCurrency(value, currency, lang)} />
+                  </Suspense>
+                </OptionalDesktopTableBoundary>
+              ) : renderLegacyReportTable()}
             </div>
             {totalsByColumn.size > 0 && (
               <dl className="mt-2 space-y-1 border-t border-ui-border px-2 py-2 text-xs sm:hidden" aria-label={reportTotalLabel}>
