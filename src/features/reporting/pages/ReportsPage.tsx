@@ -1847,7 +1847,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
               : ' Export and print include searched rows only, without an unmatched financial total.')}
           </p>
         </div>
-        {showAnalysis && analysisView !== 'list' ? (
+        {showAnalysis ? (
           <ReportAnalysisPanel key={reportType} rows={presentedRows} columns={columns} measures={totalsByColumn}
             isAr={lang === 'ar'} view={analysisView} formatMoney={value => formatFinancialCurrency(value, currency, lang)} />
         ) : loading ? (
