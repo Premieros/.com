@@ -49,3 +49,52 @@ it('fails closed after revocation and on unavailable permission service',async()
   expect((await call('tools/list')).status).toBe(401);
   expect((await call('tools/list')).status).toBe(503);
 });
+
+const modernVersion='2026-07-28';
+const modernCall=(method:string,params:Record<string,unknown>={},headers:Record<string,string>={})=>
+  call(method,{_meta:{'io.modelcontextprotocol/protocolVersion':modernVersion,'io.modelcontextprotocol/clientCapabilities':{}},...params},{
+    'mcp-protocol-version':modernVersion,'mcp-method':method,
+    ...(typeof params.name==='string'?{'mcp-name':params.name}:{}),...headers,
+  });
+it('supports modern discovery, private tool listing, and stateless tool calls without initialize',async()=>{
+  const f=vi.fn().mockImplementation(async()=>Response.json(context));vi.stubGlobal('fetch',f);
+  const discovery=await (await modernCall('server/discover')).json();
+  expect(discovery.result).toMatchObject({resultType:'complete',supportedVersions:[modernVersion,'2025-11-25','2025-06-18'],ttlMs:0,cacheScope:'private',capabilities:{tools:{listChanged:false}},_meta:{'io.modelcontextprotocol/serverInfo':{name:'PremierOS'}}});
+  const list=await (await modernCall('tools/list')).json();
+  expect(list.result).toMatchObject({resultType:'complete',ttlMs:0,cacheScope:'private'});
+  expect(list.result.tools.map((t:{name:string})=>t.name)).toEqual(['list_branches','whoami','list_products','create_sale','operation_status']);
+  const who=await (await modernCall('tools/call',{name:'whoami',arguments:{}})).json();
+  expect(who.result).toMatchObject({resultType:'complete',structuredContent:{role:'cashier'}});
+  expect(f).toHaveBeenCalledTimes(3);
+});
+it('validates modern routing headers and capabilities before forwarding',async()=>{
+  const f=vi.fn();vi.stubGlobal('fetch',f);
+  const wrong=await modernCall('tools/call',{name:'whoami',arguments:{}},{'mcp-name':'create_sale'});
+  expect(wrong.status).toBe(400);expect((await wrong.json()).error.code).toBe(-32020);
+  const absent=await modernCall('tools/list',{}, {'mcp-method':''});
+  expect(absent.status).toBe(400);
+  const mismatch=await modernCall('tools/list',{_meta:{'io.modelcontextprotocol/protocolVersion':'2025-11-25','io.modelcontextprotocol/clientCapabilities':{}}});
+  expect(mismatch.status).toBe(400);
+  const unsupported=await call('server/discover',{}, {'mcp-protocol-version':'1900-01-01'});
+  expect(unsupported.status).toBe(400);expect((await unsupported.json()).error).toMatchObject({code:-32022,data:{supported:expect.arrayContaining([modernVersion])}});
+  expect(f).not.toHaveBeenCalled();
+});
+it('preserves legacy initialization and enforces live permissions for modern clients',async()=>{
+  const f=vi.fn().mockResolvedValueOnce(Response.json(context)).mockResolvedValueOnce(Response.json({success:false,error:'UNAUTHORIZED'}));
+  vi.stubGlobal('fetch',f);
+  const legacy=await (await call('initialize',{protocolVersion:'2025-11-25'})).json();
+  expect(legacy.result.protocolVersion).toBe('2025-11-25');expect(legacy.result.resultType).toBeUndefined();
+  expect((await modernCall('server/discover')).status).toBe(401);
+});
+it('never follows an upstream redirect and logs only a safe status on upstream failure',async()=>{
+  const f=vi.fn().mockResolvedValueOnce(new Response(null,{status:302,headers:{location:'https://untrusted.example'}}));
+  const logs=vi.spyOn(console,'warn').mockImplementation(()=>{});
+  vi.stubGlobal('fetch',f);
+  try{
+    expect((await modernCall('tools/list')).status).toBe(503);
+    expect(f).toHaveBeenCalledTimes(1);expect(f.mock.calls[0][1].redirect).toBe('manual');
+    expect(logs.mock.calls.flat().join(' ')).toContain('"status":302');
+    expect(logs.mock.calls.flat().join(' ')).not.toContain('untrusted.example');
+    expect(logs.mock.calls.flat().join(' ')).not.toContain(auth);
+  }finally{logs.mockRestore();}
+});
