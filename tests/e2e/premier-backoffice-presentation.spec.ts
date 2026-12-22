@@ -32,7 +32,7 @@ async function fixture(page: Page, lang: 'ar' | 'en', theme: 'dark' | 'light', p
     if (url.origin !== project) return route.fulfill({status:200,contentType: route.request().resourceType()==='stylesheet'?'text/css':'application/javascript',body:''});
     const json = (value: unknown) => route.fulfill({json:value});
     const rows = (value: object[]) => route.fulfill({json:value,headers:{'content-range':value.length ? `0-${value.length-1}/${value.length}` : '*/0'}});
-    const name=url.pathname.split('/').at(-1);
+    const name=url.pathname.split('/').pop();
     if (name==='token') return json(session);
     if (url.pathname.endsWith('/auth/v1/user')) return json(user);
     if (name==='get_login_email') return json({success:true,email});
