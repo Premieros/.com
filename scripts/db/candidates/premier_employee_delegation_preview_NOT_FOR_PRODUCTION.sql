@@ -214,10 +214,20 @@ BEGIN
       'branch_id',v_preview.branch_id,'employee_id',v_preview.employee_id,'actor_id',v_actor,'expires_at',v_preview.expires_at,'replayed',false);
   END IF;
 
-  SELECT * INTO v_preview FROM private.employee_preview_sessions
-  WHERE id=p_preview_id AND actor_id=v_actor AND actor_session_id=v_session FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success',false,'error','PREVIEW_NOT_FOUND');
+  -- If begin committed but its response was lost, return can close it by
+  -- the stable begin request id, never issuing a replacement preview.
+  IF p_action='end' AND p_preview_id IS NULL AND p_request_id IS NOT NULL THEN
+    SELECT * INTO v_preview FROM private.employee_preview_sessions
+    WHERE request_id=p_request_id AND actor_id=v_actor AND actor_session_id=v_session FOR UPDATE;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('success',true,'mode','read_only_permission_preview','not_started',true);
+    END IF;
+  ELSE
+    SELECT * INTO v_preview FROM private.employee_preview_sessions
+    WHERE id=p_preview_id AND actor_id=v_actor AND actor_session_id=v_session FOR UPDATE;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('success',false,'error','PREVIEW_NOT_FOUND');
+    END IF;
   END IF;
   IF p_branch_id IS DISTINCT FROM v_preview.branch_id OR
      (p_employee_id IS NOT NULL AND p_employee_id IS DISTINCT FROM v_preview.employee_id) THEN
@@ -250,9 +260,13 @@ BEGIN
     RETURN jsonb_build_object('success',false,'error','EMPLOYEE_NOT_ALLOWED');
   END IF;
   IF p_action='context' THEN
+    SELECT organization_id INTO v_org FROM public.branches WHERE id=v_preview.branch_id AND is_active;
     RETURN jsonb_build_object('success',true,'mode','read_only_permission_preview','preview_id',v_preview.id,
       'actor_id',v_actor,'employee_id',v_preview.employee_id,'branch_id',v_preview.branch_id,
-      'full_name',v_target.full_name,'role',v_target.role_name,'permissions',v_target.permissions,'expires_at',v_preview.expires_at);
+      'full_name',v_target.full_name,'role',v_target.role_name,'permissions',v_target.permissions,'expires_at',v_preview.expires_at,
+      'catalog_allowed',COALESCE(v_target.permissions,'[]'::jsonb) ? 'products.view'
+        AND v_org IS NOT NULL AND EXISTS(SELECT 1 FROM public.get_organization_module_catalog(v_org) c
+          WHERE c.feature_key='catalog' AND c.enabled));
   END IF;
 
   -- One intentionally narrow operational read. No SQL/RPC supplied by caller;

@@ -1,0 +1,67 @@
+import { supabase } from '@/lib/supabase';
+import { currentEmployeePreview, type EmployeePreviewRecord } from '@/lib/employeePreviewTransport';
+
+export type EmployeeCandidate = { employee_id: string; full_name: string | null; role_name: string };
+export type EmployeeProduct = { id: string; name: string; sku: string | null; barcode: string | null; sale_price: number };
+export type EmployeeContext = {
+  actor_id: string; employee_id: string; branch_id: string; preview_id: string;
+  full_name: string | null; role: string; permissions: string[]; expires_at: string; catalog_allowed: boolean;
+};
+type PreviewAction = 'list' | 'begin' | 'context' | 'catalog' | 'end';
+type Reply = Partial<EmployeeContext> & {
+  success?: boolean; mode?: string; error?: string; rows?: unknown[]; not_started?: boolean; replayed?: boolean;
+};
+/** Fixed RPC only. Never call ordinary catalog, employee, finance, Storage,
+ * Realtime or authentication-as-employee routes from this adapter. */
+export async function employeePreviewAction(action: PreviewAction, record: EmployeePreviewRecord, offset = 0): Promise<Reply> {
+  const live = currentEmployeePreview();
+  if (!live || live.actorId !== record.actorId || live.branchId !== record.branchId
+      || live.requestId !== record.requestId || live.previewId !== record.previewId
+      || live.employeeId !== record.employeeId) throw Error('PREVIEW_LOCAL_SCOPE_MISMATCH');
+  const { data, error } = await supabase.rpc('premier_employee_preview', {
+    p_action:action,p_branch_id:record.branchId,p_employee_id:record.employeeId ?? null,
+    p_preview_id:record.previewId ?? null,p_request_id:record.requestId ?? null,p_offset:offset,
+  });
+  if (error || !data || typeof data !== 'object') throw Error('PREVIEW_CONNECTION_UNCONFIRMED');
+  const reply=data as Reply;
+  if (reply.success !== true) throw Error(reply.error || 'PREVIEW_ACCESS_DENIED');
+  if (reply.mode !== 'read_only_permission_preview') throw Error('PREVIEW_PROTOCOL_MISMATCH');
+  if (action !== 'end' && reply.branch_id !== record.branchId) throw Error('PREVIEW_PROTOCOL_MISMATCH');
+  if (action === 'begin' || action === 'context') {
+    if (reply.actor_id !== record.actorId || reply.employee_id !== record.employeeId
+        || typeof reply.preview_id !== 'string'
+        || (action === 'context' && reply.preview_id !== record.previewId)
+        || !reply.expires_at || Number.isNaN(Date.parse(reply.expires_at))) throw Error('PREVIEW_PROTOCOL_MISMATCH');
+  }
+  return reply;
+}
+export function readEmployeeCandidates(reply: Reply): EmployeeCandidate[] {
+  if (!Array.isArray(reply.rows) || reply.rows.length>20) throw Error('PREVIEW_PROTOCOL_MISMATCH');
+  return reply.rows.map(value=>{
+    const row=value as EmployeeCandidate;
+    if (!row || typeof row.employee_id!=='string' || typeof row.role_name!=='string'
+      || (row.full_name!==null && typeof row.full_name!=='string')) throw Error('PREVIEW_PROTOCOL_MISMATCH');
+    return { employee_id:row.employee_id,full_name:row.full_name,role_name:row.role_name };
+  });
+}
+export function readEmployeeContext(reply: Reply): EmployeeContext {
+  if (!Array.isArray(reply.permissions) || reply.permissions.some(value=>typeof value!=='string')
+    || typeof reply.catalog_allowed!=='boolean' || typeof reply.role!=='string'
+    || (reply.full_name!==null && typeof reply.full_name!=='string')) throw Error('PREVIEW_PROTOCOL_MISMATCH');
+  return {
+    actor_id:reply.actor_id!,employee_id:reply.employee_id!,branch_id:reply.branch_id!,preview_id:reply.preview_id!,
+    full_name:reply.full_name,role:reply.role,permissions:reply.permissions,
+    expires_at:reply.expires_at!,catalog_allowed:reply.catalog_allowed,
+  };
+}
+export function readEmployeeCatalog(reply: Reply): EmployeeProduct[] {
+  if (!Array.isArray(reply.rows) || reply.rows.length>20) throw Error('PREVIEW_PROTOCOL_MISMATCH');
+  return reply.rows.map(value=>{
+    const row=value as EmployeeProduct;
+    if (!row || typeof row.id!=='string' || typeof row.name!=='string' || !Number.isFinite(Number(row.sale_price))) {
+      throw Error('PREVIEW_PROTOCOL_MISMATCH');
+    }
+    return {id:row.id,name:row.name,sku:typeof row.sku==='string'?row.sku:null,
+      barcode:typeof row.barcode==='string'?row.barcode:null,sale_price:Number(row.sale_price)};
+  });
+}

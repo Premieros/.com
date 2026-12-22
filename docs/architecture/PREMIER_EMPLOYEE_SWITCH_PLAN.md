@@ -58,7 +58,13 @@ browser session, return and expiry, private grants, actor restoration, and
 business/auth records unchanged. These tests do **not** prove hosted Auth JWT
 claim semantics, browser auth, realtime, Storage, or full employee operation.
 
-## Implementation route to true operation (not yet built)
+## Loopback browser integration (lab only)
+
+The frontend is explicitly enabled at build time and only on loopback. The Super Admin can start from the dashboard account menu with exactly one selected branch. Entry waits for the offline queue to be clear, unmounts ordinary app providers and disconnects Realtime. Its dedicated screen identifies both identities, shows only the allowlisted catalog with effective role checks, prevents regular app requests through the normal transport, and requires a confirmed return or verified local sign-out before resuming. Expiry, revalidation failures and offline/hidden-tab conditions clear visible data. Start uses a durable request id; return can revoke a start whose response was lost. No employee token or normal admin query supplies catalog data.
+
+The browser experiment uses a synthetic Auth fixture feeding actual PostgreSQL CI authorization and canonical RLS. It is not a hosted Auth proof and does not enable business writes; it must remain a separate draft, with no production migration or deploy.
+
+## Implementation route to full operation (not yet built)
 
 1. **Private broker and isolated operating mode.** Implement start/context/end
    on a reviewed private database registry. Verify the administrator's current

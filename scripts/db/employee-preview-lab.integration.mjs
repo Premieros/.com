@@ -81,7 +81,7 @@ test('employee preview lab: real PostgreSQL authorization, scope, effective perm
     });
     await t.test('actual effective permission read, no cross-branch access even for multi-branch employee',async()=>{
       const ctx=await call('context',b1,null,previewId);
-      assert.equal(ctx.actor_id,admin);assert.equal(ctx.employee_id,worker);assert.deepEqual(ctx.permissions,['products.view']);
+      assert.equal(ctx.actor_id,admin);assert.equal(ctx.employee_id,worker);assert.deepEqual(ctx.permissions,['products.view']);assert.equal(ctx.catalog_allowed,true);
       const catalog=await call('catalog',b1,null,previewId);
       assert.equal(catalog.success,true);assert.deepEqual(catalog.rows.map(r=>r.id),[p1]);
       assert.ok(!('cost_price' in catalog.rows[0]));
@@ -95,6 +95,7 @@ test('employee preview lab: real PostgreSQL authorization, scope, effective perm
       // Current role permissions revalidated on each read, not cached grants.
       await q("update public.roles set permissions='[]' where role=$1",[allowedRole]);
       failure(await call('catalog',b1,null,previewId),'EMPLOYEE_PERMISSION_REQUIRED');
+      assert.equal((await call('context',b1,null,previewId)).catalog_allowed,false);
       await q("update public.roles set permissions='[\"products.view\"]' where role=$1",[allowedRole]);
       await q("insert into public.organization_feature_overrides(organization_id,feature_id,enabled) select $1,id,false from public.features where key='catalog'",[org]);
       failure(await call('catalog',b1,null,previewId),'MODULE_UNAVAILABLE');
@@ -111,6 +112,17 @@ test('employee preview lab: real PostgreSQL authorization, scope, effective perm
       const wrong=(await q('select count(*)::int n from private.employee_preview_events where preview_id=$1 and (actor_id<>$2 or employee_id<>$3 or branch_id<>$4)',[previewId,admin,worker,b1])).rows[0].n;
       assert.equal(wrong,0);
       assert.equal((await q('select auth.uid() id')).rows[0].id,admin);
+    });
+    await t.test('return safely resolves a lost start response using the same request',async()=>{
+      const request=randomUUID();
+      const start=await call('begin',b1,worker,null,request);
+      assert.equal(start.success,true);
+      assert.equal((await call('end',b1,worker,null,request)).success,true);
+      assert.equal((await call('end',b1,worker,null,request)).replayed,true);
+      failure(await call('context',b1,null,start.preview_id),'PREVIEW_CLOSED');
+      assert.equal((await call('end',b1,worker,null,randomUUID())).not_started,true);
+      const events=(await q("select event_kind,count(*)::int n from private.employee_preview_events where preview_id=$1 group by event_kind order by event_kind",[start.preview_id])).rows;
+      assert.deepEqual(events,[{event_kind:'began',n:1},{event_kind:'returned',n:1}]);
     });
     await t.test('deactivation and TTL expire, no active session reuse',async()=>{
       secondPreviewId=(await call('begin',b1,worker,null,randomUUID())).preview_id;

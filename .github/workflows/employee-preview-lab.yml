@@ -7,6 +7,13 @@ on:
       - 'scripts/db/employee-preview-lab.integration.mjs'
       - '.github/workflows/employee-preview-lab.yml'
       - 'supabase/migrations/**'
+      - 'tests/e2e/employee-preview-lab.spec.ts'
+      - 'src/features/admin/employee-preview/**'
+      - 'src/lib/employeePreviewTransport.ts'
+      - 'src/lib/supabase.ts'
+      - 'src/core/offline/syncEngine.ts'
+      - 'src/app/providers.tsx'
+      - 'src/components/Layout.tsx'
   workflow_dispatch:
 
 permissions:
@@ -49,3 +56,15 @@ jobs:
         run: node scripts/db/apply-migration.js --file scripts/db/candidates/premier_employee_delegation_preview_NOT_FOR_PRODUCTION.sql
       - name: Verify effective permission, scope, revocation, and original actor audit
         run: node --test scripts/db/employee-preview-lab.integration.mjs
+      - name: Build loopback-only browser lab
+        env:
+          VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+          VITE_SUPABASE_ANON_KEY: dummy_anon_key_for_ci_build
+          VITE_PREMIER_EMPLOYEE_PREVIEW_LAB: 'true'
+        run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Browser to disposable PostgreSQL (Auth adapter fixture)
+        env:
+          CI_EMPLOYEE_PREVIEW_BROWSER: 'true'
+          VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+        run: npx playwright test tests/e2e/employee-preview-lab.spec.ts --workers=1
