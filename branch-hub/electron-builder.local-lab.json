@@ -5,7 +5,6 @@
     "output": "release-local-lab"
   },
   "files": [
-    "desktop.cjs",
     "desktop-runtime.cjs",
     "desktop-maintenance.cjs",
     "desktop-link.cjs",
@@ -21,7 +20,13 @@
     "client-proof.mjs",
     "release-contract.cjs",
     "package.json",
-    "lab-loopback-fetch.cjs"
+    "lab-loopback-fetch.cjs",
+    "desktop-simple-lab.cjs",
+    "local-lab-onboarding.cjs",
+    "local-lab-issuer.cjs",
+    "control-plane/issuer.cjs",
+    "control-plane/registry.cjs",
+    "control-plane/pilot-api.cjs"
   ],
   "extraResources": [
     {
@@ -44,10 +49,11 @@
       }
     ],
     "requestedExecutionLevel": "asInvoker",
-    "artifactName": "PremierOS-Branch-Hub-Local-Lab.exe"
+    "artifactName": "PremierOS-Local-Portable.exe"
   },
   "extraMetadata": {
     "premierLocalLab": true,
-    "productName": "PremierOS Branch Hub Local Lab"
+    "productName": "PremierOS Branch Hub Local Lab",
+    "main": "desktop-simple-lab.cjs"
   }
 }
