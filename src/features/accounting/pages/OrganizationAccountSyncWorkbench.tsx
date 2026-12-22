@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, ShieldCheck, AlertTriangle, Link2, CheckCircle2 } from 'lucide-react';
 import { accounting, type OrgAccountSyncFields, type OrgAccountSyncCandidate, type OrgAccountSyncRequest, type OrgAccountSyncWorkbench } from '@/api/domains/accounting';
 import { DesignPanel } from '@/components/design/DesignPanel';
@@ -19,6 +19,41 @@ const FIELD_EN: Record<keyof OrgAccountSyncFields,string> = {
   code:'Code',name:'Name',name_en:'English name',
   account_type:'Type',is_system:'System account',is_active:'Active',
 };
+// Keep database status codes intact for logic, but show the person a clear label.
+const STATUS_LABELS: Record<string, [string,string]> = {
+  UNMAPPED_BRANCH_ACCOUNT: ['غير مربوط بدليل المؤسسة', 'Not linked to organization chart'],
+  MAPPED_OK: ['مرتبط ومطابق', 'Linked and matching'],
+  MISSING_ORGANIZATION: ['المؤسسة غير محددة', 'Organization missing'],
+  BRANCH_ID_MISMATCH: ['اختلاف الفرع', 'Branch mismatch'],
+  ORGANIZATION_ID_MISMATCH: ['اختلاف المؤسسة', 'Organization mismatch'],
+  MISSING_ORGANIZATION_ACCOUNT: ['الحساب المؤسسي غير موجود', 'Organization account missing'],
+  CODE_DRIFT: ['اختلاف رمز الحساب', 'Account code differs'],
+  ACCOUNT_TYPE_DRIFT: ['اختلاف نوع الحساب', 'Account type differs'],
+  NAME_DRIFT: ['اختلاف الاسم', 'Account name differs'],
+  TRANSLATION_DRIFT: ['اختلاف الاسم الإنجليزي', 'Translation differs'],
+  SYSTEM_FLAG_DRIFT: ['اختلاف تعريف حساب النظام', 'System account flag differs'],
+  ACTIVE_STATUS_DRIFT: ['اختلاف حالة النشاط', 'Active status differs'],
+  READY: ['جاهز للتقديم للموافقة', 'Ready to submit for approval'],
+  MANUAL_REVIEW_REQUIRED: ['يحتاج مراجعة فنية', 'Technical review required'],
+  SIBLING_DEFINITION_CONFLICT: ['اختلاف تعريف الحساب بين الفروع', 'Branch definitions conflict'],
+  MASTER_DEFINITION_CONFLICT: ['اختلاف عن تعريف المؤسسة', 'Organization definition conflict'],
+  ALREADY_SYNCED: ['تمت المزامنة', 'Already synchronized'],
+  ACCOUNT_NOT_FOUND: ['الحساب غير موجود', 'Account not found'],
+  PENDING: ['بانتظار الاعتماد', 'Awaiting approval'],
+  APPLIED: ['تم الاعتماد والتنفيذ', 'Approved and applied'],
+  REJECTED: ['مرفوض', 'Rejected'],
+  STALE: ['تغيرت البيانات', 'Source changed'],
+  EXPIRED: ['انتهت الصلاحية', 'Expired'],
+  LINK_NEW: ['ربط حساب موجود', 'Link existing account'],
+  REFRESH_LABELS: ['تحديث تعريف الحساب', 'Update account labels'],
+  ORGANIZATION_ACCESS_REQUIRED: ['ليس لديك صلاحية مراجعة جميع فروع المؤسسة. اختر مؤسسة مصرحًا بها.', 'You need access to every branch of this organization. Choose an authorized organization.'],
+  NOT_AUTHORIZED: ['لا توجد صلاحية للمراجعة', 'Review permission required'],
+  AUTH_REQUIRED: ['انتهت الجلسة، سجل الدخول مجددًا', 'Sign in again'],
+};
+const statusLabel = (value: string | null | undefined, ar: boolean) => value
+  ? (STATUS_LABELS[value]?.[ar ? 0 : 1] ?? value) : '—';
+const PAGE_SIZE = 20;
+
 const pretty = (value: unknown, ar: boolean): string => {
   if (value === null || value === undefined || value === '') return '—';
   if (value === true) return ar ? 'نعم' : 'Yes';
@@ -44,8 +79,8 @@ function AccountComparison({ proposed, current, master, ar }: {
         </thead>
         <tbody>
           {FIELDS.map(field => {
-            const changed = proposed?.[field] !== current?.[field];
-            const differsFromMaster = current?.[field] !== master?.[field];
+            const changed = proposed !== null && current !== null && proposed[field] !== current[field];
+            const differsFromMaster = current !== null && master !== null && current[field] !== master[field];
             return (
               <tr key={field} className="border-t border-ui-border">
                 <th className="p-3 text-start font-medium text-ui-text">{(ar ? FIELD_AR : FIELD_EN)[field]}</th>
@@ -66,14 +101,18 @@ function AccountComparison({ proposed, current, master, ar }: {
 }
 
 /** UI is informational; all permissions, tenant isolation and source revalidation are enforced by database RPCs. */
-export function OrganizationAccountSyncWorkbench() {
+export function OrganizationAccountSyncWorkbench({ initialOrganizationId = '' }: { initialOrganizationId?: string } = {}) {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
   const can = useCan();
   const { user } = useAuth();
   const { show } = useToast();
   const [workbench,setWorkbench] = useState<OrgAccountSyncWorkbench | null>(null);
-  const [organization,setOrganization] = useState('');
+  const [organization,setOrganization] = useState(initialOrganizationId);
+  const [organizations,setOrganizations] = useState<NonNullable<OrgAccountSyncWorkbench['organizations']>>([]);
+  const [candidateSearch,setCandidateSearch] = useState('');
+  const [candidatePage,setCandidatePage] = useState(1);
+  const loadGeneration = useRef(0);
   const [loading,setLoading] = useState(false);
   const [busy,setBusy] = useState(false);
   const [loadError,setLoadError] = useState('');
@@ -87,26 +126,42 @@ export function OrganizationAccountSyncWorkbench() {
   const canReview = canManage && can('approvals.review') && Boolean(workbench?.can_review);
   const load = useCallback(async () => {
     if (!canManage) return;
+    const generation = ++loadGeneration.current;
     setLoading(true);
     setLoadError('');
-    const { data,error } = await accounting.getOrganizationAccountSyncWorkbench({
-      p_organization_id:organization || null,p_limit:100,
-    });
-    if (error || !data?.success) {
-      const message = error?.message || data?.error || 'Unable to load organization account review';
-      setLoadError(message);
-      setWorkbench(null);
-    } else {
-      setWorkbench(data);
+    setWorkbench(null);
+    setCandidate(null);
+    setReason('');
+    try {
+      const { data,error } = await accounting.getOrganizationAccountSyncWorkbench({
+        p_organization_id:organization || null,p_limit:100,
+      });
+      if (generation !== loadGeneration.current) return;
+      if (error || !data?.success) {
+        setLoadError(error?.message || data?.error || 'Unable to load organization account review');
+      } else {
+        setWorkbench(data);
+        setOrganizations(data.organizations ?? []);
+      }
+    } catch (cause) {
+      if (generation === loadGeneration.current) setLoadError(cause instanceof Error ? cause.message : 'Unable to load organization account review');
+    } finally {
+      if (generation === loadGeneration.current) setLoading(false);
     }
-    setLoading(false);
   },[canManage,organization]);
 
-  useEffect(() => { void load(); },[load]);
+  useEffect(() => { void load(); return () => { loadGeneration.current += 1; }; },[load]);
 
   const selected = workbench?.requests?.find(r => r.id === selectedId) ?? null;
   const requests = (workbench?.requests ?? []).filter(r => statusFilter === 'ALL' || r.status === statusFilter);
   const candidates = workbench?.candidates ?? [];
+  const query = candidateSearch.trim().toLocaleLowerCase();
+  const filteredCandidates = candidates.filter(row => !query || [row.code,row.source.name,row.source.name_en,row.organization_name,row.branch_name]
+    .some(value => value?.toLocaleLowerCase().includes(query)));
+  const totalPages = Math.max(1,Math.ceil(filteredCandidates.length / PAGE_SIZE));
+  const page = Math.min(candidatePage,totalPages);
+  const visibleCandidates = filteredCandidates.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE);
+  const readyCount = candidates.filter(row => row.plan_status === 'READY').length;
   const existingPending = candidate && workbench?.requests?.some(
     r => r.branch_account_id===candidate.branch_account_id && r.status==='PENDING'
   );
@@ -167,10 +222,12 @@ export function OrganizationAccountSyncWorkbench() {
             {ar ? 'المؤسسة' : 'Organization'}
           </label>
           <select id="coa-sync-organization" value={organization}
-            onChange={e => {setOrganization(e.target.value);setSelectedId(null);setCandidate(null);}}
+            onChange={e => {setOrganization(e.target.value);setSelectedId(null);setCandidate(null);setCandidatePage(1);setCandidateSearch('');setReason('');setReviewNote('');}}
+            disabled={busy}
             className="min-h-10 rounded-lg border border-ui-border bg-ui-surface p-2 text-sm text-ui-text">
-            <option value="">{ar ? 'المؤسسات المصرّح بها' : 'Authorized organizations'}</option>
-            {(workbench?.organizations ?? []).map(o =>
+            <option value="">{ar ? 'كل المؤسسات المصرّح بها' : 'All authorized organizations'}</option>
+            {organization && !organizations.some(o=>o.id===organization) && <option value={organization}>{ar ? 'المؤسسة الحالية' : 'Current organization'}</option>}
+            {organizations.map(o =>
               <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
           <span className="ms-auto text-xs text-ui-muted">
@@ -178,7 +235,7 @@ export function OrganizationAccountSyncWorkbench() {
           </span>
         </div>
         {loading && <p role="status" className="mt-3 text-sm text-ui-muted">{ar ? 'جارِ التحميل...' : 'Loading...'}</p>}
-        {loadError && <p role="alert" className="mt-3 text-sm text-ui-danger">{loadError}</p>}
+        {loadError && <p role="alert" className="mt-3 text-sm text-ui-danger">{statusLabel(loadError,ar)}</p>}
         {!loading && !loadError && <p className="mt-3 text-xs text-ui-muted">
           {ar
             ? 'يعرض النظام فقط المؤسسات التي تملك صلاحية الوصول إلى جميع فروعها؛ يُعاد التحقق من جميع البيانات عند الاعتماد.'
@@ -187,9 +244,19 @@ export function OrganizationAccountSyncWorkbench() {
       </DesignPanel>
 
       <DesignPanel title={ar ? 'الحسابات التي تحتاج مراجعة' : 'Account Changes Requiring Review'}
-        description={ar ? 'الحسابات الجديدة والفروق في تعريف الحسابات المؤسسية.' : 'New accounts and definition differences in the organization shadow.'}>
-        {candidates.length===0 ? <p className="p-4 text-sm text-ui-muted" data-testid="coa-no-candidates">
-          {ar ? 'لا توجد حسابات تحتاج مزامنة حالياً.' : 'No accounts currently require synchronization.'}
+        description={ar ? 'حسابات موجودة بالفعل تحتاج ربطًا أو تحديث تعريفها المؤسسي. الأرصدة والقيود لا تتغير.' : 'Existing accounts requiring a link or definition update. Balances and posted journals do not change.'}>
+        {!loading && !loadError && candidates.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="coa-review-controls">
+          <label className="min-w-0 flex-1 sm:max-w-sm">
+            <span className="sr-only">{ar ? 'بحث في الحسابات' : 'Search review accounts'}</span>
+            <input type="search" value={candidateSearch} onChange={e=>{setCandidateSearch(e.target.value);setCandidatePage(1);}}
+              placeholder={ar ? 'بحث بالرمز أو اسم الحساب أو الفرع' : 'Search code, account or branch'}
+              className="min-h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm text-ui-text" />
+          </label>
+          <span className="rounded-lg bg-ui-success-soft px-3 py-2 text-xs font-semibold text-ui-success" data-testid="coa-ready-count">{ar ? `${readyCount} جاهز للتقديم ضمن النتائج المحمّلة` : `${readyCount} ready among loaded results`}</span>
+          <span className="text-xs text-ui-muted" data-testid="coa-loaded-count">{ar ? `${filteredCandidates.length} من ${candidates.length} نتيجة محمّلة` : `${filteredCandidates.length} of ${candidates.length} loaded`}</span>
+        </div>}
+        {loading || loadError ? null : filteredCandidates.length===0 ? <p className="p-4 text-sm text-ui-muted" data-testid="coa-no-candidates">
+          {query ? (ar ? 'لا توجد حسابات مطابقة للبحث.' : 'No accounts match this search.') : (ar ? 'لا توجد حسابات تحتاج مزامنة حالياً.' : 'No accounts currently require synchronization.')}
         </p> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -199,19 +266,25 @@ export function OrganizationAccountSyncWorkbench() {
                 <th className="p-3 text-start">{ar ? 'الحالة' : 'Status'}</th>
                 <th className="p-3 text-start">{ar ? 'المراجعة' : 'Review'}</th>
               </tr></thead>
-              <tbody>{candidates.map(row => <tr key={row.branch_account_id} className="border-b border-ui-border">
+              <tbody>{visibleCandidates.map(row => <tr key={row.branch_account_id} className="border-b border-ui-border">
                 <td className="p-3 text-ui-text">{row.organization_name}<span className="block text-xs text-ui-muted">{row.branch_name}</span></td>
                 <td className="p-3 text-ui-text"><span className="font-mono">{row.code}</span><span className="block text-xs">{row.source.name}</span></td>
-                <td className="p-3 text-ui-muted">{row.mapping_status}<span className="block">{row.plan_status}</span></td>
+                <td className="p-3 text-ui-muted"><span title={row.mapping_status}>{statusLabel(row.mapping_status,ar)}</span><span title={row.plan_status} className={`block text-xs ${row.plan_status==='READY' ? 'text-ui-success' : 'text-ui-warning'}`}>{statusLabel(row.plan_status,ar)}</span></td>
                 <td className="p-3"><Button size="sm" variant="outline" onClick={() => {
                   setCandidate(row);setSelectedId(null);setReason('');
                 }}>{ar ? 'عرض الفروق' : 'Compare'}</Button></td>
               </tr>)}</tbody>
             </table>
+            {totalPages>1 && <div className="flex items-center justify-between gap-2 border-t border-ui-border px-2 py-3 text-xs" data-testid="coa-candidate-pagination">
+              <span>{ar ? `صفحة ${page} من ${totalPages}` : `Page ${page} of ${totalPages}`}</span>
+              <div className="flex gap-1"><Button size="sm" variant="outline" disabled={page<=1} onClick={()=>setCandidatePage(page-1)}>{ar ? 'السابق' : 'Previous'}</Button>
+                <Button size="sm" variant="outline" disabled={page>=totalPages} onClick={()=>setCandidatePage(page+1)}>{ar ? 'التالي' : 'Next'}</Button></div>
+            </div>}
           </div>
         )}
         {candidate && <div className="mt-5 space-y-3 rounded-xl border border-ui-border bg-ui-page-alt p-4" data-testid="coa-candidate-detail">
           <h3 className="font-semibold text-ui-text">{candidate.code} — {candidate.branch_name}</h3>
+          {!candidate.master && <p className="text-sm text-ui-muted">{ar ? 'الحساب موجود في الفرع؛ لا يوجد تعريف مؤسسي لهذا الرمز بعد.' : 'The account exists in the branch; there is no organization definition for this code yet.'}</p>}
           <AccountComparison ar={ar} proposed={null} current={candidate.source} master={candidate.master}/>
           {candidate.plan_status !== 'READY' && <p role="alert" className="flex items-center gap-2 text-sm text-ui-danger">
             <AlertTriangle className="h-4 w-4"/>{ar ? 'هذا التغيير يتطلب مراجعة تقنية؛ لا يمكن إرساله تلقائياً.' : 'This change requires manual technical review and cannot be submitted.'}
@@ -239,10 +312,10 @@ export function OrganizationAccountSyncWorkbench() {
           <select id="coa-sync-status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
             className="rounded-lg border border-ui-border bg-ui-surface p-2 text-sm text-ui-text">
             <option value="ALL">{ar ? 'الكل' : 'All'}</option>
-            {['PENDING','APPLIED','REJECTED','STALE','EXPIRED'].map(s => <option key={s} value={s}>{s}</option>)}
+            {['PENDING','APPLIED','REJECTED','STALE','EXPIRED'].map(s => <option key={s} value={s}>{statusLabel(s,ar)}</option>)}
           </select>
         </div>
-        {requests.length===0 ? <p className="p-4 text-sm text-ui-muted" data-testid="coa-no-requests">
+        {loading || loadError ? null : requests.length===0 ? <p className="p-4 text-sm text-ui-muted" data-testid="coa-no-requests">
           {ar ? 'لا توجد طلبات في هذه الحالة.' : 'No requests in this status.'}
         </p> : (
           <div className="overflow-x-auto">
@@ -255,10 +328,10 @@ export function OrganizationAccountSyncWorkbench() {
               </tr></thead>
               <tbody>{requests.map(r => <tr key={r.id} className="border-b border-ui-border">
                 <td className="p-3 text-ui-text">{r.proposed?.code || '—'}
-                  <span className="block text-xs text-ui-muted">{r.branch_name} · {r.operation}</span></td>
+                  <span className="block text-xs text-ui-muted">{r.branch_name} · {statusLabel(r.operation,ar)}</span></td>
                 <td className="p-3 text-ui-text">{r.requester_name || '—'}
                   <span className="block text-xs text-ui-muted">{new Date(r.created_at).toLocaleString(ar ? 'ar-EG' : 'en-US')}</span></td>
-                <td className="p-3 text-ui-text">{r.status}
+                <td className="p-3 text-ui-text">{statusLabel(r.status,ar)}
                   {r.status==='PENDING' && r.stale && <span className="block text-xs text-ui-danger">
                     {ar ? 'انتهت الصلاحية أو تغيرت البيانات' : 'Expired or source changed'}</span>}
                 </td>
@@ -281,7 +354,7 @@ export function OrganizationAccountSyncWorkbench() {
               : (ar ? 'سيعيد الخادم فحص الحساب والصلاحيات لحظة الاعتماد.' : 'The server will revalidate the account and permissions at approval.')}
           </p>}
           {selected.status!=='PENDING' && <p className="text-sm text-ui-muted">
-            {ar ? 'القرار:' : 'Decision:'} {selected.status} · {selected.reviewer_name || '—'}
+            {ar ? 'القرار:' : 'Decision:'} {statusLabel(selected.status,ar)} · {selected.reviewer_name || '—'}
             {selected.review_note ? ` — ${selected.review_note}` : ''}
           </p>}
           {selected.status==='PENDING' && canReview && user?.id!==selected.requester_id && <>
