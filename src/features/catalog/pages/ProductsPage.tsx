@@ -767,6 +767,7 @@ export function ProductsPage() {
     return byType;
   }, [filtered, categoryFilter, composedOnly, sortBy]);
   const activeCount = useMemo(() => filtered.filter((p) => p.is_active).length, [filtered]);
+  const formatCatalogCount = (value: number) => value === 0 ? '0' : formatNumber(value, 0);
   const manufacturedCount = useMemo(() => filtered.filter((p) => p.product_type === 'manufactured').length, [filtered]);
 
   const editLinkedProduct = searchParams.get('editProduct') === '1';
@@ -876,26 +877,26 @@ export function ProductsPage() {
       <section className="premier-refresh-stagger dashboard-fill-grid grid gap-2.5">
         <StatCard
           title={lang === 'ar' ? 'الأصناف المعروضة' : 'Catalog SKUs'}
-          value={formatNumber(filtered.length, 0)}
+          value={formatCatalogCount(filtered.length)}
           icon={<Package className="h-4 w-4" />}
           color="brand"
           trend={lang === 'ar' ? `${categories.length} تصنيف` : `${categories.length} categories`}
         />
         <StatCard
           title={lang === 'ar' ? 'الأصناف النشطة' : 'Active items'}
-          value={formatNumber(activeCount, 0)}
+          value={formatCatalogCount(activeCount)}
           icon={<CheckCircle2 className="h-4 w-4" />}
           color="green"
         />
         <StatCard
           title={lang === 'ar' ? 'أصناف بمكونات' : 'With components'}
-          value={formatNumber(manufacturedCount, 0)}
+          value={formatCatalogCount(manufacturedCount)}
           icon={<Layers className="h-4 w-4" />}
           color="blue"
         />
         <StatCard
           title={lang === 'ar' ? 'التصنيفات' : 'Categories'}
-          value={formatNumber(categories.length, 0)}
+          value={formatCatalogCount(categories.length)}
           icon={<Tag className="h-4 w-4" />}
           color="amber"
         />

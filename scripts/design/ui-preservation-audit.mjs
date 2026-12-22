@@ -49,7 +49,12 @@ if(base){
    for(const [fingerprint,count] of Object.entries(baseline.records)){
      // Any removed card, action, permission-bearing control or altered callback
      // requires an explicit reviewed migration mapping and functional parity test.
-     if((current.records[fingerprint]??0)<count)missing.push(baseline.file+' '+fingerprint);
+     // Explicitly reviewed presentation mapping: a known zero count must display
+     // as 0, not the shared financial/missing-value dash. Preserve title, icon,
+     // source value and all four cards; do not reset the original baseline.
+     const countMapping = baseline.file.endsWith('/ProductsPage.tsx') && fingerprint.startsWith('StatCard ')
+       ? fingerprint.replace(/value=\{formatNumber\((filtered\.length|activeCount|manufacturedCount|categories\.length), 0\)\}/, 'value={formatCatalogCount($1)}') : fingerprint;
+     if(Math.max(current.records[fingerprint]??0,current.records[countMapping]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
  }

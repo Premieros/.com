@@ -95,6 +95,16 @@ for (const mode of [
     const tableButton = page.getByTitle(mode.locale === 'ar' ? 'عرض الجدول' : 'List view');
     await tableButton.click();
     await expect(tableButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('app-shell')).toHaveAttribute('data-premier-fluid-workspace','true');
+    await expect(search).toHaveCSS('border-top-left-radius','10px');
+    const kpis = page.getByTestId('products-page').locator('section.dashboard-fill-grid > div');
+    await expect(kpis).toHaveCount(4);
+    await expect(kpis.nth(2).locator('div').last()).toContainText('0');
+    if(mode.width < 640) {
+      const first=await kpis.nth(0).boundingBox(), second=await kpis.nth(1).boundingBox();
+      expect(Math.abs(first!.y-second!.y)).toBeLessThan(3);
+      expect(first!.height).toBeLessThan(105);
+    }
     if (mode.width >= 640) await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
     else await expect(panel.getByTestId('premier-ant-table')).toBeHidden();
     await search.fill(barcode);

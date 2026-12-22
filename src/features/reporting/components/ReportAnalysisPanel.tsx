@@ -3,13 +3,14 @@ import { aggregateAuthorizedReportRows, reportPivotDimensions, REPORT_ROW_COUNT 
 
 export type ReportAnalysisView = 'list' | 'pivot' | 'graph';
 
-export function ReportAnalysisPanel({ rows, columns, measures, isAr, view, formatMoney }: {
+export function ReportAnalysisPanel({ rows, columns, measures, isAr, view, formatMoney, formatDimensionLabel }: {
   rows: ReadonlyArray<Record<string, unknown>>;
   columns: readonly string[];
   measures: ReadonlyMap<string, number>;
   isAr: boolean;
   view: Exclude<ReportAnalysisView, 'list'>;
   formatMoney: (value: number) => string;
+  formatDimensionLabel?: (key: string, value: string) => string;
 }) {
   const dimensions = useMemo(() => reportPivotDimensions(rows, columns), [rows, columns]);
   const [selectedRow, setSelectedRow] = useState('');
@@ -21,7 +22,7 @@ export function ReportAnalysisPanel({ rows, columns, measures, isAr, view, forma
   const result = useMemo(() => aggregateAuthorizedReportRows(rows, rowDimension, columnDimension, measure, measures),
     [rows, rowDimension, columnDimension, measure, measures]);
   const countLabel = isAr ? 'عدد الصفوف المحمّلة' : 'Loaded row count';
-  const groupLabel = (value: string | null) => value ?? (isAr ? 'غير محدد' : 'Unspecified');
+  const groupLabel = (key: string, value: string | null) => value === null ? (isAr ? 'غير محدد' : 'Unspecified') : (formatDimensionLabel?.(key, value) ?? value);
   const formatter = (amount: number) => measure === REPORT_ROW_COUNT
     ? amount.toLocaleString(isAr ? 'ar-EG' : 'en-US') : formatMoney(amount);
   const measureLabel = measure === REPORT_ROW_COUNT ? countLabel : measure;
@@ -64,11 +65,11 @@ export function ReportAnalysisPanel({ rows, columns, measures, isAr, view, forma
         <table data-testid="report-pivot-table" className="w-full min-w-max text-sm tabular-nums">
           <thead className="bg-ui-page-alt text-ui-muted"><tr>
             <th scope="col" className="px-3 py-2 text-start">{rowDimension}</th>
-            {columnDimension && result.data.columns.map((key, index) => <th key={index} scope="col" className="px-3 py-2 text-end">{groupLabel(key)}</th>)}
+            {columnDimension && result.data.columns.map((key, index) => <th key={index} scope="col" className="px-3 py-2 text-end">{groupLabel(columnDimension, key)}</th>)}
             <th scope="col" className="px-3 py-2 text-end">{measureLabel}</th>
           </tr></thead>
           <tbody>{result.data.groups.map((group, index) => <tr key={index} className="border-t border-ui-border hover:bg-ui-page-alt">
-            <th scope="row" className="px-3 py-2 text-start font-medium text-ui-text">{groupLabel(group.label)}</th>
+            <th scope="row" className="px-3 py-2 text-start font-medium text-ui-text">{groupLabel(rowDimension, group.label)}</th>
             {columnDimension && group.values.map((amount, i) => <td key={i} className="px-3 py-2 text-end">{formatter(amount)}</td>)}
             <td className="px-3 py-2 text-end font-semibold">{formatter(group.total)}</td>
           </tr>)}</tbody>
@@ -81,7 +82,7 @@ export function ReportAnalysisPanel({ rows, columns, measures, isAr, view, forma
       </div> : <div data-testid="report-pivot-graph" className="space-y-3" role="list" aria-label={measureLabel}>
         {result.data.groups.map((group, i) => {
           return <div key={i} role="listitem" className="grid min-w-0 grid-cols-[minmax(80px,1fr)_minmax(70px,2fr)_auto] items-center gap-3 text-xs">
-            <span className="break-words text-ui-text">{groupLabel(group.label)}</span>
+            <span className="break-words text-ui-text">{groupLabel(rowDimension, group.label)}</span>
             <div aria-hidden="true" className="h-4 overflow-hidden rounded-sm bg-ui-page-alt">
               <div className={`h-full rounded-sm ${group.total < 0 ? 'bg-ui-danger' : 'bg-ui-primary'}`} style={{ width: `${Math.abs(group.total) / maxBar * 100}%` }} />
             </div>

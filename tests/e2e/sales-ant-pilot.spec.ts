@@ -208,6 +208,11 @@ test('Arabic mobile reports keep directory, comparison, pivot and financial stat
   await page.getByTestId('report-view-pivot').click();
   await page.getByTestId('report-pivot-row').selectOption('طريقة الدفع');
   await expect(page.getByTestId('report-pivot-table')).toBeVisible();
+  await page.getByTestId('report-pivot-column').selectOption('الحالة');
+  await expect(page.getByTestId('report-pivot-table')).toContainText('نقدي');
+  await expect(page.getByTestId('report-pivot-table')).toContainText('مكتمل');
+  await expect(page.getByTestId('report-pivot-table')).not.toContainText('completed');
+
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:'/tmp/premier-odoo-mobile.png',animations:'disabled'});
   await page.goto('/#/reports/view?section=financial&view=trial_balance&from=2026-12-19&to=2026-12-21');

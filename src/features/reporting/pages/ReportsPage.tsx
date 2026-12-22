@@ -1482,11 +1482,23 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   }));
   const reportTotalLabel = lang === 'ar' ? 'إجمالي النتائج المعروضة' : 'Filtered results total';
 
+  // Keep raw canonical dimensions for filtering, sorting, grouping and export.
+  // Only their visible labels are localized.
+  const formatReportDimensionLabel = (key: string, value: string): string => {
+    if (['طريقة الدفع', 'Payment Method'].includes(key)) return paymentMethodLabels[value] || value;
+    if (['الحالة', 'Status'].includes(key)) return statusLabels[value] || value;
+    if (['نوع الطلب', 'Order Type'].includes(key)) {
+      const additional: Record<string, string> = {quick:t('quick'), car:lang === 'ar' ? 'السيارة' : 'Car', other:lang === 'ar' ? 'أخرى' : 'Other'};
+      return orderTypeLabels[value] || additional[value] || value;
+    }
+    return value;
+  };
+
   const renderReportCell = (row: Record<string, unknown>, key: string) => {
     const value = row[key];
     const display = typeof value === 'number' && moneyKeys.includes(key)
       ? formatFinancialCurrency(value, currency, lang)
-      : String(value ?? '');
+      : formatReportDimensionLabel(key, String(value ?? ''));
     const saleId = sourceSaleId(row);
     const isInvoice = key === 'الفاتورة' || key === 'رقم الفاتورة' || key === 'Invoice';
     if (!saleId || !isInvoice || !can('sales.view')) return display;
@@ -1849,7 +1861,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         </div>
         {showAnalysis ? (
           <ReportAnalysisPanel key={reportType} rows={presentedRows} columns={columns} measures={totalsByColumn}
-            isAr={lang === 'ar'} view={analysisView} formatMoney={value => formatFinancialCurrency(value, currency, lang)} />
+            isAr={lang === 'ar'} view={analysisView} formatMoney={value => formatFinancialCurrency(value, currency, lang)}
+            formatDimensionLabel={formatReportDimensionLabel} />
         ) : loading ? (
           <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" /></div>
         ) : presentedRows.length === 0 ? (

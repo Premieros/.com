@@ -71,7 +71,7 @@ export function PremierAntTable<T extends { id?: string }>({
         <span className="min-w-0 break-words">{column.header}</span>
         {renderFilter(column)}
       </div>,
-      className: column.className ?? '',
+      className: [column.className ?? '', column.key === 'actions' ? 'premier-ant-actions' : ''].filter(Boolean).join(' '),
       onHeaderCell: headerSort ? () => ({ 'aria-sort': headerSort(column) }) : undefined,
       render: (_value: unknown, row: T) => renderCell(row, column),
     })),

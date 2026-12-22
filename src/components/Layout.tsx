@@ -1,4 +1,5 @@
 import './premierWorkspaceClivo.css';
+import './design/premierFluidWorkspace.css';
 import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { useBranchWebsitePublication } from '@/features/qr/useBranchWebsitePublication';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +33,37 @@ import { useOrganizationModules } from '@/core/modules/OrganizationModulesContex
 import { businessMenuLabel } from '@/core/organizations/businessRuntime';
 import { moduleForPath } from '@/core/modules/module.config';
 import { useBranchScope } from '@/lib/branchScope';
+
+// Explicit back-office only. Dashboard contents, POS/KDS, printing and
+// untouched routes retain their existing visual presentation.
+const FLUID_WORKSPACE_ROUTES = new Set<string>([
+  APP_ROUTES.products, APP_ROUTES.categories, APP_ROUTES.inventoryUnits,
+  APP_ROUTES.rawMaterials, APP_ROUTES.inventoryBatches, APP_ROUTES.inventoryLedger,
+  APP_ROUTES.lowStockAlerts, APP_ROUTES.stockCounts, APP_ROUTES.stockHealth,
+  APP_ROUTES.transfers, APP_ROUTES.warehouses, APP_ROUTES.wasteCenter,
+  APP_ROUTES.stockBalances, APP_ROUTES.stockValuation, APP_ROUTES.production,
+  APP_ROUTES.pricing, APP_ROUTES.purchases, APP_ROUTES.purchaseRequests,
+  APP_ROUTES.rfqs, APP_ROUTES.receiving, APP_ROUTES.sales,
+  APP_ROUTES.reports, APP_ROUTES.reportView, APP_ROUTES.financialReports,
+]);
+
+// Sections are real route links, not duplicate in-page tab state. Exclude
+// the operation-critical screens and device settings from new navigation.
+const SECTION_NAV_EXCLUDED = new Set<string>([
+  APP_ROUTES.dashboard, APP_ROUTES.pos, APP_ROUTES.kitchenDisplay,
+  APP_ROUTES.floorPlan, APP_ROUTES.orderBoard, APP_ROUTES.delivery,
+  APP_ROUTES.kitchenStations, APP_ROUTES.settings,
+]);
+const SECTION_TITLES: Partial<Record<string, readonly [string, string]>> = {
+  [APP_ROUTES.products]: ['الأصناف والإنتاج', 'Catalog & production'],
+  [APP_ROUTES.sales]: ['المبيعات والطلبات', 'Sales & orders'],
+  [APP_ROUTES.inventoryCenter]: ['المخزون', 'Inventory'],
+  [APP_ROUTES.procurementCenter]: ['المشتريات', 'Purchasing'],
+  [APP_ROUTES.customers]: ['الأطراف والعملاء', 'People & customers'],
+  [APP_ROUTES.financeCenter]: ['المالية', 'Finance'],
+  [APP_ROUTES.reports]: ['التقارير', 'Reports'],
+  [APP_ROUTES.administrationCenter]: ['الإدارة', 'Administration'],
+};
 
 const SIDEBAR_ICONS = {
   main: LayoutDashboard,
@@ -224,6 +256,27 @@ function AccountLayout({ children }: { children: ReactNode }) {
   }, [quickNewOpen]);
   const grouped = useMemo(() => organizeNavigation(visibleItems), [visibleItems]);
   const workspace = workspaceSectionForPath(location.pathname);
+  const sectionLinks = workspace && !SECTION_NAV_EXCLUDED.has(workspace.route)
+    ? workspace.section.links.flatMap(link => {
+        const item = visibleItems.find(entry => entry.route === link.route);
+        return item ? [{ ...link, item }] : [];
+      })
+    : [];
+  const sectionTitle = workspace && SECTION_TITLES[workspace.section.anchor]?.[ar ? 0 : 1];
+
+  // A brief, non-blocking entrance on reviewed routes only. No animation
+  // waits, delayed navigation, remounts, or interference with inputs.
+  const lastAnimatedPath = useRef(location.pathname);
+  useEffect(() => {
+    if (lastAnimatedPath.current === location.pathname) return;
+    lastAnimatedPath.current = location.pathname;
+    if (!FLUID_WORKSPACE_ROUTES.has(location.pathname) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const surface = mainContentRef.current?.querySelector('[data-testid="design-content-surface"]');
+    const animation = surface?.animate?.([{ opacity: 0.94 }, { opacity: 1 }], {
+      duration: 160, easing: 'ease-out',
+    });
+    return () => animation?.cancel();
+  }, [location.pathname]);
 
   const activeSidebarItem = visibleItems
     .filter((item) => location.pathname === item.route || location.pathname.startsWith(`${item.route}/`))
@@ -301,7 +354,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={FLUID_WORKSPACE_ROUTES.has(location.pathname) ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"
@@ -710,6 +763,21 @@ function AccountLayout({ children }: { children: ReactNode }) {
             data-testid="design-content-surface"
             className={`w-full min-w-0 space-y-3 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
           >
+            {sectionTitle && sectionLinks.length > 1 && (
+              <nav className="premier-section-navigation print:hidden" data-testid="workspace-section-navigation" aria-label={sectionTitle}>
+                <div className="premier-section-title">{sectionTitle}</div>
+                <div className="premier-section-links">
+                  {sectionLinks.map(({ route, label, item }) => (
+                    <Link key={route} to={route} data-testid={`workspace-section-${item.id}`}
+                      aria-current={route === workspace?.route ? 'page' : undefined}
+                      onPointerEnter={event => { if (event.pointerType === 'mouse') prefetchAppRoute(route); }}
+                      className="premier-section-link">
+                      {businessMenuLabel(runtime, item.id, lang, label[ar ? 0 : 1])}
+                    </Link>
+                  ))}
+                </div>
+              </nav>
+            )}
             <div className="premier-page-tools" data-testid="page-top-controls" role="group" aria-label={ar ? 'أدوات الصفحة' : 'Page tools'}>
               <div ref={setPrimaryActionTarget} data-testid="workspace-primary-target" className="shrink-0 empty:hidden" />
               {branchInPageTools && !branchScope.loading && branchScope.organizationBranches.length > 0 && (
