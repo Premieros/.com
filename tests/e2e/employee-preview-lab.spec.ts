@@ -7,7 +7,7 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
   const dbUrl=process.env.SUPABASE_DB_URL;
   if(!dbUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(dbUrl).hostname)) throw Error('LOCAL_DATABASE_REQUIRED');
   const db=new pg.Client({connectionString:dbUrl}); await db.connect();
-  const q=(sql:string,args:any[]=[])=>db.query(sql,args);
+  const q=(sql:string,args:unknown[]=[])=>db.query(sql,args);
   const [org,otherOrg,b1,b2,foreign,admin,otherAdmin,worker,denied,inactive,foreignWorker,owner,adminSid,otherAdminSid,workerSid,adminSid2,p1,p2,pForeign]=Array.from({length:19},()=>randomUUID());
   const allowedRole='delegation_browser_'+randomUUID().slice(0,8), deniedRole='delegation_browser_'+randomUUID().slice(0,8);
   const identity=async(user:string,sid:string)=>q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[user,JSON.stringify({sub:user,role:'authenticated',aud:'authenticated',exp:Math.floor(Date.now()/1000)+3600,session_id:sid})]);
@@ -24,7 +24,7 @@ test('lab UI delegates catalog through real isolated PostgreSQL, restores admini
       [denied,deniedRole,b1,true],[inactive,allowedRole,b1,false],[foreignWorker,allowedRole,foreign,true],[owner,'owner',b1,true]
     ]){
       await q('insert into auth.users(id,email) values($1,$2)',[user,user+'@ci.invalid']);
-      await q("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,$3,$4,$5,$6)",[user,user+'@ci.invalid','Lab '+user.slice(0,8),roleName,branch,active]);
+      await q("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,$3,$4,$5,$6)",[user,user+'@ci.invalid','Lab '+String(user).slice(0,8),roleName,branch,active]);
     }
     await q("select set_config('app.register_branch','off',true)");
     await q('insert into auth.sessions(id,user_id) values($1,$2),($3,$4),($5,$6),($7,$2)',[adminSid,admin,otherAdminSid,otherAdmin,workerSid,worker,adminSid2]);
