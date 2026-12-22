@@ -7,7 +7,7 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
 (local?it:it.skip)('scopes Premier MCP grants to active live actors, branches and roles and records financial operations exactly once',async()=>{
   const db=new Client({connectionString:url});await db.connect();
   const q=(sql:string,args:unknown[]=[])=>(db.query(sql,args));
-  const [org,otherOrg,branch,other,admin,staff,client,sid,sid2,wh,supplier,customer,shift]=Array.from({length:13},()=>randomUUID());
+  const [org,otherOrg,branch,other,admin,staff,client,sid,sid2,wh,supplier,customer]=Array.from({length:12},()=>randomUUID());
   const role='mcp_ci_'+randomUUID().slice(0,8);
   try{
     expect((await q('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
@@ -64,7 +64,17 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     await q("insert into public.branch_settings(branch_id,tax_enabled,tax_rate,allow_negative_stock) values($1,false,0,false) on conflict(branch_id) do update set tax_enabled=false,tax_rate=0,allow_negative_stock=false",[branch]);
     await q("insert into public.suppliers(id,name,branch_id) values($1,'CI Supplier',$2)",[supplier,branch]);
     await q("insert into public.customers(id,name,branch_id,customer_type) values($1,'CI Customer',$2,'employee')",[customer,branch]);
-    await q("insert into public.shifts(id,branch_id,cashier_id,status,opening_amount) values($1,$2,$3,'open',0)",[shift,branch,admin]);
+    const shiftOp=randomUUID(),shiftArgs={notes:'CI open shift'};
+    expect(await call('open_shift',branch,{opening_amount:1},randomUUID())).toMatchObject({error:'INVALID_SHIFT_FIELDS'});
+    const opened=await call('open_shift',branch,shiftArgs,shiftOp);
+    expect(opened).toMatchObject({success:true,shift_id:expect.any(String),already_open:false,opening_amount:0});
+    const shift=opened.shift_id;
+    expect(await call('open_shift',branch,shiftArgs,shiftOp)).toMatchObject({success:true,shift_id:shift,replayed:true});
+    expect(await call('operation_status',branch,{},shiftOp)).toMatchObject({success:true,shift_id:shift});
+    expect(await call('open_shift',branch,shiftArgs,randomUUID())).toMatchObject({success:true,shift_id:shift,already_open:true});
+    expect((await q("select count(*)::int n from public.shifts where branch_id=$1 and status='open'",[branch])).rows[0].n).toBe(1);
+    expect((await q("select count(*)::int n from public.shift_operations where shift_id=$1 and operation_type='opening'",[shift])).rows[0].n).toBe(1);
+    expect((await q("select count(*)::int n from public.audit_log where entity='shifts' and entity_id=$1 and user_id=$2 and action='create'",[shift,admin])).rows[0].n).toBe(1);
     // Party operations use UI manage permissions and the same replay ledger.
     const customerOp=randomUUID(), partyArgs={name:'ARAD CI', phone:'1234'};
     const regular=await call('create_customer',branch,partyArgs,customerOp);
@@ -236,6 +246,8 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect(await call('update_ready_product',branch,editProduct,randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await call('remove_product',branch,removal,randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await call('update_supplier',branch,{party_id:newSupplier.supplier_id,name:'Denied'},randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
+    expect(await call('open_shift',branch,{},randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
+    expect(await call('open_shift',other,{},randomUUID())).toMatchObject({error:'BRANCH_NOT_ALLOWED'});
     expect(await call('create_sale',branch,sale,randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
     expect(await read('list_products',other)).toMatchObject({success:false,error:'BRANCH_NOT_ALLOWED'});
     expect(await read('diagnose_branch',branch)).toMatchObject({success:false,error:'NOT_ALLOWED'});

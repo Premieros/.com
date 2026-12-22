@@ -44,6 +44,7 @@ const descriptors = [
   list('list_customers','Search customer names, IDs and customer classification within the selected branch.',{search:{...str,maxLength:100}}),
   list('list_suppliers','Search supplier names and IDs within the selected branch.',{search:{...str,maxLength:100}}),
   list('list_shifts','List branch shifts and their status.'),
+  write('open_shift','Open the branch shared shift through the same zero-opening workflow as Premier. If already open, returns the existing shift without changing it. No opening cash, other actor, or backdating is accepted.',{notes:{...str,maxLength:1000}},[]),
   list('list_expenses','List branch expenses, amounts, category, date, status and shift.'),
   {name:'expense_context',description:'Read selected branch recorded business date, latest open shift and expense categories. Does not initialize or change the business day.',inputSchema:obj(branch,['branch_id']),annotations:{readOnlyHint:true}},
   list('list_expense_accounts','List active expense chart accounts available for selection.'),
