@@ -155,3 +155,16 @@ it('uses only the canonical scoped expense tool and rejects missing account or f
   expect((await (await modernCall('tools/call',{name:'expense_context',arguments:{branch_id:branch}})).json()).result.structuredContent.success).toBe(true);
   expect(f.mock.calls[f.mock.calls.length-1][0]).toMatch(/\/rpc\/premier_mcp_call$/);
 });
+
+it('product maintenance requires revision and explicit destructive removal, never broad stock fields',async()=>{
+  const scoped={...context,tools:['get_product','update_ready_product','remove_product']};
+  const f=vi.fn().mockImplementation(async(_url:string,init:RequestInit)=>{
+    const args=JSON.parse(String(init.body));return Response.json(args.p_tool==='context'?scoped:{success:true});
+  });vi.stubGlobal('fetch',f);
+  const args={branch_id:branch,operation_id:op,product_id:branch,expected_updated_at:'2026-12-22T12:00:00Z'};
+  expect((await (await modernCall('tools/call',{name:'update_ready_product',arguments:{...args,name:'New name'}})).json()).result.structuredContent.success).toBe(true);
+  expect((await (await modernCall('tools/call',{name:'update_ready_product',arguments:{...args,cost_price:0}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  expect((await (await modernCall('tools/call',{name:'remove_product',arguments:args})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  const tools=(await (await modernCall('tools/list')).json()).result.tools;
+  expect(tools.find((t:{name:string})=>t.name==='remove_product').annotations.destructiveHint).toBe(true);
+});
