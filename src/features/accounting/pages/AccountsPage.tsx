@@ -49,6 +49,7 @@ export function AccountsPage() {
   const [form, setForm] = useState({ code: '', name: '', name_en: '', account_type: 'asset' as AccountType, is_active: true });
 
   const effectiveBranchFilter = branchFilter;
+  const reviewOrganizationId = branchScope.branches.find(branch => branch.id === branchScope.actionBranchId)?.organization_id ?? '';
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const isAr = lang === 'ar';
   const canManage = can('accounts.manage');
@@ -180,7 +181,7 @@ export function AccountsPage() {
 
       {canManage && showOrgSync && (
         <section id="organization-account-review-panel" className="mb-6">
-          <OrganizationAccountSyncWorkbench />
+          <OrganizationAccountSyncWorkbench key={reviewOrganizationId} initialOrganizationId={reviewOrganizationId} />
         </section>
       )}
 
