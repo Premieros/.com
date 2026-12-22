@@ -80,6 +80,7 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
   await expect(listSearch).toBeVisible();
   await expect(audit).toBeVisible();
   const table = page.getByTestId('data-table-scroll');
+  await expect(table.getByTestId('premier-ant-table')).toBeVisible();
   await expect(table.getByRole('row').filter({ hasText: 'PUR-LAYOUT-01' })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });

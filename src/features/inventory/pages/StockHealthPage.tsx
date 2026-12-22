@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { rpc } from '@/api/rpc';
@@ -119,7 +120,7 @@ export function StockHealthPage() {
       </p>
       {branch ? (
         <DesignPanel>
-          <DataTable data={rows} columns={columns} loading={!visible}
+          <DataTable renderDesktopTable={renderPremierDesktopTable} data={rows} columns={columns} loading={!visible}
             error={visible?.error ? (ar ? 'تعذّر تحميل مؤشرات المخزون.' : 'Stock indicators could not be loaded.') : null}
             emptyMessage={ar ? 'لا توجد نتائج لهذا العرض.' : 'No results for this view.'} />
           {(page > 0 || (visible?.rows.length ?? 0) > pageSize) && (

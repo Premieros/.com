@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { StatCard } from '@/components/PageHeader';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
@@ -999,7 +1000,7 @@ export function ProductsPage() {
           )
         ) : (
           <div className="min-w-0 [&_thead_th]:border-b [&_thead_th]:border-ui-border-strong [&_thead_th]:bg-ui-primary-soft [&_tbody]:divide-ui-border-strong">
-            <DataTable columns={columns} data={displayedProducts} loading={loading} emptyMessage={t('noData')}
+            <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={displayedProducts} loading={loading} emptyMessage={t('noData')}
               internalScroll={needsListViewport({ rowCount: displayedProducts.length, hasMore, busy: loading || loadingMore })}
               onRowClick={p => navigate(detailPath(p.id))} />
           </div>

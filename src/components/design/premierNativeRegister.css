@@ -1,0 +1,22 @@
+/* Shared styling of native, specialized inventory and pricing registers.
+   No behavior, row/column calculation, display currency, or input changes. */
+@media screen {
+  .premier-native-register .overflow-x-auto:has(> table) {
+    max-inline-size:100%;
+    overflow:auto;
+    overscroll-behavior-inline:contain;
+    border:1px solid rgb(var(--ui-border));
+    border-radius:8px;
+  }
+  .premier-native-register thead th {
+    background:rgb(var(--ui-page-alt));
+    color:rgb(var(--ui-text));
+    white-space:nowrap;
+    text-transform:none;
+    letter-spacing:normal;
+  }
+  .premier-native-register table { font-variant-numeric:tabular-nums; }
+  @media (max-width:639px) {
+    .premier-native-register .overflow-x-auto > table { min-inline-size:max-content; }
+  }
+}

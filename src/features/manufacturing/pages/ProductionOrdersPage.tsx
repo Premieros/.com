@@ -1,3 +1,4 @@
+import '@/components/design/premierNativeRegister.css';
 import { CartonProductionPanel } from '../components/CartonProductionPanel';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { Modal } from '@/components/Modal';
@@ -72,7 +73,7 @@ export function ProductionOrdersPage() {
   };
   const unitNames=new Map(units.map(i=>[i.id,i.name]));
   const warehouseNames=new Map(warehouses.map(i=>[i.id,i.name]));
-  return <DesignSurface testId="production-orders-page">
+  return <DesignSurface testId="production-orders-page" className="premier-native-register">
     <DesignPageHeader title={ar?'إنتاج مجموعات المكونات':'Manufactured component production'} subtitle={ar?'تنفيذ إنتاج المصنّعات من خاماتها وعرض سجل العمليات — يُخصم الخام ويزيد رصيد المصنّع عند التأكيد':'Produce manufactured component groups from raw materials and view production history'}/>
     {runtime.key==='carton_manufacturing'&&effectiveBranch&&can('production.manage')&&<CartonProductionPanel key={effectiveBranch} branch={effectiveBranch}/>}
     <div className="space-y-4 rounded-2xl border border-ui-border bg-ui-surface p-4">

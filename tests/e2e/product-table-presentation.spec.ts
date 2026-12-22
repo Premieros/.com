@@ -8,6 +8,7 @@ const category = '00000000-0000-4000-8000-000000000804';
 const otherProduct = '00000000-0000-4000-8000-000000000805';
 const barcode = '0012345678901';
 const unitBarcode = '00000012345078901';
+const warehouse = '00000000-0000-4000-8000-000000000810';
 const product = { id: productId, branch_id: branch, category_id: category, name: 'علبة شحن', name_en: 'Shipping box',
   barcode, sku: 'BOX-01', description: '', sale_price: 45, wholesale_price: 35, cost_price: 25,
   product_type: 'ready', is_active: true, created_at: '2026-12-01T09:00:00Z' };
@@ -46,8 +47,18 @@ async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark',
     if (url.pathname.endsWith('/branches')) return route.fulfill({ json: [{ id: branch, name: 'Catalog Fixture', is_active: true, ...(manufacturing ? { organization_id: organization } : {}) }] });
     if (manufacturing && url.pathname.endsWith('/organizations')) return route.fulfill({ json: {
       name: 'Manufacturing Fixture', business_type: 'food_manufacturing',
-      business_profile: { capabilities: ['inventory', 'raw_materials', 'stock_counts'] },
+      business_profile: { capabilities: ['inventory', 'raw_materials', 'stock_counts', 'low_stock'] },
     } });
+    if (url.pathname.endsWith('/warehouses')) return route.fulfill({json:[{id:warehouse,branch_id:branch,name:'Synthetic warehouse',address:'',is_active:true}],headers:{'content-range':'0-0/1'}});
+    if (url.pathname.endsWith('/v_current_stock_position')) {
+      const fixtureBalances=[
+        {item_type:'product',item_id:productId,item_name:'Fixture balance A',branch_id:branch,warehouse_id:warehouse,quantity:7,unit_cost:5,sale_price:12,cost_source:'recorded'},
+        {item_type:'raw',item_id:otherProduct,item_name:'Fixture balance B',branch_id:branch,warehouse_id:warehouse,quantity:-2,unit_cost:0,sale_price:0,cost_source:'unknown'},
+      ];
+      const id=url.searchParams.get('item_id');
+      return route.fulfill({json:id?fixtureBalances.filter(row=>id==='eq.'+row.item_id):fixtureBalances});
+    }
+    if (url.pathname.endsWith('/get_workspace_stock_health')) return route.fulfill({json:[{item_type:'product',item_id:productId,item_name:'Fixture balance A',quantity:7,usage_quantity:3,cover_days:70,batch_id:null}]});
     if (url.pathname.endsWith('/categories')) return route.fulfill({ json: [{ id: category, branch_id: branch, name: 'تغليف', is_active: true }] });
     if (url.pathname.endsWith('/products')) {
       reads.push(url);
@@ -84,6 +95,8 @@ for (const mode of [
     const tableButton = page.getByTitle(mode.locale === 'ar' ? 'عرض الجدول' : 'List view');
     await tableButton.click();
     await expect(tableButton).toHaveAttribute('aria-pressed', 'true');
+    if (mode.width >= 640) await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+    else await expect(panel.getByTestId('premier-ant-table')).toBeHidden();
     await search.fill(barcode);
     await expect.poll(() => reads.some(url => url.searchParams.get('or')?.includes(barcode))).toBe(true);
     await expect(panel.getByText('علبة شحن', { exact: true }).filter({ visible: true }).first()).toBeVisible();
@@ -190,3 +203,65 @@ for (const [route, table, searchId, column, relations] of [
     }
   });
 }
+
+test('Catalog, inventory and procurement desktop registers use the shared presentation without removing routes', async ({page}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({width:1440,height:900});
+  await fixture(page,'en','light',true);
+  await page.goto('/#/recipes');
+  await expect(page).toHaveURL(/#\/products$/); // Existing legacy alias, not a second recipe screen.
+  const routes=[
+    ['categories','categories-page'],['inventory-units','inventory-units-page'],
+    ['raw-materials','raw-materials-page'],
+    ['inventory-batches','inventory-batches-page'],['inventory-ledger','inventory-ledger-page'],
+    ['low-stock-alerts','low-stock-alerts-page'],['stock-counts','stock-counts-page'],['stock-health','stock-health-page'],
+    ['transfers','transfers-page'],['warehouses','warehouses-page'],
+    ['waste-center','waste-center'],['purchases','purchases-page'],
+    ['purchases/requests','purchase-requests-page'],['purchases/rfqs','rfqs-page'],
+    ['purchases/receiving','receiving-page'],
+  ] as const;
+  for (const [route,id] of routes) {
+    await page.goto('/#/'+route);
+    const panel=page.getByTestId(id);
+    await expect(panel,route).toBeVisible();
+    if (route === 'warehouses') await page.getByRole('button',{name:'Table view',exact:true}).click();
+    await expect(panel.getByTestId('premier-ant-table').first(),route).toBeVisible();
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    if (route === 'raw-materials') {
+      await panel.getByRole('button',{name:'Branch Stock',exact:true}).click();
+      await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+      await panel.getByRole('button',{name:'Batches',exact:true}).click();
+      await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+    }
+    if (route === 'purchases/receiving') {
+      await panel.getByRole('button',{name:'Receipts',exact:true}).click();
+      await expect(panel.getByTestId('receipts-panel').getByTestId('premier-ant-table')).toBeVisible();
+      await panel.getByRole('button',{name:'Supplier Evaluation',exact:true}).click();
+      await expect(panel.getByTestId('evaluation-panel').getByTestId('premier-ant-table')).toBeVisible();
+    }
+  }
+  for (const [route,id] of [['stock-balances','stock-balances-page'],['pricing','pricing-page'],['production','production-orders-page']] as const) {
+    await page.goto('/#/'+route);
+    await expect(page.getByTestId(id),route).toBeVisible();
+    await expect(page.getByTestId(id)).toHaveClass(/premier-native-register/);
+  }
+});
+
+test('Stock balances preserve recorded negative quantities and unknown costs with native register styling', async ({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await fixture(page,'en','light',true);
+  await page.goto('/#/stock-balances');
+  const panel=page.getByTestId('stock-balances-page');
+  await expect(panel.locator('tr').filter({hasText:'Fixture balance A'})).toContainText('35');
+  const negative=panel.locator('tr').filter({hasText:'Fixture balance B'});
+  await expect(negative).toContainText('-2');
+  await expect(negative).toContainText('—');
+  await page.getByTestId('workspace-filters').locator('summary').click();
+  await page.getByLabel('Balance status',{exact:true}).selectOption('negative');
+  await expect(panel.locator('tr').filter({hasText:'Fixture balance A'})).toHaveCount(0);
+  await expect(negative).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.goto('/#/stock-health');
+  await expect(page.getByTestId('stock-health-page').getByRole('link',{name:'Fixture balance A',exact:true})).toHaveAttribute('href', '#/stock-balances?record='+productId);
+});
