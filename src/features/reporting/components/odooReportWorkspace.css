@@ -6,7 +6,9 @@
     max-inline-size: 100%;
     max-block-size: min(70vh, 720px);
     overflow: auto;
-    overscroll-behavior: contain;
+    /* Allow vertical wheel/touch scrolling to continue on the surrounding page. */
+    overscroll-behavior-x: contain;
+    overscroll-behavior-y: auto;
     border: 1px solid rgb(var(--ui-border));
     border-radius: 8px;
   }

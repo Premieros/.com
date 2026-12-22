@@ -13,7 +13,7 @@ const now = new Date().toISOString();
 const arParty = { customer_id: customer, name: 'Fixture Customer', phone: '01000000001', open_amount: 275, bucket_0_30: 125, bucket_31_60: 100, bucket_61_90: 50, bucket_90_plus: 0 };
 const apParty = { supplier_id: supplier, name: 'Fixture Supplier', phone: '01000000002', open_amount: 180, bucket_0_30: 80, bucket_31_60: 100, bucket_61_90: 0, bucket_90_plus: 0 };
 
-async function fixture(page: Page, lang: 'ar' | 'en', theme: 'dark' | 'light', profile: 'default' | 'tourism' | 'restaurant' = 'default') {
+async function fixture(page: Page, lang: 'ar' | 'en', theme: 'dark' | 'light', profile: 'default' | 'tourism' | 'restaurant' = 'default', treasury = false) {
   const email = 'backoffice-fixture@example.test';
   const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
   const encode = (x: object) => Buffer.from(JSON.stringify(x)).toString('base64url');
@@ -49,6 +49,18 @@ async function fixture(page: Page, lang: 'ar' | 'en', theme: 'dark' | 'light', p
     if (name==='chart_of_accounts') return rows([{id:account,branch_id:branch,code:'1001',name:'Fixture Cash',name_en:'Fixture Cash',account_type:'asset',is_active:true,is_system:false,created_at:now}]);
     if (name==='premier_mcp_connections') return json({success:true,connections:[],activity:[]});
     if (name==='list_modifier_groups_admin') return json({success:true,groups:[]});
+    if (treasury && name==='get_accessible_treasury_accounts') return json([
+      {id:account,branch_id:branch,branch_name:'Fixture Branch',scope:'branch',kind:'branch_cash',account_type:'cash',account_name:'Fixture Cash',code:'1001',opening_balance:100,balance:250},
+      {id:supplier,branch_id:branch,branch_name:'Fixture Branch',scope:'branch',kind:'bank',account_type:'bank',account_name:'Fixture Bank',code:'1002',opening_balance:200,balance:450},
+    ]);
+    if (treasury && name==='get_branch_treasury_day_close_reconciliation') return json({success:true,rows:Array.from({length:12},(_,i)=>({
+      daily_close_id:`close-${i}`,business_date:`2026-12-${String(21-i).padStart(2,'0')}`,closed_at:`2026-12-${String(21-i).padStart(2,'0')}T22:00:00Z`,is_latest:i===0,
+      cash_sales:80,bank_sales:20,credit_sales:0,net_sales:100,expenses:10,cash_purchases:5,total_balance_after_close:700-i*50,movement_details:[],
+    }))});
+    if (treasury && name==='treasury_transactions') return rows(Array.from({length:20},(_,i)=>({
+      id:`00000000-0000-4000-8000-${String(9500+i).padStart(12,'0')}`,branch_id:branch,transaction_type:'deposit',amount:10+i,created_at:now,
+      reference_number:`TX-SCROLL-${String(i+1).padStart(2,'0')}`,from_account_id:null,to_account_id:account,to_account:{account_name:'Fixture Cash'},created_by:null,
+    })));
     if (name==='get_trial_balance') return json([{code:'1001',balance:1234,debit:1234,credit:0}]);
     if (name==='get_ar_aging') return json([arParty]);
     if (name==='get_ap_aging') return json([apParty]);
@@ -270,3 +282,43 @@ test('specialized report, permissions, health, integrations and import/export vi
   }
   expect(writes).toEqual([]);
 });
+
+
+for (const mode of [{lang:'en',width:1280,height:650},{lang:'ar',width:390,height:640}] as const) {
+  test(`treasury stacked tables show every loaded row and scroll with the page (${mode.lang})`,async({page})=>{
+    await page.setViewportSize({width:mode.width,height:mode.height});
+    const {writes}=await fixture(page,mode.lang,'light','default',true);
+    await page.goto('/#/treasury');
+    const balances=page.getByTestId('treasury-balances-panel');
+    const daily=page.getByTestId('treasury-day-close-reconciliation-panel');
+    const movements=page.getByTestId('treasury-transactions-panel');
+    await expect(balances.getByText('Fixture Bank',{exact:true}).filter({visible:true})).toBeVisible();
+    await expect(daily.getByText('2026-12-10',{exact:true}).filter({visible:true})).toBeVisible();
+    await expect(movements.getByText('TX-SCROLL-20',{exact:true}).filter({visible:true})).toBeVisible();
+    if(mode.width>=640) {
+      const table=movements.getByTestId('data-table-scroll');
+      await expect(movements.getByTestId('premier-ant-table')).toBeVisible();
+      await expect(table.locator('tbody tr[data-row-key]')).toHaveCount(20);
+      await expect.poll(()=>table.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThan(3);
+      await expect.poll(()=>table.evaluate(el=>el.clientHeight)).toBeGreaterThan(400);
+    }
+    for(const panel of [balances,daily,movements]) await expect(panel.locator('[data-table-viewport]')).toHaveCount(0);
+    const first=movements.getByText('TX-SCROLL-10',{exact:true}).filter({visible:true});
+    await first.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+    const box=(await first.boundingBox())!;
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    const before=await page.evaluate(()=>window.scrollY);
+    await page.mouse.wheel(0,-220);
+    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThan(before);
+    // Start a separate wheel gesture after Chromium's wheel transaction ends,
+    // and re-center the same row so it cannot be obscured by the fixed header.
+    await page.waitForTimeout(400);
+    await first.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+    const downBox=(await first.boundingBox())!;
+    await page.mouse.move(downBox.x+downBox.width/2,downBox.y+downBox.height/2);
+    const beforeDown=await page.evaluate(()=>window.scrollY);
+    await page.mouse.wheel(0,240);
+    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(beforeDown);
+    expect(writes).toEqual([]);
+  });
+}
