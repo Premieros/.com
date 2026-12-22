@@ -1,0 +1,332 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
+const uid = '00000000-0000-4000-8000-000000009001';
+const branch = '00000000-0000-4000-8000-000000009002';
+const warehouse = '00000000-0000-4000-8000-000000009003';
+const rows = Array.from({ length: 21 }, (_, i) => ({
+  id: `00000000-0000-4000-8000-${String(9100+i).padStart(12,'0')}`,
+  invoice_number: `DEMO-${121-i}`, source_order_id: null, subtotal: 100+i, discount_amount: 0,
+  tax_amount: 0, total: 100+i, paid_amount: 100+i, refunded_amount: i===20?120:0, payment_method:'cash',
+  status:i===20?'returned':'completed', notes:null, created_at:new Date(Date.UTC(2026,11,20,12,0,21-i)).toISOString(),
+  customer_id:null, branch_id:branch, order_type:'quick', guest_count:null, is_archived:false,
+  customer:{name:`Synthetic customer ${i+1}`}, source_order:null, sale_items:[],
+}));
+
+async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false) {
+  const email='sales-ui-fixture@example.test';
+  const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
+  const base64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
+  const exp=Math.floor(Date.now()/1000)+3600;
+  const session={access_token:[base64({alg:'none',typ:'JWT'}),base64({...user,sub:uid,exp}),'mock-sales-signature'].join('.'),refresh_token:'mock-sales-refresh',expires_in:3600,expires_at:exp,token_type:'bearer',user};
+  const queries:URL[]=[];
+  const writes:string[]=[];
+  await page.addInitScript(({lang,theme})=>{
+    localStorage.setItem('pos_lang',lang);localStorage.setItem('pos_lang_preference_locked','1');
+    localStorage.setItem('pos_theme',theme);localStorage.setItem('pos_theme_preference_locked','1');
+  },{lang,theme});
+  await page.routeWebSocket(/\/realtime\/v1\/websocket/,ws=>ws.onMessage(()=>{}));
+  await page.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(['127.0.0.1','localhost'].includes(url.hostname))return route.continue();
+    const json=(value:unknown)=>route.fulfill({json:value});
+    if(url.origin!==project)return route.fulfill({status:200,contentType:route.request().resourceType()==='stylesheet'?'text/css':'application/javascript',body:''});
+    if(url.pathname.endsWith('/token'))return json(session);
+    if(url.pathname.endsWith('/auth/v1/user'))return json(user);
+    if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
+    if(url.pathname.endsWith('/record_login_success'))return json({success:true});
+    if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role:'super_admin',is_active:true,branch_id:branch}]);
+    if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})}]);
+    if(restaurant&&url.pathname.endsWith('/organizations'))return json({name:'Synthetic Restaurant',business_type:'restaurant',business_profile:null});
+    if(url.pathname.endsWith('/warehouses'))return json([{id:warehouse,branch_id:branch,name:'Synthetic warehouse',is_active:true}]);
+    if(url.pathname.endsWith('/get_trial_balance')){
+      const args=route.request().postDataJSON() as Record<string,unknown>;
+      if(args.p_branch_id!==branch)return json([]);
+      return json([{code:'1000',name:'خزنة تجريبية',name_en:'Synthetic cash',account_type:'asset',debit:150,credit:0,balance:150},{code:'4000',name:'إيراد تجريبي',name_en:'Synthetic revenue',account_type:'revenue',debit:0,credit:150,balance:-150}]);
+    }
+    if(url.pathname.endsWith('/get_stock_valuation')){
+      const args=route.request().postDataJSON() as Record<string,unknown>;
+      if(args.p_branch_id!==branch||args.p_warehouse_id&&args.p_warehouse_id!==warehouse)return json([]);
+      return json([{product_id:'00000000-0000-4000-8000-000000009004',product_name:'Synthetic Stock A',barcode:'12345',sku:'STOCK-A',warehouse_id:warehouse,warehouse_name:'Synthetic warehouse',branch_id:branch,quantity:7,unit_cost:5,total_value:35},{product_id:'00000000-0000-4000-8000-000000009005',product_name:'Synthetic Stock B',barcode:'12346',sku:'STOCK-B',warehouse_id:warehouse,warehouse_name:'Synthetic warehouse',branch_id:branch,quantity:2,unit_cost:10,total_value:20}]);
+    }
+    if(url.pathname.endsWith('/sales')){
+      if(route.request().method()!=='GET'&&route.request().method()!=='HEAD'){writes.push(route.request().method());return route.fulfill({status:403,json:{message:'writes forbidden in fixture'}})}
+      queries.push(url);
+      const params=url.searchParams;
+      const reportQuery=(params.get('select')||'').includes('cashier:users!fk_sales_cashier');
+      if(!['eq.'+branch,'in.('+branch+')'].includes(params.get('branch_id')||'')||(!reportQuery&&params.get('is_archived')!=='eq.false'))return json([]);
+      if(params.get('id'))return json(rows.filter(r=>params.get('id')==='eq.'+r.id));
+      const filter=params.get('status');
+      let result=filter?rows.filter(r=>filter==='eq.'+r.status):rows;
+      const or=params.get('or')??'';
+      if(or.includes('created_at.lt'))result=result.slice(20);
+      if(or.includes('invoice_number.ilike'))result=result.filter(r=>or.includes(r.invoice_number));
+      const offset=Number(params.get('offset')||0),limit=Number(params.get('limit')||20);
+      return route.fulfill({json:result.slice(offset,offset+limit),headers:{'content-range':`0-${Math.max(0,result.length-1)}/${result.length}`}});
+    }
+    return json([]);
+  });
+  await page.goto('/#/login');
+  await page.locator('#login-username').fill('sales-ui-fixture');
+  await page.locator('#login-pin').fill('1234');
+  await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();
+  await expect(page).toHaveURL(/#\/dashboard$/);
+  return { queries,writes };
+}
+for(const mode of [{lang:'en',theme:'light',width:1440},{lang:'ar',theme:'dark',width:390}] as const){
+ test(`Sales UI pilot preserves all four indicators, invoice actions and authorized source scope (${mode.lang}/${mode.width})`,async({page},info)=>{
+   await page.setViewportSize({width:mode.width,height:900});
+   const {queries,writes}=await fixture(page,mode.lang,mode.theme);
+   await page.goto('/#/sales');
+   const panel=page.getByTestId('sales-table-panel');
+   await expect(panel).toBeVisible();
+   await expect(panel.getByText('DEMO-121',{exact:true}).filter({visible:true}).first()).toBeVisible();
+   await expect(page.locator('html')).toHaveAttribute('dir',mode.lang==='ar'?'rtl':'ltr');
+   for(const title of mode.lang==='ar'?['الفواتير المعروضة','إجمالي الفواتير','إجمالي المحصل','المرتجعات']:['Loaded invoices','Total amount','Collected','Refunded'])await expect(page.getByText(title,{exact:true}).first()).toBeVisible();
+   await expect(page.getByTestId('sales-search')).toBeVisible();
+   await expect(page.getByTestId('sales-view-date')).toBeVisible();
+   await expect(page.getByTestId('sales-toggle-filters')).toBeVisible();
+   await expect(page.getByTestId('design-pagination')).toBeVisible();
+   if(mode.width>600){
+     await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+     await expect(panel.getByTestId('premier-ant-table').locator('tbody tr[data-row-key]')).toHaveCount(20);
+     await expect(panel.getByTestId('premier-ant-table').getByRole('button',{name:'Filter: Total'})).toBeVisible();
+     await expect(panel.getByTestId('data-table-total-total')).toBeVisible();
+     const locator=panel.getByTestId('premier-ant-table').locator('tbody tr[data-row-key]').first();
+     await expect(locator.getByTitle('Preview customer receipt')).toBeVisible();
+     await expect(locator.getByTitle('Reprint receipt')).toBeVisible();
+     await expect(locator.getByTitle('Refund item or invoice')).toBeVisible();
+     await locator.focus();await locator.press('Enter');
+     await expect(page.getByRole('dialog',{name:'Invoice Details'})).toBeVisible();
+     await page.keyboard.press('Escape');
+     await expect(page.getByRole('dialog',{name:'Invoice Details'})).toBeHidden();
+   }else{
+     await expect(panel.getByTestId('premier-ant-table')).toBeHidden();
+     await expect(panel.getByTestId('data-table-mobile-filters')).toBeVisible();
+     await expect(panel.getByRole('button',{name:'فتح السجل'}).filter({visible:true}).first()).toBeVisible();
+   }
+   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+   expect(queries.some(q=>q.searchParams.get('limit')==='20'&&q.searchParams.get('is_archived')==='eq.false'&&q.searchParams.get('branch_id')===`in.(${branch})`)).toBe(true);
+   expect(writes).toEqual([]);
+   await info.attach('sales-pilot',{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
+ });
+}
+
+test('stock valuation pilot retains current-cost indicators, branch scope, warehouse filter, search and Excel action',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const {writes}=await fixture(page,'en','light');
+  await page.goto('/#/stock-valuation');
+  const panel=page.getByTestId('valuation-table-panel');
+  await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+  await expect(page.getByTestId('valuation-summary-panel')).toContainText('55');
+  await expect(page.getByTestId('valuation-summary-panel')).toContainText('9');
+  await expect(panel.getByText('Synthetic Stock A',{exact:true}).filter({visible:true}).first()).toBeVisible();
+  await expect(panel.getByText('Synthetic Stock B',{exact:true}).filter({visible:true}).first()).toBeVisible();
+  await page.getByTestId('workspace-filters').locator('summary').click();
+  await page.getByTestId('valuation-search').fill('12345');
+  await expect(panel.getByTestId('premier-ant-table').locator('tbody tr[data-row-key]')).toHaveCount(1);
+  await expect(page.getByTestId('valuation-summary-panel')).toContainText('55');
+  await expect(page.getByRole('button',{name:/Export.*Excel/i}).first()).toBeEnabled();
+  expect(writes).toEqual([]);
+});
+
+test('operational sales report keeps result scope, original invoice link, sort and unpaged totals',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const {writes}=await fixture(page,'en','light');
+  await page.goto('/#/reports/view?type=sales&from=2026-12-19&to=2026-12-21');
+  const table=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(table).toBeVisible();
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  await expect(table.getByRole('button',{name:'Sort by Invoice',exact:true})).toBeVisible();
+  await expect(page.getByTestId('report-table-search')).toBeVisible();
+  await expect(page.getByTestId('report-table-page-size')).toBeVisible();
+  await page.getByTestId('report-table-page-size').selectOption('10');
+  await expect(table.locator('tbody tr[data-row-key]')).toHaveCount(10);
+  const total=table.locator('[data-testid="data-table-total-Refunded"]');
+  await expect(total).toBeVisible();
+  const before=await total.innerText();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-111'})).toBeVisible();
+  expect(await total.innerText()).toBe(before);
+  await page.getByTestId('report-table-search').fill('DEMO-121');
+  await expect(table.locator('tbody tr[data-row-key]')).toHaveCount(1);
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('Odoo-style report directory preserves authorized report selection, favorites and original source filters', async ({page},info) => {
+  await page.setViewportSize({width:1440,height:900});
+  const {writes}=await fixture(page,'en','light');
+  await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+  const directory=page.getByTestId('reports-inline-directory');
+  await expect(directory).toBeVisible();
+  const search=directory.getByRole('searchbox');
+  await search.fill('Sales Report');
+  const sale=directory.getByRole('button',{name:/Sales Report Comprehensive sales summary/i});
+  await expect(sale).toBeVisible();
+  const favorite=sale.locator('..').getByRole('button',{name:'Add favorite'});
+  await favorite.click();
+  await directory.getByTestId('reports-favorites-only').click();
+  await expect(sale).toBeVisible();
+  await expect(directory.getByTestId('reports-directory-count')).toContainText('1 reports');
+  await page.screenshot({path:'/tmp/premier-odoo-directory.png',animations:'disabled'});
+  await sale.click();
+  await expect(page).toHaveURL(/type=sales.*from=2026-12-19.*to=2026-12-21/);
+  await expect(page.getByTestId('report-source-summary')).toBeVisible();
+  await page.getByTestId('report-table-page-size').selectOption('10');
+  await page.getByTestId('report-view-pivot').click();
+  await page.getByTestId('report-pivot-row').selectOption('Payment Method');
+  await page.getByTestId('report-pivot-column').selectOption('Status');
+  await expect(page.getByTestId('report-pivot-table')).toBeVisible();
+  await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('21');
+  await expect(page.getByTestId('report-table-page-size')).toBeHidden();
+  await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('21');
+  await page.getByTestId('report-pivot-measure').selectOption('Refunded');
+  await expect(page.getByTestId('report-pivot-grand-total')).toContainText('120');
+  await info.attach('pivot-workspace',{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
+  await page.screenshot({path:'/tmp/premier-odoo-pivot.png',animations:'disabled'});
+  await page.getByTestId('report-view-graph').click();
+  await expect(page.getByTestId('report-pivot-graph')).toBeVisible();
+  await expect(page.getByTestId('report-analysis-total')).toContainText('120');
+  await page.getByTestId('report-view-list').click();
+  const results=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(results.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('Arabic mobile reports keep directory, comparison, pivot and financial statement without overflow', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  const {writes}=await fixture(page,'ar','dark');
+  await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+  await expect(page.getByTestId('reports-inline-directory')).toBeHidden();
+  await page.getByTestId('toggle-reports-directory').click();
+  const dialog=page.getByRole('dialog',{name:'نوع التقرير'});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('searchbox').fill('تقرير المبيعات');
+  await dialog.getByRole('button',{name:/تقرير المبيعات ملخص شامل/i}).click();
+  await expect(page.getByTestId('report-period-comparison')).toBeVisible();
+  await expect(page.getByTestId('reports-mobile-results')).toBeVisible();
+  await page.getByTestId('report-view-pivot').click();
+  await page.getByTestId('report-pivot-row').selectOption('طريقة الدفع');
+  await expect(page.getByTestId('report-pivot-table')).toBeVisible();
+  await page.getByTestId('report-pivot-column').selectOption('الحالة');
+  await expect(page.getByTestId('report-pivot-table')).toContainText('نقدي');
+  await expect(page.getByTestId('report-pivot-table')).toContainText('مكتمل');
+  await expect(page.getByTestId('report-pivot-table')).not.toContainText('completed');
+
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:'/tmp/premier-odoo-mobile.png',animations:'disabled'});
+  await page.goto('/#/reports/view?section=financial&view=trial_balance&from=2026-12-19&to=2026-12-21');
+  const finance=page.getByTestId('financial-reports-page');
+  await expect(finance).toBeVisible();
+  await expect(finance.getByText('خزنة تجريبية',{exact:true})).toBeVisible();
+  await expect(finance.getByText('إيراد تجريبي',{exact:true})).toBeVisible();
+  await expect(finance.locator('table tbody tr')).toHaveCount(3);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(writes).toEqual([]);
+});
+
+for(const lang of ['ar','en'] as const) {
+  test(`Shared Premier header stays accessible and non-overlapping (${lang})`,async({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    const {writes}=await fixture(page,lang,'light');
+    await page.goto('/#/reports/view?type=sales&from=2026-12-19&to=2026-12-21');
+    const header=page.getByTestId('app-header');
+    await expect(header.getByTestId('page-title')).toBeVisible();
+    for(const width of [320,390,768,1024,1440]){
+      await page.setViewportSize({width,height:844});
+      const boxes=await Promise.all(['app-header-navigation','contextual-header-controls','app-header-utilities'].map(id=>header.getByTestId(id).boundingBox()));
+      expect(boxes.every(Boolean)).toBe(true);
+      const sorted=boxes.map(box=>box!).sort((a,b)=>a.x-b.x);
+      expect(sorted[0].x).toBeGreaterThanOrEqual(0);
+      expect(sorted[2].x+sorted[2].width).toBeLessThanOrEqual(width+1);
+      expect(sorted[0].x+sorted[0].width).toBeLessThanOrEqual(sorted[1].x+1);
+      expect(sorted[1].x+sorted[1].width).toBeLessThanOrEqual(sorted[2].x+1);
+      await expect(header.getByTestId('premier-header-logo')).toBeVisible();
+      await expect(header.getByRole('heading',{level:1})).toHaveCount(1);
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    }
+    expect(writes).toEqual([]);
+  });
+}
+
+for (const lang of ['ar','en'] as const) {
+  test(`Cashier refund counts stay counts in list, pivot, graph and print; closing refunds remain money (${lang})`, async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});
+    const {writes}=await fixture(page,lang,'light',true);
+    const cashiers = ['Cashier A','Cashier B'];
+    const sales = [0,0,1].map((cashier,i)=>({
+      branch_id:branch, cashier_id:`fixture-${cashier}`, warehouse_id:warehouse, total:100+i*10,
+      refunded_amount:20+i, status:'returned', payment_method:'cash', created_at:'2026-12-20T12:00:00Z',
+      users:{full_name:cashiers[cashier]},
+    }));
+    await page.route('**/rest/v1/sales*', async route=>{
+      const url=new URL(route.request().url());
+      if(!(url.searchParams.get('select')||'').includes('users:users!fk_sales_cashier'))return route.fallback();
+      expect(url.searchParams.get('branch_id')).toBe(`in.(${branch})`);
+      await route.fulfill({json:sales,headers:{'content-range':'0-2/3'}});
+    });
+    await page.route('**/rest/v1/rpc/get_day_closing_range_report', async route=>{
+      const args=route.request().postDataJSON();
+      expect(args.p_branch_id).toBe(branch);
+      await route.fulfill({json:{branch_id:branch,from_date:args.p_from_date,to_date:args.p_to_date,rows:[{
+        business_date:'2026-12-20',daily_close_status:'closed',gross_sales:500,discounts:0,taxes:0,
+        returns:125.5,net_sales:374.5,cash:374.5,card:0,transfer:0,credit:0,legacy_bank:0,other_payment:0,
+        expenses:0,cash_purchases:0,cash_after_outflows:374.5,invoice_count:5,shift_count:1,
+      }]}});
+    });
+    const isAr=lang==='ar', label=isAr?'المرتجعات':'Refunds';
+    await page.goto('/#/reports/view?type=cashier_performance&from=2026-12-20&to=2026-12-20');
+    const table=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+    await expect(table.getByText('Cashier A',{exact:true})).toBeVisible();
+    const headers=await table.locator('thead th').allTextContents();
+    const index=headers.findIndex(value=>value.startsWith(label));
+    expect(index).toBeGreaterThanOrEqual(0);
+    for(const [i,name] of cashiers.entries()) {
+      await expect(table.locator('tbody tr[data-row-key]').filter({hasText:name}).locator('td').nth(index)).toHaveText(String(2-i));
+    }
+    await expect(table.getByTestId('data-table-total-'+label)).toHaveText('3');
+    await page.getByTestId('report-view-pivot').click();
+    await page.getByTestId('report-pivot-row').selectOption(isAr?'الموظف':'Employee');
+    await page.getByTestId('report-pivot-measure').selectOption(label);
+    const pivot=page.getByTestId('report-pivot-table');
+    await expect(pivot.getByRole('row').filter({hasText:'Cashier A'}).locator('td').last()).toHaveText('2');
+    await expect(pivot.getByRole('row').filter({hasText:'Cashier B'}).locator('td').last()).toHaveText('1');
+    await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('3');
+    await page.getByTestId('report-view-graph').click();
+    const graph=page.getByTestId('report-pivot-graph');
+    await expect(graph.getByRole('listitem').filter({hasText:'Cashier A'}).locator('strong')).toHaveText('2');
+    await expect(graph.getByRole('listitem').filter({hasText:'Cashier B'}).locator('strong')).toHaveText('1');
+    await expect(page.getByTestId('report-analysis-total')).toHaveText('3');
+    const printRows=async(column:string)=>{
+      await page.evaluate(()=>{
+        window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;
+      });
+      await page.getByTestId('report-output-actions').click();
+      await page.getByRole('button',{name:isAr?'طباعة':'Print',exact:true}).click();
+      const values=await page.evaluate((key)=>{
+        const html=document.body.dataset.syntheticPrint||'';
+        const printed=new DOMParser().parseFromString(html,'text/html');
+        const index=Array.from(printed.querySelectorAll('thead th')).findIndex(h=>h.textContent===key);
+        if(index<0)throw new Error('Missing printed column '+key);
+        return Array.from(printed.querySelectorAll('tbody tr')).map(row=>row.querySelectorAll('td')[index]?.textContent);
+      }, column);
+      await page.keyboard.press('Escape');
+      return values;
+    };
+    expect((await printRows(label)).sort()).toEqual(['1','2']);
+    await page.goto('/#/reports/view?type=daily_closing_range&from=2026-12-20&to=2026-12-20');
+    const dailyLabel=isAr?'المرتجعات':'Returns';
+    const daily=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+    await expect(daily.getByTestId('data-table-total-'+dailyLabel)).toContainText('125.50');
+    const dailyHeaders=await daily.locator('thead th').allTextContents();
+    const dailyIndex=dailyHeaders.findIndex(value=>value.startsWith(dailyLabel));
+    expect(dailyIndex).toBeGreaterThanOrEqual(0);
+    const dailyValue=daily.locator('tbody tr[data-row-key]').first().locator('td').nth(dailyIndex);
+    await expect(dailyValue).toContainText('125.50');
+    await expect(dailyValue).toContainText(isAr?'ج.م':'EGP');
+    const printed=await printRows(dailyLabel);
+    expect(printed).toEqual([isAr?'125.50 ج.م':'125.50 EGP']);
+    expect(writes).toEqual([]);
+  });
+}

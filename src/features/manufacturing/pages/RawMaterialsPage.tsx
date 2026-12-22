@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useState } from 'react';
@@ -301,9 +302,9 @@ export function RawMaterialsPage() {
       {tab === 'materials' && <WorkspaceControls><div data-testid="raw-materials-search-panel"><DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} label={t('search')} placeholder={t('search')} testId="raw-materials-search" /></div></WorkspaceControls>}
 
       <DesignPanel testId="raw-materials-table-panel">
-        {tab === 'materials' && <><DataTable columns={materialColumns} data={filteredMaterials} loading={materialsLoading} error={error} emptyMessage={t('noData')} /><DesignPagination loaded={materials.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} /></>}
-        {tab === 'stock' && <DataTable columns={stockColumns} data={filteredStock} loading={loading} error={error} emptyMessage={t('noData')} />}
-        {tab === 'batches' && <DataTable columns={batchColumns} data={filteredBatches} loading={loading} error={error} emptyMessage={t('noData')} />}
+        {tab === 'materials' && <><DataTable renderDesktopTable={renderPremierDesktopTable} columns={materialColumns} data={filteredMaterials} loading={materialsLoading} error={error} emptyMessage={t('noData')} /><DesignPagination loaded={materials.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} /></>}
+        {tab === 'stock' && <DataTable renderDesktopTable={renderPremierDesktopTable} columns={stockColumns} data={filteredStock} loading={loading} error={error} emptyMessage={t('noData')} />}
+        {tab === 'batches' && <DataTable renderDesktopTable={renderPremierDesktopTable} columns={batchColumns} data={filteredBatches} loading={loading} error={error} emptyMessage={t('noData')} />}
       </DesignPanel>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={form.id ? t('editRawMaterial') : t('addRawMaterial')} size="lg">

@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { useMemo, useState } from 'react';
@@ -111,7 +112,7 @@ export function InventoryBatchesPage() {
         </div>
       </div></WorkspaceControls>
       <DesignPanel testId="batches-table-panel">
-        <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
         <DesignPagination loaded={batches.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>
     </DesignSurface>

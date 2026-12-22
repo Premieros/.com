@@ -1,3 +1,4 @@
+import '@/components/design/premierNativeRegister.css';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { useSearchParams } from 'react-router-dom';
@@ -93,7 +94,7 @@ export function StockBalancesPage() {
   const warehouseName = new Map(warehouses.map(w => [w.id, w.name]));
   const branchName = new Map(branches.map(b => [b.id, b.name]));
   const label = (k: Balance['kind']) => k === 'raw' ? (ar ? 'خام' : 'Raw') : k === 'manufactured' ? (ar ? 'مصنّع' : 'Manufactured') : (ar ? 'منتج' : 'Product');
-  return <DesignSurface testId="stock-balances-page">
+  return <DesignSurface testId="stock-balances-page" className="premier-native-register">
     {record.id && <RecordFocus onClear={record.clear} />}
     <DesignPageHeader title={ar ? 'الأرصدة المتاحة' : 'Available stock balances'} subtitle={ar ? 'المنتجات والخامات والمصنّعات — بما فيها الأرصدة الموجبة والسالبة والصفرية' : 'Products, raw materials and manufactured units — including positive, negative and zero balances'} actions={
 <button type="button" onClick={()=>setRevision(n=>n+1)} className="rounded-lg border border-ui-border p-2 flex items-center gap-2"><RefreshCw size={16}/>{ar ? 'تحديث' : 'Refresh'}</button>

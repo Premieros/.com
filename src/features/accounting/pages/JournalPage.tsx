@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { Eye, Scale, Plus, Trash2, RotateCcw, Maximize2, Minimize2 } from 'lucide-react';
@@ -356,7 +357,7 @@ export function JournalPage() {
                 </div>
               </div>
             </div>
-            <DataTable columns={columns} data={items} loading={loading} emptyMessage={t('noData')} />
+            <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading} emptyMessage={t('noData')} />
           </DesignPanel>
         </>
       )}

@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Plus, Check, X, BarChart3 } from 'lucide-react';
@@ -237,7 +238,7 @@ export function WasteCenterPage() {
           </Select>
         </div>
         {showReport && <WasteReport ar={ar} branchFilter={branchFilter} />}
-        <DataTable columns={columns} data={filtered} loading={loading} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} loading={loading} />
       </div>
 
       <Modal open={showForm} onClose={() => setShowForm(false)} title={ar ? 'تسجيل هالك جديد' : 'Record Waste'}>

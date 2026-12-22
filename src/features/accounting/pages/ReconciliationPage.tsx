@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Eye, Link2, CheckCircle2, CircleDashed } from 'lucide-react';
 import { supabase } from '@/api';
@@ -203,7 +204,7 @@ export function ReconciliationPage() {
       )}
 
       <DesignPanel testId="reconciliation-table-panel">
-        <DataTable columns={columns} data={items} loading={loading} error={error} emptyMessage={t('noData')} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading} error={error} emptyMessage={t('noData')} />
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>
 

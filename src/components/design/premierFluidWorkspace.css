@@ -1,0 +1,395 @@
+/* Owner-directed spacing/legibility pass, scoped to reviewed back-office routes.
+   No global dashboard, POS, KDS, receipt, or print selectors. */
+@media screen {
+  [data-premier-fluid-workspace="true"] {
+    --premier-field-radius:10px;
+    --premier-workspace-gap:8px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-page-tools {
+    gap:var(--premier-workspace-gap);
+    padding-block:2px;
+    align-items:center;
+  }
+  /* Portal controls join one aligned row; search is a real field, not a pill
+     inside another raised pill. The original focus, Enter and clear handlers stay. */
+  [data-premier-fluid-workspace="true"] [data-premier-design-search] { min-inline-size:0; }
+  [data-premier-fluid-workspace="true"] [data-premier-design-search] input,
+  [data-premier-fluid-workspace="true"] [data-testid="report-table-search"],
+  [data-premier-fluid-workspace="true"] [data-testid="premier-reports-directory"] input[type="search"] {
+    min-block-size:44px;
+    border-radius:var(--premier-field-radius);
+    border:1px solid rgb(var(--ui-border-strong));
+    background:rgb(var(--ui-surface));
+    box-shadow:none;
+    font-size:14px;
+    color:rgb(var(--ui-text));
+  }
+  [data-premier-fluid-workspace="true"] input[type="search"]::placeholder { color:rgb(var(--ui-muted)); opacity:1; }
+  [data-premier-fluid-workspace="true"] [data-testid="products-search-panel"] {
+    display:flex;
+    flex:1 1 430px;
+    width:auto;
+    min-width:0;
+    align-items:center;
+    gap:8px;
+    background:transparent;
+    border:none;
+    padding:0;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="products-search-panel"] > [data-premier-design-search] {
+    flex:1 1 12rem;
+    width:auto;
+    max-width:none;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="products-search-panel"] [role="group"] {
+    padding:0;
+    gap:2px;
+    border-color:rgb(var(--ui-border-strong));
+    border-radius:10px;
+    background:rgb(var(--ui-surface));
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="products-search-panel"] [role="group"] button {
+    border-radius:8px;
+    box-shadow:none;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="purchases-search-panel"] {
+    padding:8px;
+    border-color:rgb(var(--ui-border));
+    background:rgb(var(--ui-surface));
+    border-radius:10px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-page-tools :is(button[aria-haspopup], [data-testid="workspace-primary-target"] > button) {
+    border-radius:10px;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-toolbar"] { gap:8px; margin-block-end:8px; }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-scroll"] {
+    border-radius:10px;
+    box-shadow:none;
+    scrollbar-width:thin;
+  }
+  /* A short list should not reserve an empty viewport. Tall lists still use
+     the established measured maximum height and sticky headers/footers. */
+  [data-premier-fluid-workspace="true"] [data-testid="app-main"] [data-table-viewport] {
+    min-height:0;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-footer"] { margin-block-start:4px; padding-block:8px; }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] .ant-table-auto,
+  [data-premier-fluid-workspace="true"] .premier-ant-table-auto .ant-table-content table { min-width:100%; width:100%; }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] .ant-table-thead > tr > th {
+    font-size:13px;
+    font-weight:700;
+    line-height:1.45;
+    padding-inline:10px;
+  }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] .ant-table-tbody > tr > td {
+    font-size:14px;
+    line-height:1.45;
+    padding-inline:10px;
+    vertical-align:middle;
+    font-variant-numeric:tabular-nums;
+  }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] .ant-table-tbody > tr > td > .truncate {
+    white-space:normal;
+    overflow:visible;
+    text-overflow:unset;
+    overflow-wrap:break-word;
+  }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] .premier-ant-actions { min-inline-size:88px; white-space:nowrap; }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] .premier-ant-actions > div { flex-wrap:wrap; min-inline-size:0; }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] .premier-ant-actions .ui-icon-action { flex-shrink:0; }
+  [data-premier-fluid-workspace="true"] [data-testid="report-analysis-panel"] { gap:8px; }
+  [data-premier-fluid-workspace="true"] [data-testid="report-source-summary"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger) {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));
+    gap:8px;
+  }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger)>div {
+    min-width:0;
+    padding:12px;
+    border-radius:14px;
+    box-shadow:none;
+  }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger)>div>div:first-child>p {
+    white-space:normal;
+    overflow:visible;
+    text-overflow:unset;
+    overflow-wrap:break-word;
+    line-height:1.45;
+  }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger)>div>div:nth-child(2) {
+    margin-block-start:8px;
+    gap:6px;
+  }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger)>div>div:nth-child(2)>p {
+    font-size:clamp(1rem,2vw,1.45rem);
+    line-height:1.25;
+    overflow-wrap:anywhere;
+  }
+}
+@media screen and (min-width:1024px) {
+  [data-premier-fluid-workspace="true"] [data-testid="app-sidebar"][data-desktop-collapsed="false"] { width:224px; }
+  [data-premier-fluid-workspace="true"]:has([data-testid="app-sidebar"][data-desktop-collapsed="false"]) [data-testid="app-content-shell"] { margin-inline-start:248px; }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] .premier-ant-actions {
+    position:sticky;
+    inset-inline-end:0;
+    z-index:4;
+    background:rgb(var(--ui-surface));
+    border-inline-start:1px solid rgb(var(--ui-border));
+  }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] th.premier-ant-actions { z-index:24; background:rgb(var(--ui-page-alt)); }
+  [data-premier-fluid-workspace="true"] [data-premier-ant-table] tr.premier-ant-selected .premier-ant-actions { background:rgb(var(--ui-primary-soft)); }
+}
+@media screen and (max-width:639px) {
+  [data-premier-fluid-workspace="true"] [data-testid="products-search-panel"] { flex:1 1 100%; }
+  [data-premier-fluid-workspace="true"] [data-testid="products-search-panel"] > [data-premier-design-search] { flex:1 1 100%; }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger)>div { padding:10px; }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger)>div>div:first-child { gap:6px; }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger)>div>div:nth-child(2)>p { font-size:1.125rem; }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-mobile-filters"] {
+    padding:8px;
+    margin-block-end:8px;
+  }
+}
+
+/* Echora workflow reference: one calm, continuous workspace instead of
+   gray gutters and heavily isolated layers. Use only Premier's theme tokens
+   and keep the labelled/collapsible sidebar and real Premier identity. */
+@media screen {
+  .premier-clivo-workspace[data-premier-fluid-workspace="true"] {
+    background:rgb(var(--ui-page-alt));
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="app-header"] {
+    background:rgb(var(--ui-surface));
+    box-shadow:none;
+    border-color:rgb(var(--ui-border));
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="app-navigation"],
+  [data-premier-fluid-workspace="true"] .premier-sidebar-footer {
+    background:rgb(var(--ui-surface));
+    border-color:rgb(var(--ui-border));
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="design-content-surface"] > :is(section,div) > .rounded-\[22px\],
+  [data-premier-fluid-workspace="true"] [data-testid="products-table-panel"],
+  [data-premier-fluid-workspace="true"] [data-testid="purchases-table-panel"] {
+    box-shadow:none;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-scroll"] .ant-table-content {
+    background:rgb(var(--ui-surface));
+  }
+  [data-premier-fluid-workspace="true"] .premier-page-tools > :is(button,a) {
+    border-radius:10px;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="report-view-toolbar"] {
+    padding-block:4px 10px;
+    margin-block-end:8px;
+  }
+}
+
+/* Echora-style section navigation: the sidebar remains the main directory;
+   children are direct, permission-filtered routes with one active underline. */
+@media screen {
+  .premier-section-navigation {
+    min-width:0;
+    padding-block:3px 0;
+    border-bottom:1px solid rgb(var(--ui-border));
+  }
+  .premier-section-title {
+    font-size:16px;
+    font-weight:750;
+    line-height:1.6;
+    color:rgb(var(--ui-text));
+    margin-block-end:2px;
+  }
+  .premier-section-links {
+    display:flex;
+    flex-wrap:wrap;
+    gap:0 14px;
+    max-width:100%;
+  }
+  .premier-section-link {
+    position:relative;
+    display:inline-flex;
+    align-items:center;
+    min-height:42px;
+    padding:6px 9px;
+    border-block-end:3px solid transparent;
+    margin-block-end:-1px;
+    font-size:13px;
+    font-weight:600;
+    color:rgb(var(--ui-muted));
+    white-space:nowrap;
+    text-decoration:none;
+  }
+  .premier-section-link:hover { color:rgb(var(--ui-text)); background:rgb(var(--ui-page-alt)); }
+  .premier-section-link:focus-visible { outline:2px solid rgb(var(--ui-primary)); outline-offset:-3px; }
+  .premier-section-link[aria-current="page"] {
+    color:rgb(var(--ui-primary));
+    font-weight:800;
+  }
+}
+@media screen and (max-width:639px) {
+  .premier-section-links { gap:0 6px; }
+  .premier-section-link { min-height:38px; padding-inline:6px; font-size:12px; }
+  .premier-section-title { font-size:14px; }
+}
+
+@media screen {
+  .premier-section-link {
+    transition:color 150ms ease, background-color 150ms ease;
+  }
+  .premier-section-link[aria-current="page"]::after {
+    content:"";
+    position:absolute;
+    inset-inline:0;
+    inset-block-end:-3px;
+    height:3px;
+    border-radius:3px 3px 0 0;
+    background:rgb(var(--ui-primary));
+    animation:premier-section-indicator 180ms cubic-bezier(.22,1,.36,1) both;
+  }
+  @keyframes premier-section-indicator {
+    from { transform:scaleX(.55); opacity:.65; }
+    to { transform:scaleX(1); opacity:1; }
+  }
+}
+@media screen and (prefers-reduced-motion:reduce) {
+  .premier-section-link { transition:none; }
+  .premier-section-link[aria-current="page"]::after { animation:none; }
+}
+
+/* Content-first density: defaults apply only on reviewed back-office routes.
+   All navigation, filters, counters, actions and footers remain present. */
+@media screen {
+  [data-premier-fluid-workspace="true"] [data-testid="app-header"] {
+    top:6px; height:56px; border-radius:16px; padding-inline:12px;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="app-content-shell"] { padding-top:65px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-main"] { padding:6px 12px max(12px,env(safe-area-inset-bottom)); }
+  [data-premier-fluid-workspace="true"] [data-testid="design-content-surface"] > * + * { margin-block-start:8px; }
+  [data-premier-fluid-workspace="true"] .premier-section-navigation { padding-block:0; }
+  [data-premier-fluid-workspace="true"] .premier-section-title { font-size:14px; line-height:1.45; }
+  [data-premier-fluid-workspace="true"] .premier-section-link { min-height:38px; padding-block:4px; }
+  [data-premier-fluid-workspace="true"] .premier-list-surface { border:none; background:transparent; box-shadow:none; border-radius:0; }
+  [data-premier-fluid-workspace="true"] .premier-list-body > [aria-busy] { padding:0; }
+  [data-premier-fluid-workspace="true"] .premier-list-body > :last-child:not([aria-busy]) {
+    border:0; background:transparent; padding-inline:0; padding-block:4px;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table"] {
+    box-shadow:none; border-color:rgb(var(--ui-border));
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-toolbar"] { margin-block-end:4px; }
+  [data-premier-fluid-workspace="true"] [data-testid="purchases-search-panel"] {
+    padding:0; border:0; background:transparent;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-footer"] { padding-block:5px; }
+}
+@media screen and (min-width:1024px) {
+  [data-premier-fluid-workspace="true"] [data-testid="app-sidebar"] { top:72px; bottom:10px; inset-inline-start:10px; gap:8px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-sidebar"][data-desktop-collapsed="true"] { width:64px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-sidebar"][data-desktop-collapsed="false"] { width:200px; }
+  [data-premier-fluid-workspace="true"]:has([data-testid="app-sidebar"][data-desktop-collapsed="true"]) [data-testid="app-content-shell"] { margin-inline-start:82px; }
+  [data-premier-fluid-workspace="true"]:has([data-testid="app-sidebar"][data-desktop-collapsed="false"]) [data-testid="app-content-shell"] { margin-inline-start:218px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-navigation"],
+  [data-premier-fluid-workspace="true"] .premier-sidebar-footer { border-radius:14px; }
+  [data-premier-fluid-workspace="true"] [data-testid="app-sidebar"][data-desktop-collapsed="true"] [data-testid="app-navigation"] {
+    padding-inline:5px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-section-navigation {
+    display:flex; align-items:center; gap:16px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-section-title { flex-shrink:0; margin-block:0; }
+  [data-premier-fluid-workspace="true"] .premier-section-links { flex:1; min-width:0; gap:0 10px; }
+  [data-premier-fluid-workspace="true"] :is(section.dashboard-fill-grid,[data-testid="warehouses-page"] > section.premier-refresh-stagger)>div { padding:10px; }
+}
+@media screen and (max-width:639px) {
+  [data-premier-fluid-workspace="true"] [data-testid="app-main"] { padding-inline:8px; }
+  [data-premier-fluid-workspace="true"] .premier-section-links { gap:0 4px; }
+  [data-premier-fluid-workspace="true"] [data-testid="products-search-panel"] { flex-basis:auto; flex:1 1 100%; }
+  [data-premier-fluid-workspace="true"] .premier-page-tools:has([data-testid="products-search-panel"]) [data-testid="workspace-filters"] { margin-inline-start:auto; }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-mobile-filters"] { padding:6px; }
+}
+
+/* Registers, not dashboards: keep operational information at the front,
+   not the card chrome. Same active states, totals and accessible controls. */
+@media screen {
+  [data-premier-fluid-workspace="true"] .premier-panel-surface:not(.premier-list-surface) {
+    border-radius:12px;
+    box-shadow:none;
+    min-inline-size:0;
+  }
+  [data-premier-fluid-workspace="true"] .premier-panel-surface:has(> .premier-panel-body [data-testid="data-table"]):not(.premier-list-surface) > .premier-panel-body {
+    padding:10px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-panel-surface:has(> .premier-panel-body [data-testid="data-table"]):not(.premier-list-surface) > .premier-panel-body [data-testid="data-table"] {
+    border:0; box-shadow:none; border-radius:10px;
+  }
+  [data-premier-fluid-workspace="true"] .premier-stat-card {
+    padding:12px;
+    min-width:0;
+    border-radius:12px;
+    box-shadow:none;
+  }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:first-child > p {
+    white-space:normal; overflow:visible; text-overflow:unset; overflow-wrap:break-word;
+    line-height:1.55;
+  }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:nth-child(2) { margin-block-start:8px; gap:6px; }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:nth-child(2) > p { font-size:clamp(1rem,2vw,1.45rem); letter-spacing:0; line-height:1.3; overflow-wrap:anywhere; }
+  [data-premier-fluid-workspace="true"] :is(div,section):has(> .premier-stat-card):not(:has(> :not(.premier-stat-card))) {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:8px; margin-block-end:8px;
+  }
+  [data-premier-fluid-workspace="true"] [data-testid="customers-table-panel"] > div:first-child,
+  [data-premier-fluid-workspace="true"] [data-testid="suppliers-table-panel"] > div:first-child { gap:8px; margin-block-end:8px; }
+  [data-premier-fluid-workspace="true"] :is([data-testid="customers-table-panel"],[data-testid="suppliers-table-panel"]) [role="tablist"] button { border-radius:8px; min-height:40px; box-shadow:none; }
+  [data-premier-fluid-workspace="true"] :is([data-testid="customers-table-panel"],[data-testid="suppliers-table-panel"]) [role="group"] button { min-width:44px; min-height:44px; border-radius:8px; }
+  [data-premier-fluid-workspace="true"] .premier-section-links { flex-wrap:nowrap; align-items:center; min-width:0; max-width:100%; }
+  [data-premier-fluid-workspace="true"] .premier-section-links > div { min-width:0; }
+  [data-premier-fluid-workspace="true"] .premier-section-links .premier-section-link { flex-shrink:0; margin-block-end:0; }
+  [data-premier-fluid-workspace="true"] .premier-section-links .premier-section-link[aria-current="page"]::after { inset-block-end:0; }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-scroll"] { background:rgb(var(--ui-surface)); }
+  [data-premier-fluid-workspace="true"] [data-testid="data-table-scroll"]:focus-visible { outline:2px solid rgb(var(--ui-primary)); outline-offset:1px; }
+}
+@media screen and (max-width:639px) {
+  [data-premier-fluid-workspace="true"] :is(div,section):has(> .premier-stat-card):not(:has(> :not(.premier-stat-card))) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  [data-premier-fluid-workspace="true"] .premier-stat-card { padding:10px; }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:first-child { gap:6px; }
+  [data-premier-fluid-workspace="true"] .premier-stat-card > div:nth-child(2)>p { font-size:1.125rem; }
+  [data-premier-fluid-workspace="true"] .premier-panel-surface:has(> .premier-panel-body [data-testid="data-table"]):not(.premier-list-surface) > .premier-panel-body { padding:6px; }
+  [data-premier-fluid-workspace="true"] .premier-section-links > button { width:32px; height:36px; }
+  [data-premier-fluid-workspace="true"] .premier-section-link { min-height:38px; }
+}
+
+/* Centers: only the outer navigation frame, never embedded operational
+   settings/screens. Remove double navigation; retain actual selected routes. */
+@media screen {
+  [data-premier-center-workspace="true"] { background:rgb(var(--ui-page-alt)); }
+  [data-premier-center-workspace="true"] [data-testid="app-header"] { top:6px; height:56px; border-radius:16px; padding-inline:12px; box-shadow:none; }
+  [data-premier-center-workspace="true"] [data-testid="app-content-shell"] { padding-top:65px; }
+  [data-premier-center-workspace="true"] [data-testid="app-main"] { padding-inline:12px; padding-block-start:6px; }
+  [data-premier-center-workspace="true"] .premier-center-frame { background:transparent; box-shadow:none; border:0; border-radius:0; min-width:0; overflow:visible; }
+  [data-premier-center-workspace="true"] .premier-center-navigation { padding:0; background:transparent; margin-block-end:8px; }
+  [data-premier-center-workspace="true"] .premier-center-tab {
+    border-radius:0; border-block-end:3px solid transparent; min-height:44px; padding-inline:10px; color:rgb(var(--ui-muted));
+  }
+  [data-premier-center-workspace="true"] .premier-center-tab[aria-current="page"] {
+    background:transparent; border-block-end-color:rgb(var(--ui-primary)); color:rgb(var(--ui-primary)); box-shadow:none;
+  }
+  [data-premier-center-workspace="true"] .premier-center-content { padding:0; }
+  [data-premier-fluid-workspace="true"] :is([data-testid="permissions-contract-workspace"],[data-testid="import-export-center"],[data-testid="integrations-hub"]) > * + * { margin-block-start:12px; }
+}
+@media screen and (min-width:1024px) {
+  [data-premier-center-workspace="true"] [data-testid="app-sidebar"] { top:72px; bottom:10px; inset-inline-start:10px; gap:8px; }
+  [data-premier-center-workspace="true"] [data-testid="app-sidebar"][data-desktop-collapsed="true"] { width:64px; }
+  [data-premier-center-workspace="true"] [data-testid="app-sidebar"][data-desktop-collapsed="false"] { width:200px; }
+  [data-premier-center-workspace="true"]:has([data-testid="app-sidebar"][data-desktop-collapsed="true"]) [data-testid="app-content-shell"] { margin-inline-start:82px; }
+  [data-premier-center-workspace="true"]:has([data-testid="app-sidebar"][data-desktop-collapsed="false"]) [data-testid="app-content-shell"] { margin-inline-start:218px; }
+}
+@media screen {
+  [data-premier-center-workspace="true"] .premier-center-content[data-premier-fluid-workspace="true"] [data-table-viewport] { min-height:0; }
+  [data-premier-fluid-workspace="true"] .premier-modifier-workspace h1 { font-size:20px; line-height:1.4; }
+  [data-premier-fluid-workspace="true"] .premier-modifier-workspace input[type="search"],
+  [data-premier-fluid-workspace="true"] .premier-modifier-workspace input[placeholder] { border-radius:10px; }
+}

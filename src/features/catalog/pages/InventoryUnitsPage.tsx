@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useState } from 'react';
 import { Plus, Edit2, Trash2, Beaker } from 'lucide-react';
 import { supabase } from '@/api';
@@ -216,7 +217,7 @@ export function InventoryUnitsPage() {
         actions={can('raw_materials.manage') ? <Button size="sm" onClick={openAdd} data-testid="inventory-units-add"><Plus className="w-4 h-4" /> {isAr ? 'إضافة مجموعة' : 'Add component group'}</Button> : undefined}
       />
       <DesignPanel testId="inventory-units-table-panel">
-        <DataTable columns={columns} data={items} loading={loading} emptyMessage={t('noData')} onRowClick={can('raw_materials.manage') ? openEdit : undefined} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading} emptyMessage={t('noData')} onRowClick={can('raw_materials.manage') ? openEdit : undefined} />
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>
 
