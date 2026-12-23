@@ -9,8 +9,15 @@ export function useTableViewport(enabled = true) {
     const main = root?.closest<HTMLElement>('[data-testid="app-main"]');
     if (!enabled || !root || !main || typeof ResizeObserver === 'undefined') return;
     let frame = 0;
+    const naturalScroll = window.matchMedia('(max-width: 639px), (max-width: 1023px) and (pointer: coarse)');
 
     const measure = () => {
+      // Native page scrolling on phones and touch tablets avoids resize/scroll
+      // feedback when browser chrome or the keyboard changes the viewport.
+      if (naturalScroll.matches) {
+        root.style.removeProperty('--table-rows-height');
+        return;
+      }
       const viewport = [...root.querySelectorAll<HTMLElement>('[data-table-viewport]')]
         .find((element) => element.getClientRects().length > 0);
       if (!viewport) return;
@@ -36,11 +43,14 @@ export function useTableViewport(enabled = true) {
     observer.observe(main);
     observer.observe(root);
     window.addEventListener('resize', schedule);
+    naturalScroll.addEventListener('change', schedule);
     schedule();
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
       window.removeEventListener('resize', schedule);
+      naturalScroll.removeEventListener('change', schedule);
+      root.style.removeProperty('--table-rows-height');
     };
   }, [enabled]);
 

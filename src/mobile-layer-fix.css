@@ -27,6 +27,14 @@
     overflow-x: hidden;
   }
 
+  /* Clip stray horizontal pixels without turning body/root into nested
+   * vertical scroll containers on Safari. Older engines keep the fallback. */
+  @supports (overflow-x: clip) {
+    html, body, #root { overflow-x: clip; }
+  }
+
+  body { background-attachment: scroll; }
+
   [data-testid="app-shell"] {
     min-height: 100dvh !important;
   }
@@ -130,13 +138,13 @@
   }
 
   [data-testid="page-actions"] {
-    scroll-snap-type: x proximity;
+    scroll-snap-type: none;
   }
 
   [data-testid="page-actions"] > * {
     min-height: 44px !important;
     flex: 0 0 auto !important;
-    scroll-snap-align: start;
+    scroll-snap-align: none;
     touch-action: manipulation;
   }
 
@@ -710,5 +718,33 @@
 
   [data-testid="pos-product-grid"] {
     gap: 0.4rem !important;
+  }
+}
+
+/* One vertical scroll owner for ordinary mobile back-office pages. The
+ * deliberate full-screen journal, drawer, POS and modal retain their own
+ * vertical surfaces. Keep horizontal table/toolbar panning available. */
+@media (max-width: 639px), (max-width: 1023px) and (pointer: coarse) {
+  [data-testid="app-main"] [data-table-viewport]:not([data-testid="journal-expanded-table"] *) {
+    min-height: 0;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: visible;
+    overscroll-behavior-x: contain;
+    overscroll-behavior-y: auto;
+    touch-action: manipulation;
+  }
+
+  [data-testid="data-table-mobile-rows"] {
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  :is([data-testid="page-actions"], [data-testid="data-table-toolbar"], [data-testid="workspace-section-navigation"],
+      [data-testid="pos-category-strip"], [data-testid="pos-top-action-bar"] > div, .workspace-inline-actions) {
+    overscroll-behavior-x: contain;
+    overscroll-behavior-y: auto;
+    touch-action: manipulation;
   }
 }

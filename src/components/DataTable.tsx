@@ -978,8 +978,9 @@ export function DataTable<T extends { id?: string }>({
           </div>
         )}
 
-        <div data-table-viewport={internalScroll ? '' : undefined}
-          className={`space-y-3 ${internalScroll ? 'overflow-y-auto overscroll-y-auto pe-1' : ''}`}>
+        {/* Phone cards are part of the page, not a nested vertical scroller.
+            The desktop row viewport below retains its existing height contract. */}
+        <div data-testid="data-table-mobile-rows" className="space-y-3">
         {displayData.length === 0 ? (
           <div data-testid="table-empty" className="flex flex-col items-center justify-center py-12 text-ui-muted">
             <p className="text-sm font-medium text-ui-text">{hasActiveFilters ? labels.noData : (emptyMessage || 'No data')}</p>
