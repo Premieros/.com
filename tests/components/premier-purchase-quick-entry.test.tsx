@@ -4,17 +4,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   detail: vi.fn(), price: vi.fn(), process: vi.fn(), resolve: vi.fn(), show: vi.fn(), allowPrice: true,
-  filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), includePurchase: false, includeSecondPurchase: false,
+  nextNumber: vi.fn(), filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), includePurchase: false, includeSecondPurchase: false,
 }));
 vi.mock('@/api', () => {
   const fixtures = {
     suppliers: [{ id: 'vendor', name: 'Vendor', branch_id: 'branch-a' }],
     products: [{ id: 'product', name: 'Product', branch_id: 'branch-a' }],
     raw_materials: [
-      { id: 'rice', name: 'أرز أبيض', code: 'R-100', default_cost: 999, branch_id: 'branch-a', unit: { symbol: 'kg' } },
-      { id: 'salt', name: 'ملح', code: 'S-200', default_cost: 333, branch_id: 'branch-a', unit: { symbol: 'g' } },
-      { id: 'sugar', name: 'سكر', code: 'S-300', branch_id: 'branch-a', unit: { symbol: 'g' } },
-      { id: 'elsewhere', name: 'Rice elsewhere', code: 'R-900', branch_id: 'branch-b', unit: { symbol: 'kg' } },
+      { id: 'rice', name: 'أرز أبيض', code: 'R-100', default_cost: 999, branch_id: 'branch-a', unit_id: 'kg-unit', unit: { symbol: 'kg' } },
+      { id: 'salt', name: 'ملح', code: 'S-200', default_cost: 333, branch_id: 'branch-a', unit_id: 'g-unit', unit: { symbol: 'g' } },
+      { id: 'sugar', name: 'سكر', code: 'S-300', branch_id: 'branch-a', unit_id: 'g-unit', unit: { symbol: 'g' } },
+      { id: 'missing', name: 'خامة دون وحدة', code: 'M-404', branch_id: 'branch-a', unit_id: null, unit: null },
+      { id: 'elsewhere', name: 'Rice elsewhere', code: 'R-900', branch_id: 'branch-b', unit_id: 'kg-unit', unit: { symbol: 'kg' } },
     ],
     warehouses: [{ id: 'warehouse', name: 'Warehouse', branch_id: 'branch-a' }],
     measurement_units: [],
@@ -40,7 +41,7 @@ vi.mock('@/api', () => {
     trade: {
       processPurchase: mocks.process,
       guardPurchaseSave: (payload: { p_action: string }) => payload.p_action === 'submit' ? mocks.process(payload) : mocks.resolve(payload),
-      nextDocumentNumber: async () => ({ data: { success: true, number: 'PUR-MOCK' }, error: null }),
+      nextDocumentNumber: mocks.nextNumber,
     },
   };
 });
@@ -89,6 +90,7 @@ beforeEach(() => {
   }));
   mocks.process.mockReset().mockResolvedValue({ data: { status: 'posted', invoice_number: 'PUR-MOCK', purchase_id: 'purchase' }, error: null });
   mocks.resolve.mockReset();
+  mocks.nextNumber.mockReset().mockResolvedValue({data:{success:true,number:'PUR-MOCK'},error:null});
 });
 
 describe('Premier purchase quick entry', () => {
@@ -183,6 +185,19 @@ describe('Premier purchase quick entry', () => {
     finishOld({ data: { unit_cost: 99 }, error: null });
     expect(mocks.price.mock.calls).toEqual([['branch-a', 'rice'], ['branch-b', 'elsewhere']]);
     await waitFor(() => expect(invoice.getByLabelText('cost 1')).toHaveValue(18));
+  });
+
+
+  it('keeps a legacy material with no stock unit in the draft and never allocates an invoice number', async () => {
+    const { invoice, add } = await openInvoice();
+    add('m-404');
+    await waitFor(()=>expect(invoice.getByLabelText('cost 1')).toHaveValue(0));
+    fireEvent.change(invoice.getByLabelText('quantity 1'),{target:{value:'2'}});
+    fireEvent.click(invoice.getByRole('button',{name:'save'}));
+    await waitFor(()=>expect(mocks.show).toHaveBeenCalledWith(expect.stringContaining('خامة دون وحدة'),'error'));
+    expect(mocks.nextNumber).not.toHaveBeenCalled();
+    expect(mocks.process).not.toHaveBeenCalled();
+    expect(invoice.getByLabelText('quantity 1')).toHaveValue(2);
   });
 
   it('asks for an explicit invoice price when price permission is missing; never fetches restricted prices', async () => {
