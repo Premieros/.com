@@ -698,7 +698,8 @@ export function SalesPage() {
           <button
             onClick={() => void previewSaleReceipt(r)}
             className="ui-icon-action ui-icon-action-info"
-            title={effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'معاينة فاتورة البيع' : 'Preview sales invoice') : (isAr ? 'معاينة شيك العميل' : 'Preview customer receipt')}
+            title={isAr ? 'معاينة شيك العميل' : 'Preview customer receipt'}
+            aria-label={effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'معاينة فاتورة البيع' : 'Preview sales invoice') : undefined}
             disabled={receiptBusyId === r.id}
           >
             <Eye className="w-4 h-4" />
@@ -708,7 +709,8 @@ export function SalesPage() {
           <button
             onClick={() => void printSaleReceipt(r)}
             className="ui-icon-action ui-icon-action-info"
-            title={effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'طباعة فاتورة A4' : 'Print A4 invoice') : (isAr ? 'إعادة طباعة الشيك' : 'Reprint receipt')}
+            title={isAr ? 'إعادة طباعة الشيك' : 'Reprint receipt'}
+            aria-label={effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'طباعة فاتورة A4' : 'Print A4 invoice') : undefined}
             disabled={receiptBusyId === r.id}
           >
             <Printer className="w-4 h-4" />
