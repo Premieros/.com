@@ -264,6 +264,10 @@ export function usePosOrder(input: UsePosOrderInput) {
   const completeSale = useCallback(async (splitPayments?: readonly SplitTenderInput[]): Promise<boolean> => {
     const explicitlyOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     if (settlementLockRef.current || base.mutationLockRef.current) return false;
+    if (input.effSettings?.customerReceiptLayout === 'a4_invoice' && !base.customerId && !base.hasUnresolvedCheckout() && !pendingLinkedCheckoutRef.current) {
+      show(isAr ? 'اختر اسم العميل قبل حفظ الفاتورة.' : 'Choose a customer before saving the invoice.', 'error');
+      return false;
+    }
     if (base.paymentMethod !== 'credit' && base.total > 0 && base.paidAmount <= 0) {
       show(isAr ? 'أدخل مبلغ التحصيل قبل تأكيد البيع.' : 'Enter a payment amount before confirming the sale.', 'error');
       return false;
@@ -499,6 +503,10 @@ export function usePosOrder(input: UsePosOrderInput) {
       return;
     }
     if (!input.effSettings) return;
+    if (input.effSettings.customerReceiptLayout === 'a4_invoice' && base.activeOrderId) {
+      show(isAr ? 'أتم حفظ الفاتورة قبل طباعتها.' : 'Complete the invoice before printing.', 'warning');
+      return;
+    }
 
     if (!base.activeOrderId) {
       if (settlementReceipt) {

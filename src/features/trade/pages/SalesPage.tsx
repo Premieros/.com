@@ -264,7 +264,9 @@ export function SalesPage() {
         isAr,
         { authorize: false },
       );
-      setReceiptPreviewTitle(isAr ? `معاينة شيك العميل — ${sale.invoice_number}` : `Customer Receipt Preview — ${sale.invoice_number}`);
+      setReceiptPreviewTitle(receiptSettings.customerReceiptLayout === 'a4_invoice'
+        ? (isAr ? `معاينة فاتورة البيع — ${sale.invoice_number}` : `Sales Invoice Preview — ${sale.invoice_number}`)
+        : (isAr ? `معاينة شيك العميل — ${sale.invoice_number}` : `Customer Receipt Preview — ${sale.invoice_number}`));
       setReceiptPreviewHtml(html);
       setReceiptPreviewOpen(true);
     } catch (err) {
@@ -290,7 +292,9 @@ export function SalesPage() {
         show(isAr ? `لم تتأكد طباعة الإيصال: ${result.error}` : `Receipt printing not confirmed: ${result.error}`, 'error');
         return;
       }
-      show(isAr ? 'تم إرسال الشيك إلى مسار طباعة الكاشير.' : 'Receipt sent to the cashier print path.', 'success');
+      show(receiptSettings.customerReceiptLayout === 'a4_invoice'
+        ? (isAr ? 'تم فتح نافذة طباعة الفاتورة؛ اختر طابعة A4 أو الحفظ PDF.' : 'Invoice print dialog opened; select an A4 printer or save as PDF.')
+        : (isAr ? 'تم إرسال الشيك إلى مسار طباعة الكاشير.' : 'Receipt sent to the cashier print path.'), 'success');
     } catch (err) {
       if (err instanceof ReceiptPrintApprovalError && err.code === 'REPRINT_APPROVAL_PENDING') {
         show(
@@ -694,7 +698,7 @@ export function SalesPage() {
           <button
             onClick={() => void previewSaleReceipt(r)}
             className="ui-icon-action ui-icon-action-info"
-            title={isAr ? 'معاينة شيك العميل' : 'Preview customer receipt'}
+            title={effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'معاينة فاتورة البيع' : 'Preview sales invoice') : (isAr ? 'معاينة شيك العميل' : 'Preview customer receipt')}
             disabled={receiptBusyId === r.id}
           >
             <Eye className="w-4 h-4" />
@@ -704,7 +708,7 @@ export function SalesPage() {
           <button
             onClick={() => void printSaleReceipt(r)}
             className="ui-icon-action ui-icon-action-info"
-            title={isAr ? 'إعادة طباعة الشيك' : 'Reprint receipt'}
+            title={effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'طباعة فاتورة A4' : 'Print A4 invoice') : (isAr ? 'إعادة طباعة الشيك' : 'Reprint receipt')}
             disabled={receiptBusyId === r.id}
           >
             <Printer className="w-4 h-4" />
@@ -928,7 +932,7 @@ export function SalesPage() {
               <div className="flex flex-wrap gap-2">
                 {canPreviewReceipt && (
                   <Button variant="secondary" size="sm" onClick={() => void previewSaleReceipt(viewSale)} disabled={receiptBusyId === viewSale.id}>
-                    <Eye className="w-4 h-4" /> {isAr ? 'معاينة الشيك' : 'Receipt preview'}
+                    <Eye className="w-4 h-4" /> {effectiveSettings(viewSale.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'معاينة الفاتورة' : 'Invoice preview') : (isAr ? 'معاينة الشيك' : 'Receipt preview')}
                   </Button>
                 )}
                 {canPrintReceipt && (

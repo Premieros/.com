@@ -843,6 +843,10 @@ export function usePosOrder(input: UsePosOrderInput) {
     if (mutationLockRef.current || cart.length === 0 || completing) return false;
     if (!branchId) { show(t('selectBranchFirst'), 'error'); return false; }
     if (!activeShift) { show(t('shiftRequired'), 'error'); return false; }
+    if (effSettings?.customerReceiptLayout === 'a4_invoice' && !customerId && !hasUnresolvedCheckout()) {
+      show(isAr ? 'اختر اسم العميل قبل حفظ الفاتورة.' : 'Choose a customer before saving the invoice.', 'error');
+      return false;
+    }
     if (paymentMethod !== 'credit' && total > 0 && paidAmount <= 0) {
       show(isAr ? 'أدخل مبلغ التحصيل قبل تأكيد البيع.' : 'Enter a payment amount before confirming the sale.', 'error');
       return false;
@@ -1028,7 +1032,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       mutationLockRef.current = false;
       setCompleting(false);
     }
-  }, [cart, completing, branchId, branchName, activeShift, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user]);
+  }, [cart, completing, branchId, branchName, activeShift, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user, hasUnresolvedCheckout]);
 
   const printReceipt = useCallback(async () => {
     if (orderLoading || mutationLockRef.current) {
@@ -1036,6 +1040,10 @@ export function usePosOrder(input: UsePosOrderInput) {
       return;
     }
     if (!effSettings) return;
+    if (effSettings.customerReceiptLayout === 'a4_invoice' && cart.length > 0) {
+      show(isAr ? 'أتم حفظ الفاتورة قبل طباعتها.' : 'Complete the invoice before printing.', 'warning');
+      return;
+    }
     try {
       if (cart.length > 0) {
         const persisted = await persistCart('open');
