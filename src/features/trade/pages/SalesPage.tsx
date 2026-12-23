@@ -699,10 +699,10 @@ export function SalesPage() {
             onClick={() => void previewSaleReceipt(r)}
             className="ui-icon-action ui-icon-action-info"
             title={isAr ? 'معاينة شيك العميل' : 'Preview customer receipt'}
-            aria-label={effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'معاينة فاتورة البيع' : 'Preview sales invoice') : undefined}
             disabled={receiptBusyId === r.id}
           >
             <Eye className="w-4 h-4" />
+            {effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' && <span className="sr-only">{isAr ? 'معاينة فاتورة البيع' : 'Preview sales invoice'}</span>}
           </button>
         )}
         {canPrintReceipt && (
@@ -710,10 +710,10 @@ export function SalesPage() {
             onClick={() => void printSaleReceipt(r)}
             className="ui-icon-action ui-icon-action-info"
             title={isAr ? 'إعادة طباعة الشيك' : 'Reprint receipt'}
-            aria-label={effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'طباعة فاتورة A4' : 'Print A4 invoice') : undefined}
             disabled={receiptBusyId === r.id}
           >
             <Printer className="w-4 h-4" />
+            {effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' && <span className="sr-only">{isAr ? 'طباعة فاتورة A4' : 'Print A4 invoice'}</span>}
           </button>
         )}
         {canEditSale && (
