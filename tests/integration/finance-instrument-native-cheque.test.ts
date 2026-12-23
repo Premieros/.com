@@ -415,9 +415,19 @@ const proposals = [
       const [party, first, next, cheque, receiptRequest, operation, rejectOperation] =
         Array.from({length:7},()=>randomUUID());
       await q("insert into public.customers(id,branch_id,name,customer_type) values($1,$2,$3,$4)",[party,branch,'CI FIFO '+customerType,customerType]);
+      // Current POS forbids "credit" for ordinary customers. Model an
+      // existing partially cash-paid receivable for that customer instead:
+      // the same 20/30 outstanding balances, with 5 native paid on each.
+      // This is a native ledger fixture, not permission to create POS credit.
+      const initialPaid = customerType === 'customer' ? 5 : 0;
+      const method = customerType === 'customer' ? 'cash' : 'credit';
+      if (customerType === 'customer') {
+        await rejects("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,status,payment_method) values($1,$2,$3,$4,20,20,0,'completed','credit')",
+          [randomUUID(),branch,party,note+'-DENIED-CREDIT'],/CREDIT_EMPLOYEE_ONLY/);
+      }
       await q(`insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method,created_at)
-        values($1,$3,$4,$5,20,20,0,0,'completed','credit',now()-interval '1 second'),
-              ($2,$3,$4,$6,30,30,0,0,'completed','credit',now())`,[first,next,branch,party,note+'-FIRST-'+customerType,note+'-NEXT-'+customerType]);
+        values($1,$3,$4,$5,20+$7::numeric,20+$7::numeric,$7,0,'completed',$8,now()-interval '1 second'),
+              ($2,$3,$4,$6,30+$7::numeric,30+$7::numeric,$7,0,'completed',$8,now())`,[first,next,branch,party,note+'-FIRST-'+customerType,note+'-NEXT-'+customerType,initialPaid,method]);
       await scalar(record,[cheque,receiptRequest,branch,note+'-FIFO-'+customerType,party,first,20]);
       const protectedPay=async (op:string,amount:number,action='submit') => readAsAuthenticated(
         'select public.guard_accounting_payment($1,$2,$3,\'ar\',$4,$5,$6::jsonb) result',
@@ -429,8 +439,8 @@ const proposals = [
       expect(await protectedPay(operation,25)).toEqual(posted);
       expect(await protectedPay(operation,0,'resolve')).toEqual(posted);
       expect(await scalar('select count(*)::int result from public.customer_payments where customer_id=$1',[party])).toBe(1);
-      expect(await scalar('select paid_amount::float8 result from public.sales where id=$1',[first])).toBe(0);
-      expect(await scalar('select paid_amount::float8 result from public.sales where id=$1',[next])).toBe(25);
+      expect(await scalar('select paid_amount::float8 result from public.sales where id=$1',[first])).toBe(initialPaid);
+      expect(await scalar('select paid_amount::float8 result from public.sales where id=$1',[next])).toBe(initialPaid+25);
       const arRows=await readAsAuthenticated('select public.get_ar_aging($1,current_date) result',[branch]);
       expect(Number(arRows.find((row:{customer_id:string})=>row.customer_id===party)?.open_amount)).toBe(5);
       if (customerType==='employee') {
