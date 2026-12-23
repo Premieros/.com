@@ -34,7 +34,7 @@ import { useCan } from '@/lib/permissions';
 import { useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
-import { sumOpenBalances } from '../openBalances';
+import { formatOpenBalance, sumOpenBalances } from '../openBalances';
 import type { Customer } from '@/lib/types';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { qr } from '@/api/domains/qr';
@@ -333,7 +333,7 @@ export function CustomersPage() {
       render: (c) => {
       if (isQrGuest(c)) return <span className="text-ui-muted" title={lang === 'ar' ? 'لم يتم ربط حساب ائتمان لهذا العميل' : 'No verified credit account linked'}>—</span>;
       const balance = balanceFor(c);
-      return <span className={balance > 0 ? 'text-ui-danger font-medium' : ''}>{balancesReady ? formatCurrency(balance, currency, lang) : '—'}</span>;
+      return <span className={balance > 0 ? 'text-ui-danger font-medium' : ''}>{formatOpenBalance(balancesReady ? balance : null, currency, lang)}</span>;
     } },
     { key: 'actions', header: t('actions'), filterable: false, render: (c) => {
       const href = statementHref(c);
@@ -413,7 +413,7 @@ export function CustomersPage() {
           />
           <StatCard
             title={ar ? 'أرصدة مستحقة' : 'On account, unpaid'}
-            value={balancesReady ? formatCurrency(totalOpenBalance, currency, lang) : '—'}
+            value={formatOpenBalance(balancesReady ? totalOpenBalance : null, currency, lang)}
             icon={<Wallet className="h-4 w-4" />}
             color="amber"
             trend={outstandingRows.length > 0 ? (ar ? `${outstandingRows.length} حساب` : `${outstandingRows.length} open`) : undefined}
@@ -575,7 +575,7 @@ export function CustomersPage() {
                         <div className="min-w-0">
                           <p className="truncate text-[11px] font-medium text-ui-subtle">{qrGuest ? (ar ? 'مشتريات QR' : 'QR purchases') : (ar ? 'الرصيد المستحق' : 'Open balance')}</p>
                           <p className={`mt-0.5 truncate text-sm font-bold tabular-nums ${balance > 0 ? 'text-ui-danger' : 'text-ui-text'}`}>
-                            {qrGuest ? formatNumber(c.qrHistory?.purchase_count || 0, 0) : balancesReady ? formatCurrency(balance, currency, lang) : '—'}
+                            {qrGuest ? formatNumber(c.qrHistory?.purchase_count || 0, 0) : formatOpenBalance(balancesReady ? balance : null, currency, lang)}
                           </p>
                         </div>
                         <div className="min-w-0">
@@ -649,7 +649,7 @@ export function CustomersPage() {
                     <div className="text-start sm:text-end">
                       <p className="text-[11px] text-ui-subtle">{qrGuest ? (ar ? 'مشتريات QR' : 'QR purchases') : (ar ? 'الرصيد' : 'Balance')}</p>
                       <p className={`text-sm font-bold tabular-nums ${balance > 0 ? 'text-ui-danger' : 'text-ui-text'}`}>
-                        {qrGuest ? formatNumber(c.qrHistory?.purchase_count || 0, 0) : balancesReady ? formatCurrency(balance, currency, lang) : '—'}
+                        {qrGuest ? formatNumber(c.qrHistory?.purchase_count || 0, 0) : formatOpenBalance(balancesReady ? balance : null, currency, lang)}
                       </p>
                     </div>
                   </div>
@@ -755,7 +755,7 @@ export function CustomersPage() {
                 <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">
                   <p className="text-xs text-ui-muted">{ar ? 'الرصيد المستحق' : 'Open balance'}</p>
                   <p className={`mt-1 text-xl font-bold tabular-nums ${balanceFor(selectedCustomer) > 0 ? 'text-ui-danger' : 'text-ui-text'}`}>
-                    {balancesReady ? formatCurrency(balanceFor(selectedCustomer), currency, lang) : '—'}
+                    {formatOpenBalance(balancesReady ? balanceFor(selectedCustomer) : null, currency, lang)}
                   </p>
                 </div>
                 <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">

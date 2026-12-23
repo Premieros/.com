@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { sumOpenBalances } from '../../src/features/parties/openBalances';
+import { formatOpenBalance, sumOpenBalances } from '../../src/features/parties/openBalances';
 import { businessDateISO } from '../../src/lib/businessTime';
 import { aggregatePaymentMethods } from '../../src/features/reporting/numericIntegrity';
 
@@ -38,4 +38,13 @@ it('combines customer balances across branches without dropping credits or other
   expect(sumOpenBalances(groups.reverse())).toEqual({ a: 80.2, b: 12 });
   expect(sumOpenBalances([[]])).toEqual({});
   expect(() => sumOpenBalances([[{ customer_id: '', open_amount: 8 }]])).toThrow();
+});
+
+it('distinguishes unavailable customer balances from verified zero and preserves cents', () => {
+  expect(formatOpenBalance(null, 'EGP', 'en')).toBe('—');
+  expect(formatOpenBalance(undefined, 'EGP', 'en')).toBe('—');
+  expect(formatOpenBalance(NaN, 'EGP', 'en')).toBe('—');
+  expect(formatOpenBalance(0, 'EGP', 'en')).toBe('0.00 EGP');
+  expect(formatOpenBalance(80.25, 'EGP', 'en')).toBe('80.25 EGP');
+  expect(formatOpenBalance(-20.10, 'EGP', 'en')).toBe('-20.10 EGP');
 });

@@ -1,4 +1,5 @@
-import type { ApAgingRow, ArAgingRow } from '@/lib/types';
+import type { ApAgingRow, ArAgingRow, Language } from '@/lib/types';
+import { formatFinancialCurrency } from '@/lib/format';
 
 type BalanceRow = Pick<ApAgingRow, 'supplier_id' | 'open_amount'> | Pick<ArAgingRow, 'customer_id' | 'open_amount'>;
 
@@ -13,4 +14,9 @@ export function sumOpenBalances(groups: BalanceRow[][]) {
     }
   }
   return Object.fromEntries(Object.entries(cents).map(([id, value]) => [id, value / 100]));
+}
+
+/** A verified zero is financial data; an unavailable balance is not zero. */
+export function formatOpenBalance(amount: number | null | undefined, currency: string, lang: Language) {
+  return amount == null || !Number.isFinite(amount) ? '—' : formatFinancialCurrency(amount, currency, lang);
 }

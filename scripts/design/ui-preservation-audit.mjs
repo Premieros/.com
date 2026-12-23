@@ -58,9 +58,14 @@ if(base){
      // action callbacks remain byte-for-byte the same.
      const amountMapping = baseline.file.endsWith('/PaymentsPage.tsx') && fingerprint.startsWith('StatCard ')
        ? fingerprint.replace(/value=\{formatCurrency\(((?:rows|apRows)\.reduce\(\(s, r\) => s \+ Number\(r\.(?:open_amount|bucket_0_30|bucket_61_90|bucket_90_plus)\), 0\)), currency, lang\)\}/, 'value={formatAgingTotal($1)}') : fingerprint;
+     // Reviewed balance accuracy mapping, covered by partyBalances.test.ts:
+     // preserve the same customer StatCard title/icon/color and total source,
+     // but distinguish a failed/loading balance fetch from a verified zero.
+     const customerBalanceMapping = baseline.file.endsWith('/CustomersPage.tsx') && fingerprint.startsWith('StatCard ')
+       ? fingerprint.replace('value={formatCurrency(totalOpenBalance, currency, lang)}', 'value={formatOpenBalance(balancesReady ? totalOpenBalance : null, currency, lang)}') : fingerprint;
      const namedAction = /\/(AccountsPage|BranchesPage)\.tsx$/.test(baseline.file) && /^button onClick=\{\(\) => (openEdit\([ab]\)|setDeleteId\([ab]\.id\))\}$/.test(fingerprint)
        ? `button aria-label={t('${fingerprint.includes('openEdit')?'edit':'delete'}')} | ${fingerprint.slice(7)} | title={t('${fingerprint.includes('openEdit')?'edit':'delete'}')}` : fingerprint;
-     if(Math.max(current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
+     if(Math.max(current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
  }
