@@ -175,6 +175,19 @@ const proposals = [
     await rejects(choiceSql,[otherBranch,customer,null,null],/NOT_ALLOWED/);
     await q('RESET ROLE');
     expect(await choice()).toMatchObject({native_paid:'0.00',instrument_paid:'0.00',open_amount:'200.00'});
+    const positionSignature='public.finance_incoming_cheque_sale_positions(uuid,uuid[])';
+    const positionSql='select public.finance_incoming_cheque_sale_positions($1,$2::uuid[]) result';
+    for(const role of ['anon','authenticated','service_role']) {
+      expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,positionSignature])).toBe(false);
+    }
+    await q('GRANT EXECUTE ON FUNCTION '+positionSignature+' TO authenticated');
+    const salePosition=async()=>(await readAsAuthenticated(positionSql,[branch,[sale]])).rows[0];
+    expect(await salePosition()).toMatchObject({id:sale,branch_id:branch,total:'200.00',native_paid:'0.00',
+      instrument_paid:'0.00',effective_paid:'0.00',open_amount:'200.00'});
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(positionSql,[branch,[sale,otherSale]],/NOT_ALLOWED/);
+    await rejects(positionSql,[branch,[sale,sale]],/INVALID_SALE_IDS/);
+    await q('RESET ROLE');
     const openInvoice = async () => {
       const rows = await readAsAuthenticated('select public.get_open_invoices($1,\'ar\',current_date) result',[branch]);
       const row = rows.find((x:{invoice_id:string})=>x.invoice_id===sale);
@@ -210,6 +223,7 @@ const proposals = [
     expect(await scalar('select posting_status result from public.journal_entries where id=$1',[journal])).toBe('POSTED');
 
     expect(await position()).toMatchObject({native_paid:0,instrument_paid:120,effective_paid:120,open:80});
+    expect(await salePosition()).toMatchObject({native_paid:'0.00',instrument_paid:'120.00',effective_paid:'120.00',open_amount:'80.00'});
     expect(await allocation()).toBe(120);
     expect(await allocation(branch,true)).toBe(0);
     expect(await allocation(otherBranch)).toBe(0);
@@ -255,6 +269,7 @@ const proposals = [
     await rejects(returnSql,[draft,returned,'Different reason'],/REQUEST_CONFLICT/);
     await rejects(returnSql,[draft,randomUUID(),'CI returned by bank'],/INVALID_INSTRUMENT_TRANSITION/);
     expect(await position()).toMatchObject({native_paid:20,instrument_paid:0,effective_paid:20,open:180});
+    expect(await salePosition()).toMatchObject({native_paid:'20.00',instrument_paid:'0.00',effective_paid:'20.00',open_amount:'180.00'});
     expect(await allocation()).toBe(0);
     expect(await aging()).toBe(180);
     expect(await openInvoice()).toEqual({paid:20,native_paid:20,instrument_paid:0,open_amount:180});

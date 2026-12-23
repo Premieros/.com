@@ -81,3 +81,41 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.finance_incoming_cheque_customers(uuid,uuid)
 FROM public,anon,authenticated,service_role;
+
+-- Current position only: not an historical invoice snapshot or tender.
+-- Exact bounded sale IDs; if any row is missing or out of scope, fail the batch.
+CREATE FUNCTION public.finance_incoming_cheque_sale_positions(p_branch uuid,p_sales uuid[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE result jsonb; visible_count integer;
+BEGIN
+  IF auth.uid() IS NULL OR p_branch IS NULL
+    OR public.user_may_access_branch(p_branch) IS NOT TRUE
+    OR public.can_permission('sales.view') IS NOT TRUE
+  THEN RAISE EXCEPTION 'NOT_ALLOWED'; END IF;
+  IF p_sales IS NULL OR cardinality(p_sales) NOT BETWEEN 1 AND 20
+    OR array_position(p_sales,NULL) IS NOT NULL
+    OR (SELECT count(DISTINCT x) FROM unnest(p_sales) x)<>cardinality(p_sales)
+  THEN RAISE EXCEPTION 'INVALID_SALE_IDS'; END IF;
+  WITH visible AS (
+    SELECT s.id,s.total,coalesce(s.paid_amount,0) native_paid,
+      coalesce(s.refunded_amount,0) refunded,
+      coalesce((SELECT sum(i.amount) FROM private.finance_instruments i
+        WHERE i.branch_id=p_branch AND i.document_id=s.id AND i.party_id=s.customer_id
+          AND i.kind='incoming_cheque' AND i.state IN ('pending','cleared')
+          AND i.recognition_journal_id IS NOT NULL),0) allocated
+    FROM public.sales s WHERE s.branch_id=p_branch AND s.id=ANY(p_sales)
+      AND NOT s.is_archived AND private.sale_read_visible(s.id,s.branch_id,s.created_at) IS TRUE
+  )
+  SELECT count(*)::integer,jsonb_build_object('branch_id',p_branch,
+    'position_date',public.history_business_date(),
+    'rows',coalesce(jsonb_agg(jsonb_build_object('id',id,'branch_id',p_branch,
+      'total',round(total,2)::text,'native_paid',round(native_paid,2)::text,
+      'refunded',round(refunded,2)::text,'instrument_paid',round(allocated,2)::text,
+      'effective_paid',round(native_paid+allocated,2)::text,
+      'open_amount',round(greatest(total-native_paid-refunded-allocated,0),2)::text)
+      ORDER BY id),'[]'::jsonb)) INTO visible_count,result FROM visible;
+  IF visible_count<>cardinality(p_sales) THEN RAISE EXCEPTION 'NOT_ALLOWED'; END IF;
+  RETURN result;
+END $$;
+REVOKE ALL ON FUNCTION public.finance_incoming_cheque_sale_positions(uuid,uuid[])
+FROM public,anon,authenticated,service_role;

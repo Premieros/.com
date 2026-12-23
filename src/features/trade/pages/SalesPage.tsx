@@ -1,5 +1,5 @@
 import { useMovementActors } from '@/hooks/useMovementActors';
-import { lazy, useEffect, useState } from 'react';
+import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Trash2, FileText, Edit2, RotateCcw, Eye, Printer, RefreshCw, CalendarDays, Filter, ReceiptText, Wallet, Banknote } from 'lucide-react';
 import { supabase } from '@/api';
@@ -19,6 +19,8 @@ import { logAudit } from '@/lib/audit';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
 import { useCan } from '@/lib/permissions';
+import { useAuth } from '@/context/AuthContext';
+import { loadSaleChequePositions, type SaleChequePosition, type SaleChequePositionLoader } from '../services/incomingChequeSalePositions';
 import { mergeEffectiveSettings, useSettings } from '@/context/SettingsContext';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
@@ -67,7 +69,7 @@ const PremierSalesAntTable = lazy(() => import('@/components/design/PremierAntTa
 const saleItemHistoricalName = (item: NonNullable<SaleRow['sale_items']>[number], lang: string) =>
   item.product_name_snapshot?.trim() || (lang === 'ar' ? 'اسم الصنف غير مسجل وقت البيع' : 'Item name was not recorded at sale time');
 
-export function SalesPage() {
+export function SalesPage({ isolatedChequePositions }: { isolatedChequePositions?: SaleChequePositionLoader } = {}) {
   const { t, lang } = useLanguage();
   const [searchParams] = useSearchParams();
   const requestedSaleId = searchParams.get('saleId');
@@ -115,6 +117,35 @@ export function SalesPage() {
   const { branches } = useBranches();
   const currency = effectiveSettings(branchScope.selectedBranchIds.length === 1 ? branchScope.selectedBranchIds[0] : branchFilter)?.currency || 'EGP';
   const [viewSale, setViewSale] = useState<SaleRow | null>(null);
+  const {user}=useAuth();
+  const positionScopeKey=JSON.stringify([user?.id??null,canViewSales,branchScope.loading,[...branchScope.selectedBranchIds].sort()]);
+  const latestPositionScope=useRef(positionScopeKey);
+  latestPositionScope.current=positionScopeKey;
+  const positionSources=useMemo(()=>[...items.filter(r=>r.id!==viewSale?.id),...(viewSale?[viewSale]:[])],
+    [items,viewSale]);
+  const [positionResult,setPositionResult]=useState<{scope:string;sources:SaleRow[];values:Map<string,SaleChequePosition>|null}|null>(null);
+  useEffect(()=>{
+    let ignore=false;
+    setPositionResult(null);
+    if(!isolatedChequePositions||!user?.id||!canViewSales||branchScope.loading)return;
+    const allowed=new Set(branchScope.selectedBranchIds);
+    const sources=positionSources.filter(r=>allowed.has(r.branch_id));
+    void loadSaleChequePositions(isolatedChequePositions,sources,allowed).then(values=>{
+      if(!ignore)setPositionResult({scope:positionScopeKey,sources:positionSources,values});
+    }).catch(()=>{if(!ignore)setPositionResult({scope:positionScopeKey,sources:positionSources,values:null})});
+    return()=>{ignore=true};
+  },[isolatedChequePositions,positionScopeKey,positionSources]);
+  const positionFor=(r:SaleRow)=>positionResult?.scope===positionScopeKey&&positionResult.sources===positionSources
+    ? positionResult.values?.get(r.id)??null:null;
+  const positionText=(r:SaleRow)=> {
+    const position=positionFor(r);
+    if(!position)return isAr?'الموقف الحالي غير مؤكد':'Current position unverified';
+    const positionCurrency=effectiveSettings(r.branch_id)?.currency||currency;
+    return (isAr?'شيكات: ':'Cheques: ')+formatCurrency(position.instrument_paid,positionCurrency,lang)
+      +' · '+(isAr?'المسدّد شاملها: ':'Settled: ')+formatCurrency(position.effective_paid,positionCurrency,lang)
+      +' · '+(isAr?'المتبقي: ':'Due: ')+formatCurrency(position.open_amount,positionCurrency,lang);
+  };
+
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customersBranchId, setCustomersBranchId] = useState('');
   const [editForm, setEditForm] = useState({ customer_id: '', payment_method: '', status: '', notes: '' });
@@ -221,7 +252,17 @@ export function SalesPage() {
   };
 
   const buildSaleReceipt = async (sale: SaleRow): Promise<ReceiptData> => {
+    const scopeAtStart=positionScopeKey;
     const payments = await loadReceiptPayments(sale);
+    let chequePosition:SaleChequePosition|undefined;
+    if(isolatedChequePositions){
+      if(!user?.id||!canViewSales||branchScope.loading||latestPositionScope.current!==scopeAtStart)
+        throw new Error(isAr?'تعذر التحقق من صلاحية الفاتورة':'Invoice scope could not be verified');
+      const positions=await loadSaleChequePositions(isolatedChequePositions,[sale],new Set(branchScope.selectedBranchIds)).catch(()=>{throw new Error(isAr?'تعذر التحقق من موقف الفاتورة، حدّث البيانات':'Current invoice position unverified; refresh invoice')});
+      chequePosition=positions.get(sale.id);
+      if(!chequePosition||latestPositionScope.current!==scopeAtStart)
+        throw new Error(isAr?'تعذر التحقق من موقف الفاتورة، حدّث البيانات':'Current invoice position unverified; refresh invoice');
+    }
     return {
       invoice: sale.invoice_number,
       saleId: sale.id,
@@ -244,6 +285,7 @@ export function SalesPage() {
       orderTypeLabel: orderTypeLabelForSale(sale.order_type),
       guestCount: sale.guest_count,
       payments,
+      ...(chequePosition?{chequePosition:{date:chequePosition.position_date,allocated:chequePosition.instrument_paid,effectivePaid:chequePosition.effective_paid,open:chequePosition.open_amount,refunded:chequePosition.refunded}}:{}),
     };
   };
 
@@ -685,7 +727,7 @@ export function SalesPage() {
     )},
     { key: 'order_type', header: isAr ? 'المصدر' : 'Source', render: (r) => <span className="text-ui-muted">{orderTypeLabelForSale(r.order_type) || '-'}</span> },
     { key: 'total', header: t('total'), className: 'break-words text-end tabular-nums', mobilePriority: true, render: (r) => <span className="font-bold text-ui-text">{formatFinancialCurrency(r.total, currency, lang)}</span> },
-    { key: 'paid_amount', header: isAr ? 'المدفوع' : 'Paid', className: 'break-words text-end tabular-nums', render: (r) => formatFinancialCurrency(r.paid_amount, currency, lang) },
+    { key: 'paid_amount', header: isolatedChequePositions ? (isAr?'المدفوع دون الشيكات':'Paid excluding cheques') : (isAr ? 'المدفوع' : 'Paid'), className: 'break-words text-end tabular-nums', render: (r) => <>{formatFinancialCurrency(r.paid_amount, currency, lang)}{isolatedChequePositions&&<div className="text-xs text-ui-muted">{positionText(r)}</div>}</> },
     { key: 'payment_method', header: isAr ? 'طريقة الدفع' : 'Payment', render: (r) => (
       <span className="break-words rounded-full bg-ui-page-alt px-2.5 py-1 text-xs font-medium text-ui-muted">
         {PAYMENT_LABELS[r.payment_method] || r.payment_method}
@@ -806,7 +848,7 @@ export function SalesPage() {
               color="green"
             />
             <StatCard
-              title={isAr ? 'إجمالي المحصل' : 'Collected'}
+              title={isolatedChequePositions?(isAr?'إجمالي المحصل دون الشيكات':'Collected excluding cheques'):(isAr ? 'إجمالي المحصل' : 'Collected')}
               value={formatFinancialCurrency(paidTotal, currency, lang)}
               icon={<Banknote className="h-4 w-4" />}
               color="blue"
@@ -906,7 +948,7 @@ export function SalesPage() {
             renderDesktopTable={(presentation) => <PremierSalesAntTable {...presentation} />}
             columnTotals={branchScope.selectedBranchIds.length === 1 ? [
               { key: 'total', label: isAr ? 'إجمالي الفواتير المعروضة' : 'Visible invoices total', value: (row) => Number(row.total), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
-              { key: 'paid_amount', label: isAr ? 'إجمالي المدفوع المعروض' : 'Visible paid total', value: (row) => Number(row.paid_amount), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
+              { key: 'paid_amount', label: isolatedChequePositions?(isAr?'المدفوع دون الشيكات':'Paid excluding cheques'):(isAr ? 'إجمالي المدفوع المعروض' : 'Visible paid total'), value: (row) => Number(row.paid_amount), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
             ] : undefined} />
         </div>
         <div className="border-t border-ui-border px-4 py-3">
@@ -1005,8 +1047,12 @@ export function SalesPage() {
 
             <div className="bg-ui-page-alt rounded-lg p-4 space-y-2">
               <div className="flex justify-between text-sm"><span>{t('total')}</span><span className="font-bold text-brand-600">{formatCurrency(viewSale.total, currency, lang)}</span></div>
-              <div className="flex justify-between text-sm"><span>{isAr ? 'المدفوع' : 'Paid'}</span><span>{formatCurrency(viewSale.paid_amount, currency, lang)}</span></div>
-              {viewSale.total - viewSale.paid_amount > 0 && (
+              <div className="flex justify-between text-sm"><span>{isolatedChequePositions?(isAr?'المدفوع دون الشيكات':'Paid excluding cheques'):(isAr ? 'المدفوع' : 'Paid')}</span><span>{formatCurrency(viewSale.paid_amount, currency, lang)}</span></div>
+              {isolatedChequePositions&&<div className="space-y-1 text-sm" data-testid="sale-cheque-position">
+                <p>{positionText(viewSale)}</p>
+                {positionFor(viewSale)&&<p>{isAr?'الموقف الحالي بتاريخ: ':'Current position date: '}{positionFor(viewSale)!.position_date}</p>}
+              </div>}
+              {!isolatedChequePositions && viewSale.total - viewSale.paid_amount > 0 && (
                 <div className="flex justify-between text-sm text-ui-danger"><span>{isAr ? 'المتبقي' : 'Remaining'}</span><span>{formatCurrency(viewSale.total - viewSale.paid_amount, currency, lang)}</span></div>
               )}
             </div>
