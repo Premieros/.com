@@ -723,7 +723,7 @@ const proposals = [
     const close=await scalar('select public._finalize_day_close($1,current_date,$2) result',[branch,user]);
     expect(close).toMatchObject({success:true,already_closed:false});
     const sealSnapshot=()=>scalar("select jsonb_build_object('report',d.report_snapshot,'lines',(select jsonb_agg(to_jsonb(l) order by l.kind,l.source_id) from private.closed_day_detail_lines l where l.close_id=d.id)) result from public.daily_closes d where d.id=$1",[close.daily_close_id]);
-    const frozen=await sealSnapshot();
+    const sealedArchiveSnapshot=await sealSnapshot();
     const journalCount=()=>scalar('select count(*)::int result from public.journal_entries where branch_id=$1',[branch]);
     const beforeSealed=await journalCount();
     const forbidden=[
@@ -743,7 +743,7 @@ const proposals = [
     expect(await scalar('select state result from private.finance_instruments where id=$1',[sealCleared])).toBe('cleared');
     expect(await scalar('select matched_journal_entry_id result from public.bank_statement_lines where id=$1',[sealEvidence])).toBeNull();
     expect(await attempt(receiveOp,opInstrument,'receive','resolve')).toEqual(received);
-    expect(await sealSnapshot()).toEqual(frozen);
+    expect(await sealSnapshot()).toEqual(sealedArchiveSnapshot);
     for(const role of ['anon','authenticated','service_role'])
       expect(await scalar("select has_function_privilege($1,'private.finance_incoming_cheque_assert_unsealed(uuid,date)','EXECUTE') result",[role])).toBe(false);
     await q('REVOKE EXECUTE ON FUNCTION '+attemptSignature+' FROM authenticated');
