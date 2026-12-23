@@ -11,6 +11,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** Actual in-flight state, never inferred from validation-disabled. */
   busy?: boolean;
   busyLabel?: ReactNode;
+  keepAccessibleLabel?: boolean;
 }
 
 const variants: Record<Variant, string> = {
@@ -31,7 +32,7 @@ const sizes: Record<Size, string> = {
 };
 
 export function Button({ variant = 'primary', size = 'md', children, className = '', ripple = true, type = 'button',
-  onClick, disabled, busy = false, busyLabel, 'aria-busy': announceBusy, onPointerDown, onPointerUp, onPointerCancel, onPointerLeave, ...props }: ButtonProps) {
+  onClick, disabled, busy = false, busyLabel, keepAccessibleLabel = false, 'aria-busy': announceBusy, onPointerDown, onPointerUp, onPointerCancel, onPointerLeave, ...props }: ButtonProps) {
   const [pressed, setPressed] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -71,8 +72,8 @@ export function Button({ variant = 'primary', size = 'md', children, className =
       {...props}
     >
       {busyLabel === undefined ? children : <span className="inline-grid min-w-0 items-center justify-items-center">
-        <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-2" style={{visibility: busy ? 'hidden' : 'visible'}} aria-hidden={busy || undefined}>{children}</span>
-        <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-2" style={{visibility: busy ? 'visible' : 'hidden'}} aria-hidden={!busy || undefined}>
+        <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-2" style={{opacity: busy ? 0 : 1}} aria-hidden={(busy && !keepAccessibleLabel) || undefined}>{children}</span>
+        <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-2" style={{visibility: busy ? 'visible' : 'hidden'}} aria-hidden={!busy || keepAccessibleLabel || undefined}>
           <span aria-hidden="true" className="premier-pending-spinner" />{busyLabel}
         </span>
       </span>}

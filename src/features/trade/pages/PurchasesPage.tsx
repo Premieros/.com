@@ -1083,7 +1083,7 @@ export function PurchasesPage() {
             <span className="text-lg font-bold">{t('total')}: {formatCurrency(subtotal, currency, lang)}</span>
             <div className="flex gap-2">
               <Button variant="secondary" disabled={purchaseSaving} onClick={() => { setModalOpen(false); setEditingPurchase(null); }}>{t('cancel')}</Button>
-              <Button aria-label={editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')} busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…'} disabled={purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
+              <Button keepAccessibleLabel busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…'} disabled={purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
             </div>
           </div>
         </div>
