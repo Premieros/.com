@@ -336,7 +336,7 @@ export function PaymentsPage() {
     <div role="status" className="rounded-lg border border-ui-warning/40 bg-ui-warning-soft p-3 text-sm text-ui-text space-y-2">
       <p>{saving ? (lang === 'ar' ? 'جاري انتظار نتيجة المحاولة…' : 'Waiting for attempt outcome…') : pendingMessage}</p>
       <p className="break-all font-mono text-xs">{pendingAttempt.operationId}</p>
-      <Button variant="secondary" disabled={saving} onClick={() => void runPayment(tab)}>
+      <Button variant="secondary" busy={saving} busyLabel={lang === 'ar' ? 'جارٍ التحقق…' : 'Checking…'} disabled={saving} onClick={() => void runPayment(tab)}>
         {lang === 'ar' ? 'تحقّق وأغلق المحاولة لو لم تُسجّل' : 'Check and close attempt if not posted'}
       </Button>
     </div>
@@ -490,7 +490,7 @@ export function PaymentsPage() {
             <Textarea label={t('paymentNotes')} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} />
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setCollecting(null)}>{t('cancel')}</Button>
-              <Button onClick={collect} disabled={saving || !!pendingAttempt || recoveryUnavailable || !attemptKey || !collecting || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id}><HandCoins className="w-4 h-4" /> {saving ? t('loading') : t('collect')}</Button>
+              <Button onClick={collect} busy={saving} busyLabel={t('loading')} disabled={saving || !!pendingAttempt || recoveryUnavailable || !attemptKey || !collecting || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id}><HandCoins className="w-4 h-4" /> {t('collect')}</Button>
             </div>
           </div>
         )}
@@ -564,7 +564,7 @@ export function PaymentsPage() {
             <Textarea label={t('paymentNotes')} value={apForm.notes} onChange={(e) => setApForm({ ...apForm, notes: e.target.value })} rows={2} />
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setPaying(null)}>{t('cancel')}</Button>
-              <Button onClick={paySupplier} disabled={saving || !!pendingAttempt || recoveryUnavailable || !attemptKey || !paying || paying.branch_id !== effectiveBranchFilter || invoiceScope !== 'ap:' + paying.branch_id + ':' + paying.supplier_id}><HandCoins className="w-4 h-4" /> {saving ? t('loading') : t('paySupplier')}</Button>
+              <Button onClick={paySupplier} busy={saving} busyLabel={t('loading')} disabled={saving || !!pendingAttempt || recoveryUnavailable || !attemptKey || !paying || paying.branch_id !== effectiveBranchFilter || invoiceScope !== 'ap:' + paying.branch_id + ':' + paying.supplier_id}><HandCoins className="w-4 h-4" /> {t('paySupplier')}</Button>
             </div>
           </div>
         )}

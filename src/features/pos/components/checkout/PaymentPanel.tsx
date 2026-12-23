@@ -630,6 +630,8 @@ export function PaymentPanel(p: PaymentPanelProps) {
           </dl>
           <Button
             data-testid="pos-payment-confirm"
+            busy={p.completing}
+            busyLabel={isAr ? 'جاري المعالجة...' : 'Processing...'}
             size="lg"
             className="w-full !min-h-14 !rounded-2xl !bg-ui-success text-lg font-black shadow-ui-xl"
             onClick={complete}
@@ -642,11 +644,9 @@ export function PaymentPanel(p: PaymentPanelProps) {
               || (!splitMode && isManualMethod && (!manualConfigured || manualApprovalStatus !== 'approved' || !manualApprovalId))
             }
           >
-            {p.completing
-              ? (isAr ? 'جاري المعالجة...' : 'Processing...')
-              : splitMode
-                ? (isAr ? 'تأكيد الدفع المقسّم' : 'Confirm Split Payment')
-                : (isAr ? 'تأكيد الدفع' : 'Confirm Payment')}
+            {splitMode
+              ? (isAr ? 'تأكيد الدفع المقسّم' : 'Confirm Split Payment')
+              : (isAr ? 'تأكيد الدفع' : 'Confirm Payment')}
           </Button>
         </div>
       </div>
