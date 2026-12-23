@@ -80,7 +80,14 @@ const proposals = [
     const collect = (db:Client,f:Fixture,amount:number,action='submit') => scalar(db,
       "select public.guard_accounting_payment($1,$2,$3,'ar',$4,$5,$6::jsonb) result",
       [f.operation,user,branch,f.party,action,action==='submit'?JSON.stringify({amount,method:'cash',invoice_id:null,notes:'CI concurrency'}):null]);
-    const position = (f:Fixture) => scalar(admin, 'select private.finance_instrument_invoice_position($1) result',[f.cheque]);
+    // Fixture setup COMMIT clears transaction-local auth claims. Read the
+    // gated private projection with the same verified synthetic actor in a
+    // new short read transaction, rather than weakening its authorization.
+    const position = async (f:Fixture) => {
+      await begin(admin,true);
+      try { return await scalar(admin, 'select private.finance_instrument_invoice_position($1) result',[f.cheque]); }
+      finally { await admin.query('ROLLBACK'); }
+    };
     const payments = (f:Fixture) => scalar(admin,'select count(*)::int result from public.customer_payments where customer_id=$1',[f.party]);
     const receiptCount = (f:Fixture) => scalar(admin,"select count(*)::int result from public.journal_entries where reference_id=$1 and reference_type='finance_instrument_recognition'",[f.cheque]);
     const waitForBlock = async () => {
