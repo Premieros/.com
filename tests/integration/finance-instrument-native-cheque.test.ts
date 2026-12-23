@@ -16,6 +16,8 @@ const proposals = [
   'finance_incoming_cheque_allocations_as_of.sql',
   'finance_incoming_cheque_aging_candidate.sql',
   'finance_incoming_cheque_open_invoices_candidate.sql',
+  'finance_incoming_cheque_collection_candidate.sql',
+  'finance_incoming_cheque_employee_aging_candidate.sql',
 ];
 
 (local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
@@ -166,7 +168,7 @@ const proposals = [
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(0);
 
     await q('SET LOCAL ROLE authenticated');
-    expect(await cash(81)).toMatchObject({success:false,error:'TRANSACTION_FAILED',detail:'PAYMENT_EXCEEDS_AVAILABLE_INVOICE'});
+    expect(await cash(81)).toMatchObject({success:false,error:'PAYMENT_EXCEEDS_INVOICE',open:80});
     expect(await cash(20)).toMatchObject({success:true,unapplied:0});
     await q('RESET ROLE');
     expect(await position()).toMatchObject({native_paid:20,instrument_paid:120,effective_paid:140,open:60});
@@ -405,6 +407,37 @@ const proposals = [
     expect(await scalar(list,[otherBranch])).toMatchObject({branch_id:otherBranch,rows:[],has_more:false});
     await q('RESET ROLE');
     await q('REVOKE EXECUTE ON FUNCTION '+listSignature+' FROM authenticated');
+
+    // A valid aggregate cash collection must skip a fully cheque-allocated
+    // first invoice and apply to the next. Exercise the real protected
+    // operation gateway for an ordinary customer and an employee.
+    for (const customerType of ['customer','employee']) {
+      const [party, first, next, cheque, receiptRequest, operation, rejectOperation] =
+        Array.from({length:7},()=>randomUUID());
+      await q("insert into public.customers(id,branch_id,name,customer_type) values($1,$2,$3,$4)",[party,branch,'CI FIFO '+customerType,customerType]);
+      await q(`insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method,created_at)
+        values($1,$3,$4,$5,20,20,0,0,'completed','credit',now()-interval '1 second'),
+              ($2,$3,$4,$6,30,30,0,0,'completed','credit',now())`,[first,next,branch,party,note+'-FIRST-'+customerType,note+'-NEXT-'+customerType]);
+      await scalar(record,[cheque,receiptRequest,branch,note+'-FIFO-'+customerType,party,first,20]);
+      const protectedPay=async (op:string,amount:number,action='submit') => readAsAuthenticated(
+        'select public.guard_accounting_payment($1,$2,$3,\'ar\',$4,$5,$6::jsonb) result',
+        [op,user,branch,party,action,action==='submit'?JSON.stringify({amount,method:'cash',invoice_id:null,notes:'CI FIFO'}):null]);
+      expect(await protectedPay(rejectOperation,31)).toMatchObject({status:'rejected'});
+      expect(await scalar('select count(*)::int result from public.customer_payments where customer_id=$1',[party])).toBe(0);
+      const posted=await protectedPay(operation,25);
+      expect(posted).toMatchObject({status:'posted'});
+      expect(await protectedPay(operation,25)).toEqual(posted);
+      expect(await protectedPay(operation,0,'resolve')).toEqual(posted);
+      expect(await scalar('select count(*)::int result from public.customer_payments where customer_id=$1',[party])).toBe(1);
+      expect(await scalar('select paid_amount::float8 result from public.sales where id=$1',[first])).toBe(0);
+      expect(await scalar('select paid_amount::float8 result from public.sales where id=$1',[next])).toBe(25);
+      const arRows=await readAsAuthenticated('select public.get_ar_aging($1,current_date) result',[branch]);
+      expect(Number(arRows.find((row:{customer_id:string})=>row.customer_id===party)?.open_amount)).toBe(5);
+      if (customerType==='employee') {
+        const employeeRows=await readAsAuthenticated('select public.get_employee_receivable_balances($1,current_date) result',[branch]);
+        expect(Number(employeeRows.find((row:{customer_id:string})=>row.customer_id===party)?.open_amount)).toBe(5);
+      }
+    }
   } finally {
     await q('ROLLBACK');
     await db.end();

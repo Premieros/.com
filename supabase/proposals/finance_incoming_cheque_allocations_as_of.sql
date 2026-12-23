@@ -13,7 +13,8 @@ BEGIN
   -- is added to the existing customer aging reader.
   IF COALESCE(current_setting('role',true),'') <> 'service_role' AND (
     auth.uid() IS NULL OR public.user_may_access_branch(p_branch) IS NOT TRUE
-    OR (public.is_platform_admin() IS NOT TRUE AND public.can_permission('sales.view') IS NOT TRUE)
+    OR (public.is_platform_admin() IS NOT TRUE AND public.can_permission('sales.view') IS NOT TRUE
+      AND public.can_permission('accounts.view') IS NOT TRUE)
   ) THEN RAISE EXCEPTION 'NOT_ALLOWED'; END IF;
   RETURN QUERY
     SELECT i.document_id, i.party_id, SUM(i.amount)
