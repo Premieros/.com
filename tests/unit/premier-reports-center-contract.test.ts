@@ -26,7 +26,7 @@ describe('Premier Reports Center: reuse, access and truthful presentation', () =
     expect(center).toContain('businessFinancialViewAllowed(runtime');
     expect(center).toContain('useBranchScope()');
     expect(layout).toContain('data-testid="page-branch-wrapper"');
-    expect(layout).toContain('APP_ROUTES.products, APP_ROUTES.reports');
+    expect(layout).toContain('!branchScope.loading && branchScope.organizationBranches.length > 0');
     expect(branchSelector).toContain('useBranchScope()');
     expect(branchSelector).toContain('scope.toggleBranch(branch.id)');
     expect(center).toContain("can('reports.financial')");

@@ -61,6 +61,15 @@ export function WorkspaceDisclosure({ label, children, testId, closeKey, classNa
   </details>;
 }
 
+function revealActiveWorkspaceTab(node: HTMLDivElement) {
+  const active = node.querySelector('[aria-current="page"]');
+  if (!active?.getClientRects().length) return;
+  const trackBounds = node.getBoundingClientRect();
+  const tabBounds = active.getBoundingClientRect();
+  if (tabBounds.left < trackBounds.left) node.scrollLeft += tabBounds.left - trackBounds.left;
+  else if (tabBounds.right > trackBounds.right) node.scrollLeft += tabBounds.right - trackBounds.right;
+}
+
 export function WorkspaceScrollRow({ children, className = '', activePath }: { children: ReactNode; className?: string; activePath?: string }) {
   const { lang } = useLanguage();
   const rtl = lang === 'ar';
@@ -71,12 +80,7 @@ export function WorkspaceScrollRow({ children, className = '', activePath }: { c
 
   useEffect(() => {
     const node = viewport.current;
-    const active = node?.querySelector('[aria-current="page"]');
-    if (!node || !active?.getClientRects().length) return;
-    const trackBounds = node.getBoundingClientRect();
-    const tabBounds = active.getBoundingClientRect();
-    if (tabBounds.left < trackBounds.left) node.scrollLeft += tabBounds.left - trackBounds.left;
-    else if (tabBounds.right > trackBounds.right) node.scrollLeft += tabBounds.right - trackBounds.right;
+    if (node) revealActiveWorkspaceTab(node);
   }, [activePath, rtl, overflow]);
 
   useEffect(() => {
@@ -89,16 +93,28 @@ export function WorkspaceScrollRow({ children, className = '', activePath }: { c
       const next = { start: offset > 2, end: node.scrollWidth - node.clientWidth - offset > 2 };
       setEdges(previous => previous.start === next.start && previous.end === next.end ? previous : next);
     }
-    update();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    // Keep the active destination in view when the viewport changes size
+    // even if the overflow flag was already true. Do not jump on user scroll.
+    let resizeFrame = 0;
+    const updateGeometry = () => {
+      update();
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        revealActiveWorkspaceTab(node);
+        update();
+      });
+    };
+    updateGeometry();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateGeometry);
     observer?.observe(node);
     observer?.observe(content);
     node.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
+    window.addEventListener('resize', updateGeometry);
     return () => {
+      cancelAnimationFrame(resizeFrame);
       observer?.disconnect();
       node.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
+      window.removeEventListener('resize', updateGeometry);
     };
   }, [rtl]);
 

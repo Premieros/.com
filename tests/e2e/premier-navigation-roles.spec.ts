@@ -71,21 +71,8 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       await expect(nav.getByTestId('nav-group-panel-inventory')).toHaveAttribute('inert', '');
       await expect(financeToggle).toHaveAttribute('aria-expanded', 'true');
       await expect(nav.locator('button[data-testid^="nav-group-toggle-"][aria-expanded="true"]')).toHaveCount(1);
-      const more = nav.getByTestId('nav-group-more-finance');
-      const moreText = more.getByText('المزيد', { exact: true });
-      await expect(more).toHaveAccessibleName('المزيد في المالية والتقارير');
-      await expect(more.locator('.lucide-more-horizontal')).toBeVisible();
-      await expect(more.locator('.lucide-chevron-down')).toHaveCount(0);
-      await expect(moreText).toBeVisible();
-      await more.focus();
-      await page.keyboard.press('Enter');
-      await expect(more.locator('..')).toHaveAttribute('open', '');
-      await expect(moreText).toBeVisible();
-      await expect(more.locator('.premier-sidebar-more-count')).toBeVisible();
-      await expect(more).toBeFocused();
-      await expect(more.locator('.lucide-more-horizontal')).toBeVisible();
-      await more.click();
-      await expect(moreText).toBeVisible();
+      await expect(nav.locator('[data-testid^="nav-group-more-"]')).toHaveCount(0);
+      await expect(nav.getByTestId('nav-item-journal')).toBeVisible();
       await expect(financeToggle).toHaveAttribute('aria-expanded', 'true');
       await expect(page).toHaveURL(/#\/dashboard$/);
     }
@@ -121,9 +108,8 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       await expect(nav.getByTestId('nav-group-toggle-finance')).toHaveAttribute('aria-expanded', 'false');
       await expect(nav.getByTestId('nav-item-purchase-invoices')).toBeVisible();
       await openDepartment('finance');
-      const mobileMore = nav.getByTestId('nav-group-more-finance');
-      await mobileMore.click();
-      await expect(mobileMore.getByText('المزيد', { exact: true })).toBeVisible();
+      await expect(nav.locator('[data-testid^="nav-group-more-"]')).toHaveCount(0);
+      await expect(nav.getByTestId('nav-item-journal')).toBeVisible();
       await expect(nav.getByTestId('nav-group-toggle-inventory')).toHaveAttribute('aria-expanded', 'false');
     }
     if (process.env.CLIVO_SCREENSHOT_DIR) {

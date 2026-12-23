@@ -30,16 +30,14 @@ export function navigationSectionForItem(item: MenuItemConfig): NavigationSectio
 }
 
 export function organizeNavigation(items: readonly MenuItemConfig[]) {
-  const result: Partial<Record<NavigationSection, { daily: MenuItemConfig[]; more: MenuItemConfig[] }>> = {};
+  const result: Partial<Record<NavigationSection, MenuItemConfig[]>> = {};
   for (const item of items) {
     const section = navigationSectionForItem(item);
-    const bucket = result[section] ??= { daily: [], more: [] };
-    (dailyLinks.has(item.id) ? bucket.daily : bucket.more).push(item);
+    (result[section] ??= []).push(item);
   }
   for (const bucket of Object.values(result)) {
-    bucket.daily.sort((a, b) => (priority.get(a.id) ?? 999) - (priority.get(b.id) ?? 999));
-    // Don't introduce an unnecessary click if this role has no daily links in a section.
-    if (bucket.daily.length === 0) bucket.daily = bucket.more.splice(0);
+    bucket.sort((a, b) => Number(dailyLinks.has(b.id)) - Number(dailyLinks.has(a.id))
+      || (priority.get(a.id) ?? 999) - (priority.get(b.id) ?? 999));
   }
   return result;
 }

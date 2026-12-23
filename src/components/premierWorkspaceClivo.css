@@ -98,7 +98,6 @@
 .premier-clivo-workspace [data-testid="dashboard-permission-kpis"] > [aria-pressed="true"] {
   outline:2px solid rgb(var(--ui-primary)); outline-offset:-3px;
 }
-.premier-sidebar-more[open] > summary .premier-sidebar-more-label { display:none; }
 .premier-page-tools [data-testid="page-branch-wrapper"] button:first-child { min-height:2.5rem; }
 .premier-page-tools [data-testid="page-branch-wrapper"] [data-testid="branch-scope-menu"] {
   inset-inline:0 auto;
@@ -118,7 +117,7 @@
 }
 
 /* Compact shared frame and fill available dashboard columns without reserving blanks. */
-.premier-clivo-workspace .premier-page-tools { margin-block-end:0; gap:.375rem; }
+.premier-clivo-workspace .premier-page-tools { margin-block-end:0; gap:.5rem; }
 .dashboard-fill-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));}
 .dashboard-key-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));}
 [data-testid="dashboard-sales-highlights"] {grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));}
@@ -145,8 +144,6 @@
   content:""; position:absolute; inset-inline-start:0; inset-block:8px; inline-size:3px;
   border-radius:3px; background:rgb(var(--ui-primary));
 }
-.premier-unified-sidebar .premier-sidebar-more > summary { gap:.5rem; }
-.premier-unified-sidebar .premier-sidebar-more[open] > summary .premier-sidebar-more-label { display:block; }
 .premier-workspace-header [data-testid="contextual-header-controls"] {
   min-inline-size:0; overflow:hidden;
 }
@@ -158,7 +155,6 @@
 @media (min-width:1024px) {
   .premier-unified-sidebar:not([data-desktop-collapsed=true]) .premier-sidebar-group-toggle { min-height:40px; padding-block:6px; }
   .premier-unified-sidebar:not([data-desktop-collapsed=true]) .premier-sidebar-page-link { min-height:36px; }
-  .premier-unified-sidebar:not([data-desktop-collapsed=true]) .premier-sidebar-more > summary { min-height:36px; }
 }
 @media (max-width:479px) {
   .premier-workspace-header { gap:4px; padding-inline:8px; }
@@ -167,4 +163,81 @@
   .premier-workspace-header .workspace-heading { font-size:.875rem; line-height:1.3; overflow-wrap:anywhere; }
   .premier-workspace-header [data-testid="premier-header-logo"] { padding-inline-end:0; }
 }
-.premier-unified-sidebar .premier-sidebar-more[open] > summary { background:var(--workspace-clivo-rail-accent); }
+
+/* One frame for every authenticated workspace. Route-specific CSS may style
+   content, but must not move or resize the shell. Fullscreen KDS stays explicit. */
+@media screen {
+  .premier-backoffice {
+    --premier-header-height: 56px;
+    --premier-frame-inset: 10px;
+    --premier-header-top: 6px;
+    --premier-content-top: 68px;
+    --premier-sidebar-top: 72px;
+    --premier-sidebar-width: 224px;
+    --premier-sidebar-rail: 64px;
+    --premier-content-padding: 12px;
+    --premier-toolbar-control: 40px;
+  }
+  .premier-backoffice > [data-testid="app-header"] {
+    inset-block-start: var(--premier-header-top);
+    inset-inline: var(--premier-frame-inset);
+    block-size: var(--premier-header-height);
+    min-block-size: var(--premier-header-height);
+    border-radius:16px;
+    padding-inline: var(--premier-content-padding);
+    box-shadow:none;
+  }
+  .premier-backoffice:not(:has(.kds-expanded)) [data-testid="app-content-shell"] {
+    padding-block-start: var(--premier-content-top);
+  }
+  .premier-backoffice:not(:has(.kds-expanded)) [data-testid="app-main"] {
+    padding: 6px var(--premier-content-padding) max(12px,env(safe-area-inset-bottom));
+    min-block-size: calc(100dvh - var(--premier-content-top));
+  }
+  .premier-backoffice [data-testid="design-content-surface"] > * + * {
+    margin-block-start: 8px;
+  }
+  .premier-backoffice .premier-page-tools {
+    min-block-size: var(--premier-toolbar-control);
+    gap:8px;
+    padding-block:0;
+    align-items:center;
+  }
+  .premier-page-tools [data-testid="page-branch-wrapper"] {
+    flex: 0 0 160px;
+    max-inline-size:100%;
+  }
+  .premier-page-tools :is([data-testid="workspace-primary-target"], [data-testid="page-actions"]) :is(button:not([role="switch"]), input:not([type="checkbox"]):not([type="radio"]), select):not([role="dialog"] *, [role="menu"] *, .absolute *, .fixed *) {
+    min-block-size:var(--premier-toolbar-control);
+  }
+  .premier-page-tools [data-testid="workspace-filters"] > summary,
+  .premier-page-tools [data-testid="page-branch-wrapper"] button:first-child {
+    min-block-size:var(--premier-toolbar-control);
+  }
+}
+@media screen and (min-width:1024px) {
+  .premier-backoffice > [data-testid="app-sidebar"] {
+    inset-block: var(--premier-sidebar-top) var(--premier-frame-inset);
+    inset-inline-start:var(--premier-frame-inset);
+    gap:8px;
+  }
+  .premier-backoffice > [data-testid="app-sidebar"][data-desktop-collapsed="false"] {
+    inline-size:var(--premier-sidebar-width);
+  }
+  .premier-backoffice > [data-testid="app-sidebar"][data-desktop-collapsed="true"] {
+    inline-size:var(--premier-sidebar-rail);
+  }
+  .premier-backoffice:not(:has(.kds-expanded)):has(> [data-testid="app-sidebar"][data-desktop-collapsed="false"]) [data-testid="app-content-shell"] {
+    margin-inline-start:calc(var(--premier-sidebar-width) + 18px);
+  }
+  .premier-backoffice:not(:has(.kds-expanded)):has(> [data-testid="app-sidebar"][data-desktop-collapsed="true"]) [data-testid="app-content-shell"] {
+    margin-inline-start:calc(var(--premier-sidebar-rail) + 18px);
+  }
+}
+@media screen and (max-width:1023px) {
+  .premier-backoffice {
+    --premier-frame-inset:8px;
+    --premier-content-top:calc(66px + env(safe-area-inset-top));
+    --premier-toolbar-control:44px;
+  }
+}

@@ -6,12 +6,19 @@ const header = read('src/components/PageHeader.tsx');
 const surface = read('src/components/design/DesignSurface.tsx');
 const sales = read('src/features/trade/pages/SalesPage.tsx');
 const layout = read('src/components/Layout.tsx');
+const frame = read('src/components/premierWorkspaceClivo.css');
 const dataTable = read('src/components/DataTable.tsx');
 
 describe('compact above-table page controls', () => {
-  it('preserves Premier global app header dimensions and actions', () => {
-    expect(layout).toContain('h-[68px]');
-    expect(layout).toContain('pt-[78px]');
+  it('uses one Premier frame dimension contract across route families', () => {
+    expect(frame).toContain('--premier-header-height: 56px');
+    expect(frame).toContain('block-size: var(--premier-header-height)');
+    expect(frame).toContain('--premier-content-top: 68px');
+    expect(frame).toContain('padding-block-start: var(--premier-content-top)');
+    expect(frame).toContain('--premier-sidebar-width: 224px');
+    expect(frame).toContain('--premier-sidebar-rail: 64px');
+    expect(layout).toContain('desktopSidebarPreference ?? false');
+    expect(layout).not.toContain('desktopSidebarPreference ?? (fluidWorkspace || centerWorkspace)');
     expect(layout).not.toContain('data-testid="header-pos-shortcut"');
   });
 
