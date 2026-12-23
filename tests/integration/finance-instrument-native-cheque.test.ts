@@ -15,6 +15,7 @@ const proposals = [
   'finance_incoming_cheque_list.sql',
   'finance_incoming_cheque_allocations_as_of.sql',
   'finance_incoming_cheque_aging_candidate.sql',
+  'finance_incoming_cheque_open_invoices_candidate.sql',
 ];
 
 (local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
@@ -111,6 +112,23 @@ const proposals = [
       } finally { await q('RESET ROLE'); }
     };
     expect(await aging()).toBe(200);
+    const readAsAuthenticated = async (query:string,args:unknown[]) => {
+      await q('SET LOCAL ROLE authenticated');
+      try { return await scalar(query,args); }
+      finally { await q('RESET ROLE'); }
+    };
+    const openInvoice = async () => {
+      const rows = await readAsAuthenticated('select public.get_open_invoices($1,\'ar\',current_date) result',[branch]);
+      const row = rows.find((x:{invoice_id:string})=>x.invoice_id===sale);
+      return Object.fromEntries(['paid','native_paid','instrument_paid','open_amount'].map(k=>[k,Number(row?.[k] ?? 0)]));
+    };
+    const statementNet = async () => {
+      const result = await readAsAuthenticated('select public.get_party_statement($1,\'ar\',$2,null,current_date) result',[branch,customer]);
+      return result.rows.reduce((n:number,row:{debit:number;credit:number})=>n + Number(row.debit)-Number(row.credit),0);
+    };
+    const statementBefore = await statementNet();
+    expect(await openInvoice()).toEqual({paid:0,native_paid:0,instrument_paid:0,open_amount:200});
+
 
     const cashSql = "select public.receive_payment($1,$2,$3,'cash',$4,null) result";
     const cash = async (amount:number) => scalar(cashSql,[customer,branch,amount,sale]);
@@ -137,6 +155,8 @@ const proposals = [
     expect(await allocation(branch,true)).toBe(0);
     expect(await allocation(otherBranch)).toBe(0);
     expect(await aging()).toBe(80);
+    expect(await openInvoice()).toEqual({paid:120,native_paid:0,instrument_paid:120,open_amount:80});
+    expect(await statementNet()).toBe(statementBefore-120);
     await useUser(viewer);
     await q('SET LOCAL ROLE authenticated');
     expect(await scalar('select count(*)::int result from private.finance_incoming_cheque_visible_allocations($1,current_date)',[otherBranch])).toBe(0);
@@ -152,6 +172,8 @@ const proposals = [
     expect(await position()).toMatchObject({native_paid:20,instrument_paid:120,effective_paid:140,open:60});
     expect(await allocation()).toBe(120);
     expect(await aging()).toBe(60);
+    expect(await openInvoice()).toEqual({paid:140,native_paid:20,instrument_paid:120,open_amount:60});
+    expect(await statementNet()).toBe(statementBefore-140);
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
     const tenderAfterCash = await treasury();
 
@@ -171,6 +193,8 @@ const proposals = [
     expect(await position()).toMatchObject({native_paid:20,instrument_paid:0,effective_paid:20,open:180});
     expect(await allocation()).toBe(0);
     expect(await aging()).toBe(180);
+    expect(await openInvoice()).toEqual({paid:20,native_paid:20,instrument_paid:0,open_amount:180});
+    expect(await statementNet()).toBe(statementBefore-20);
     expect(await treasury()).toEqual(tenderAfterCash);
     expect(await closedSnapshot()).toEqual(before);
     expect(await scalar('select count(*)::int result from private.finance_instrument_reversal_permits')).toBe(0);
@@ -247,6 +271,8 @@ const proposals = [
     expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
     expect(await allocation()).toBe(70);
     expect(await aging()).toBe(110);
+    expect(await openInvoice()).toEqual({paid:90,native_paid:20,instrument_paid:70,open_amount:110});
+    expect(await statementNet()).toBe(statementBefore-90);
     expect(await bankBalance()).toBe(0);
     const clear = "select public.finance_instrument_clear_cheque($1,$2,$3) result";
     await q('SET LOCAL ROLE authenticated');
@@ -277,6 +303,8 @@ const proposals = [
     expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
     expect(await allocation()).toBe(70);
     expect(await aging()).toBe(110);
+    expect(await openInvoice()).toEqual({paid:90,native_paid:20,instrument_paid:70,open_amount:110});
+    expect(await statementNet()).toBe(statementBefore-90);
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
     expect(await scalar('select count(*)::int result from public.treasury_transactions where branch_id=$1',[branch])).toBe(tenderAfterCash.transactions);
     expect(await closedSnapshot()).toEqual(before);
@@ -314,6 +342,8 @@ const proposals = [
     expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
     expect(await allocation()).toBe(70);
     expect(await aging()).toBe(110);
+    expect(await openInvoice()).toEqual({paid:90,native_paid:20,instrument_paid:70,open_amount:110});
+    expect(await statementNet()).toBe(statementBefore-90);
     await q('SAVEPOINT simulate_return_period_close');
     await q("update public.accounting_periods set status='CLOSED',closed_at=transaction_timestamp() where id=(select period_id from public.journal_entries where id=$1)",[cleared]);
     await rejects(afterBank,returnedArgs,/ACCOUNTING_PERIOD_CLOSED/);
@@ -329,6 +359,8 @@ const proposals = [
     expect(await effective()).toMatchObject({native_paid:20,instrument_paid:0,open:180});
     expect(await allocation()).toBe(0);
     expect(await aging()).toBe(180);
+    expect(await openInvoice()).toEqual({paid:20,native_paid:20,instrument_paid:0,open_amount:180});
+    expect(await statementNet()).toBe(statementBefore-20);
     expect(await bankBalance()).toBe(0);
     expect(await frozen()).toEqual(originalEvidence);
     expect(await closedSnapshot()).toEqual(before);
