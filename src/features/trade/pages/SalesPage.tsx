@@ -158,6 +158,9 @@ export function SalesPage({ isolatedChequePositions }: { isolatedChequePositions
   const [receiptPreviewOpen, setReceiptPreviewOpen] = useState(false);
   const [receiptBusyId, setReceiptBusyId] = useState<string | null>(null);
   const isAr = lang === 'ar';
+  const activeChequeMessage=(code?:string|null)=>code==='ACTIVE_INSTRUMENT_ALLOCATION'
+    ? (isAr?'الفاتورة مرتبطة بشيك قائم. لم يُسجّل التعديل أو المرتجع. راجع الشيك وإجراءه المحاسبي الصحيح أولًا.':'An active cheque is allocated to this invoice. No change or refund was posted. Review the cheque and its proper accounting action first.')
+    : null;
   const canRequestRefundApproval = can('sales.refund.create') && !can('refunds.approve');
   const canOpenRefund = can('sales.refund.create') || can('refunds.approve');
   const canRequestPaymentApproval = can('sales.payment.receive') && !can('refunds.approve');
@@ -557,7 +560,7 @@ export function SalesPage({ isolatedChequePositions }: { isolatedChequePositions
         show(isAr ? 'تم إرسال طلب المرتجع للمدير. بعد الموافقة اضغط تنفيذ المرتجع مرة أخرى.' : 'Refund approval requested. After manager approval, submit the refund again.', 'success');
         return;
       }
-      show(`${isAr ? 'فشل المرتجع' : 'Refund failed'}: ${result?.detail || result?.error || 'unknown'}`, 'error');
+      show(activeChequeMessage(result?.detail||result?.error)||`${isAr ? 'فشل المرتجع' : 'Refund failed'}: ${result?.detail || result?.error || 'unknown'}`, 'error');
       return;
     }
     await logAudit('update', 'sales', refundSale.id, { refunded_amount: result.refunded_amount, reason: refundReason });
@@ -610,7 +613,7 @@ export function SalesPage({ isolatedChequePositions }: { isolatedChequePositions
           show(isAr ? 'تم إرسال طلب تغيير طريقة الدفع للمدير. بعد الموافقة اضغط حفظ مرة أخرى.' : 'Payment change approval requested. After approval, save again.', 'success');
           return;
         }
-        show(result?.detail || result?.error || (isAr ? 'فشل تغيير طريقة الدفع' : 'Payment change failed'), 'error');
+        show(activeChequeMessage(result?.detail||result?.error)||result?.detail || result?.error || (isAr ? 'فشل تغيير طريقة الدفع' : 'Payment change failed'), 'error');
         return;
       }
     }
@@ -630,7 +633,7 @@ export function SalesPage({ isolatedChequePositions }: { isolatedChequePositions
           setViewSale(null);
           reloadSales();
         } else {
-          show(error.message, 'error');
+          show(activeChequeMessage(error.message)||error.message, 'error');
         }
         return;
       }
@@ -848,7 +851,7 @@ export function SalesPage({ isolatedChequePositions }: { isolatedChequePositions
               color="green"
             />
             <StatCard
-              title={isolatedChequePositions?(isAr?'إجمالي المحصل دون الشيكات':'Collected excluding cheques'):(isAr ? 'إجمالي المحصل' : 'Collected')}
+              title={isAr ? 'إجمالي المحصل' : 'Collected'}
               value={formatFinancialCurrency(paidTotal, currency, lang)}
               icon={<Banknote className="h-4 w-4" />}
               color="blue"
@@ -863,6 +866,7 @@ export function SalesPage({ isolatedChequePositions }: { isolatedChequePositions
         );
       })()}
 
+      {isolatedChequePositions&&<p className="text-xs text-ui-muted">{isAr?'إجمالي المحصل أعلاه لا يشمل الشيكات؛ يظهر موقفها الحالي لكل فاتورة.':'Collected above excludes cheque allocations; their current position is shown per invoice.'}</p>}
       {requestedSaleId && (
         <div role={sourceLookup === 'unavailable' ? 'alert' : 'status'}
           className="mb-3 rounded-xl border border-ui-border bg-ui-page-alt px-4 py-3 text-xs text-ui-muted"

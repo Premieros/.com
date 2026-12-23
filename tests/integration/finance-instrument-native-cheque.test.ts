@@ -250,6 +250,9 @@ const proposals = [
     expect(await choice()).toMatchObject({native_paid:'20.00',instrument_paid:'120.00',open_amount:'60.00'});
     expect(await statementNet()).toBe(statementBefore-140);
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
+    await rejects("update public.sales set paid_amount=paid_amount-1 where id=$1",[sale],/ACTIVE_INSTRUMENT_ALLOCATION/);
+    await rejects("update public.sales set payment_method='card' where id=$1",[sale],/ACTIVE_INSTRUMENT_ALLOCATION/);
+    await rejects("update public.sales set customer_id=$2 where id=$1",[sale,otherCustomer],/ACTIVE_INSTRUMENT_ALLOCATION/);
     const tenderAfterCash = await treasury();
 
     // A new return cannot be backdated or postdated by a client.

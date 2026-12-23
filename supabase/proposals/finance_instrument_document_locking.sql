@@ -42,7 +42,10 @@ begin
   if is_incoming then
     new_party:=new.customer_id;
     c_new:=coalesce(new.refunded_amount,0);
-    if new.is_archived is true then raise exception 'ACTIVE_INSTRUMENT_ALLOCATION'; end if;
+    if new.is_archived is true
+      or new.payment_method is distinct from old.payment_method
+      or coalesce(new.paid_amount,0)<coalesce(old.paid_amount,0)
+    then raise exception 'ACTIVE_INSTRUMENT_ALLOCATION'; end if;
   else
     new_party:=new.supplier_id;
     c_new:=coalesce(new.returned_amount,0);
@@ -62,3 +65,30 @@ end $$;
 create trigger guard_sales_instrument_allocation before update or delete on public.sales
 for each row execute function private.finance_instrument_guard_document();
 revoke all on function private.finance_instrument_lock_document(),private.finance_instrument_guard_document() from public,anon,authenticated,service_role;
+
+
+-- Stop native refund before stock restoration, not merely at the final
+-- sales UPDATE. The parent lock is the same one acquired by cheque receipt.
+-- Ordinary inserts/updates with no active allocation retain native behavior.
+create function private.finance_instrument_guard_sale_item()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare old_sale uuid; new_sale uuid; v record;
+begin
+  if tg_op<>'INSERT' then old_sale:=old.sale_id; end if;
+  if tg_op<>'DELETE' then new_sale:=new.sale_id; end if;
+  if tg_op='UPDATE' and to_jsonb(new)=to_jsonb(old) then return new; end if;
+  for v in select s.id,s.branch_id,s.customer_id from public.sales s
+    where s.id=old_sale or s.id=new_sale order by s.id for update
+  loop
+    if exists(select 1 from private.finance_instruments i
+      where i.document_id=v.id and i.branch_id=v.branch_id and i.party_id=v.customer_id
+        and i.kind='incoming_cheque' and i.state in ('pending','cleared')
+        and i.recognition_journal_id is not null)
+    then raise exception 'ACTIVE_INSTRUMENT_ALLOCATION'; end if;
+  end loop;
+  if tg_op='DELETE' then return old; end if;
+  return new;
+end $$;
+create trigger guard_sale_item_instrument_allocation before insert or update or delete on public.sale_items
+for each row execute function private.finance_instrument_guard_sale_item();
+revoke all on function private.finance_instrument_guard_sale_item() from public,anon,authenticated,service_role;

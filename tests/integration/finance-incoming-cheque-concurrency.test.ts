@@ -60,12 +60,21 @@ const proposals = [
     await q('select public.seed_account_mappings($1)',[branch]);
     await q("insert into public.chart_of_accounts(id,branch_id,code,name,account_type) values($1,$2,'CI-CHEQUE','CI cheque holding','asset')",[holding,branch]);
     await q("insert into private.finance_instrument_posting_accounts(branch_id,kind,party_account_id,holding_account_id) values($1,'incoming_cheque',public.resolve_account_key($1,'ar','1100'),$2)",[branch,holding]);
+    const warehouse=randomUUID(),product=randomUUID();
+    await q("insert into public.warehouses(id,name,branch_id,is_active,is_default) values($1,'CI cheque WH',$2,true,true)",[warehouse,branch]);
+    await q("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id) values($1,'CI cheque product',$2,7,100,100,true,'ready',$3)",[product,prefix+'-PROD',branch]);
     const fixtures = [];
-    for (const label of ['receipt-first','cash-first','duplicate','return-first','attempt-submit-first','attempt-resolve-first','attempt-conflict']) {
+    for (const label of ['receipt-first','cash-first','duplicate','return-first','attempt-submit-first','attempt-resolve-first','attempt-conflict','refund-after-receipt','correction-after-receipt']) {
       const [party,sale,cheque,receiptRequest,operation,returnRequest] = Array.from({length:6},()=>randomUUID());
       await q("insert into public.customers(id,branch_id,name,customer_type) values($1,$2,$3,'employee')",[party,branch,prefix+'-'+label]);
       await q("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method) values($1,$2,$3,$4,100,100,0,0,'completed','credit')",[sale,branch,party,prefix+'-'+label]);
-      fixtures.push({party,sale,cheque,receiptRequest,operation,returnRequest,label});
+      const item=randomUUID();
+      if(label==='refund-after-receipt'||label==='correction-after-receipt'){
+        await q("update public.sales set warehouse_id=$2,cashier_id=$3 where id=$1",[sale,warehouse,user]);
+        await q("insert into public.sale_items(id,sale_id,product_id,quantity,unit_price,total) values($1,$2,$3,1,100,100)",[item,sale,product]);
+      }
+      if(label==='correction-after-receipt')await q("update public.sales set payment_method='cash' where id=$1",[sale]);
+      fixtures.push({party,sale,cheque,receiptRequest,operation,returnRequest,label,item});
     }
     await q('COMMIT');
     type Fixture = typeof fixtures[number];
@@ -228,6 +237,33 @@ const proposals = [
     expect(await attemptRows(seven)).toBe(1);
     expect(await receiptCount(seven)).toBe(1);
     expect(await position(seven)).toMatchObject({native_paid:0,instrument_paid:70,open:30});
+
+    // Real native refund and payment-method correction wait behind the
+    // already-started receipt and then refuse to alter its allocation.
+    const refund=fixtures[7];
+    await begin(a);
+    await record(a,refund);
+    await begin(b);
+    const refundPending=scalar(b,'select public.process_refund($1,$2::jsonb,$3) result',
+      [refund.sale,JSON.stringify([{sale_item_id:refund.item,quantity:1}]),'CI concurrent refund'])
+      .then(result=>({result}),error=>({error}));
+    expect(await release(refundPending)).toMatchObject({result:{success:false,detail:'ACTIVE_INSTRUMENT_ALLOCATION'}});
+    await b.query('COMMIT');
+    expect(await scalar(admin,"select refunded_quantity::float8 result from public.sale_items where id=$1",[refund.item])).toBe(0);
+    expect(await scalar(admin,"select refunded_amount::float8 result from public.sales where id=$1",[refund.sale])).toBe(0);
+    expect(await scalar(admin,"select count(*)::int result from public.journal_entries where reference_id=$1 and reference_type='refund'",[refund.sale])).toBe(0);
+    expect(await position(refund)).toMatchObject({native_paid:0,instrument_paid:70,open:30});
+    const correction=fixtures[8];
+    await begin(a);
+    await record(a,correction);
+    await begin(b);
+    const correctionPending=scalar(b,"select public.change_sale_payment_method($1,'card','CI concurrent correction') result",[correction.sale])
+      .then(result=>({result}),error=>({error}));
+    expect(await release(correctionPending)).toMatchObject({result:{success:false,detail:'ACTIVE_INSTRUMENT_ALLOCATION'}});
+    await b.query('COMMIT');
+    expect(await scalar(admin,"select payment_method result from public.sales where id=$1",[correction.sale])).toBe('cash');
+    expect(await scalar(admin,"select count(*)::int result from private.sale_payment_method_changes where sale_id=$1",[correction.sale])).toBe(0);
+    expect(await position(correction)).toMatchObject({native_paid:0,instrument_paid:70,open:30});
 
     expect(await scalar(admin,`select count(*)::int result from (
       select j.id from public.journal_entries j join public.journal_entry_lines l on l.journal_entry_id=j.id
