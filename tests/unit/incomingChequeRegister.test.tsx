@@ -7,6 +7,8 @@ vi.mock('@/lib/permissions', () => ({ useCan: () => () => scope.allowed }));
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en' }) }));
 vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ actionBranchId: scope.branch, loading: false, selectedBranchSet: new Set([scope.branch]) }) }));
 import { IncomingChequeRegister } from '@/features/accounting/components/IncomingChequeRegister';
+import type { ChequePending, ChequeResult } from '@/features/accounting/services/incomingChequeAttempt';
+import type { IncomingChequeRecoveryClient } from '@/features/accounting/components/IncomingChequeRecoveryPanel';
 
 function fixture(branch = 'branch-a', number = 'CHEQUE-A') {
   return { branch_id: branch, has_more: false, next_cursor: null, rows: [{
@@ -75,5 +77,55 @@ describe('incoming cheque register pilot', () => {
     render(<IncomingChequeRegister load={load} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify');
     expect(screen.queryByText('No cheques in the permitted scope.')).not.toBeInTheDocument();
+  });
+  it('shows an unresolved attempt, resolves the same ID, and retains it until fresh journal proof succeeds', async () => {
+    const journalId = '00000000-0000-4000-8000-000000000005';
+    const operationId = '00000000-0000-4000-8000-000000000004';
+    let pending: ChequePending | null = { attempt: { actorId: 'user', branchId: 'branch-a', operationId,
+      instrumentId: '00000000-0000-4000-8000-000000000003', action:'receive' } };
+    const posted: ChequeResult = { status:'posted', state:'pending', journalId };
+    const recovery: IncomingChequeRecoveryClient = {
+      pending: vi.fn(() => pending),
+      submit: vi.fn(),
+      resolve: vi.fn(async () => { pending = { attempt: pending!.attempt, result: posted }; return posted; }),
+      acknowledge: vi.fn().mockRejectedValueOnce(new Error('JOURNAL_REVIEW_REQUIRED')).mockImplementationOnce(async () => { pending=null; }),
+    };
+    const factory=vi.fn(()=>recovery);
+    const load=vi.fn().mockResolvedValue(fixture());
+    render(<IncomingChequeRegister load={load} recovery={factory} />);
+    expect(await screen.findByText('Outcome uncertain. Do not repeat the operation; check the same attempt.')).toBeInTheDocument();
+    expect(factory).toHaveBeenCalledWith({ actorId:'user',branchId:'branch-a' });
+    fireEvent.click(screen.getByRole('button',{name:'Check same attempt'}));
+    expect(await screen.findByText(journalId)).toBeInTheDocument();
+    expect(recovery.resolve).toHaveBeenCalledTimes(1);
+    expect(recovery.submit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Verify journal'}));
+    expect(await screen.findByText('Evidence could not be verified; the attempt was not cleared.')).toBeInTheDocument();
+    expect(screen.getByText(journalId)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Verify journal'}));
+    expect(await screen.findByText('Attempt outcome reviewed.')).toBeInTheDocument();
+    expect(recovery.acknowledge).toHaveBeenCalledTimes(2);
+    expect(recovery.acknowledge).toHaveBeenLastCalledWith(operationId);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks recovery when secure storage is unavailable and removes old branch pending evidence immediately', async () => {
+    let finish!: (r: ChequeResult)=>void;
+    const posted: ChequeResult={status:'posted',state:'pending',journalId:'00000000-0000-4000-8000-000000000005'};
+    const recovery: IncomingChequeRecoveryClient = {
+      pending:()=>({attempt:{actorId:'user',branchId:'branch-a',operationId:'00000000-0000-4000-8000-000000000004',instrumentId:'00000000-0000-4000-8000-000000000003',action:'receive'}}),
+      resolve:vi.fn(()=>new Promise<ChequeResult>(resolve=>{finish=resolve;})),submit:vi.fn(),acknowledge:vi.fn(),
+    };
+    const factory=vi.fn((s:{branchId:string})=>{if(s.branchId==='branch-b')throw new Error('storage');return recovery;});
+    const load=vi.fn().mockResolvedValueOnce(fixture()).mockResolvedValueOnce(fixture('branch-b','CHEQUE-B'));
+    const {rerender}=render(<IncomingChequeRegister load={load} recovery={factory} />);
+    fireEvent.click(await screen.findByRole('button',{name:'Check same attempt'}));
+    scope.branch='branch-b';
+    rerender(<IncomingChequeRegister load={load} recovery={factory} />);
+    expect(await screen.findByText('CHEQUE-B')).toBeInTheDocument();
+    expect(screen.getByText('Cheque recovery is unavailable. Do not start another operation until secure storage and access are restored.')).toBeInTheDocument();
+    await act(async()=>{finish(posted);});
+    expect(screen.queryByText(posted.journalId)).not.toBeInTheDocument();
+    expect(recovery.acknowledge).not.toHaveBeenCalled();
   });
 });
