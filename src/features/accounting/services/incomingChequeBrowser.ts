@@ -55,7 +55,7 @@ export function createBrowserChequeAttempts(scope: ChequeScope, ports: ChequeBro
     }
   }
   const coordinator = createChequeAttemptCoordinator(fixedScope, storage,
-    (name, callback) => navigator.locks.request(name, { mode: 'exclusive' }, callback),
+    async (name, callback) => await navigator.locks.request(name, { mode: 'exclusive' }, callback),
     (attempt, mode, payload) => authenticatedCall((session, signal) => ports.attempt(session, attempt, mode, payload, signal)),
     currentScope, () => window.crypto.randomUUID());
 
