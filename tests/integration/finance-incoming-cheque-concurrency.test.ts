@@ -21,6 +21,7 @@ const proposals = [
   'finance_incoming_cheque_open_invoices_candidate.sql',
   'finance_incoming_cheque_collection_candidate.sql',
   'finance_incoming_cheque_employee_aging_candidate.sql',
+  'finance_incoming_cheque_collection_choices.sql',
 ];
 
 (enabled ? it : it.skip)('serializes concurrent cheque and protected cash operations on disposable CI PostgreSQL', async () => {

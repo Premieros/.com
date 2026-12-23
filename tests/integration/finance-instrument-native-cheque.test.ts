@@ -18,6 +18,7 @@ const proposals = [
   'finance_incoming_cheque_open_invoices_candidate.sql',
   'finance_incoming_cheque_collection_candidate.sql',
   'finance_incoming_cheque_employee_aging_candidate.sql',
+  'finance_incoming_cheque_collection_choices.sql',
 ];
 
 (local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
@@ -139,6 +140,24 @@ const proposals = [
       try { return await scalar(query,args); }
       finally { await q('RESET ROLE'); }
     };
+    const choiceSignature='public.finance_incoming_cheque_collectible_invoices(uuid,uuid,timestamptz,uuid)';
+    const choiceSql='select public.finance_incoming_cheque_collectible_invoices($1,$2,$3::timestamptz,$4::uuid) result';
+    for (const role of ['anon','authenticated','service_role']) {
+      expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,choiceSignature])).toBe(false);
+    }
+    await q('GRANT EXECUTE ON FUNCTION '+choiceSignature+' TO authenticated');
+    const choices = async (b=branch,c=customer,at:string|null=null,id:string|null=null) =>
+      readAsAuthenticated(choiceSql,[b,c,at,id]);
+    const choice = async () => (await choices()).rows.find((r:{id:string})=>r.id===sale);
+    await useUser(viewer);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(choiceSql,[branch,customer,null,null],/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    await useUser(user);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(choiceSql,[otherBranch,customer,null,null],/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    expect(await choice()).toMatchObject({native_paid:'0.00',instrument_paid:'0.00',open_amount:'200.00'});
     const openInvoice = async () => {
       const rows = await readAsAuthenticated('select public.get_open_invoices($1,\'ar\',current_date) result',[branch]);
       const row = rows.find((x:{invoice_id:string})=>x.invoice_id===sale);
@@ -179,6 +198,7 @@ const proposals = [
     expect(await allocation(otherBranch)).toBe(0);
     expect(await aging()).toBe(80);
     expect(await openInvoice()).toEqual({paid:120,native_paid:0,instrument_paid:120,open_amount:80});
+    expect(await choice()).toMatchObject({native_paid:'0.00',instrument_paid:'120.00',open_amount:'80.00'});
     expect(await statementNet()).toBe(statementBefore-120);
     await useUser(viewer);
     await q('SET LOCAL ROLE authenticated');
@@ -196,6 +216,7 @@ const proposals = [
     expect(await allocation()).toBe(120);
     expect(await aging()).toBe(60);
     expect(await openInvoice()).toEqual({paid:140,native_paid:20,instrument_paid:120,open_amount:60});
+    expect(await choice()).toMatchObject({native_paid:'20.00',instrument_paid:'120.00',open_amount:'60.00'});
     expect(await statementNet()).toBe(statementBefore-140);
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
     const tenderAfterCash = await treasury();
@@ -220,6 +241,7 @@ const proposals = [
     expect(await allocation()).toBe(0);
     expect(await aging()).toBe(180);
     expect(await openInvoice()).toEqual({paid:20,native_paid:20,instrument_paid:0,open_amount:180});
+    expect(await choice()).toMatchObject({native_paid:'20.00',instrument_paid:'0.00',open_amount:'180.00'});
     expect(await statementNet()).toBe(statementBefore-20);
     expect(await treasury()).toEqual(tenderAfterCash);
     expect(await closedSnapshot()).toEqual(before);
@@ -298,6 +320,7 @@ const proposals = [
     expect(await allocation()).toBe(70);
     expect(await aging()).toBe(110);
     expect(await openInvoice()).toEqual({paid:90,native_paid:20,instrument_paid:70,open_amount:110});
+    expect(await choice()).toMatchObject({native_paid:'20.00',instrument_paid:'70.00',open_amount:'110.00'});
     expect(await statementNet()).toBe(statementBefore-90);
     expect(await bankBalance()).toBe(0);
     const clear = "select public.finance_instrument_clear_cheque($1,$2,$3) result";
@@ -331,6 +354,7 @@ const proposals = [
     expect(await allocation()).toBe(70);
     expect(await aging()).toBe(110);
     expect(await openInvoice()).toEqual({paid:90,native_paid:20,instrument_paid:70,open_amount:110});
+    expect(await choice()).toMatchObject({native_paid:'20.00',instrument_paid:'70.00',open_amount:'110.00'});
     expect(await statementNet()).toBe(statementBefore-90);
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
     expect(await scalar('select count(*)::int result from public.treasury_transactions where branch_id=$1',[branch])).toBe(tenderAfterCash.transactions);
@@ -370,6 +394,7 @@ const proposals = [
     expect(await allocation()).toBe(70);
     expect(await aging()).toBe(110);
     expect(await openInvoice()).toEqual({paid:90,native_paid:20,instrument_paid:70,open_amount:110});
+    expect(await choice()).toMatchObject({native_paid:'20.00',instrument_paid:'70.00',open_amount:'110.00'});
     expect(await statementNet()).toBe(statementBefore-90);
     await q('SAVEPOINT simulate_return_period_close');
     await q("update public.accounting_periods set status='CLOSED',closed_at=transaction_timestamp() where id=(select period_id from public.journal_entries where id=$1)",[cleared]);
@@ -388,6 +413,7 @@ const proposals = [
     expect(await allocation()).toBe(0);
     expect(await aging()).toBe(180);
     expect(await openInvoice()).toEqual({paid:20,native_paid:20,instrument_paid:0,open_amount:180});
+    expect(await choice()).toMatchObject({native_paid:'20.00',instrument_paid:'0.00',open_amount:'180.00'});
     expect(await statementNet()).toBe(statementBefore-20);
     expect(await bankBalance()).toBe(0);
     expect(await frozen()).toEqual(originalEvidence);
@@ -462,6 +488,21 @@ const proposals = [
     await q('RESET ROLE');
 
     await q('REVOKE EXECUTE ON FUNCTION '+listSignature+' FROM authenticated');
+    const choicePage1=await choices();
+    expect(choicePage1).toMatchObject({branch_id:branch,party_id:customer,has_more:true});
+    expect(choicePage1.rows).toHaveLength(20);
+    expect(choicePage1.next_cursor).toEqual({created_at:choicePage1.rows[19].created_at,id:choicePage1.rows[19].id});
+    const choicePage2=await choices(branch,customer,choicePage1.next_cursor.created_at,choicePage1.next_cursor.id);
+    expect(choicePage2).toMatchObject({branch_id:branch,party_id:customer,has_more:false,next_cursor:null});
+    expect(choicePage2.rows).toHaveLength(2);
+    const allChoices=[...choicePage1.rows,...choicePage2.rows];
+    expect(new Set(allChoices.map((row:{id:string})=>row.id)).size).toBe(22);
+    expect(allChoices.find((row:{id:string})=>row.id===sale)).toMatchObject({native_paid:'20.00',instrument_paid:'0.00',open_amount:'180.00'});
+    expect(allChoices.filter((row:{id:string})=>row.id!==sale).every((row:{open_amount:string})=>row.open_amount==='1.00')).toBe(true);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(choiceSql,[branch,customer,choicePage1.next_cursor.created_at,null],/INVALID_CURSOR/);
+    await q('RESET ROLE');
+
 
     // A valid aggregate cash collection must skip a fully cheque-allocated
     // first invoice and apply to the next. Exercise the real protected
@@ -503,6 +544,7 @@ const proposals = [
         expect(Number(employeeRows.find((row:{customer_id:string})=>row.customer_id===party)?.open_amount)).toBe(5);
       }
     }
+    await q('REVOKE EXECUTE ON FUNCTION '+choiceSignature+' FROM authenticated');
   } finally {
     await q('ROLLBACK');
     await db.end();

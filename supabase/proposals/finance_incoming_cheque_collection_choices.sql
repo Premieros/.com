@@ -1,0 +1,52 @@
+-- Isolated current-amount collection selector. No runtime grants.
+-- The canonical collection writer remains authoritative under invoice locks.
+CREATE FUNCTION public.finance_incoming_cheque_collectible_invoices(
+  p_branch uuid,p_party uuid,p_after_created_at timestamptz DEFAULT NULL,p_after_id uuid DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE result jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR p_branch IS NULL OR p_party IS NULL
+    OR public.user_may_access_branch(p_branch) IS NOT TRUE
+    OR public.can_permission('accounts.view') IS NOT TRUE
+    OR public.can_permission('sales.view') IS NOT TRUE
+    OR public.can_permission('sales.payment.receive') IS NOT TRUE
+    OR NOT EXISTS(SELECT 1 FROM public.customers c WHERE c.id=p_party AND c.branch_id=p_branch)
+  THEN RAISE EXCEPTION 'NOT_ALLOWED'; END IF;
+  IF (p_after_created_at IS NULL) <> (p_after_id IS NULL) THEN RAISE EXCEPTION 'INVALID_CURSOR'; END IF;
+  WITH allocations AS (
+    SELECT i.document_id,sum(i.amount) AS allocated
+    FROM private.finance_instruments i
+    WHERE i.branch_id=p_branch AND i.party_id=p_party AND i.kind='incoming_cheque'
+      AND i.state IN ('pending','cleared') AND i.recognition_journal_id IS NOT NULL
+    GROUP BY i.document_id
+  ), source AS (
+    SELECT s.id,s.invoice_number::text,s.created_at,
+      round(COALESCE(s.paid_amount,0),2)::text AS native_paid,
+      round(COALESCE(a.allocated,0),2)::text AS instrument_paid,
+      round(s.total-COALESCE(s.paid_amount,0)-COALESCE(s.refunded_amount,0)-COALESCE(a.allocated,0),2)::text AS open_amount
+    FROM public.sales s
+    LEFT JOIN allocations a ON a.document_id=s.id
+    WHERE s.branch_id=p_branch AND s.customer_id=p_party AND s.status<>'returned'
+      AND private.sale_read_visible(s.id,s.branch_id,s.created_at) IS TRUE
+      AND round(s.total-COALESCE(s.paid_amount,0)-COALESCE(s.refunded_amount,0)-COALESCE(a.allocated,0),2)>0
+      AND (p_after_created_at IS NULL OR (s.created_at,s.id)>(p_after_created_at,p_after_id))
+    ORDER BY s.created_at,s.id LIMIT 21
+  ), page AS (
+    SELECT id,invoice_number,created_at,native_paid,instrument_paid,open_amount,
+      to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_created_at
+    FROM source ORDER BY created_at,id LIMIT 20
+  )
+  SELECT jsonb_build_object('branch_id',p_branch,'party_id',p_party,
+    'has_more',(SELECT count(*)>20 FROM source),
+    'next_cursor',CASE WHEN (SELECT count(*)>20 FROM source) THEN
+      (SELECT jsonb_build_object('created_at',cursor_created_at,'id',id) FROM page ORDER BY created_at DESC,id DESC LIMIT 1)
+      ELSE NULL END,
+    'rows',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'invoice_number',invoice_number,
+      'branch_id',p_branch,'party_id',p_party,'created_at',cursor_created_at,
+      'native_paid',native_paid,'instrument_paid',instrument_paid,'open_amount',open_amount)
+      ORDER BY created_at,id) FROM page),'[]'::jsonb))
+  INTO result;
+  RETURN result;
+END $$;
+REVOKE ALL ON FUNCTION public.finance_incoming_cheque_collectible_invoices(uuid,uuid,timestamptz,uuid)
+FROM public,anon,authenticated,service_role;
