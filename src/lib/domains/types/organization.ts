@@ -19,7 +19,7 @@ export interface Branch {
 }
 
 export type ThermalMediaWidth = 58 | 80;
-export type CustomerReceiptLayout = 'standard' | 'compact';
+export type CustomerReceiptLayout = 'standard' | 'compact' | 'a4_invoice';
 
 export interface BranchSettings {
   customer_receipt_width_mm?: ThermalMediaWidth | null;

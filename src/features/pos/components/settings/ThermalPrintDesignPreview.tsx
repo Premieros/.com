@@ -5,7 +5,7 @@ import { mergeEffectiveSettings } from '@/context/SettingsContext';
 import type { BranchSettings, Settings } from '@/lib/types';
 import type { KitchenSendItem } from '../../types';
 import { buildFixedThermalTemplateHtml, buildKitchenFixedTemplate } from '../../services/localPrintAgent';
-import { buildReceiptFixedTemplate } from '../../utils/printing';
+import { buildA4InvoiceHtml, buildReceiptFixedTemplate } from '../../utils/printing';
 
 export function buildThermalDesignSample(
   kind: 'kitchen' | 'customer',
@@ -51,8 +51,15 @@ export function ThermalPrintDesignPreview({ kind, settings, branchForm, branchNa
     () => buildThermalDesignSample(kind, settings, branchForm, branchName, previewLanguage === 'ar'),
     [kind, settings, branchForm, branchName, previewLanguage],
   );
-  const html = useMemo(() => buildFixedThermalTemplateHtml(sample), [sample]);
-  const label = kind === 'customer' ? (isAr ? 'معاينة إيصال العميل' : 'Customer receipt preview') : (isAr ? 'معاينة تذكرة المطبخ' : 'Kitchen ticket preview');
+  const a4 = kind === 'customer' && branchForm.customer_receipt_layout === 'a4_invoice';
+  const html = useMemo(() => a4
+    ? buildA4InvoiceHtml({
+        invoice:'#101', branchName, customerName: previewLanguage === 'ar' ? 'عميل تجريبي' : 'Sample Customer',
+        items:[{name:previewLanguage === 'ar' ? 'صنف تجريبي' : 'Sample item',qty:2,price:50,total:100}],
+        subtotal:100,discount:0,tax:14,total:114,paid:114,change:0,date:'2026-01-05T10:00:00Z',
+      }, mergeEffectiveSettings(settings, branchForm as BranchSettings), previewLanguage === 'ar')
+    : buildFixedThermalTemplateHtml(sample), [a4, sample, branchName, previewLanguage, settings, branchForm]);
+  const label = a4 ? (isAr ? 'معاينة فاتورة A4' : 'A4 invoice preview') : kind === 'customer' ? (isAr ? 'معاينة إيصال العميل' : 'Customer receipt preview') : (isAr ? 'معاينة تذكرة المطبخ' : 'Kitchen ticket preview');
   return (
     <div className="space-y-3 rounded-lg border border-ui-border bg-ui-page p-2">
       <Select label={isAr ? 'لغة المعاينة' : 'Preview language'} value={previewLanguage}
@@ -61,7 +68,7 @@ export function ThermalPrintDesignPreview({ kind, settings, branchForm, branchNa
       </Select>
       <iframe
         className="mx-auto block h-96 max-w-full rounded bg-white"
-        style={{ width: `${sample.paperWidthMm}mm` }}
+        style={{ width: a4 ? '100%' : `${sample.paperWidthMm}mm` }}
         title={label} sandbox="" srcDoc={html}
       />
     </div>

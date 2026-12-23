@@ -69,6 +69,7 @@ type PendingReceiptPrint = {
   authorization: ReceiptPrintAuthorization;
   plainText: string;
   template: FixedThermalTemplate;
+  a4Invoice?: boolean;
 };
 
 type ApprovalRow = {
@@ -320,6 +321,55 @@ function thermalColumns(left: unknown, right: unknown, columns: number): string 
   return `${lhs}${' '.repeat(gap)}${rhs}`;
 }
 
+/** Branch-scoped paper format. Open checks and refund previews are not sales invoices. */
+export function isA4SaleInvoice(receipt: ReceiptData, settings: Settings): boolean {
+  return settings.customerReceiptLayout === 'a4_invoice' && !receipt.isOpenOrder && !receipt.documentTitle;
+}
+
+/** Printable commercial invoice, not a new tax/e-invoicing submission. */
+export function buildA4InvoiceHtml(receipt: ReceiptData, settings: Settings, isAr: boolean): string {
+  const e = (value: unknown) => escapeHtml(String(value ?? ''));
+  const tr = (ar: string, en: string) => isAr ? ar : en;
+  const money = (value: number) => e(new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  }).format(value)) + ' ' + e(settings.currency || 'EGP');
+  const logo = safeThermalLogoSrc(settings.receiptLogoSrc);
+  const rows = receipt.items.map((item, i) => `<tr><td class="num">${i + 1}</td><td>${e(item.name)}</td><td class="num">${e(thermalNumber(item.qty, 3))}</td><td class="num">${money(item.price)}</td><td class="num">${money(item.total)}</td></tr>`).join('');
+  const totals: [string, number][] = [
+    [tr('الإجمالي قبل الخصم والضريبة', 'Subtotal'), receipt.subtotal],
+    [tr('الخصم', 'Discount'), receipt.discount],
+    [tr('الضريبة', 'Tax'), receipt.tax],
+    ...(receipt.deliveryFee ? [[tr('رسوم التوصيل', 'Delivery fee'), receipt.deliveryFee] as [string, number]] : []),
+    [tr('إجمالي الفاتورة', 'Invoice total'), receipt.total],
+  ];
+  if (!receipt.hidePaymentSummary) {
+    totals.push([tr('المدفوع', 'Paid'), receipt.paid]);
+    if (receipt.change > 0) totals.push([tr('الباقي للعميل', 'Change'), receipt.change]);
+    totals.push([tr('المتبقي', 'Balance due'), Math.max(0, receipt.total - receipt.paid)]);
+  }
+  return `<!doctype html><html lang="${isAr ? 'ar' : 'en'}" dir="${isAr ? 'rtl' : 'ltr'}"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${tr('فاتورة بيع', 'Sales invoice')} — ${e(receipt.invoice)}</title>
+  <style>
+  @page{size:A4;margin:12mm}*{box-sizing:border-box}body{margin:0;background:#fff;color:#202328;font:13px/1.55 Arial,Tahoma,sans-serif}
+  main{max-width:186mm;margin:0 auto;padding:4mm 0}header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:3px solid #9a5e36;padding-bottom:12px}
+  h1{font-size:24px;margin:0;color:#242426}h2{font-size:18px;margin:0 0 4px;color:#9a5e36}p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}.muted{color:#61656b}
+  img{max-width:120px;max-height:64px;object-fit:contain} .meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 0}
+  .meta div{border:1px solid #dadde0;padding:8px;overflow-wrap:anywhere}.meta strong{display:block;margin-bottom:2px}
+  table{border-collapse:collapse;width:100%;table-layout:fixed}thead{display:table-header-group}th,td{padding:7px 6px;border:1px solid #d5d8dc;text-align:start;overflow-wrap:anywhere;vertical-align:top}
+  th{background:#eee9e3;color:#282522}tr{break-inside:avoid;page-break-inside:avoid}.num{direction:ltr;text-align:end;font-variant-numeric:tabular-nums}
+  .totals{width:min(100%,330px);margin-block-start:14px;margin-inline-start:auto;break-inside:avoid}.totals>div{display:flex;justify-content:space-between;gap:12px;padding:6px 8px;border-bottom:1px solid #d5d8dc}
+  .grand{background:#eee9e3;font-weight:bold}.footer{margin-top:12px;border-top:1px solid #d5d8dc;padding:8px;break-inside:avoid}
+  @media screen{body{padding:12px}}@media print{main{padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+  </style></head><body><main>
+  <header><div><h2>${e(receipt.branchName)}</h2>${settings.receipt_header ? '<p>'+e(settings.receipt_header)+'</p>' : ''}</div><div><h1>${tr('فاتورة بيع', 'Sales invoice')}</h1><p class="muted">${e(receipt.invoice)}</p></div>${logo ? '<img alt="" src="'+e(logo)+'">' : ''}</header>
+  <section class="meta"><div><strong>${tr('العميل', 'Customer')}</strong>${e(receipt.customerName || tr('غير محدد', 'Not specified'))}</div><div><strong>${tr('تاريخ الفاتورة', 'Invoice date')}</strong>${e(thermalDateTime(receipt.date))}</div></section>
+  <table><colgroup><col style="width:6%"><col style="width:43%"><col style="width:11%"><col style="width:20%"><col style="width:20%"></colgroup><thead><tr><th>#</th><th>${tr('الصنف', 'Item')}</th><th>${tr('الكمية', 'Qty')}</th><th>${tr('سعر الوحدة', 'Unit price')}</th><th>${tr('الإجمالي', 'Amount')}</th></tr></thead><tbody>${rows}</tbody></table>
+  <section class="totals">${totals.map(([label,value])=>`<div class="${label===tr('إجمالي الفاتورة', 'Invoice total')?'grand':''}"><span>${e(label)}</span><strong class="num">${money(value)}</strong></div>`).join('')}</section>
+  ${settings.receipt_footer ? '<p class="footer">'+e(settings.receipt_footer)+'</p>' : ''}
+  </main></body></html>`;
+}
+
 export function buildReceiptFixedTemplate(
   receipt: ReceiptData,
   s: Settings,
@@ -471,6 +521,12 @@ type PosPrintOptions = { allowBrowserPreview?: boolean };
 export async function sendAuthorizedCustomerReceipt(
   html: string, widthMm: number, { allowBrowserPreview = true }: PosPrintOptions = {},
 ): Promise<{ success: boolean; error?: string }> {
+  const a4Token = receiptPrintToken(html);
+  const a4Pending = a4Token ? pendingReceiptPrints.get(a4Token) : null;
+  if (a4Pending?.a4Invoice) {
+    if (!allowBrowserPreview) return { success: false, error: EXPLICIT_PRINT_REQUIRED };
+    return openPrintWindow(html, 210) ? { success: true } : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
+  }
   if (isPortableDesktop()) {
     const token=receiptPrintToken(html);
     const pending=token?pendingReceiptPrints.get(token):null;
@@ -562,7 +618,7 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
     return openBrowserPrintDocument(html, widthMm);
   }
 
-  if (isCloudPrintConfiguredForBranch(pending.authorization.branchId) && !isRunningInElectron()) {
+  if (!pending.a4Invoice && isCloudPrintConfiguredForBranch(pending.authorization.branchId) && !isRunningInElectron()) {
     void (async () => {
       try {
         const cloud = await enqueueCloudReceiptPrint({
@@ -580,7 +636,7 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
     return true;
   }
 
-  const win = window.open('', '_blank', `width=${Math.min(500, widthMm + 140)},height=600`);
+  const win = window.open('', '_blank', `width=${(pending.a4Invoice ? 900 : Math.min(500, widthMm + 140))},height=600`);
   if (!win) return false;
 
   win.document.write(html);
@@ -595,7 +651,7 @@ export function openPrintWindow(html: string, widthMm: number): boolean {
       const routes = getLocalPrinterRoutes();
       const printerName = routes.cashier || routes.receipt || '';
       let accepted = false;
-      if (isCloudPrintConfiguredForBranch(pending.authorization.branchId) && printerName && isSilentPrintEnabled()) {
+      if (!pending.a4Invoice && isCloudPrintConfiguredForBranch(pending.authorization.branchId) && printerName && isSilentPrintEnabled()) {
         accepted = await executeSilentPrint({
           printerName,
           html,
@@ -645,6 +701,8 @@ export async function enqueueAutomaticReceiptPrint(params: {
   const saleId = params.saleId?.trim();
   if (!saleId) return { accepted: false, error: 'SALE_ID_REQUIRED' };
 
+  // A4 invoices are deliberately printed only on explicit user action.
+  if (isA4SaleInvoice(params.receipt, params.settings)) return { accepted: false, error: EXPLICIT_PRINT_REQUIRED };
   const cloudConfigured = isCloudPrintConfiguredForBranch(params.branchId);
   const desktop = isPortableDesktop() || isRunningInElectron();
   // Without a silent route, keep the original receipt available for an
@@ -678,6 +736,7 @@ export async function buildReceiptHtml(
 ): Promise<string> {
   let printToken: string | null = null;
   const template = buildReceiptFixedTemplate(receipt, s, lang, isAr);
+  const a4Invoice = isA4SaleInvoice(receipt, s);
 
   if (options?.authorize !== false) {
     const authorization = await authorizeReceiptPrint(receipt);
@@ -686,12 +745,13 @@ export async function buildReceiptHtml(
       authorization,
       plainText: buildReceiptThermalText(receipt, s, lang, isAr),
       template,
+      a4Invoice,
     });
     const tokenToDelete = printToken;
     window.setTimeout(() => pendingReceiptPrints.delete(tokenToDelete), 60_000);
   }
 
-  let html = buildFixedThermalTemplateHtml(template);
+  let html = a4Invoice ? buildA4InvoiceHtml(receipt, s, isAr) : buildFixedThermalTemplateHtml(template);
   if (printToken) {
     const authMeta = `<meta name="johns-print-auth" content="${escapeHtml(printToken)}">`;
     html = html.replace('<head>', `<head>\n${authMeta}`);
