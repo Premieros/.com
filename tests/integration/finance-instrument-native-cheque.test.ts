@@ -43,6 +43,26 @@ const proposals = [
     await q('BEGIN');
     await q("SET LOCAL TIME ZONE 'Africa/Cairo'");
     await q("SET LOCAL lock_timeout='5s'");
+    const cairoDate = await scalar("select (transaction_timestamp() at time zone 'Africa/Cairo')::date::text result");
+    // Choose a real session timezone whose date differs at this exact
+    // transaction timestamp (works at any CI run time, not just midnight).
+    const foreignZone = await scalar(`select case when
+      (transaction_timestamp() at time zone 'Pacific/Kiritimati')::date <>
+      (transaction_timestamp() at time zone 'Africa/Cairo')::date
+      then 'Pacific/Kiritimati' else 'Etc/GMT+12' end result`);
+    const differentSessionDate = async <T>(fn: () => Promise<T>) => {
+      await q("select set_config('TimeZone',$1,true)",[foreignZone]);
+      try {
+        expect(await scalar('select current_date::text result')).not.toBe(cairoDate);
+        const result = await fn();
+        // Function-local SET must not leak the Cairo timezone to the caller.
+        expect(await scalar('select current_date::text result')).not.toBe(cairoDate);
+        return result;
+      } finally { await q("SET LOCAL TIME ZONE 'Africa/Cairo'"); }
+    };
+    const assertCairoJournal = async (id:string) =>
+      expect(await scalar('select entry_date::text result from public.journal_entries where id=$1',[id])).toBe(cairoDate);
+
     // Use the CI-replayed real schema and writer bodies. The proposed objects,
     // temporary test identities, and all ledger rows are rolled back together.
     for (const name of proposals) await q(readFileSync('supabase/proposals/'+name,'utf8'));
@@ -142,7 +162,8 @@ const proposals = [
     await rejects(receiveSql,[draft,receipt],/permission denied/);
     await q('RESET ROLE');
 
-    const journal = await scalar(receiveSql,[draft,receipt]);
+    const journal = await differentSessionDate(() => scalar(receiveSql,[draft,receipt]));
+    await assertCairoJournal(journal);
     expect(journal).toMatch(/^[a-f0-9-]{36}$/);
     expect(await scalar(receiveSql,[draft,receipt])).toBe(journal);
     await rejects(receiveSql,[draft,randomUUID()],/INVALID_INSTRUMENT_TRANSITION/);
@@ -179,6 +200,9 @@ const proposals = [
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
     const tenderAfterCash = await treasury();
 
+    // A new return cannot be backdated or postdated by a client.
+    await rejects('select public.finance_instrument_return_pending($1,$2,$3,current_date-1) result',[draft,randomUUID(),'CI backdated'],/INVALID_RETURN_DATE/);
+    await rejects('select public.finance_instrument_return_pending($1,$2,$3,current_date+1) result',[draft,randomUUID(),'CI future'],/INVALID_RETURN_DATE/);
     // Reversal cannot slip into a newly closed period. Roll back just the test's
     // period closure before retrying against the original open period.
     await q('SAVEPOINT simulate_close');
@@ -188,7 +212,7 @@ const proposals = [
     await q('RELEASE SAVEPOINT simulate_close');
     expect(await position()).toMatchObject({native_paid:20,instrument_paid:120,open:60});
 
-    expect(await scalar(returnSql,[draft,returned,'CI returned by bank'])).toBe('returned');
+    expect(await differentSessionDate(() => scalar('select public.finance_instrument_return_pending($1,$2,$3,$4::date) result',[draft,returned,'CI returned by bank',cairoDate]))).toBe('returned');
     expect(await scalar(returnSql,[draft,returned,'CI returned by bank'])).toBe('returned');
     await rejects(returnSql,[draft,returned,'Different reason'],/REQUEST_CONFLICT/);
     await rejects(returnSql,[draft,randomUUID(),'CI returned by bank'],/INVALID_INSTRUMENT_TRANSITION/);
@@ -291,7 +315,8 @@ const proposals = [
     await q('ROLLBACK TO SAVEPOINT simulate_settlement_close');
     await q('RELEASE SAVEPOINT simulate_settlement_close');
     expect(await bankBalance()).toBe(0);
-    const cleared = await scalar(clear,[clearDraft,clearRequest,bankId]);
+    const cleared = await differentSessionDate(() => scalar(clear,[clearDraft,clearRequest,bankId]));
+    await assertCairoJournal(cleared);
     expect(cleared).toMatch(/^[a-f0-9-]{36}$/);
     expect(await bankBalance()).toBe(70);
     expect(await scalar(clear,[clearDraft,clearRequest,bankId])).toBe(cleared);
@@ -352,7 +377,8 @@ const proposals = [
     await q('ROLLBACK TO SAVEPOINT simulate_return_period_close');
     await q('RELEASE SAVEPOINT simulate_return_period_close');
     expect(await scalar("select matched_journal_entry_id result from public.bank_statement_lines where id=$1",[bankLine])).toBeNull();
-    const returnJournal = await scalar(afterBank,returnedArgs);
+    const returnJournal = await differentSessionDate(() => scalar(afterBank,returnedArgs));
+    await assertCairoJournal(returnJournal);
     expect(returnJournal).toMatch(/^[a-f0-9-]{36}$/);
     expect(await scalar(afterBank,returnedArgs)).toBe(returnJournal);
     await rejects(afterBank,[clearDraft,bankReturnRequest,bankLine,'changed reason'],/REQUEST_CONFLICT/);

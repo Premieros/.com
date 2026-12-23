@@ -1,7 +1,7 @@
 -- Rehearsal only: not a migration. No API caller is granted execution.
 -- Bank confirmation is recorded as its own journal, not a second customer receipt.
 create function public.finance_instrument_clear_cheque(p_id uuid,p_request uuid,p_treasury_bank uuid)
-returns uuid language plpgsql security definer set search_path='' as $$
+returns uuid language plpgsql security definer set search_path='' set timezone='Africa/Cairo' as $$
 declare
   v private.finance_instruments%rowtype;
   e private.finance_instrument_events%rowtype;

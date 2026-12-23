@@ -2,7 +2,7 @@
 -- Noncanonical write rehearsal: receive one cheque against one customer sale.
 -- No bank posting or raw sale paid_amount mutation.
 create function public.finance_instrument_receive_cheque(p_id uuid,p_request uuid)
-returns uuid language plpgsql security definer set search_path='' as $$
+returns uuid language plpgsql security definer set search_path='' set timezone='Africa/Cairo' as $$
 declare
   v private.finance_instruments%rowtype;
   e private.finance_instrument_events%rowtype;

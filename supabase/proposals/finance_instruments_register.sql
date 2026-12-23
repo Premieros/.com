@@ -149,7 +149,7 @@ revoke all on function public.finance_instrument_register(uuid) from public,anon
 -- Atomic return for a recognized but not yet cleared/paid instrument.
 -- Existing native reversal enforces period/date and copies original posted lines.
 create function public.finance_instrument_return_pending(p_id uuid,p_request uuid,p_reason text,p_date date)
-returns text language plpgsql security definer set search_path='' as $$
+returns text language plpgsql security definer set search_path='' set timezone='Africa/Cairo' as $$
 declare
   v private.finance_instruments%rowtype;
   e private.finance_instrument_events%rowtype;
@@ -174,6 +174,9 @@ begin
     return e.state_after;
   end if;
   if v.state<>'pending' or v.recognition_journal_id is null then raise exception 'INVALID_INSTRUMENT_TRANSITION'; end if;
+  -- New returns post on the current Cairo accounting date. Replays above
+  -- still resolve their original dated evidence, even on a later day.
+  if p_date<>current_date then raise exception 'INVALID_RETURN_DATE'; end if;
   -- Match recognition's instrument → invoice → journal lock order. Never let
   -- a return write its reversal while a native collection is changing the
   -- source invoice; the same invoice row serializes both writers.

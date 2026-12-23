@@ -44,7 +44,7 @@ create trigger guard_finance_instrument_bank_return_reversal before insert on pu
   for each row when (new.reversal_of is not null) execute function private.finance_instrument_block_bank_return_reversal();
 
 create function public.finance_instrument_return_cleared_cheque(p_id uuid,p_request uuid,p_statement_line uuid,p_reason text)
-returns uuid language plpgsql security definer set search_path='' as $$
+returns uuid language plpgsql security definer set search_path='' set timezone='Africa/Cairo' as $$
 declare
   v private.finance_instruments%rowtype;
   e private.finance_instrument_events%rowtype;
