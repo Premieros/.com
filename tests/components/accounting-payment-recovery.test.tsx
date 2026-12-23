@@ -6,6 +6,7 @@ import { PaymentsPage } from '@/features/accounting/pages/PaymentsPage';
 const mock = vi.hoisted(() => ({
   guard: vi.fn(), toast: vi.fn(), refresh: vi.fn(), audit: vi.fn(),
   branch: { id: 'branch-1', ids: ['branch-1'] },
+  salesRows: [] as {id:string;invoice_number:string;total:number;paid_amount:number;refunded_amount:number}[],
   auth: { actor: 'actor-1' },
   transport: { data: null, error: { code: '', message: 'AbortError: The operation was aborted' } },
 }));
@@ -23,7 +24,7 @@ vi.mock('@/lib/audit', () => ({ logAudit: mock.audit }));
 vi.mock('@/api', () => {
   const query: Record<string, unknown> = {};
   ['select', 'eq', 'neq'].forEach((key) => { query[key] = () => query; });
-  query.order = async () => ({ data: [], error: null });
+  query.order = async () => ({ data: mock.salesRows, error: null });
   return {
     supabase: { from: () => query },
     accounting: {
@@ -44,6 +45,7 @@ beforeEach(() => {
   mock.guard.mockReset();
   mock.auth.actor = 'actor-1';
   mock.branch.id = 'branch-1';
+  mock.salesRows = [];
 });
 afterEach(cleanup);
 const page = (view: string) => render(<MemoryRouter initialEntries={['/payments?view='+view]}><PaymentsPage /></MemoryRouter>);
@@ -129,5 +131,37 @@ it('isolated selector discards a late response after closing or switching actors
   resolve(choiceFixture());
   await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.queryByText('CI-INV')).not.toBeInTheDocument();
+  expect(mock.guard).not.toHaveBeenCalled();
+});
+
+it('default collection keeps the manually entered amount when choosing an invoice and cancels without posting',async()=>{
+  mock.salesRows=[{id:choiceId,invoice_number:'LEGACY-INV',total:80,paid_amount:20,refunded_amount:0}];
+  page('ar');
+  fireEvent.click((await screen.findAllByRole('button',{name:'collect'}))[0]);
+  const dialog=screen.getByRole('dialog');
+  const amount=within(dialog).getByRole('spinbutton',{name:/amount/});
+  const select=await within(dialog).findByLabelText('invoice');
+  fireEvent.change(amount,{target:{value:'15'}});
+  fireEvent.change(select,{target:{value:choiceId}});
+  expect(amount).toHaveValue(15);
+  fireEvent.click(within(dialog).getByRole('button',{name:'cancel'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(mock.guard).not.toHaveBeenCalled();
+});
+
+it('isolated cancel invalidates the in-flight response before reopening',async()=>{
+  let resolve!: (x:unknown)=>void;
+  const pending=new Promise<unknown>(r=>{resolve=r});
+  const load=vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(choiceFixture());
+  pilot(load);
+  fireEvent.click((await screen.findAllByRole('button',{name:'collect'}))[0]);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'cancel'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  fireEvent.click((await screen.findAllByRole('button',{name:'collect'}))[0]);
+  const dialog=screen.getByRole('dialog');
+  await within(dialog).findByLabelText('invoice');
+  resolve(choiceFixture('wrong-branch'));
+  await waitFor(()=>expect(within(dialog).getByRole('button',{name:'collect'})).toBeEnabled());
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
   expect(mock.guard).not.toHaveBeenCalled();
 });
