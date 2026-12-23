@@ -672,7 +672,7 @@ export function PurchasesPage() {
       <p role={purchaseSaving ? 'status' : 'alert'}>{canResolveHere
         ? (lang === 'ar' ? 'حفظ ' + pendingCreate.invoiceNumber + ' غير مؤكد. تحقّق قبل التكرار.' : 'Saving ' + pendingCreate.invoiceNumber + ' is unconfirmed. Check before retrying.')
         : (lang === 'ar' ? 'في فاتورة غير مؤكدة. افتح فرع الفاتورة عشان تراجع المحاولة.' : 'A purchase is unconfirmed. Select its branch to check the attempt.')}</p>
-      {canResolveHere && <Button variant="secondary" disabled={purchaseSaving} onClick={() => void resolveCreateAttempt()}>
+      {canResolveHere && <Button variant="secondary" busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ التحقق…' : 'Checking…'} disabled={purchaseSaving} onClick={() => void resolveCreateAttempt()}>
         {lang === 'ar' ? 'تحقّق وأغلق المحاولة لو الفاتورة ما اتسجلتش' : 'Check and close attempt if invoice was not saved'}
       </Button>}
     </div>
@@ -1083,7 +1083,7 @@ export function PurchasesPage() {
             <span className="text-lg font-bold">{t('total')}: {formatCurrency(subtotal, currency, lang)}</span>
             <div className="flex gap-2">
               <Button variant="secondary" disabled={purchaseSaving} onClick={() => { setModalOpen(false); setEditingPurchase(null); }}>{t('cancel')}</Button>
-              <Button disabled={purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
+              <Button keepAccessibleLabel busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…'} disabled={purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
             </div>
           </div>
         </div>
