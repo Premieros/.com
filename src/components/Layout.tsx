@@ -157,12 +157,11 @@ function AccountLayout({ children }: { children: ReactNode }) {
     const saved = readSidebarPreference(`${preferenceKey}:hidden`, null);
     return typeof saved === 'boolean' ? saved : null;
   });
-  // Reviewed registers start wide, like a compact icon rail. A user's
-  // explicit preference still wins; the dashboard keeps its original default.
+  // Keep the same sidebar mode on every route; the user's saved preference wins.
   const fluidWorkspace = usesFluidWorkspace(location.pathname);
   const centerWorkspace = [APP_ROUTES.inventoryCenter,APP_ROUTES.procurementCenter,APP_ROUTES.financeCenter,
     APP_ROUTES.peopleCenter,APP_ROUTES.administrationCenter].some(route=>route===location.pathname);
-  const desktopSidebarHidden = desktopSidebarPreference ?? (fluidWorkspace || centerWorkspace);
+  const desktopSidebarHidden = desktopSidebarPreference ?? false;
   const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     const breakpoint = window.matchMedia('(min-width: 1024px)');

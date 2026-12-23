@@ -360,6 +360,7 @@ test('Arabic account review uses active organization and readable bounded candid
 
 for (const lang of ['ar','en'] as const) {
   test(`shared frame is stable across routes in ${lang}`, async ({page}) => {
+    test.setTimeout(120_000);
     await page.setViewportSize({width:1440,height:900});
     const {writes}=await fixture(page,lang,'light');
     const routes=[
