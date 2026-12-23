@@ -84,3 +84,50 @@ it.each([['ar', 'collect'], ['ap', 'paySupplier']])(
     expect(screen.queryByText(attempt.p_operation_id)).not.toBeInTheDocument();
   },
 );
+
+const choiceId='00000000-0000-4000-8000-000000000001';
+function choiceFixture(branch='branch-1',party='customer-1') {
+  return {branch_id:branch,party_id:party,has_more:false,next_cursor:null,rows:[{
+    id:choiceId,branch_id:branch,party_id:party,invoice_number:'CI-INV',created_at:'2026-12-23T10:30:00.123456Z',
+    native_paid:'20.00',instrument_paid:'120.00',open_amount:'60.00',
+  }]};
+}
+const pilot = (loader: (branch:string,party:string,cursor:unknown)=>Promise<unknown>) => render(<MemoryRouter initialEntries={['/payments?view=ar']}><PaymentsPage isolatedCollectibleInvoiceLoader={loader}/></MemoryRouter>);
+it('isolated selector rejects wrong scope, then submits only the verified cheque-adjusted invoice amount',async()=>{
+  const load=vi.fn().mockResolvedValueOnce(choiceFixture('wrong-branch')).mockResolvedValueOnce(choiceFixture());
+  mock.guard.mockResolvedValueOnce({data:{status:'posted',reference_number:'CI-VALID'},error:null});
+  pilot(load);
+  fireEvent.click((await screen.findAllByRole('button',{name:'collect'}))[0]);
+  const dialog=screen.getByRole('dialog');
+  const confirm=within(dialog).getByRole('button',{name:'collect'});
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('تعذر التحقق');
+  expect(confirm).toBeDisabled();
+  expect(mock.guard).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button',{name:'إعادة المحاولة'}));
+  await waitFor(()=>expect(confirm).toBeEnabled());
+  expect(load).toHaveBeenLastCalledWith('branch-1','customer-1',null);
+  fireEvent.change(within(dialog).getByLabelText('invoice'),{target:{value:choiceId}});
+  expect(within(dialog).getByRole('spinbutton',{name:/amount/})).toHaveValue(60);
+  fireEvent.change(within(dialog).getByRole('spinbutton',{name:/amount/}),{target:{value:'61'}});
+  fireEvent.click(confirm);
+  expect(mock.guard).not.toHaveBeenCalled();
+  fireEvent.change(within(dialog).getByRole('spinbutton',{name:/amount/}),{target:{value:'60'}});
+  fireEvent.click(confirm);
+  await waitFor(()=>expect(mock.guard).toHaveBeenCalledTimes(1));
+  expect(mock.guard.mock.calls[0][0]).toMatchObject({p_branch_id:'branch-1',p_party_id:'customer-1',p_input:{amount:60,invoice_id:choiceId}});
+});
+
+it('isolated selector discards a late response after closing or switching actors',async()=>{
+  let resolve!: (x:unknown)=>void;
+  const pending=new Promise<unknown>(r=>{resolve=r});
+  const loader=vi.fn().mockReturnValueOnce(pending);
+  const view=pilot(loader);
+  fireEvent.click((await screen.findAllByRole('button',{name:'collect'}))[0]);
+  expect(within(screen.getByRole('dialog')).getByRole('button',{name:'collect'})).toBeDisabled();
+  mock.auth.actor='actor-2';
+  view.rerender(<MemoryRouter initialEntries={['/payments?view=ar']}><PaymentsPage isolatedCollectibleInvoiceLoader={loader}/></MemoryRouter>);
+  resolve(choiceFixture());
+  await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(screen.queryByText('CI-INV')).not.toBeInTheDocument();
+  expect(mock.guard).not.toHaveBeenCalled();
+});
