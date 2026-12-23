@@ -403,7 +403,7 @@ const proposals = [
     await q('RESET ROLE');
 
     const list = 'select public.finance_incoming_cheque_list($1) result';
-    const listSignature = 'public.finance_incoming_cheque_list(uuid)';
+    const listSignature = 'public.finance_incoming_cheque_list(uuid,date,uuid)';
     for (const role of ['anon','authenticated','service_role']) {
       expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,listSignature])).toBe(false);
     }
@@ -432,6 +432,35 @@ const proposals = [
     expect(register.rows.every((r:Record<string,unknown>)=>!('created_by' in r) && !('recognition_journal_id' in r))).toBe(true);
     expect(await scalar(list,[otherBranch])).toMatchObject({branch_id:otherBranch,rows:[],has_more:false});
     await q('RESET ROLE');
+
+    // Real keyset paging: post 21 additional independent invoices/cheques
+    // with the same due date. Together with the two earlier returned
+    // instruments, the actual source contains 23 visible register rows.
+    const extraIds: string[] = [];
+    for (let i=0;i<21;i++) {
+      const [extraSale,extraInstrument,extraRequest] = Array.from({length:3},()=>randomUUID());
+      await q("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method) values($1,$2,$3,$4,2,2,0,0,'completed','credit')",
+        [extraSale,branch,customer,note+'-PAGE-'+i]);
+      await scalar(record,[extraInstrument,extraRequest,branch,note+'-PAGE-'+i,customer,extraSale,1]);
+      extraIds.push(extraInstrument);
+    }
+    await q('SET LOCAL ROLE authenticated');
+    const list1 = await scalar(list,[branch]);
+    expect(list1).toMatchObject({branch_id:branch,has_more:true});
+    expect(list1.rows).toHaveLength(20);
+    expect(list1.next_cursor).toEqual({due_on:list1.rows[19].due_on,id:list1.rows[19].id});
+    const page2Sql='select public.finance_incoming_cheque_list($1,$2::date,$3::uuid) result';
+    const list2 = await scalar(page2Sql,[branch,list1.next_cursor.due_on,list1.next_cursor.id]);
+    expect(list2).toMatchObject({branch_id:branch,has_more:false,next_cursor:null});
+    expect(list2.rows).toHaveLength(3);
+    const allIds=[...list1.rows,...list2.rows].map((row:{id:string})=>row.id);
+    expect(new Set(allIds).size).toBe(23);
+    expect(allIds).toEqual([...extraIds,draft,clearDraft].sort());
+    await rejects(page2Sql,[branch,list1.next_cursor.due_on,null],/INVALID_CURSOR/);
+    await rejects(page2Sql,[branch,null,list1.next_cursor.id],/INVALID_CURSOR/);
+    expect(await scalar(page2Sql,[otherBranch,list1.next_cursor.due_on,list1.next_cursor.id])).toMatchObject({branch_id:otherBranch,rows:[],has_more:false,next_cursor:null});
+    await q('RESET ROLE');
+
     await q('REVOKE EXECUTE ON FUNCTION '+listSignature+' FROM authenticated');
 
     // A valid aggregate cash collection must skip a fully cheque-allocated

@@ -5,7 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useBranchScope } from '@/lib/branchScope';
 import { DesignPanel } from '@/components/design/DesignPanel';
 import { Button } from '@/components/Button';
-import { parseIncomingChequePage, type IncomingChequeLoader, type IncomingChequePage } from '../services/incomingChequeRead';
+import { parseIncomingChequePage, type IncomingChequeLoader, type IncomingChequePage, type IncomingChequeCursor } from '../services/incomingChequeRead';
 
 export function IncomingChequeRegister({ load }: { load: IncomingChequeLoader }) {
   const { user, session, loading } = useAuth();
@@ -22,6 +22,8 @@ export function IncomingChequeRegister({ load }: { load: IncomingChequeLoader })
 
 function ScopedRegister({ branch, ar, load }: { branch: string; ar: boolean; load: IncomingChequeLoader }) {
   const [page, setPage] = useState<IncomingChequePage | null>(null);
+  const [trail, setTrail] = useState<(IncomingChequeCursor | null)[]>([null]);
+  const cursor = trail[trail.length - 1] ?? null;
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
   const generation = useRef(0);
@@ -29,7 +31,7 @@ function ScopedRegister({ branch, ar, load }: { branch: string; ar: boolean; loa
     const request = ++generation.current;
     setPage(null); setBusy(true); setFailed(false);
     try {
-      const response = parseIncomingChequePage(await load(branch), branch);
+      const response = parseIncomingChequePage(await load(branch, cursor), branch, cursor);
       if (request !== generation.current) return;
       if (!response) setFailed(true);
       else setPage(response);
@@ -38,7 +40,7 @@ function ScopedRegister({ branch, ar, load }: { branch: string; ar: boolean; loa
     } finally {
       if (request === generation.current) setBusy(false);
     }
-  }, [branch, load]);
+  }, [branch, cursor, load]);
   useEffect(() => {
     void refresh();
     return () => { generation.current++; };
@@ -65,7 +67,16 @@ function ScopedRegister({ branch, ar, load }: { branch: string; ar: boolean; loa
           <td className="p-2">{labels[row.state]}{row.overdue ? (ar ? ' — متأخر' : ' — Overdue') : ''}</td>
         </tr>)}</tbody>
       </table>
-      {page.has_more && <p className="mt-3 text-ui-muted">{ar ? 'تم عرض أول 100 شيك فقط؛ هذه ليست إجماليات الفرع.' : 'Showing the first 100 cheques only; this is not a branch total.'}</p>}
+    </div>}
+    {(page || trail.length > 1) && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ui-border pt-3 text-sm">
+      <span>{ar ? 'صفحة' : 'Page'} {trail.length}{page ? ` · ${page.rows.length} ${ar ? 'شيكًا' : 'cheques'}` : ''}</span>
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" disabled={busy || trail.length === 1} onClick={() => setTrail(prev => prev.slice(0, -1))}>{ar ? 'السابق' : 'Previous'}</Button>
+        <Button size="sm" variant="outline" disabled={busy || !page?.next_cursor} onClick={() => {
+          const next = page?.next_cursor;
+          if (next) setTrail(prev => prev[prev.length - 1] === next ? prev : [...prev, next]);
+        }}>{ar ? 'التالي' : 'Next'}</Button>
+      </div>
     </div>}
   </DesignPanel>;
 }
