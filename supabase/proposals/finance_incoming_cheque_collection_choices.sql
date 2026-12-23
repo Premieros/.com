@@ -50,3 +50,34 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.finance_incoming_cheque_collectible_invoices(uuid,uuid,timestamptz,uuid)
 FROM public,anon,authenticated,service_role;
+
+-- Customer choices use the exact same branch and receipt permissions.
+-- No phone, email, account balance, or other personal data is returned.
+CREATE FUNCTION public.finance_incoming_cheque_customers(p_branch uuid,p_after_id uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE result jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR p_branch IS NULL
+    OR public.user_may_access_branch(p_branch) IS NOT TRUE
+    OR public.can_permission('accounts.view') IS NOT TRUE
+    OR public.can_permission('customers.view') IS NOT TRUE
+    OR public.can_permission('sales.view') IS NOT TRUE
+    OR public.can_permission('sales.payment.receive') IS NOT TRUE
+    OR public.can_permission('accounting.reconciliation.manage') IS NOT TRUE
+    OR public.can_permission('accounting.journal.post') IS NOT TRUE
+  THEN RAISE EXCEPTION 'NOT_ALLOWED'; END IF;
+  WITH source AS (
+    SELECT c.id,c.name FROM public.customers c
+    WHERE c.branch_id=p_branch AND (p_after_id IS NULL OR c.id>p_after_id)
+    ORDER BY c.id LIMIT 21
+  ), page AS (SELECT id,name FROM source ORDER BY id LIMIT 20)
+  SELECT jsonb_build_object('branch_id',p_branch,
+    'has_more',(SELECT count(*)>20 FROM source),
+    'next_id',CASE WHEN (SELECT count(*)>20 FROM source) THEN
+      (SELECT id FROM page ORDER BY id DESC LIMIT 1) ELSE NULL END,
+    'rows',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'branch_id',p_branch,'name',name)
+      ORDER BY id) FROM page),'[]'::jsonb)) INTO result;
+  RETURN result;
+END $$;
+REVOKE ALL ON FUNCTION public.finance_incoming_cheque_customers(uuid,uuid)
+FROM public,anon,authenticated,service_role;

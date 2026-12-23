@@ -5,12 +5,13 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useBranchScope } from '@/lib/branchScope';
 import { DesignPanel } from '@/components/design/DesignPanel';
 import { Button } from '@/components/Button';
+import { IncomingChequeReceiptPanel, type ChequeReceiptLoaders } from './IncomingChequeReceiptPanel';
 import { IncomingChequeLifecyclePanel } from './IncomingChequeLifecyclePanel';
 import type { LifecycleChoiceLoader } from '../services/incomingChequeLifecycle';
 import { IncomingChequeRecoveryPanel, type IncomingChequeRecoveryFactory } from './IncomingChequeRecoveryPanel';
 import { parseIncomingChequePage, type IncomingChequeLoader, type IncomingChequePage, type IncomingChequeCursor } from '../services/incomingChequeRead';
 
-export function IncomingChequeRegister({ load, recovery, lifecycle }: { load: IncomingChequeLoader; recovery?: IncomingChequeRecoveryFactory; lifecycle?: LifecycleChoiceLoader }) {
+export function IncomingChequeRegister({ load, recovery, lifecycle, receipt }: { load: IncomingChequeLoader; recovery?: IncomingChequeRecoveryFactory; lifecycle?: LifecycleChoiceLoader; receipt?: ChequeReceiptLoaders }) {
   const { user, session, loading } = useAuth();
   const { lang } = useLanguage();
   const can = useCan();
@@ -21,10 +22,10 @@ export function IncomingChequeRegister({ load, recovery, lifecycle }: { load: In
   const branch = scope.actionBranchId;
   if (!branch || !scope.selectedBranchSet.has(branch)) return null;
   const recoveryFactory = can('accounting.journal.post') && can('sales.payment.receive') ? recovery : undefined;
-  return <ScopedRegister key={JSON.stringify([user.id, branch])} actor={user.id} branch={branch} ar={lang === 'ar'} load={load} recovery={recoveryFactory} lifecycle={recoveryFactory ? lifecycle : undefined} />;
+  return <ScopedRegister key={JSON.stringify([user.id, branch])} actor={user.id} branch={branch} ar={lang === 'ar'} load={load} recovery={recoveryFactory} lifecycle={recoveryFactory ? lifecycle : undefined} receipt={recoveryFactory ? receipt : undefined} />;
 }
 
-function ScopedRegister({ actor, branch, ar, load, recovery, lifecycle }: { actor: string; branch: string; ar: boolean; load: IncomingChequeLoader; recovery?: IncomingChequeRecoveryFactory; lifecycle?: LifecycleChoiceLoader }) {
+function ScopedRegister({ actor, branch, ar, load, recovery, lifecycle, receipt }: { actor: string; branch: string; ar: boolean; load: IncomingChequeLoader; recovery?: IncomingChequeRecoveryFactory; lifecycle?: LifecycleChoiceLoader; receipt?: ChequeReceiptLoaders }) {
   const [page, setPage] = useState<IncomingChequePage | null>(null);
   const [trail, setTrail] = useState<(IncomingChequeCursor | null)[]>([null]);
   const cursor = trail[trail.length - 1] ?? null;
@@ -55,10 +56,10 @@ function ScopedRegister({ actor, branch, ar, load, recovery, lifecycle }: { acto
   const headings = ar ? ['رقم الشيك', 'العميل', 'الفاتورة', 'المبلغ (عملة الفرع)', 'تاريخ الإصدار', 'الاستحقاق', 'الحالة']
     : ['Cheque number', 'Customer', 'Invoice', 'Amount (branch currency)', 'Issue date', 'Due date', 'Status'];
   return <DesignPanel title={ar ? 'الشيكات الواردة' : 'Incoming cheques'}
-    description={lifecycle&&recovery ? (ar?'معاينة تجريبية مع إجراءات مقيّدة للفرع النشط.':'Opt-in scoped lifecycle pilot.') : (ar ? 'معاينة قراءة فقط للفرع النشط؛ التسجيل والتسوية غير مفعّلين.' : 'Read-only pilot for the active branch; receipt and settlement are disabled.')}
+    description={(lifecycle||receipt)&&recovery ? (ar?'معاينة تجريبية مع إجراءات مقيّدة للفرع النشط.':'Opt-in scoped lifecycle pilot.') : (ar ? 'معاينة قراءة فقط للفرع النشط؛ التسجيل والتسوية غير مفعّلين.' : 'Read-only pilot for the active branch; receipt and settlement are disabled.')}
     testId="incoming-cheque-register"
     actions={<Button size="sm" variant="outline" disabled={busy} onClick={() => void refresh()}>{ar ? 'تحديث' : 'Refresh'}</Button>}>
-    {recovery && <IncomingChequeRecoveryPanel scope={{ actorId: actor, branchId: branch }} ar={ar} createClient={recovery} onVerified={() => void refresh()} renderAction={lifecycle && page ? (submit,busy) => <IncomingChequeLifecyclePanel branch={branch} ar={ar} rows={page.rows} load={lifecycle} submit={submit} busy={busy} /> : undefined} />}
+    {recovery && <IncomingChequeRecoveryPanel scope={{ actorId: actor, branchId: branch }} ar={ar} createClient={recovery} onVerified={() => void refresh()} renderAction={(lifecycle||receipt) && page ? (submit,busy) => <>{receipt&&<IncomingChequeReceiptPanel branch={branch} ar={ar} load={receipt} submit={submit} busy={busy}/>} {lifecycle&&<IncomingChequeLifecyclePanel branch={branch} ar={ar} rows={page.rows} load={lifecycle} submit={submit} busy={busy}/>}</> : undefined} />}
     {busy && <p role="status">{ar ? 'جاري تحميل الشيكات...' : 'Loading cheques...'}</p>}
     {failed && <p role="alert" className="text-ui-danger">{ar ? 'تعذر التحقق من سجل الشيكات لهذا الفرع.' : 'Could not verify the cheque register for this branch.'}</p>}
     {page && page.rows.length === 0 && <p>{ar ? 'لا توجد شيكات ضمن نطاق العرض المسموح.' : 'No cheques in the permitted scope.'}</p>}

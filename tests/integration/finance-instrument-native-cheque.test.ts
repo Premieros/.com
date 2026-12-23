@@ -143,6 +143,20 @@ const proposals = [
       try { return await scalar(query,args); }
       finally { await q('RESET ROLE'); }
     };
+    const customerSignature='public.finance_incoming_cheque_customers(uuid,uuid)';
+    const customerSql='select public.finance_incoming_cheque_customers($1,$2) result';
+    for(const role of ['anon','authenticated','service_role']) {
+      expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,customerSignature])).toBe(false);
+    }
+    await q('GRANT EXECUTE ON FUNCTION '+customerSignature+' TO authenticated');
+    const customerPage=await readAsAuthenticated(customerSql,[branch,null]);
+    expect(customerPage).toMatchObject({branch_id:branch,has_more:false,next_id:null,rows:[{id:customer,branch_id:branch,name:'CI customer'}]});
+    expect((await readAsAuthenticated(customerSql,[branch,customer])).rows).toEqual([]);
+    await useUser(viewer);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(customerSql,[branch,null],/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    await useUser(user);
     const choiceSignature='public.finance_incoming_cheque_collectible_invoices(uuid,uuid,timestamptz,uuid)';
     const choiceSql='select public.finance_incoming_cheque_collectible_invoices($1,$2,$3::timestamptz,$4::uuid) result';
     for (const role of ['anon','authenticated','service_role']) {
