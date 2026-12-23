@@ -145,6 +145,40 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       expect((await q("select status,last_error from public.cloud_print_jobs where id=$1",[claim.ticketId])).rows[0])
         .toEqual({status:'failed',last_error:'PRINT_OUTCOME_UNKNOWN'});
       expect((await q("select has_function_privilege('anon','public.desktop_print_claim(uuid,uuid)','EXECUTE') ok")).rows[0].ok).toBe(false);
+      // The same phone endpoint now routes two real prep deltas into separate exact queues.
+      const secondCategory=randomUUID();
+      await authenticate(admin);
+      await q("insert into public.categories(id,name,branch_id,kitchen_station_id) values($1,'CI main prep',$2,$3)",
+        [secondCategory,branch,otherStation]);
+      await q('update public.products set category_id=$1 where id=$2',[secondCategory,water]);
+      const exactOrder=await create('exact');
+      const exactDesktopOrder=await create('exact-desktop');
+      await authenticate(manager);
+      await q('set local role authenticated');
+      expect((await q("select public.desktop_portable_enable_exact_station($1,$2) r",[branch,station.id])).rows[0].r)
+        .toEqual({success:true});
+      await q('reset role');
+      await authenticate(staff);
+      await q('set local role authenticated');
+      expect(await send(exactOrder)).toMatchObject({success:true,items_sent_count:2,branch_print_handled:true,
+        branch_print_stations:[{station_code:'drinks',item_count:1,state:'queued'},{station_code:'main',item_count:1,state:'queued'}]});
+      expect(await send(exactOrder)).toMatchObject({success:true,branch_print_stations:[]});
+      expect((await q("select public.send_to_kitchen_portable($1,$2,null) r",[exactDesktopOrder,branch])).rows[0].r)
+        .toMatchObject({success:true,items_sent_count:2,branch_print_handled:true});
+      await q('reset role');
+      const byStation=(await q("select station_id, count(*)::int n from premier_native_print.exact_station_jobs where branch_id=$1 group by station_id",[branch])).rows;
+      expect(byStation).toEqual(expect.arrayContaining([{station_id:station.id,n:2},{station_id:otherStation,n:2}]));
+      expect(byStation).toHaveLength(2);
+      expect((await q("select count(*)::int n from public.cloud_print_jobs where branch_id=$1",[branch])).rows[0].n)
+        .toBe(jobs.length+1);
+      await authenticate(manager);
+      await q('set local role authenticated');
+      const drinkJob=(await q("select public.desktop_portable_exact_station_claim($1,array[$2::uuid]) r",[branch,station.id])).rows[0].r.job;
+      const prepJob=(await q("select public.desktop_portable_exact_station_claim($1,array[$2::uuid]) r",[branch,otherStation])).rows[0].r.job;
+      expect(drinkJob).toMatchObject({stationId:station.id,template:{items:[{name:'قهوة'}]}});
+      expect(prepJob).toMatchObject({stationId:otherStation,template:{items:[{name:'CI Retail water'}]}});
+      await q('reset role');
+
     } finally { await q('rollback'); }
   }, 60_000);
 });

@@ -5,8 +5,9 @@ const journal = readFileSync('src/features/accounting/pages/JournalPage.tsx', 'u
 const styles = readFileSync('src/index.css', 'utf8');
 
 describe('journal full-screen ledger workspace', () => {
-  it('opens expanded by default on desktop and can return to normal mode', () => {
-    expect(journal).toContain("window.matchMedia('(min-width: 768px)').matches");
+  it('opens in the shared shell and expands only on request', () => {
+    expect(journal).toContain("const [tableExpanded, setTableExpanded] = useState(false);");
+    expect(journal).not.toContain("window.matchMedia");
     expect(journal).toContain('data-testid="journal-expanded-workspace"');
     expect(journal).toContain('className="fixed inset-0 z-[65]');
     expect(journal).toContain('setTableExpanded(false)');

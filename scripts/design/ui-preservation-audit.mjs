@@ -1,0 +1,76 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import ts from 'typescript';
+
+const inventoryFile='docs/design/premier-page-inventory.json';
+const pilotFile='docs/design/pilot-baselines.json';
+const pilots=['src/features/trade/pages/SalesPage.tsx','src/features/inventory/pages/StockValuationPage.tsx','src/features/reporting/pages/ReportsPage.tsx','src/features/reporting/ReportFilterBar.tsx','src/features/reporting/pages/ReportsCenterPage.tsx','src/features/reporting/pages/ReportFullPage.tsx','src/features/accounting/pages/FinancialReportsPage.tsx','src/features/catalog/pages/CategoriesPage.tsx','src/features/catalog/pages/InventoryUnitsPage.tsx','src/features/catalog/pages/ProductsPage.tsx','src/features/manufacturing/pages/RawMaterialsPage.tsx','src/features/manufacturing/pages/RecipesPage.tsx','src/features/inventory/pages/InventoryBatchesPage.tsx','src/features/inventory/pages/InventoryLedgerPage.tsx','src/features/inventory/pages/LowStockAlertsPage.tsx','src/features/inventory/pages/StockCountsPage.tsx','src/features/inventory/pages/StockHealthPage.tsx','src/features/inventory/pages/TransfersPage.tsx','src/features/inventory/pages/WarehousesPage.tsx','src/features/inventory/pages/WasteCenterPage.tsx','src/features/trade/pages/PurchaseRequestsPage.tsx','src/features/trade/pages/PurchasesPage.tsx','src/features/trade/pages/ReceivingPage.tsx','src/features/trade/pages/RfqsPage.tsx','src/features/inventory/pages/StockBalancesPage.tsx','src/features/manufacturing/pages/ProductionOrdersPage.tsx','src/features/catalog/pages/PricingPage.tsx','src/features/parties/pages/CustomersPage.tsx','src/features/parties/pages/SuppliersPage.tsx','src/features/accounting/pages/AccountsPage.tsx','src/features/accounting/pages/PaymentsPage.tsx','src/features/accounting/pages/TreasuryPage.tsx','src/features/accounting/pages/ReconciliationPage.tsx','src/features/accounting/pages/EmployeeReceivablesPage.tsx','src/features/trade/pages/ExpensesPage.tsx','src/features/trade/pages/ShiftsPage.tsx','src/features/admin/pages/BranchesPage.tsx','src/features/admin/pages/UsersPage.tsx','src/features/reporting/pages/AuditLogPage.tsx','src/features/operations/pages/BusinessRecordsPage.tsx','src/features/accounting/pages/JournalPage.tsx','src/features/accounting/pages/OpeningBalancesPage.tsx','src/features/accounting/pages/FinanceCenterPage.tsx','src/features/inventory/pages/InventoryCenterPage.tsx','src/features/trade/pages/ProcurementCenterPage.tsx','src/features/parties/pages/PeopleCenterPage.tsx','src/features/admin/pages/AdministrationCenterPage.tsx','src/features/costing/pages/CostingCenterPage.tsx','src/features/inventory/pages/InventoryPage.tsx','src/features/catalog/pages/ProductModifiersPage.tsx','src/features/catalog/pages/ProductModifierOptionsPage.tsx','src/features/admin/pages/ApprovalCenterPage.tsx','src/features/admin/pages/PermissionsPage.tsx','src/features/admin/pages/RolesTab.tsx','src/features/admin/pages/SystemHealthPage.tsx','src/features/import-export/pages/ImportExportCenterPage.tsx','src/features/integrations/pages/IntegrationsHubPage.tsx','src/features/reporting/pages/OrderHoursPage.tsx','src/features/reporting/pages/ConsumptionReportPage.tsx','src/features/reporting/pages/MonthCloseReviewPage.tsx','src/features/reporting/pages/PeriodCloseDocumentsPage.tsx','src/features/ai/AiConnectionsPage.tsx','src/features/catalog/pages/ProductDetailPage.tsx','src/features/catalog/pages/ProductSetupWizardPage.tsx','src/features/accounting/pages/EmployeeReceivableDetailPage.tsx','src/features/reporting/pages/RecordedRawConsumptionPage.tsx'];
+const protectedAttr=/^(data-testid|testId|aria-label|title|value|color|icon|permission|permissionsAny|on[A-Z].*)$/;
+const protectedTag=/^(?:button|input|select|textarea|a|form|table|Button|Input|Select|Textarea|Modal|ConfirmDialog|DataTable|DesignPagination|DesignPageHeader|DesignSearch|StatCard|ReportCard|DesignPanel|Card|Tabs|ReportFilterBar|.*Kpi.*|.*Chart.*|.*Indicator.*|.*Badge.*)$/i;
+const clean=(s)=>s.replace(/\s+/g,' ').trim();
+function walk(dir) {
+ return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);
+}
+function scan(file, source) {
+ const tree=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const records={},tags={},ids=new Set();
+ const add=(obj,key)=>{obj[key]=(obj[key]??0)+1};
+ const visit=(node)=>{
+  if(ts.isJsxOpeningElement(node)||ts.isJsxSelfClosingElement(node)){
+   const tag=node.tagName.getText(tree);
+   add(tags,tag);
+   if(protectedTag.test(tag)){
+    const attrs=node.attributes.properties.filter(a=>ts.isJsxAttribute(a)&&a.name&&protectedAttr.test(a.name.getText(tree))).map(a=>clean(a.getText(tree))).sort();
+    add(records,tag+' '+attrs.join(' | '));
+   }
+   for(const attr of node.attributes.properties){
+    if(ts.isJsxAttribute(attr)&&['data-testid','testId'].includes(attr.name.getText(tree))&&attr.initializer)ids.add(clean(attr.initializer.getText(tree)));
+   }
+  }
+  ts.forEachChild(node,visit);
+ };
+ visit(tree);
+ return {records,tags,testIds:[...ids].sort()};
+}
+const files=walk('src').filter(f=>f.endsWith('Page.tsx')).sort();
+const base=process.argv.includes('--capture')?process.argv[process.argv.indexOf('--capture')+1]:null;
+if(base){
+ const fromGit=file=>execFileSync('git',['show',`${base}:${file}`],{encoding:'utf8',maxBuffer:8*1024*1024});
+ const all=files.map(file=>{const s=scan(file,fromGit(file));return {file,tagCounts:s.tags,testIds:s.testIds}});
+ fs.writeFileSync(inventoryFile,JSON.stringify({base,pages:all},null,2)+'\n');
+ fs.writeFileSync(pilotFile,JSON.stringify({base,pilots:pilots.map(file=>({file,...scan(file,fromGit(file))}))},null,2)+'\n');
+ console.log('Captured',all.length,'page sources and complete protected JSX pilot inventory from',base);
+}else{
+ const baselines=JSON.parse(fs.readFileSync(pilotFile,'utf8')).pilots;
+ const missing=[];
+ for(const baseline of baselines){
+   const current=scan(baseline.file,fs.readFileSync(baseline.file,'utf8'));
+   for(const [fingerprint,count] of Object.entries(baseline.records)){
+     // Any removed card, action, permission-bearing control or altered callback
+     // requires an explicit reviewed migration mapping and functional parity test.
+     // Explicitly reviewed presentation mapping: a known zero count must display
+     // as 0, not the shared financial/missing-value dash. Preserve title, icon,
+     // source value and all four cards; do not reset the original baseline.
+     const countMapping = baseline.file.endsWith('/ProductsPage.tsx') && fingerprint.startsWith('StatCard ')
+       ? fingerprint.replace(/value=\{formatNumber\((filtered\.length|activeCount|manufacturedCount|categories\.length), 0\)\}/, 'value={formatCatalogCount($1)}') : fingerprint;
+     // Explicit audited display-only changes. Amount expressions and
+     // action callbacks remain byte-for-byte the same.
+     const amountMapping = baseline.file.endsWith('/PaymentsPage.tsx') && fingerprint.startsWith('StatCard ')
+       ? fingerprint.replace(/value=\{formatCurrency\(((?:rows|apRows)\.reduce\(\(s, r\) => s \+ Number\(r\.(?:open_amount|bucket_0_30|bucket_61_90|bucket_90_plus)\), 0\)), currency, lang\)\}/, 'value={formatAgingTotal($1)}') : fingerprint;
+     // Reviewed balance accuracy mapping, covered by partyBalances.test.ts:
+     // preserve the same customer StatCard title/icon/color and total source,
+     // but distinguish a failed/loading balance fetch from a verified zero.
+     const customerBalanceMapping = baseline.file.endsWith('/CustomersPage.tsx') && fingerprint.startsWith('StatCard ')
+       ? fingerprint.replace('value={formatCurrency(totalOpenBalance, currency, lang)}', 'value={formatOpenBalance(balancesReady ? totalOpenBalance : null, currency, lang)}') : fingerprint;
+     const namedAction = /\/(AccountsPage|BranchesPage)\.tsx$/.test(baseline.file) && /^button onClick=\{\(\) => (openEdit\([ab]\)|setDeleteId\([ab]\.id\))\}$/.test(fingerprint)
+       ? `button aria-label={t('${fingerprint.includes('openEdit')?'edit':'delete'}')} | ${fingerprint.slice(7)} | title={t('${fingerprint.includes('openEdit')?'edit':'delete'}')}` : fingerprint;
+     if(Math.max(current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
+   }
+   for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
+ }
+ const inventory=JSON.parse(fs.readFileSync(inventoryFile,'utf8'));
+ for(const page of inventory.pages)if(!fs.existsSync(page.file))missing.push('page '+page.file);
+ if(missing.length){console.error('Removed/changed protected UI surface:',missing);process.exit(1)}
+ console.log('PASS: all',inventory.pages.length,'baseline page files remain; protected JSX fingerprints and test IDs preserved for',baselines.map(b=>path.basename(b.file)+': '+Object.keys(b.records).length+' / '+b.testIds.length).join(', ')+'. This is a source guard, not functional proof.');
+}

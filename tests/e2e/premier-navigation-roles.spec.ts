@@ -47,6 +47,7 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     await expect(sections.first()).toHaveAttribute('data-testid', `nav-group-${mainSection}`);
     await expect(page.getByTestId('workspace-main-tabs')).toHaveCount(0);
     await expect(page.getByTestId('workspace-mobile-pages')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-section-navigation')).toHaveCount(0);
     const openDepartment = async (key: string) => {
       const button = nav.getByTestId(`nav-group-toggle-${key}`);
       if (await button.getAttribute('aria-expanded') === 'false') await button.click();
@@ -70,20 +71,8 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       await expect(nav.getByTestId('nav-group-panel-inventory')).toHaveAttribute('inert', '');
       await expect(financeToggle).toHaveAttribute('aria-expanded', 'true');
       await expect(nav.locator('button[data-testid^="nav-group-toggle-"][aria-expanded="true"]')).toHaveCount(1);
-      const more = nav.getByTestId('nav-group-more-finance');
-      const moreText = more.getByText('المزيد', { exact: true });
-      await expect(more).toHaveAccessibleName('المزيد في المالية والتقارير');
-      await expect(more.locator('.lucide-more-horizontal')).toBeVisible();
-      await expect(more.locator('.lucide-chevron-down')).toHaveCount(0);
-      await expect(moreText).toBeVisible();
-      await more.focus();
-      await page.keyboard.press('Enter');
-      await expect(more.locator('..')).toHaveAttribute('open', '');
-      await expect(moreText).toBeHidden();
-      await expect(more).toBeFocused();
-      await expect(more.locator('.lucide-more-horizontal')).toBeVisible();
-      await more.click();
-      await expect(moreText).toBeVisible();
+      await expect(nav.locator('[data-testid^="nav-group-more-"]')).toHaveCount(0);
+      await expect(nav.getByTestId('nav-item-journal')).toBeVisible();
       await expect(financeToggle).toHaveAttribute('aria-expanded', 'true');
       await expect(page).toHaveURL(/#\/dashboard$/);
     }
@@ -93,14 +82,34 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     await expect(nav).toBeVisible();
     await expect(sections.first()).toHaveAttribute('data-testid', `nav-group-${mainSection}`);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    const closeDrawer=page.getByTestId('sidebar-close');
+    await expect(closeDrawer).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(()=>page.evaluate(()=>document.querySelector('[data-testid="app-sidebar"]')?.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(closeDrawer).toBeFocused();
+    const accountControls=nav.getByTestId('mobile-sidebar-controls');
+    await accountControls.locator('summary').first().click();
+    await expect(accountControls.getByTestId('mobile-connection-status')).toBeVisible();
+    await expect(accountControls.getByTestId('mobile-language-toggle')).toBeVisible();
+    await expect(accountControls.getByTestId('mobile-theme-toggle')).toBeVisible();
+    if (role === 'branch_manager') {
+      await accountControls.getByTestId('mobile-open-account').click();
+      const account=page.getByRole('dialog',{name:'الحساب'});
+      await expect(account.getByTestId('save-appearance-language')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(account).toHaveCount(0);
+      await expect(page.getByTestId('sidebar-open')).toBeFocused();
+      await page.getByTestId('sidebar-open').click();
+    }
+    if (await accountControls.evaluate(el=>el.hasAttribute('open'))) await accountControls.locator('summary').first().click();
     if (role === 'branch_manager') {
       await openDepartment('inventory');
       await expect(nav.getByTestId('nav-group-toggle-finance')).toHaveAttribute('aria-expanded', 'false');
       await expect(nav.getByTestId('nav-item-purchase-invoices')).toBeVisible();
       await openDepartment('finance');
-      const mobileMore = nav.getByTestId('nav-group-more-finance');
-      await mobileMore.click();
-      await expect(mobileMore.getByText('المزيد', { exact: true })).toBeHidden();
+      await expect(nav.locator('[data-testid^="nav-group-more-"]')).toHaveCount(0);
+      await expect(nav.getByTestId('nav-item-journal')).toBeVisible();
       await expect(nav.getByTestId('nav-group-toggle-inventory')).toHaveAttribute('aria-expanded', 'false');
     }
     if (process.env.CLIVO_SCREENSHOT_DIR) {
@@ -109,6 +118,13 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     }
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('sidebar-open')).toBeFocused();
+    if (role === 'accountant') {
+      await page.goto('/#/treasury');
+      const section = page.getByTestId('workspace-section-navigation');
+      await expect(section.getByTestId('workspace-section-treasury')).toHaveAttribute('aria-current','page');
+      await expect(section.getByTestId('workspace-section-payments')).toBeVisible();
+      await expect(section.getByTestId('workspace-section-users')).toHaveCount(0);
+    }
     if (role === 'branch_manager') {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.evaluate(() => {
@@ -119,6 +135,23 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       await expect(page.getByTestId('products-search')).toBeVisible();
       await page.reload();
       await expect(page.locator('html')).toHaveClass(/dark/);
+      const section = page.getByTestId('workspace-section-navigation');
+      await expect(section).toHaveAccessibleName('الأصناف والإنتاج');
+      await expect(section.getByTestId('workspace-section-products')).toHaveAttribute('aria-current','page');
+      await expect(section.getByTestId('workspace-section-categories')).toBeVisible();
+      await expect(section.getByTestId('workspace-section-treasury')).toHaveCount(0);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect.poll(() => section.getByTestId('workspace-section-products').evaluate(el => getComputedStyle(el, '::after').animationName)).toBe('none');
+      await section.getByTestId('workspace-section-categories').click();
+      await expect(page).toHaveURL(/#\/categories$/);
+      await expect(section.getByTestId('workspace-section-categories')).toHaveAttribute('aria-current','page');
+      await expect(section.locator('[aria-current=page]')).toHaveCount(1);
+      await page.setViewportSize({ width: 390, height: 860 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+      await section.getByTestId('workspace-section-products').click();
+      await expect(page).toHaveURL(/#\/products$/);
+      await expect(section.getByTestId('workspace-section-products')).toHaveAttribute('aria-current','page');
+      await page.setViewportSize({ width: 1280, height: 800 });
       const productTools = page.getByTestId('page-top-controls');
       await expect(productTools.getByTestId('products-search')).toBeVisible();
       await expect(page).toHaveURL(/#\/products$/);

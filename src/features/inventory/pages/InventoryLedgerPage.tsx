@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -287,7 +288,7 @@ export function InventoryLedgerPage() {
       </div></WorkspaceControls>
 
       <DesignPanel testId="inventory-ledger-table-panel">
-        <DataTable columns={columns} data={rows} loading={loading} error={error} emptyMessage={t('noData')} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={rows} loading={loading} error={error} emptyMessage={t('noData')} />
         <DesignPagination loaded={rows.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>
     </DesignSurface>

@@ -4,6 +4,7 @@ import { Search } from 'lucide-react';
 export interface DesignSearchProps {
   value: string;
   onChange: (value: string) => void;
+  onSubmitSearch?: (value: string) => void;
   placeholder?: string;
   label?: string;
   testId?: string;
@@ -15,10 +16,10 @@ export interface DesignSearchProps {
  * labelled for accessibility, responsive width, identical visual identity on
  * every list surface. Pure presentational — callers keep their filtering logic.
  */
-export function DesignSearch({ value, onChange, placeholder, label, testId = 'design-search', className = '' }: DesignSearchProps) {
+export function DesignSearch({ value, onChange, onSubmitSearch, placeholder, label, testId = 'design-search', className = '' }: DesignSearchProps) {
   const id = useId();
   return (
-    <div className={`relative min-w-0 ${className}`}>
+    <div data-premier-design-search="" className={`relative min-w-0 ${className}`}>
       <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ui-subtle" aria-hidden="true" />
       <input
         id={label ? id : undefined}
@@ -27,6 +28,11 @@ export function DesignSearch({ value, onChange, placeholder, label, testId = 'de
         autoComplete="off"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onSubmitSearch ? (event) => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          onSubmitSearch(event.currentTarget.value);
+        } : undefined}
         placeholder={placeholder}
         aria-label={label || placeholder}
         data-testid={testId}

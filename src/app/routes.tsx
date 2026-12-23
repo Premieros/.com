@@ -1,6 +1,7 @@
 import { Suspense, lazy, type ReactNode } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { useRoles } from '../context/RolesContext';
 import { Layout } from '../components/Layout';
 import { useCan, isAdminRole, type Permission } from '../lib/permissions';
@@ -80,6 +81,7 @@ const UsersPage = lazy(() => import('../features/admin/pages/UsersPage').then(m 
 const PermissionsPage = lazy(() => import('../features/admin/pages/PermissionsPage').then(m => ({ default: m.PermissionsPage })));
 const ApprovalCenterPage = lazy(() => import('../features/admin/pages/ApprovalCenterPage').then(m => ({ default: m.ApprovalCenterPage })));
 const AuditLogPage = lazy(() => import('../features/reporting/pages/AuditLogPage').then(m => ({ default: m.AuditLogPage })));
+const AiConnectionsPage = lazy(() => import('../features/ai/AiConnectionsPage').then(m => ({ default: m.AiConnectionsPage })));
 const SettingsControlCenterPage = lazy(() => import('../features/admin/pages/SettingsControlCenterPage').then(m => ({ default: m.SettingsControlCenterPage })));
 const IntegrationsHubPage = lazy(() => import('../features/integrations/pages/IntegrationsHubPage').then(m => ({ default: m.IntegrationsHubPage })));
 const SuperAdminConsolePage = lazy(() => import('../features/admin/pages/SuperAdminConsolePage').then(m => ({ default: m.SuperAdminConsolePage })));
@@ -96,21 +98,22 @@ function PageLoader() {
  * No stale/sensitive records are shown until the scoped query resolves.
  */
 function RouteContentFallback() {
+  const { lang } = useLanguage();
   return (
-    <section role="status" aria-label="Loading page content" data-testid="route-content-loading"
+    <section role="status" aria-label={lang === 'ar' ? 'جارٍ تحميل محتوى الصفحة' : 'Loading page content'} data-testid="route-content-loading"
       className="min-w-0 space-y-3" aria-busy="true">
       <div className="flex min-h-12 items-center justify-between gap-4">
-        <div className="h-6 w-40 animate-pulse rounded-lg bg-ui-page-alt" />
-        <div className="h-9 w-36 animate-pulse rounded-lg bg-ui-page-alt" />
+        <div className="h-6 w-40 motion-safe:animate-pulse rounded-lg bg-ui-page-alt" />
+        <div className="h-9 w-36 motion-safe:animate-pulse rounded-lg bg-ui-page-alt" />
       </div>
       <div className="overflow-hidden rounded-xl border border-ui-border bg-ui-surface">
-        <div className="h-12 animate-pulse border-b border-ui-border bg-ui-page-alt/70" />
+        <div className="h-12 motion-safe:animate-pulse border-b border-ui-border bg-ui-page-alt/70" />
         {Array.from({ length: 7 }, (_, index) => (
           <div key={index} className="flex h-14 items-center gap-6 border-b border-ui-border px-5 last:border-b-0"
             aria-hidden="true">
-            <div className="h-3 w-1/4 animate-pulse rounded bg-ui-page-alt" />
-            <div className="h-3 w-1/3 animate-pulse rounded bg-ui-page-alt" />
-            <div className="h-3 w-1/5 animate-pulse rounded bg-ui-page-alt" />
+            <div className="h-3 w-1/4 motion-safe:animate-pulse rounded bg-ui-page-alt" />
+            <div className="h-3 w-1/3 motion-safe:animate-pulse rounded bg-ui-page-alt" />
+            <div className="h-3 w-1/5 motion-safe:animate-pulse rounded bg-ui-page-alt" />
           </div>
         ))}
       </div>
@@ -158,7 +161,7 @@ function ProtectedRoute({ children, permission, permissionsAny, fullscreen, supe
   if (!user) return <PageLoader />;
   const landingRoute = resolveLandingRoute(can, canAccessModule, canAccessPath, user.role);
   const routeModule = moduleForPath(location.pathname);
-  if (!canAccessModule(routeModule) || !canAccessPath(location.pathname)) return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
+  if (location.pathname !== APP_ROUTES.aiConnections && (!canAccessModule(routeModule) || !canAccessPath(location.pathname))) return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
   if (superAdminOnly && user.role !== 'super_admin') return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
   if (ownerOnly && !isAdminRole(user.role)) return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
   if (permission && !can(permission)) return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
@@ -278,6 +281,7 @@ export function AppRoutes() {
         <Route path={APP_ROUTES.employees} element={<ProtectedRoute permission="users.view"><Navigate to={APP_ROUTES.users} replace /></ProtectedRoute>} />
         <Route path={APP_ROUTES.approvals} element={<ProtectedRoute permission="approvals.review"><ApprovalCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.auditLog} element={<ProtectedRoute permission="audit.view"><AuditLogPage /></ProtectedRoute>} />
+        <Route path={APP_ROUTES.aiConnections} element={<ProtectedRoute><AiConnectionsPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.settings} element={<ProtectedRoute permission="settings.manage"><SettingsControlCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.integrations} element={<ProtectedRoute permission="settings.manage"><IntegrationsHubPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.superAdmin} element={<ProtectedRoute superAdminOnly><SuperAdminConsolePage /></ProtectedRoute>} />

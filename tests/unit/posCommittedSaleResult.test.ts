@@ -3,6 +3,7 @@ import type { ProcessSalePayload } from '@/features/pos/services/payment';
 
 const mocks = vi.hoisted(() => ({
   processSaleIdempotent: vi.fn(),
+  processSaleSplitIdempotent: vi.fn(),
   processSaleManualPayment: vi.fn(),
   processSaleManualPaymentIdempotent: vi.fn(),
   recordLocalMovement: vi.fn(),
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/api', () => ({
   pos: {
     processSaleIdempotent: mocks.processSaleIdempotent,
+    processSaleSplitIdempotent: mocks.processSaleSplitIdempotent,
     processSaleManualPayment: mocks.processSaleManualPayment,
     processSaleManualPaymentIdempotent: mocks.processSaleManualPaymentIdempotent,
   },
@@ -36,7 +38,6 @@ vi.mock('@/core/offline/warehouseBinding', () => ({ saveVerifiedSaleWarehouse: v
 import {
   armManualPaymentApproval,
   clearArmedManualPaymentApproval,
-  clearArmedSplitTender,
   processSaleForOrder,
 } from '@/features/pos/services/payment';
 
@@ -68,7 +69,6 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();
-    clearArmedSplitTender();
     clearArmedManualPaymentApproval();
     mocks.getBranchSettings.mockResolvedValue({ allow_negative_stock: true });
     mocks.getGlobalSettings.mockResolvedValue({ allow_negative_stock: true });
@@ -144,7 +144,7 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
 
   it('keeps an offline sale pending after its outbox commit even when stock cache fails', async () => {
     vi.stubGlobal('navigator', { onLine: false });
-    const { result, error } = await processSaleForOrder(payload);
+    const { result, error } = await processSaleForOrder(payload, 'offline');
     expect(error).toBeNull();
     expect(result?.success).toBe(true);
     expect(result?.offline).toBe(true);
@@ -160,7 +160,7 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
       throw new Error('console unavailable');
     });
     try {
-      const { result, error } = await processSaleForOrder(payload);
+      const { result, error } = await processSaleForOrder(payload, 'offline');
       expect(error).toBeNull();
       expect(result?.pending_sync).toBe(true);
       expect(mocks.enqueueOfflineSaleIdempotent).toHaveBeenCalledTimes(1);
@@ -174,7 +174,7 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
     mocks.recordLocalMovement.mockResolvedValue(undefined);
     mocks.enqueueOfflineSaleIdempotent
       .mockResolvedValueOnce({ id: 'existing-capture', inserted: false });
-    const { result, error } = await processSaleForOrder(payload);
+    const { result, error } = await processSaleForOrder(payload, 'offline');
     expect(error).toBeNull();
     expect(result?.sale_id).toBe('existing-capture');
     expect(result?.pending_sync).toBe(true);
@@ -184,10 +184,54 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
   it('fails closed when an operation key is reused with different financial data', async () => {
     vi.stubGlobal('navigator', { onLine: false });
     mocks.enqueueOfflineSaleIdempotent.mockRejectedValueOnce(new Error('OFFLINE_SALE_OPERATION_KEY_CONFLICT'));
-    const { result, error } = await processSaleForOrder(payload);
+    const { result, error } = await processSaleForOrder(payload, 'offline');
     expect(result).toBeNull();
     expect(error).toBe('OFFLINE_SALE_OPERATION_KEY_CONFLICT');
     expect(mocks.recordLocalMovement).not.toHaveBeenCalled();
+  });
+
+  it('does not convert an online checkout to an offline sale when connectivity changes during a read', async () => {
+    const network = { onLine: true };
+    vi.stubGlobal('navigator', network);
+    mocks.branchPolicyRpc.mockImplementationOnce(async () => {
+      network.onLine = false;
+      return { data: true, error: null };
+    });
+    const result = await processSaleForOrder(payload);
+    expect(result).toMatchObject({ result: { success: false }, error: 'CHECK_CONNECTION_BEFORE_SETTLEMENT' });
+    expect(mocks.enqueueOfflineSaleIdempotent).not.toHaveBeenCalled();
+    expect(mocks.processSaleIdempotent).not.toHaveBeenCalled();
+  });
+
+  it('keeps the exact split allocation across slow preflight and explicit retry, never using the single-sale RPC', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    const methods = [{ payment_method: 'cash', amount: 40 }, { payment_method: 'card', amount: 60 }] as const;
+    const now = vi.spyOn(Date, 'now');
+    const started = Date.now();
+    mocks.branchPolicyRpc.mockImplementationOnce(async () => {
+      now.mockReturnValue(started + 16000);
+      return { data: true, error: null };
+    });
+    mocks.processSaleSplitIdempotent.mockResolvedValueOnce({ data: null, error: { message: 'lost response' } })
+      .mockResolvedValueOnce({ data: { success: true, sale_id: 'same-sale', idempotent_replay: true }, error: null });
+    try {
+      expect((await processSaleForOrder(payload, 'online', methods)).error).toBe('lost response');
+      expect((await processSaleForOrder(payload, 'online', methods)).result?.sale_id).toBe('same-sale');
+      expect(mocks.processSaleSplitIdempotent).toHaveBeenCalledTimes(2);
+      expect(mocks.processSaleSplitIdempotent.mock.calls.map(([args]) => [args.p_client_operation_key,args.p_payments]))
+        .toEqual([[payload.p_client_operation_key,methods],[payload.p_client_operation_key,methods]]);
+      expect(mocks.processSaleIdempotent).not.toHaveBeenCalled();
+      expect(mocks.enqueueOfflineSaleIdempotent).not.toHaveBeenCalled();
+    } finally { now.mockRestore(); }
+  });
+
+  it('never enqueues a requested split as an offline single tender', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const result = await processSaleForOrder(payload, 'offline', [
+      { payment_method: 'cash', amount: 40 }, { payment_method: 'card', amount: 60 },
+    ]);
+    expect(result.error).toBe('SPLIT_PAYMENT_REQUIRES_ONLINE');
+    expect(mocks.enqueueOfflineSaleIdempotent).not.toHaveBeenCalled();
   });
 
   it('does not generate a local confirmation when the server rejects the sale', async () => {

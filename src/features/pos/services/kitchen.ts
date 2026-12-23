@@ -2,6 +2,8 @@ import type { KitchenSendItem, KitchenSendResult, KitchenStationDispatchSummary 
 import { rpc } from '@/api/rpc';
 import type { KitchenPrintDesign } from './localPrintAgent';
 import { dispatchKitchenStations } from './kitchenDispatch';
+import { isPortableDesktop } from './portablePrint';
+import { getActiveBranchId } from '@/lib/activeBranch';
 
 const activeSendLocks = new Set<string>();
 
@@ -24,17 +26,24 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
   activeSendLocks.add(orderId);
   try {
     const isAr = typeof document === 'undefined' || document.documentElement.dir === 'rtl' || document.documentElement.lang.startsWith('ar');
+    const portable = isPortableDesktop();
+    const activeBranch = portable ? getActiveBranchId() : null;
+    if (portable && (!activeBranch || (p.p_branch_id && p.p_branch_id !== activeBranch))) {
+      return { success: false, error: 'PRINT_BRANCH_MISMATCH', detail: 'Select the active branch in Premier' };
+    }
     const rpcRes = await rpc<{
-      success: boolean; error?: string; detail?: string; order_id?: string; order_number?: string | null;
+      success: boolean; error?: string; detail?: string; permission?: string; order_id?: string; order_number?: string | null;
       table_name?: string | null; order_type?: string | null; guest_count?: number | null; warehouse_id?: string | null;
       sent?: KitchenSendItem[]; items_sent_count?: number; items_processed?: number; all_sent?: boolean;
       inventory_deducted?: boolean; product_id?: string | null; product_name?: string | null;
       branch_print_handled?: boolean; branch_print_stations?: KitchenStationDispatchSummary['stations'];
-    }>('send_to_kitchen_with_branch_print', { p_order_id: orderId, p_sent_by: p.p_sent_by || null, p_is_ar: isAr });
+     }>(portable ? 'send_to_kitchen_portable' : 'send_to_kitchen_with_branch_print', portable
+      ? { p_order_id: orderId, p_branch_id: activeBranch, p_sent_by: p.p_sent_by || null }
+      : { p_order_id: orderId, p_sent_by: p.p_sent_by || null, p_is_ar: isAr });
 
-    if (rpcRes.error) return { success: false, error: 'KITCHEN_SEND_FAILED', detail: rpcRes.error.message };
+    if (rpcRes.error) return { success: false, error: rpcRes.error.code || 'KITCHEN_SEND_FAILED', detail: rpcRes.error.message };
     const result = rpcRes.data;
-    if (!result?.success) return { success: false, error: result?.error || 'KITCHEN_SEND_FAILED', detail: result?.detail || result?.error || 'Kitchen send failed' };
+    if (!result?.success) return { success: false, error: result?.error || 'KITCHEN_SEND_FAILED', permission: result?.permission, detail: result?.detail || result?.error || 'Kitchen send failed' };
 
     const rawSentItems = result.sent || [];
     let dispatch: KitchenStationDispatchSummary | undefined;
@@ -50,12 +59,16 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
         isAr,
         kitchenDesign: p.kitchenDesign,
       };
-      dispatch = await dispatchKitchenStations({
-        orderId,
-        branchId: p.p_branch_id,
-        items: rawSentItems,
-        context,
-      });
+      try {
+        dispatch = await dispatchKitchenStations({
+          orderId,
+          branchId: portable ? activeBranch : p.p_branch_id,
+          items: rawSentItems,
+          context,
+        });
+      } catch {
+        dispatch = { status: 'failed', stations: [], failed_stations: [], missing_station_items: 0, outcome_unconfirmed: true };
+      }
     }
 
     const sentItems = rawSentItems.map(withKitchenInstructions);

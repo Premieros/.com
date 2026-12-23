@@ -5,6 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import { useOffline } from '@/context/OfflineContext';
+import { APP_ROUTES } from '@/core/navigation/routes';
 import { Logo } from '@/components/Logo';
 import type { Branch } from '@/lib/types';
 import type { ActiveShiftInfo } from '../../hooks/usePosOrder';
@@ -274,6 +275,10 @@ export function PosTopBar({
               </>
             )}
 
+            <button type="button" onClick={() => { setMore(false); window.open('/#'+APP_ROUTES.aiConnections, '_blank', 'noopener,noreferrer'); }}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold hover:bg-ui-page-alt">
+              {isAr ? 'ربط الذكاء الاصطناعي' : 'Connect AI'}
+            </button>
             <div className="my-1 h-px bg-ui-border sm:hidden" />
             <div className="grid grid-cols-3 gap-1.5 sm:hidden">
               <button

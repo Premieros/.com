@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-14T07:21:08.323Z",
+  "generated_at": "2026-12-21T16:09:50.729Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -332,6 +332,35 @@
       ]
     },
     {
+      "name": "desktop_portable_enable_exact_station",
+      "params": [
+        "branch_id",
+        "station_id"
+      ]
+    },
+    {
+      "name": "desktop_portable_exact_station_ack",
+      "params": [
+        "branch_id",
+        "claim_id",
+        "job_id",
+        "outcome"
+      ]
+    },
+    {
+      "name": "desktop_portable_exact_station_claim",
+      "params": [
+        "branch_id",
+        "station_ids"
+      ]
+    },
+    {
+      "name": "desktop_portable_exact_station_list",
+      "params": [
+        "branch_id"
+      ]
+    },
+    {
       "name": "detach_order",
       "params": [
         "order_id"
@@ -555,6 +584,15 @@
         "branch_id",
         "from_date",
         "to_date"
+      ]
+    },
+    {
+      "name": "get_closed_day_detail",
+      "params": [
+        "after",
+        "branch_id",
+        "business_date",
+        "kind"
       ]
     },
     {
@@ -1028,6 +1066,29 @@
       "params": [
         "branch_id",
         "to_date"
+      ]
+    },
+    {
+      "name": "guard_accounting_payment",
+      "params": [
+        "action",
+        "actor_id",
+        "branch_id",
+        "input",
+        "kind",
+        "operation_id",
+        "party_id"
+      ]
+    },
+    {
+      "name": "guard_purchase_save",
+      "params": [
+        "action",
+        "actor_id",
+        "branch_id",
+        "input",
+        "invoice_number",
+        "operation_id"
       ]
     },
     {

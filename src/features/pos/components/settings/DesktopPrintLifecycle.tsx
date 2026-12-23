@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useCan } from '@/lib/permissions';
 import { getCloudPrintAgentBranchId } from '../../services/cloudPrint';
-import { setDesktopConnectionState, supportsDesktopQueue } from '../../services/desktopPrint';
+import { setDesktopConnectionState, shouldRetryDesktopQueueStart, supportsDesktopQueue } from '../../services/desktopPrint';
 
 // Private staff destinations only. Unknown/public/link routes get no token.
 const staffPath = /^\/(?:pos|dashboard|floor-plan|tables|order-board|sales|settings|admin|kitchen|kds|delivery|shifts)(?:\/|$)/;
@@ -40,20 +40,51 @@ export function DesktopPrintLifecycle() {
     const routeBranch = new URLSearchParams(location.search).get('branchId')
       || (location.state as {branchId?:string}|null)?.branchId;
     let active = true;
-    serial.current = serial.current.catch(()=>{}).then(async ()=>{
-      if (!active) return;
-      await f2.stopPrintQueue?.();
-      if (!active || !token || !userId || !permitted || !staffPath.test(path)
-        || publicPath.test(path) || (routeBranch && routeBranch!==branchId)) return;
-      if (!branchId) { setDesktopConnectionState({kind:'error',error:'LOCAL_BRANCH_REQUIRED'}); return; }
-      setDesktopConnectionState({kind:'starting',branchId});
-      const result=await f2.startPrintQueue?.({branchId,accessToken:token});
-      if (!active) return;
-      setDesktopConnectionState(result?.success
-        ? {kind:'ready',branchId} : {kind:'error',branchId,error:result?.error||'PRINT_CONTEXT_NOT_AUTHORIZED'});
-    }).catch(()=>{ if(active) setDesktopConnectionState({kind:'error',branchId,error:'PRINT_CONTEXT_UNAVAILABLE'}); });
+    let retryTimer: number|undefined;
+    let retryDelay = 1500;
+    const scheduleRetry=(reason:string)=>{
+      if (!active || retryTimer!==undefined || !shouldRetryDesktopQueueStart(reason)) return;
+      retryTimer=window.setTimeout(()=>{
+        retryTimer=undefined;
+        retryDelay=Math.min(retryDelay*2,15000);
+        connect();
+      },retryDelay);
+    };
+    const connect=()=>{
+      serial.current = serial.current.catch(()=>{}).then(async ()=>{
+        if (!active) return;
+        await f2.stopPrintQueue?.();
+        if (!active || !token || !userId || !permitted || !staffPath.test(path)
+          || publicPath.test(path) || (routeBranch && routeBranch!==branchId)) return;
+        if (!branchId) { setDesktopConnectionState({kind:'error',error:'LOCAL_BRANCH_REQUIRED'}); return; }
+        setDesktopConnectionState({kind:'starting',branchId});
+        let result: {success?:boolean;error?:string}|undefined;
+        try { result=await f2.startPrintQueue?.({branchId,accessToken:token}); }
+        catch {
+          const reason='PRINT_CONTEXT_UNAVAILABLE';
+          if (active) setDesktopConnectionState({kind:'error',branchId,error:reason});
+          scheduleRetry(reason);
+          return;
+        }
+        if (!active) return;
+        if (result?.success) {
+          retryDelay=1500;
+          setDesktopConnectionState({kind:'ready',branchId});
+          return;
+        }
+        const reason=result?.error||'PRINT_CONTEXT_NOT_AUTHORIZED';
+        setDesktopConnectionState({kind:'error',branchId,error:reason});
+        scheduleRetry(reason);
+      }).catch(()=>{
+        const reason='PRINT_CONTEXT_UNAVAILABLE';
+        if(active) setDesktopConnectionState({kind:'error',branchId,error:reason});
+        scheduleRetry(reason);
+      });
+    };
+    connect();
     return ()=>{
       active=false;
+      if (retryTimer!==undefined) window.clearTimeout(retryTimer);
       setDesktopConnectionState({kind:'off'});
       // Invalidate immediately, including a currently-in-flight start handshake.
       void f2.stopPrintQueue?.().catch(()=>{});

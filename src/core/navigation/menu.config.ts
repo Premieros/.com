@@ -52,6 +52,7 @@ export const MENU_ITEMS: MenuItemConfig[] = [
   { id: 'finance-center', route: APP_ROUTES.financeCenter, icon: 'accounts', labelKey: 'reports', label: { ar: 'المركز المالي', en: 'Finance Center' }, permissionsAny: ['accounts.view', 'expenses.view', 'sales.view', 'shifts.view', 'reports.view', 'reports.financial', 'reports.costing'], group: 'centers' },
   { id: 'administration-center', route: APP_ROUTES.administrationCenter, icon: 'settings', labelKey: 'settings', label: { ar: 'مركز الإدارة', en: 'Administration Center' }, permissionsAny: ['branches.manage', 'users.view', 'roles.permissions.manage', 'approvals.review', 'audit.view', 'settings.manage'], group: 'centers' },
   { id: 'integrations-hub', route: APP_ROUTES.integrations, icon: 'settings', labelKey: 'settings', label: { ar: 'التكاملات والربط', en: 'Integrations Hub' }, permission: 'settings.manage', group: 'centers' },
+  { id: 'ai-connections', route: APP_ROUTES.aiConnections, icon: 'settings', labelKey: 'settings', label: { ar: 'ربط الذكاء الاصطناعي', en: 'Connect AI' }, sidebarSection: 'marketplace', group: 'centers' },
 
   { id: 'products', route: APP_ROUTES.products, icon: 'products', labelKey: 'products', permission: 'products.view', group: 'catalog' },
   { id: 'raw-materials', route: APP_ROUTES.rawMaterials, icon: 'rawMaterials', labelKey: 'rawMaterials', permission: 'raw_materials.view', group: 'catalog' },

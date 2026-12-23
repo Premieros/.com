@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  price: vi.fn(), process: vi.fn(), show: vi.fn(), allowPrice: true,
-  filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(),
+  detail: vi.fn(), price: vi.fn(), process: vi.fn(), resolve: vi.fn(), show: vi.fn(), allowPrice: true,
+  filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), includePurchase: false, includeSecondPurchase: false,
 }));
 vi.mock('@/api', () => {
   const fixtures = {
@@ -29,7 +29,9 @@ vi.mock('@/api', () => {
       order: (...args: unknown[]) => { if (isPrice) mocks.order(...args); return builder; },
       limit: (size: number) => { mocks.limit(size); return builder; },
       maybeSingle: () => mocks.price(filters.branch_id, filters.raw_material_id),
-      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: fixtures[table as keyof typeof fixtures] ?? [], error: null }).then(resolve),
+      then: (resolve: (value: unknown) => unknown) => (table === 'purchase_items'
+        ? mocks.detail(filters.purchase_id)
+        : Promise.resolve({ data: fixtures[table as keyof typeof fixtures] ?? [], error: null })).then(resolve),
     };
     return builder;
   }
@@ -37,6 +39,7 @@ vi.mock('@/api', () => {
     supabase: { from },
     trade: {
       processPurchase: mocks.process,
+      guardPurchaseSave: (payload: { p_action: string }) => payload.p_action === 'submit' ? mocks.process(payload) : mocks.resolve(payload),
       nextDocumentNumber: async () => ({ data: { success: true, number: 'PUR-MOCK' }, error: null }),
     },
   };
@@ -44,7 +47,7 @@ vi.mock('@/api', () => {
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'ar', t: (key: string) => key }) }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'operator', branch_id: 'branch-a' } }) }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => null }));
-vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [], selectedBranchIds: ['branch-a'] }) }));
+vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [], selectedBranchIds: ['branch-a'], selectedBranchSet: new Set(['branch-a']) }) }));
 vi.mock('@/lib/useHistoryAccess', () => ({ useHistoryAccess: () => ({ minIso: null }) }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mocks.show }) }));
 vi.mock('@/lib/audit', () => ({ logAudit: async () => {} }));
@@ -52,7 +55,8 @@ vi.mock('@/lib/permissions', () => ({ useCan: () => (key: string) => key === 'pu
 vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }) }));
 vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: [{ id: 'branch-a', name: 'A' }, { id: 'branch-b', name: 'B' }] }) }));
 vi.mock('@/hooks/usePaginatedRows', () => ({ usePaginatedRows: () => ({
-  rows: [], loading: false, error: null, total: 0, hasMore: false, refresh: () => {}, fetchAll: async () => [],
+  rows: mocks.includePurchase ? (mocks.includeSecondPurchase ? ['PUR-LAYOUT','PUR-SECOND'] : ['PUR-LAYOUT']).map((invoice_number,index)=>({id:`layout-purchase-${index}`,invoice_number,supplier:{name:'Vendor'},branch_id:'branch-a',status:'completed',created_at:'2026-12-14T12:00:00Z',total:250,paid_amount:50,returned_amount:0})) : [],
+  loading: false, error: null, total: 0, hasMore: false, refresh: () => {}, fetchAll: async () => [],
 }) }));
 vi.mock('@/core/guard', () => ({
   useOperationalGuard: () => ({ guardPurchase: () => true }),
@@ -63,23 +67,28 @@ vi.mock('@/core/guard', () => ({
 import { PurchasesPage } from '@/features/trade/pages/PurchasesPage';
 
 async function openInvoice() {
-  render(<MemoryRouter><PurchasesPage /></MemoryRouter>);
+  const mounted = render(<MemoryRouter><PurchasesPage /></MemoryRouter>);
   await screen.findByTestId('purchases-page');
   fireEvent.click(screen.getByRole('button', { name: /^add$/ }));
   const invoice = within(await screen.findByRole('dialog'));
   const search = invoice.getByRole('searchbox', { name: 'ابحث عن خامة بالاسم أو الكود' });
   const find = (value: string) => fireEvent.change(search, { target: { value } });
   const add = (value: string) => { find(value); fireEvent.keyDown(search, { key: 'Enter' }); };
-  return { invoice, search, find, add };
+  return { invoice, search, find, add, unmount: mounted.unmount };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
+  mocks.detail.mockReset().mockResolvedValue({ data: [], error: null });
   mocks.allowPrice = true;
+  mocks.includePurchase = false;
+  mocks.includeSecondPurchase = false;
   mocks.price.mockReset().mockImplementation(async (_branch: string, raw: string) => ({
     data: raw === 'sugar' ? null : { unit_cost: raw === 'rice' ? '12.5' : '0' }, error: null,
   }));
-  mocks.process.mockResolvedValue({ data: { success: true, purchase_id: 'purchase' }, error: null });
+  mocks.process.mockReset().mockResolvedValue({ data: { status: 'posted', invoice_number: 'PUR-MOCK', purchase_id: 'purchase' }, error: null });
+  mocks.resolve.mockReset();
 });
 
 describe('Premier purchase quick entry', () => {
@@ -131,11 +140,11 @@ describe('Premier purchase quick entry', () => {
     fireEvent.click(invoice.getByRole('button', { name: 'save' }));
     await waitFor(() => expect(mocks.process).toHaveBeenCalledWith(expect.objectContaining({
       p_branch_id: 'branch-a',
-      p_total: 30.5,
-      p_items: [
+      p_input: expect.objectContaining({ total: 30.5,
+      items: [
         { raw_material_id: 'rice', unit_name: 'kg', quantity: 2, unit_cost: 15.25 },
         { raw_material_id: 'salt', unit_name: 'جم', quantity: 3, unit_cost: 0 },
-      ],
+      ] }),
     })));
   });
 
@@ -186,6 +195,81 @@ describe('Premier purchase quick entry', () => {
     expect(mocks.process).not.toHaveBeenCalled();
     fireEvent.change(invoice.getByLabelText('cost 1'), { target: { value: '0' } });
     fireEvent.click(invoice.getByRole('button', { name: 'save' }));
-    await waitFor(() => expect(mocks.process).toHaveBeenCalledWith(expect.objectContaining({ p_total: 0 })));
+    await waitFor(() => expect(mocks.process).toHaveBeenCalledWith(expect.objectContaining({ p_input: expect.objectContaining({ total: 0 }) })));
   });
+});
+
+it('groups purchase search with audit filters and prioritizes invoice fields on small screens', async () => {
+  mocks.includePurchase = true;
+  render(<MemoryRouter><PurchasesPage /></MemoryRouter>);
+  const panel = await screen.findByTestId('purchases-table-panel');
+  const filters = within(panel).getByRole('group', { name: 'بحث وفلاتر المشتريات' });
+  expect(within(filters).getByRole('searchbox', { name: 'ابحث برقم الفاتورة أو المورد' })).toBeInTheDocument();
+  expect(within(filters).getByRole('checkbox', { name: 'نسخ الفواتير السابقة للمراجعة فقط' })).not.toBeChecked();
+  const headers = Array.from(panel.querySelectorAll('thead th')).map(node => node.textContent?.trim());
+  expect(headers.slice(0,2)).toEqual(['invoice','supplier']);
+  const mobileRecord = within(panel).getAllByText('PUR-LAYOUT').map(el => el.closest('dd')).find(Boolean);
+  expect(mobileRecord).toBeTruthy();
+  const summary = mobileRecord?.closest('dl');
+  expect(summary?.textContent).toMatch(/invoice.*supplier.*total.*status/);
+  expect(summary?.textContent).not.toContain('منفّذ الشراء');
+  expect(panel.querySelector('tfoot')).toHaveTextContent(/250.*200/);
+  expect(mocks.process).not.toHaveBeenCalled();
+});
+
+
+it('blocks rapid duplicate saves and does not resend after a lost purchase response', async () => {
+  let finish!: (response: unknown) => void;
+  mocks.process.mockImplementationOnce(() => new Promise(resolve => { finish=resolve; }));
+  const { invoice, add }=await openInvoice();
+  add('r-100');
+  await waitFor(()=>expect(invoice.getByLabelText('cost 1')).toHaveValue(12.5));
+  fireEvent.change(invoice.getByLabelText('quantity 1'),{target:{value:'1'}});
+  const save=invoice.getByRole('button',{name:'save'});
+  act(()=>{ fireEvent.click(save); fireEvent.click(save); });
+  await waitFor(()=>expect(mocks.process).toHaveBeenCalledOnce());
+  await act(async()=>finish({data:null,error:{code:'',message:'AbortError'}}));
+  expect(invoice.getByRole('alert')).toHaveTextContent('PUR-MOCK');
+  expect(save).toBeDisabled();
+  fireEvent.click(save);
+  expect(mocks.process).toHaveBeenCalledOnce();
+});
+
+it('finds the original invoice after remount without sending another purchase', async () => {
+  mocks.process.mockResolvedValueOnce({ data: null, error: { code: '', message: 'AbortError' } });
+  mocks.resolve.mockResolvedValueOnce({ data: { status: 'posted', invoice_number: 'PUR-MOCK', purchase_id: 'purchase' }, error: null });
+  const { invoice, add, unmount } = await openInvoice();
+  add('r-100');
+  await waitFor(() => expect(invoice.getByLabelText('cost 1')).toHaveValue(12.5));
+  fireEvent.change(invoice.getByLabelText('quantity 1'), { target: { value: '1' } });
+  fireEvent.click(invoice.getByRole('button', { name: 'save' }));
+  await waitFor(() => expect(invoice.getByRole('alert')).toHaveTextContent('PUR-MOCK'));
+  const request = mocks.process.mock.calls[0][0];
+  unmount();
+  render(<MemoryRouter><PurchasesPage /></MemoryRouter>);
+  expect(screen.getByRole('alert')).toHaveTextContent('PUR-MOCK');
+  fireEvent.click(screen.getByRole('button', { name: 'تحقّق وأغلق المحاولة لو الفاتورة ما اتسجلتش' }));
+  await waitFor(() => expect(mocks.show).toHaveBeenCalledWith('الفاتورة مسجلة: PUR-MOCK', 'success'));
+  expect(mocks.resolve).toHaveBeenCalledWith(expect.objectContaining({ p_operation_id: request.p_operation_id, p_action: 'resolve' }));
+  expect(mocks.resolve.mock.calls[0][0]).not.toHaveProperty('p_input');
+  expect(mocks.process).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('never shows one purchase’s rows under another purchase when responses arrive out of order', async () => {
+  mocks.includePurchase=true;
+  mocks.includeSecondPurchase=true;
+  let first!: (response: unknown)=>void;
+  mocks.detail.mockImplementationOnce(()=>new Promise(resolve=>{first=resolve;}));
+  mocks.detail.mockResolvedValueOnce({data:[{product:{name:'Second purchase line'},quantity:1,unit_cost:20,total:20}],error:null});
+  render(<MemoryRouter><PurchasesPage /></MemoryRouter>);
+  const opener=(invoice:string)=>within(screen.getByRole('row',{name:new RegExp(invoice)})).getByRole('button',{name:'عرض الفاتورة'});
+  fireEvent.click(await screen.findByRole('row',{name:/PUR-LAYOUT/}).then(()=>opener('PUR-LAYOUT')));
+  await waitFor(()=>expect(mocks.detail).toHaveBeenCalledOnce());
+  fireEvent.click(opener('PUR-SECOND'));
+  const dialog=within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText('Second purchase line')).toBeVisible();
+  await act(async()=>first({data:[{product:{name:'Stale first purchase line'},quantity:1}],error:null}));
+  expect(dialog.queryByText('Stale first purchase line')).not.toBeInTheDocument();
+  expect(dialog.getByText('Second purchase line')).toBeVisible();
 });

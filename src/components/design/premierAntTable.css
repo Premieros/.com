@@ -1,0 +1,52 @@
+/* Only the opted-in desktop table may receive these presentation rules.
+   The surrounding DataTable viewport is the sole scroll container. */
+[data-premier-ant-table] .ant-table-wrapper,
+[data-premier-ant-table] .ant-table,
+[data-premier-ant-table] .ant-table-container,
+[data-premier-ant-table] .ant-table-content {
+  min-width: 0;
+  border-radius: 0;
+  overflow: visible !important;
+}
+[data-premier-ant-table] .ant-table-thead {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+[data-premier-ant-table] .ant-table-thead > tr > th {
+  background: rgb(var(--ui-page-alt));
+  color: rgb(var(--ui-text));
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+[data-premier-ant-table] .ant-table-summary {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  background: rgb(var(--ui-page-alt));
+}
+[data-premier-ant-table] .ant-table-summary > tr > td {
+  background: rgb(var(--ui-page-alt));
+  border-top: 2px solid rgb(var(--ui-border));
+}
+[data-premier-ant-table] .ant-table-tbody > tr.premier-ant-selected > td {
+  background: rgb(var(--ui-primary-soft));
+}
+.premier-ant-table-auto .ant-table-content table { min-width: max-content; }
+.premier-ant-table-fixed .ant-table-cell { overflow-wrap: anywhere; min-width: 0; }
+[data-premier-ant-select="false"] .ant-table-thead > tr > th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 25;
+}
+[data-premier-ant-select="false"] .ant-table-tbody > tr > td:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: rgb(var(--ui-surface));
+}
+[data-premier-ant-select="false"] .ant-table-summary > tr > td:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+}

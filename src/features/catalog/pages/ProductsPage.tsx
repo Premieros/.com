@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { StatCard } from '@/components/PageHeader';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
@@ -24,14 +25,13 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BranchBadge } from '@/components/BranchBadge';
 import { formatCurrency, formatFinancialCurrency, formatNumber } from '@/lib/format';
 import { exportToExcel, importFromExcel } from '@/lib/excel';
-import { renderBarcode, generateQRCodeDataURL } from '@/lib/barcode';
 import { logAudit } from '@/lib/audit';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
 import { useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { invalidatePosCatalogCache } from '@/core/offline/invalidatePosCatalogCache';
 import { BarcodeProductImportDialog } from '@/features/catalog/components/BarcodeProductImportDialog';
 import { ProductImage } from '@/features/catalog/components/ProductImage';
@@ -54,6 +54,20 @@ function productUnitsPayload(units: ProductUnit[]) {
     barcode: unit.barcode || null, is_base: unit.is_base,
   }));
 }
+
+function componentSignature<T>(rows: T[], key: (row: T) => string, values: (row: T) => number[]) {
+  return JSON.stringify(rows.map(row => [key(row), ...values(row)]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+}
+
+const rawSignature = (rows: OperationalIngredient[]) => componentSignature(
+  rows, row => row.raw_material_id, row => [row.quantity, row.wastage_percent],
+);
+const groupSignature = (rows: {unit_id: string; quantity: number}[]) => componentSignature(
+  rows, row => row.unit_id, row => [row.quantity],
+);
+const legacySignature = (rows: ProductComponentInput[]) => componentSignature(
+  rows, row => row.component_product_id, row => [row.quantity],
+);
 
 function parseBusinessAttributes(value: unknown, allowedKeys: ReadonlySet<string>): Record<string, unknown> {
   let parsed = value;
@@ -103,17 +117,19 @@ export function ProductsPage() {
     () => new Set(runtime.runtimeFields.filter((field) => field.entity === 'product').map((field) => field.key)),
     [runtime.runtimeFields],
   );
-  const [search, setSearch] = useState('');
-  const debouncedSearch = useDebouncedValue(search, 250);
+  const { search, setSearch, searchTerm, submitSearch, clearSearch } = useServerListSearch();
+  const [showInactive, setShowInactive] = useState(false);
   const { rows: products, loading, total, hasMore, loadMore, loadingMore, error: productListError, refresh: reloadProducts, fetchAll: fetchAllProducts } = usePaginatedRows<Product>({
     table: 'products',
-    filters: record.id ? [{ column: 'id', value: record.id }] : undefined,
+    filters: record.id ? [{ column: 'id', value: record.id }]
+      : showInactive ? undefined : [{ column: 'is_active', value: true }],
     select: '*',
     order: { column: 'created_at', ascending: false },
     branch_id: branchFilter,
     enabled: can('products.view') && (!record.id || Boolean(branchFilter)),
-    search: { term: record.id ? '' : debouncedSearch, columns: ['name', 'name_en', 'barcode', 'sku'] },
-    pageSize: 100,
+    search: { term: record.id ? '' : searchTerm, columns: ['name', 'name_en', 'barcode', 'sku'] },
+    pageSize: 20,
+    strictPageSize: true,
   });
   const [categories, setCategories] = useState<Category[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -130,12 +146,34 @@ export function ProductsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [editing, setEditing] = useState<Product | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [barcodeModal, setBarcodeModal] = useState<Product | null>(null);
-  const [qrModal, setQrModal] = useState<string | null>(null);
+  const [codePreview, setCodePreview] = useState<{ kind: 'barcode' | 'qr'; product: Product } | null>(null);
+  const [codeStatus, setCodeStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [imageAdjustOpen, setImageAdjustOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const barcodeCanvasRef = useRef<HTMLCanvasElement>(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  useEffect(() => {
+    if (!codePreview) return;
+    let active = true;
+    const { kind, product } = codePreview;
+    void import('@/lib/barcode').then(async ({ renderBarcode, generateQRCodeDataURL }) => {
+      if (!active) return;
+      if (kind === 'barcode') {
+        const canvas = barcodeCanvasRef.current;
+        if (!canvas) throw new Error('MISSING_BARCODE_CANVAS');
+        renderBarcode(canvas, product.barcode || product.id);
+      } else {
+        const url = await generateQRCodeDataURL(JSON.stringify({
+          id: product.id, name: product.name, barcode: product.barcode, price: product.sale_price,
+        }));
+        if (!active) return;
+        setQrDataUrl(url);
+      }
+      setCodeStatus('ready');
+    }).catch(() => { if (active) setCodeStatus('error'); });
+    return () => { active = false; };
+  }, [codePreview]);
+
   const { effectiveSettings } = useSettings();
   const { branches } = useBranches();
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
@@ -238,6 +276,7 @@ export function ProductsPage() {
   }, [quickModalOpen, saving]);
   const openingProduct = useRef(false);
   const initialRecipeVersion = useRef<number | null>(null);
+  const initialRawSignature = useRef(rawSignature([]));
   const initialLinks = useRef<{ unit_id: string; quantity: number }[]>([]);
   const initialLegacy = useRef<ProductComponentInput[]>([]);
   const initialUnitPayload = useRef('[]');
@@ -417,6 +456,7 @@ export function ProductsPage() {
     }
     await stockComponentsPromise;
     setRecipeYield(currentYield);
+    initialRawSignature.current = rawSignature(recipeRows);
     setRecipeIngredients(recipeRows);
     setRawMaterialSel('');
     setRawMaterialQty(1);
@@ -463,11 +503,17 @@ export function ProductsPage() {
       show(lang === 'ar' ? 'تحقق من اختيار المكون والكمية والفرع قبل الحفظ.' : 'Check the selected component, quantity and branch before saving.', 'error');
       return;
     }
-    if (!validComponentRows(rawRows, row => row.raw_material_id) || !validComponentRows(unitRows, row => row.unit_id) || !validComponentRows(legacyRows, row => row.component_product_id) || rawRows.some(row => !Number.isFinite(row.wastage_percent) || row.wastage_percent < 0)) { show(lang === 'ar' ? 'تحقق من كميات المكونات وعدم تكرارها.' : 'Check component quantities and duplicates.', 'error'); return; }
+    // Metadata edits must not revalidate or rewrite unchanged legacy
+    // compositions (which can refer to currently inactive catalog entries).
+    const editRaw = !editing || rawSignature(rawRows) !== initialRawSignature.current;
+    const editGroups = !editing || groupSignature(unitRows) !== groupSignature(initialLinks.current);
+    const editLegacy = !editing || legacySignature(legacyRows) !== legacySignature(initialLegacy.current);
+    const editComposition = editRaw || editGroups || editLegacy;
+    if ((editRaw && (!validComponentRows(rawRows, row => row.raw_material_id) || rawRows.some(row => !Number.isFinite(row.wastage_percent) || row.wastage_percent < 0))) || (editGroups && !validComponentRows(unitRows, row => row.unit_id)) || (editLegacy && !validComponentRows(legacyRows, row => row.component_product_id))) { show(lang === 'ar' ? 'تحقق من كميات المكونات وعدم تكرارها.' : 'Check component quantities and duplicates.', 'error'); return; }
     const hasComponents = rawRows.length > 0 || unitRows.length > 0 || legacyRows.length > 0;
     const productType = hasComponents ? 'manufactured' as const : form.product_type;
-    if (supportsComposition && productType === 'manufactured' && !hasComponents) { show(t('manufacturedRequiresComponents'), 'error'); return; }
-    if (legacyRows.length > 0 && (rawRows.length > 0 || unitRows.length > 0)) {
+    if (editComposition && supportsComposition && productType === 'manufactured' && !hasComponents) { show(t('manufacturedRequiresComponents'), 'error'); return; }
+    if (editComposition && legacyRows.length > 0 && (rawRows.length > 0 || unitRows.length > 0)) {
       show(lang === 'ar' ? 'راجع مكونات المنتجات المخزنية القديمة قبل خلطها بالخامات والمصنّعات.' : 'Review legacy stock-product components before mixing them with raw materials and manufactured groups.', 'error'); return;
     }
     setRecipeIngredients(rawRows);
@@ -477,8 +523,8 @@ export function ProductsPage() {
     setRawMaterialSel('');
     setLinkedUnitSel('');
     setForm(current => ({ ...current, product_type: productType }));
-    if (supportsComponentGroups && unitRows.some((row) => row.quantity <= 0 || !manufacturedInventoryUnits.some((unit) => unit.id === row.unit_id && unit.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من مجموعات المكونات وكمياتها للفرع الحالي' : 'Check component groups and quantities for the current branch', 'error'); return; }
-    if (supportsRawComposition && canManageRecipes && rawRows.some((row) => row.quantity <= 0 || row.wastage_percent < 0 || !rawMaterialOptions.some((material) => material.id === row.raw_material_id && material.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من الخامات المباشرة وكمياتها للفرع الحالي' : 'Check direct raw materials and quantities for the current branch', 'error'); return; }
+    if (editGroups && supportsComponentGroups && unitRows.some((row) => row.quantity <= 0 || !manufacturedInventoryUnits.some((unit) => unit.id === row.unit_id && unit.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من مجموعات المكونات وكمياتها للفرع الحالي' : 'Check component groups and quantities for the current branch', 'error'); return; }
+    if (editRaw && supportsRawComposition && canManageRecipes && rawRows.some((row) => row.quantity <= 0 || row.wastage_percent < 0 || !rawMaterialOptions.some((material) => material.id === row.raw_material_id && material.branch_id === effectiveBranch))) { show(lang === 'ar' ? 'تحقق من الخامات المباشرة وكمياتها للفرع الحالي' : 'Check direct raw materials and quantities for the current branch', 'error'); return; }
     if (!editing && supportsRawComposition && rawRows.length > 0 && !can('recipes.manage')) { show(lang === 'ar' ? 'لا تملك صلاحية إدارة الخامات المباشرة للمنتج.' : 'You do not have permission to manage direct product raw materials.', 'error'); return; }
     const payload = { ...form, barcode: form.barcode.trim() || null, sku: form.sku.trim() || null, product_type: productType, category_id: form.category_id || null, branch_id: effectiveBranch, business_attributes: businessAttributes };
     const unitPayload = productUnitsPayload(units);
@@ -488,10 +534,10 @@ export function ProductsPage() {
         p_expected_version: initialRecipeVersion.current, p_expected_links: initialLinks.current,
         // Do not revalidate or replace unchanged sales units during a barcode-only edit.
         p_product: payload, p_units: unitPayload.length > 0 && JSON.stringify(unitPayload) !== initialUnitPayload.current ? unitPayload : null,
-        p_items: supportsRawComposition && canManageRecipes ? rawRows.map(({raw_material_id,quantity,wastage_percent}) => ({raw_material_id,quantity,wastage_percent})) : null,
-        p_links: supportsComponentGroups ? unitRows.map(({unit_id,quantity}) => ({unit_id,quantity})) : null,
-        p_expected_legacy: supportsComposition ? initialLegacy.current : null,
-        p_legacy: supportsComposition ? legacyRows : null,
+        p_items: editRaw && supportsRawComposition && canManageRecipes ? rawRows.map(({raw_material_id,quantity,wastage_percent}) => ({raw_material_id,quantity,wastage_percent})) : null,
+        p_links: editGroups && supportsComponentGroups ? unitRows.map(({unit_id,quantity}) => ({unit_id,quantity})) : null,
+        p_expected_legacy: editLegacy && supportsComposition ? initialLegacy.current : null,
+        p_legacy: editLegacy && supportsComposition ? legacyRows : null,
       });
       if (error || !data?.success || data.product_id !== editing.id) { show(error?.message || data?.detail || data?.error || 'PRODUCT_NOT_SAVED', 'error'); return; }
       await logAudit('update', 'products', editing.id, { name: form.name });
@@ -615,7 +661,7 @@ export function ProductsPage() {
       return;
     }
     if (outcome.action === 'archived') {
-      show(lang === 'ar' ? 'الصنف مرتبط بعمليات سابقة؛ تم تعطيله مع الاحتفاظ بسجلاته.' : 'Used in historical records; deactivated instead of deleting.', 'success');
+      show(lang === 'ar' ? 'تمت إزالة الصنف من الكتالوج النشط. الفواتير والحركات السابقة محفوظة.' : 'Removed from the active catalog. Historical invoices and movements are preserved.', 'success');
       await logAudit('update', 'products', id, { is_active: false, reason: 'referenced_record_archived' });
     } else {
       show(t('deleteSuccess'), 'success');
@@ -643,8 +689,12 @@ export function ProductsPage() {
     } catch (err) { show(String(err), 'error'); }
   };
 
-  const showBarcode = (p: Product) => { setBarcodeModal(p); setTimeout(() => { if (barcodeCanvasRef.current) renderBarcode(barcodeCanvasRef.current, p.barcode || p.id); }, 100); };
-  const showQR = async (p: Product) => { const url = await generateQRCodeDataURL(JSON.stringify({ id: p.id, name: p.name, barcode: p.barcode, price: p.sale_price })); setQrDataUrl(url); setQrModal(p.id); };
+  const showCode = (kind: 'barcode' | 'qr', product: Product) => {
+    setCodeStatus('loading');
+    setQrDataUrl('');
+    setCodePreview({ kind, product });
+  };
+  const closeCodePreview = useCallback(() => setCodePreview(null), []);
   const addUnit = () => setUnits([...units, { id: '', product_id: '', unit_name: 'box', unit_name_en: 'box', conversion_factor: 10, sale_price: 0, cost_price: 0, barcode: '', is_base: false, created_at: '' }]);
   const updateUnit = (i: number, field: keyof ProductUnit, value: string | number | boolean) => setUnits(units.map((u, idx) => idx === i ? { ...u, [field]: value } : u));
   const removeUnit = (i: number) => setUnits(units.filter((_, idx) => idx !== i));
@@ -660,7 +710,7 @@ export function ProductsPage() {
     { key: 'sale_price', header: t('salePrice'), render: (p) => <span className="font-semibold text-brand-600 dark:text-brand-400">{formatCurrency(p.sale_price, currency, lang)}</span> },
     { key: 'wholesale_price', header: t('wholesalePrice'), render: (p) => formatCurrency(p.wholesale_price, currency, lang) },
     { key: 'is_active', header: t('status'), render: (p) => <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${p.is_active ? 'bg-ui-success-soft text-ui-success' : 'bg-ui-page-alt text-ui-subtle dark:text-ui-subtle'}`}>{p.is_active ? t('active') : t('inactive')}</span> },
-    { key: 'actions', header: t('actions'), render: (p) => <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}><button onClick={() => showBarcode(p)} className="p-1.5 rounded-md hover:bg-ui-page-alt text-ui-subtle" title={t('barcode')}><BarcodeIcon className="w-4 h-4" /></button><button onClick={() => showQR(p)} className="p-1.5 rounded-md hover:bg-ui-page-alt text-ui-subtle" title={t('generateQR')}><QrCode className="w-4 h-4" /></button>{can('products.edit') && <button onClick={() => openEdit(p)} className="ui-icon-action ui-icon-action-info" title={t('edit')}><Edit2 className="w-4 h-4" /></button>}{can('products.delete') && <button onClick={() => setDeleteId(p.id)} className="ui-icon-action ui-icon-action-danger" title={t('delete')}><Trash2 className="w-4 h-4" /></button>}</div> },
+    { key: 'actions', header: t('actions'), render: (p) => <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}><button onClick={() => showCode('barcode', p)} className="p-1.5 rounded-md hover:bg-ui-page-alt text-ui-subtle" title={t('barcode')}><BarcodeIcon className="w-4 h-4" /></button><button onClick={() => showCode('qr', p)} className="p-1.5 rounded-md hover:bg-ui-page-alt text-ui-subtle" title={t('generateQR')}><QrCode className="w-4 h-4" /></button>{can('products.edit') && <button onClick={() => openEdit(p)} className="ui-icon-action ui-icon-action-info" title={t('edit')}><Edit2 className="w-4 h-4" /></button>}{can('products.delete') && <button onClick={() => setDeleteId(p.id)} className="ui-icon-action ui-icon-action-danger" title={t('delete')}><Trash2 className="w-4 h-4" /></button>}</div> },
   ];
 
   const directIngredientFields = <>
@@ -717,6 +767,7 @@ export function ProductsPage() {
     return byType;
   }, [filtered, categoryFilter, composedOnly, sortBy]);
   const activeCount = useMemo(() => filtered.filter((p) => p.is_active).length, [filtered]);
+  const formatCatalogCount = (value: number) => value === 0 ? '0' : formatNumber(value, 0);
   const manufacturedCount = useMemo(() => filtered.filter((p) => p.product_type === 'manufactured').length, [filtered]);
 
   const editLinkedProduct = searchParams.get('editProduct') === '1';
@@ -762,7 +813,7 @@ export function ProductsPage() {
         </>}
       />
       <WorkspaceControls><div data-testid="products-search-panel" className="flex w-full min-w-0 flex-wrap items-center gap-2 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2 sm:w-auto">
-            <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="products-search" className="w-full sm:w-56 [&_input]:min-h-11" />
+            <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} placeholder={t('search')} label={t('search')} testId="products-search" className="w-full sm:w-56 [&_input]:min-h-11" />
             <div className="inline-flex items-center gap-1 rounded-full border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة العرض' : 'View mode'}>
               <button
                 type="button"
@@ -790,14 +841,14 @@ export function ProductsPage() {
             {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
           </select>
         </label>
-        {(search || categoryFilter !== 'all' || composedOnly || sortBy !== 'newest') && (
+        {(search || categoryFilter !== 'all' || composedOnly || showInactive || sortBy !== 'newest') && (
           <button type="button" className="min-h-11 rounded-lg px-2 text-xs font-semibold text-ui-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring"
-            onClick={() => { setSearch(''); setCategoryFilter('all'); setComposedOnly(false); setSortBy('newest'); }}>
+            onClick={() => { clearSearch(); setCategoryFilter('all'); setComposedOnly(false); setShowInactive(false); setSortBy('newest'); }}>
             {lang === 'ar' ? 'مسح الفلاتر' : 'Clear filters'}
           </button>
         )}
       </div></WorkspaceControls>
-      <WorkspaceControls filters active={composedOnly || sortBy !== 'newest'}>
+      <WorkspaceControls filters active={composedOnly || showInactive || sortBy !== 'newest'}>
         <div className="grid gap-2 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2">
           <label className="grid gap-1 text-sm font-medium text-ui-text">
             {lang === 'ar' ? 'الترتيب' : 'Sort by'}
@@ -813,6 +864,10 @@ export function ProductsPage() {
                 <option value="price-asc">{lang === 'ar' ? 'الأقل سعراً' : 'Price: Low–High'}</option>
               </select>
           </label>
+          {!record.id && <label className="flex min-h-11 items-center gap-2 text-sm text-ui-text">
+            <input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)} />
+            {lang === 'ar' ? 'إظهار الأصناف غير النشطة' : 'Show inactive items'}
+          </label>}
           {supportsComposition && <label className="flex min-h-11 items-center gap-2 text-sm text-ui-text">
             <input type="checkbox" checked={composedOnly} onChange={event => setComposedOnly(event.target.checked)} />
             {lang === 'ar' ? 'أصناف بمكونات فقط' : 'Items with components only'}
@@ -822,26 +877,26 @@ export function ProductsPage() {
       <section className="premier-refresh-stagger dashboard-fill-grid grid gap-2.5">
         <StatCard
           title={lang === 'ar' ? 'الأصناف المعروضة' : 'Catalog SKUs'}
-          value={formatNumber(filtered.length, 0)}
+          value={formatCatalogCount(filtered.length)}
           icon={<Package className="h-4 w-4" />}
           color="brand"
           trend={lang === 'ar' ? `${categories.length} تصنيف` : `${categories.length} categories`}
         />
         <StatCard
           title={lang === 'ar' ? 'الأصناف النشطة' : 'Active items'}
-          value={formatNumber(activeCount, 0)}
+          value={formatCatalogCount(activeCount)}
           icon={<CheckCircle2 className="h-4 w-4" />}
           color="green"
         />
         <StatCard
           title={lang === 'ar' ? 'أصناف بمكونات' : 'With components'}
-          value={formatNumber(manufacturedCount, 0)}
+          value={formatCatalogCount(manufacturedCount)}
           icon={<Layers className="h-4 w-4" />}
           color="blue"
         />
         <StatCard
           title={lang === 'ar' ? 'التصنيفات' : 'Categories'}
-          value={formatNumber(categories.length, 0)}
+          value={formatCatalogCount(categories.length)}
           icon={<Tag className="h-4 w-4" />}
           color="amber"
         />
@@ -933,8 +988,8 @@ export function ProductsPage() {
 
                       <div className="mt-3 flex items-center justify-end gap-1 border-t border-ui-border pt-2.5" onClick={(e) => e.stopPropagation()}>
                         <button type="button" onClick={() => navigate(detailPath(p.id))} className="ui-icon-action" title={lang === 'ar' ? 'صفحة الصنف' : 'Product details'}><Eye className="h-4 w-4" /></button>
-                        <button type="button" onClick={() => showBarcode(p)} className="ui-icon-action" title={t('barcode')}><BarcodeIcon className="h-4 w-4" /></button>
-                        <button type="button" onClick={() => showQR(p)} className="ui-icon-action" title={t('generateQR')}><QrCode className="h-4 w-4" /></button>
+                        <button type="button" onClick={() => showCode('barcode', p)} className="ui-icon-action" title={t('barcode')}><BarcodeIcon className="h-4 w-4" /></button>
+                        <button type="button" onClick={() => showCode('qr', p)} className="ui-icon-action" title={t('generateQR')}><QrCode className="h-4 w-4" /></button>
                         {can('products.edit') && <button type="button" onClick={() => openEdit(p)} className="ui-icon-action ui-icon-action-info" title={t('edit')}><Edit2 className="h-4 w-4" /></button>}
                         {can('products.delete') && <button type="button" onClick={() => setDeleteId(p.id)} className="ui-icon-action ui-icon-action-danger" title={t('delete')}><Trash2 className="h-4 w-4" /></button>}
                       </div>
@@ -946,7 +1001,7 @@ export function ProductsPage() {
           )
         ) : (
           <div className="min-w-0 [&_thead_th]:border-b [&_thead_th]:border-ui-border-strong [&_thead_th]:bg-ui-primary-soft [&_tbody]:divide-ui-border-strong">
-            <DataTable columns={columns} data={displayedProducts} loading={loading} emptyMessage={t('noData')}
+            <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={displayedProducts} loading={loading} emptyMessage={t('noData')}
               internalScroll={needsListViewport({ rowCount: displayedProducts.length, hasMore, busy: loading || loadingMore })}
               onRowClick={p => navigate(detailPath(p.id))} />
           </div>
@@ -1119,8 +1174,21 @@ export function ProductsPage() {
           void invalidatePosCatalogCache(barcodeImportBranch);
         }}
       />}
-      <Modal open={!!barcodeModal} onClose={() => setBarcodeModal(null)} title={t('barcode')} size="sm">{barcodeModal && <div className="flex flex-col items-center gap-4"><p className="font-medium text-ui-text">{barcodeModal.name}</p><canvas ref={barcodeCanvasRef} className="rounded-lg bg-ui-surface p-2" />{can('products.print') && <Button variant="outline" onClick={() => window.print()}><BarcodeIcon className="w-4 h-4" /> {t('print')}</Button>}</div>}</Modal>
-      <Modal open={!!qrModal} onClose={() => setQrModal(null)} title={t('generateQR')} size="sm">{qrDataUrl && <div className="flex flex-col items-center gap-4"><img src={qrDataUrl} alt="QR Code" className="w-48 h-48 rounded-lg" />{can('products.print') && <Button variant="outline" onClick={() => window.print()}><QrCode className="w-4 h-4" /> {t('print')}</Button>}</div>}</Modal>
+      <Modal open={!!codePreview} onClose={closeCodePreview} title={t(codePreview?.kind === 'qr' ? 'generateQR' : 'barcode')} size="sm" manageFocus
+        closeLabel={lang === 'ar' ? 'إغلاق' : 'Close'}>
+        {codePreview && <div className="flex flex-col items-center gap-4">
+          {codePreview.kind === 'barcode' && <>
+            <p className="font-medium text-ui-text">{codePreview.product.name}</p>
+            <canvas ref={barcodeCanvasRef} hidden={codeStatus !== 'ready'} className="rounded-lg bg-ui-surface p-2" />
+          </>}
+          {codePreview.kind === 'qr' && codeStatus === 'ready' && <img src={qrDataUrl} alt="QR Code" className="h-48 w-48 rounded-lg" />}
+          {codeStatus === 'loading' && <p role="status" className="text-sm text-ui-muted">{lang === 'ar' ? 'جاري تجهيز الرمز…' : 'Preparing code…'}</p>}
+          {codeStatus === 'error' && <p role="alert" className="text-sm text-ui-danger">{lang === 'ar' ? 'تعذّر تجهيز الرمز. اقفل النافذة وحاول تاني.' : 'Could not prepare the code. Close this window and try again.'}</p>}
+          {codeStatus === 'ready' && can('products.print') && <Button variant="outline" onClick={() => window.print()}>
+            {codePreview.kind === 'barcode' ? <BarcodeIcon className="h-4 w-4" /> : <QrCode className="h-4 w-4" />} {t('print')}
+          </Button>}
+        </div>}
+      </Modal>
       <ProductImageAdjustModal
         open={imageAdjustOpen}
         src={form.image_url}

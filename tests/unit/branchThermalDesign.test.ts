@@ -86,3 +86,21 @@ describe('branch print design', () => {
     expect(applyKitchenPrintDesign(receipt,{width:58,heading:'other branch'})).toBe(receipt);
   });
 });
+
+it('previews A4 invoice only for the selected branch and leaves kitchen thermal', () => {
+  const branchA = { ...a, customer_receipt_layout:'a4_invoice' } as const;
+  const { getByTitle, rerender } = render(createElement(ThermalPrintDesignPreview,{
+    kind:'customer', settings:global,branchForm:branchA,branchName:'Branch A',
+  }));
+  const frame=getByTitle('معاينة فاتورة A4') as HTMLIFrameElement;
+  expect(frame.srcdoc).toContain('size:A4');
+  expect(frame.srcdoc).toContain('عميل تجريبي');
+  expect(frame.getAttribute('sandbox')).toBe('');
+  rerender(createElement(ThermalPrintDesignPreview,{
+    kind:'customer', settings:global,branchForm:b,branchName:'Branch B',
+  }));
+  const thermal=getByTitle('معاينة إيصال العميل') as HTMLIFrameElement;
+  expect(thermal.srcdoc).not.toContain('size:A4');
+  expect(thermal.srcdoc).toContain('Branch B');
+  expect(buildThermalDesignSample('kitchen',global,branchA,'Branch A',true).paperWidthMm).toBe(80);
+});

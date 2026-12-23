@@ -1,4 +1,5 @@
-﻿import { useState } from 'react';
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
+import { useState } from 'react';
 import { Plus, Edit2, Trash2 } from 'lucide-react';
 import { supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -32,6 +33,8 @@ export function CategoriesPage() {
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     pageSize: 100,
+    enabled: can('categories.view') && !branchScope.loading && branchScope.selectedBranchIds.length > 0,
+    freshForMs: 15_000,
   });
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
@@ -116,7 +119,7 @@ export function CategoriesPage() {
       <DesignListPanel testId="categories-table-panel" busy={loading || loadingMore} footer={
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       }>
-        <DataTable columns={columns} data={items} loading={loading} internalScroll={needsListViewport({ rowCount: items.length, hasMore, busy: loading || loadingMore })} emptyMessage={t('noData')}
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading} internalScroll={needsListViewport({ rowCount: items.length, hasMore, busy: loading || loadingMore })} emptyMessage={t('noData')}
           onRowClick={can('categories.manage') ? openEdit : undefined} showCheckbox={can('categories.manage')} selectedIds={selectedIds} onSelectionChange={setSelectedIds} />
       </DesignListPanel>
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? t('edit') : t('add')}>

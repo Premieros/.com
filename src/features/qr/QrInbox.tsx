@@ -33,6 +33,7 @@ export function QrInbox({ branchId, readOnly = false, header = false, navigation
   const [calls, setCalls] = useState<ServiceCall[]>([]);
   const [failure, setError] = useState<{ cause: unknown } | null>(null);
   const error = failure ? staffInboxError(failure.cause, ar) : '';
+  const [feedsUnavailable, setFeedsUnavailable] = useState({ orders: false, calls: false, routing: false });
   const [busy, setBusy] = useState(false);
   const [photos, setPhotos] = useState<Record<string,string>>({});
   const [verified, setVerified] = useState<string[]>([]);
@@ -51,17 +52,41 @@ export function QrInbox({ branchId, readOnly = false, header = false, navigation
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     version.current++;
-    setRequests([]); setCalls([]); setError(null); setOpen(false); setTables([]); setAssignments({}); setCanReview(false); setAcceptedOrder(null);
+    setRequests([]); setCalls([]); setError(null); setFeedsUnavailable({ orders: false, calls: false, routing: false }); setOpen(false); setTables([]); setAssignments({}); setCanReview(false); setAcceptedOrder(null);
     if (!branchId || !can('pos.view')) return;
     async function poll() {
       const snapshot = version.current;
-      try {
-        const [rows, routing, service] = await Promise.all([qrInbox(branchId), qr.routing({ p_branch: branchId }), qr.calls({ p_branch: branchId })]);
-        if (routing.error || service.error) throw routing.error || service.error;
-        if (alive && snapshot === version.current) { setRequests(rows); setCalls((service.data || []).filter(call => call.status === 'open')); setTables(routing.data?.tables || []); setCanReview(!!routing.data?.can_review); setError(null); }
+      const isCurrent = () => alive && scope.current === branchId && snapshot === version.current;
+      async function updateFeed<T>(
+        key: 'orders' | 'calls' | 'routing',
+        read: () => PromiseLike<T>,
+        accept: (result: T) => void,
+        unavailable: () => void,
+      ) {
+        try {
+          const result = await read();
+          if (!isCurrent()) return;
+          accept(result);
+          setFeedsUnavailable(previous => ({ ...previous, [key]: false }));
+        } catch {
+          if (!isCurrent()) return;
+          unavailable();
+          setFeedsUnavailable(previous => ({ ...previous, [key]: true }));
+        }
       }
-      catch (failure) { if (alive) setError({ cause: failure }); }
-      finally { if (alive) timer = setTimeout(() => void poll(), 5000); }
+      await Promise.all([
+        updateFeed('orders', () => qrInbox(branchId), setRequests, () => setRequests([])),
+        updateFeed('calls', () => qr.calls({ p_branch: branchId }), result => {
+          if (result.error) throw result.error;
+          setCalls((result.data || []).filter(call => call.status === 'open'));
+        }, () => setCalls([])),
+        updateFeed('routing', () => qr.routing({ p_branch: branchId }), result => {
+          if (result.error) throw result.error;
+          setTables(result.data?.tables || []);
+          setCanReview(!!result.data?.can_review);
+        }, () => { setTables([]); setCanReview(false); }),
+      ]);
+      if (alive) timer = setTimeout(() => void poll(), 5000);
     }
     void poll();
     return () => { alive = false; clearTimeout(timer); };
@@ -130,8 +155,11 @@ export function QrInbox({ branchId, readOnly = false, header = false, navigation
       {header && !tone.ready && canReview && <button className="mb-3 flex items-center gap-2 rounded border p-2 text-sm" onClick={() => void tone.unlock()}><Volume2 size={17} />{tr('تفعيل صوت التنبيه المتكرر', 'Enable repeating alerts')}</button>}
       {header && tone.ready && <p className="mb-2 text-xs text-ui-subtle">{tr('صوت التنبيه مفعّل · يتكرر حتى معالجة الطلبات الجديدة', 'Alerts repeat until new requests are handled')}</p>}
       {error && <p role="alert" className="text-ui-danger">{error}</p>}
+      {feedsUnavailable.orders && <p role="alert" className="text-ui-warning">{tr('تعذر تحديث طلبات العملاء.', 'Could not refresh customer orders.')}</p>}
+      {feedsUnavailable.calls && <p role="alert" className="text-ui-warning">{tr('نداءات الخدمة غير متاحة مؤقتًا.', 'Service calls are temporarily unavailable.')}</p>}
+      {feedsUnavailable.routing && <p role="alert" className="text-ui-warning">{tr('قبول الطلبات متوقف مؤقتًا حتى تعود بيانات الطاولات والصلاحيات.', 'Order acceptance is temporarily unavailable until table and permission data returns.')}</p>}
       {acceptedOrder && <div className="my-3 rounded border border-green-500/40 p-3"><p>{tr('تم قبول طلب العميل.', 'Customer order accepted.')}</p>{navigationBlocked && <p className="my-2 text-sm">{tr('احفظ أو علّق الفاتورة الحالية قبل فتح حساب العميل.', 'Save or hold the current order before opening the customer order.')}</p>}<button disabled={navigationBlocked} className="rounded border p-2 disabled:opacity-50" onClick={() => navigate(`/pos/${acceptedOrder}`, { state: { branchId } })}>{tr('فتح حساب العميل المقبول', 'Open accepted order')}</button></div>}
-      {!requests.length && !calls.length && <p className="my-3 text-sm text-ui-subtle">{tr('لا توجد طلبات جديدة بانتظار المعالجة.', 'No new requests to review.')}</p>}
+      {!requests.length && !calls.length && !feedsUnavailable.orders && !feedsUnavailable.calls && <p className="my-3 text-sm text-ui-subtle">{tr('لا توجد طلبات جديدة بانتظار المعالجة.', 'No new requests to review.')}</p>}
       {calls.map(c => <article key={c.id} className="my-3 rounded border border-orange-300 bg-orange-50 p-3 text-slate-900">
         <h3 className="font-bold">{c.customer_name || tr('ضيف', 'Guest')} · {c.kind === 'check' ? tr('شيك', 'Bill request') : tr('خدمة', 'Service request')} · {tr('الطاولة', 'Table')}: {c.table_name || '—'}</h3>
         <p>{c.note}</p>

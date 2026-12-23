@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useState } from 'react';
 import { ScrollText } from 'lucide-react';
@@ -62,7 +63,7 @@ export function AuditLogPage() {
         ) : filtered.length === 0 ? (
           <DesignEmptyState title={t('noData')} icon={<ScrollText className="h-8 w-8" />} />
         ) : (
-          <DataTable columns={columns} data={filtered} emptyMessage={t('noData')} />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} emptyMessage={t('noData')} />
         )}
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>

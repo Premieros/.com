@@ -317,7 +317,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
           }
         }}
         placeholder={mobile ? (isAr ? 'ابحث عن صنف...' : 'Search menu...') : (isAr ? 'ابحث عن منتج أو امسح الباركود / SKU (F3)...' : 'Search a product or scan barcode / SKU (F3)...')}
-        className={`${mobile ? 'h-12 rounded-full bg-ui-page-alt ps-11 pe-10 text-[15px]' : 'h-11 rounded-xl bg-ui-page-alt ps-10 pe-9 text-sm'} w-full border border-ui-border font-bold text-ui-text outline-none transition focus:border-ui-primary focus:ring-2 focus:ring-ui-ring`}
+        className={`${mobile ? 'h-12 rounded-full bg-ui-page-alt ps-11 pe-10 text-base' : 'h-11 rounded-xl bg-ui-page-alt ps-10 pe-9 text-sm'} w-full border border-ui-border font-bold text-ui-text outline-none transition focus:border-ui-primary focus:ring-2 focus:ring-ui-ring`}
         onBlur={() => searchBarcodeBurst.current.reset()}
         autoComplete="off"
       />
@@ -329,8 +329,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
     <div ref={inputRef} data-testid="pos-product-browser" className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-ui-page">
       <div data-testid="pos-mobile-catalog-header" className="flex-shrink-0 border-b border-ui-border bg-ui-surface px-3 pb-2.5 pt-3 lg:hidden">
         <div data-testid="pos-mobile-catalog-intro" className="mb-1.5">
-          <p className="text-[10px] font-black uppercase tracking-[0.16em] text-ui-accent">{isAr ? 'القائمة' : 'Menu'}</p>
-          <h2 className="mt-1 text-xl font-black text-ui-text">{isAr ? 'اختار طلبك' : 'Choose your order'}</h2>
+          <h2 className="text-lg font-black text-ui-text">{isAr ? 'اختار طلبك' : 'Choose your order'}</h2>
           <p className="mt-1 text-xs font-medium text-ui-muted">{isAr ? 'اضغط على الصنف للتخصيص أو + للإضافة مباشرة' : 'Tap an item to customize or + to add it directly'}</p>
         </div>
         {addBlockReason && (
@@ -367,7 +366,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
         {renderCategories(false)}
       </div>
 
-      <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain p-2.5 pb-24 sm:p-3 lg:pb-3">
+      <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain p-2.5 sm:p-3">
         {hasBranch && !shiftChecked && <p role="status" className="mb-2 rounded-xl bg-ui-page-alt p-3 text-sm text-ui-muted">
           {isAr ? 'جار التحقق من الوردية قبل إضافة الأصناف…' : 'Checking the shift before adding items…'}
         </p>}
@@ -416,7 +415,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
                     <p className="line-clamp-2 min-h-10 text-[14px] font-black leading-5 text-ui-text" title={productLabel}>{productLabel}</p>
                     {categoryLabel && <p className="mt-0.5 truncate text-[11px] font-medium text-ui-subtle">{categoryLabel}</p>}
                     <div className="mt-auto flex items-center justify-between gap-2 pt-2">
-                      <span className="min-w-0 truncate text-[15px] font-black text-ui-accent">{formatCurrency(product.sale_price, currency, lang)}</span>
+                      <span className="min-w-0 break-words text-[15px] font-black leading-tight text-ui-accent sm:truncate">{formatCurrency(product.sale_price, currency, lang)}</span>
                       {!gated && <div className="flex shrink-0 items-center gap-1.5">
                         {onConfigureProduct && <button type="button" onClick={(event) => { event.stopPropagation(); onConfigureProduct(product); }} title={isAr ? 'تخصيص الصنف' : 'Configure Item'} className="hidden h-9 w-9 items-center justify-center rounded-full border border-ui-border bg-ui-page-alt text-ui-muted transition hover:border-ui-primary hover:text-ui-accent sm:flex"><SlidersHorizontal className="h-4 w-4" /></button>}
                         <button type="button" aria-label={isAr ? 'إضافة' : 'Add'} onClick={(event) => { event.stopPropagation(); addProductDirectly(product); }} className="flex h-11 w-11 items-center justify-center rounded-full bg-ui-primary text-ui-primary-fg shadow-ui-sm transition hover:bg-ui-primary/90 active:scale-95"><Plus className="h-5 w-5" /></button>

@@ -46,6 +46,7 @@ export interface KitchenStationDispatchSummary {
   stations: KitchenStationDispatchResult[];
   failed_stations: string[];
   missing_station_items: number;
+  outcome_unconfirmed?: boolean;
 }
 
 export interface KitchenSendResult {
@@ -63,6 +64,7 @@ export interface KitchenSendResult {
   product_id?: string | null;
   product_name?: string | null;
   error?: string;
+  permission?: string;
   detail?: string;
   dispatch?: KitchenStationDispatchSummary;
 }

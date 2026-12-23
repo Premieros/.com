@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BranchSettings, Settings } from '@/lib/types';
 import { mergeEffectiveSettings } from '@/context/SettingsContext';
-import { buildReceiptHtml, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
+import { buildReceiptHtml, enqueueAutomaticReceiptPrint, sendAuthorizedCustomerReceipt, printOpenReceiptLocally, type ReceiptData } from '@/features/pos/utils/printing';
+import { saveCloudPrintAgentConfig } from '@/features/pos/services/cloudPrint';
 import { buildFixedThermalTemplateHtml, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
 
-const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), desktopRpc: vi.fn() }));
 vi.mock('@/api', () => ({ supabase: db }));
+vi.mock('@/api/rpc', () => ({ rpc: db.desktopRpc }));
 
 const name = 'La Grill';
 const branchLogo = 'data:image/png;base64,aGVsbG8=';
@@ -23,8 +25,18 @@ afterEach(() => {
   vi.restoreAllMocks();
   db.from.mockReset();
   db.rpc.mockReset();
+  db.desktopRpc.mockReset();
 });
 describe('customer thermal receipts', () => {
+  it.each([true, false])('keeps configured cloud auto-print and never opens a preview (accepted=%s)', async (accepted) => {
+    saveCloudPrintAgentConfig({enabled:true,branchId:'branch-1'});
+    const open = vi.spyOn(window,'open').mockReturnValue(null);
+    db.rpc.mockResolvedValueOnce({data:accepted ? {success:true,job_id:'job-1'} : {success:false,error:'PRINT_UNCONFIRMED'},error:null});
+    const result = await enqueueAutomaticReceiptPrint({saleId:'sale-1',branchId:'branch-1',receipt:{...receipt,isOpenOrder:false},settings:settings(80),lang:'ar',isAr:true});
+    expect(result).toEqual(accepted ? {accepted:true,jobId:'job-1'} : {accepted:false,error:'PRINT_UNCONFIRMED'});
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('enqueue_cloud_receipt_print',expect.objectContaining({p_sale_id:'sale-1',p_idempotency_key:'receipt:auto:sale-1:1'}));
+    expect(open).not.toHaveBeenCalled();
+  });
   it('retains existing kitchen paper width, padding, metadata, and no customer image', () => {
     const html = buildFixedThermalTemplateHtml({version:1,kind:'kitchen',isAr:true,paperWidthMm:70,storeName:'Kitchen',storeSubtitle:'Prep',storeLogoSrc:branchLogo,title:'المطبخ',meta:[],itemsHeading:'الأصناف',items:[]});
     expect(html).toContain('size: 70mm auto');
@@ -77,7 +89,7 @@ describe('paid receipt authorization through native F2', () => {
       maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'sale-1', branch_id: 'branch-1' }, error: null }),
     };
     db.from.mockReturnValue(query);
-    db.rpc.mockResolvedValue({ data: {success:true}, error:null });
+    db.rpc.mockResolvedValue({ data: {success:true,print_number:1}, error:null });
     window.electronAPI = { isElectron: true, supportsReceiptHtml: true, printSilent } as unknown as NonNullable<Window['electronAPI']>;
     if (withPrinter) window.localStorage.setItem('johns_pos_printer_routes', JSON.stringify({cashier:'Xprinter XP-80'}));
     return buildReceiptHtml({
@@ -113,5 +125,131 @@ describe('paid receipt authorization through native F2', () => {
     expect(printSilent).toHaveBeenCalledTimes(1);
     expect(db.rpc).toHaveBeenCalledTimes(1);
     expect(open).not.toHaveBeenCalled();
+  });
+  async function prepareOffline(status: object) {
+    const send = vi.fn();
+    const html = await prepare(send, false);
+    Object.assign(window.electronAPI!, { supportsPrintQueue:true, getPrintQueueStatus:async()=>status });
+    return {html,send};
+  }
+  function popup() {
+    const win = {
+      closed:false, close:vi.fn(), focus:vi.fn(), print:vi.fn(),
+      document:{open:vi.fn(),write:vi.fn(),close:vi.fn(),title:''},
+    };
+    const open = vi.spyOn(window,'open').mockReturnValue(win as unknown as Window);
+    return {win,open};
+  }
+  it('opens the authorized manual receipt only after the saved attempt starts', async () => {
+    const {html,send} = await prepareOffline({active:false,branchId:null,deviceId:'device'});
+    const {win} = popup();
+    db.desktopRpc
+      .mockImplementationOnce((_name,args)=>Promise.resolve({data:{success:true,ticketId:'manual-1',printerName:'XP-80',payload:{template:args.p_template}}}))
+      .mockResolvedValueOnce({data:{success:true}});
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toEqual({success:true});
+    expect(db.desktopRpc.mock.calls.map(([name])=>name)).toEqual(['desktop_print_reserve_manual_receipt','desktop_print_manual_started']);
+    expect(win.document.write).toHaveBeenCalledWith(expect.stringContaining(branchLogo));
+    expect(win.print).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('leaves an eligible desktop manual fallback for an explicit receipt action, without opening or reserving it', async () => {
+    const {html,send} = await prepareOffline({active:false,branchId:null,deviceId:'device'});
+    const {open} = popup();
+    const automatic = sendAuthorizedCustomerReceipt(html,80,{allowBrowserPreview:false});
+    expect(await automatic).toEqual({success:false,error:'EXPLICIT_PRINT_REQUIRED'});
+    expect(open).not.toHaveBeenCalled();
+    expect(db.desktopRpc).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('does not launch Printing if the manual start result is lost', async () => {
+    const {html,send} = await prepareOffline({active:false,branchId:null,deviceId:'device'});
+    const {win} = popup();
+    db.desktopRpc
+      .mockImplementationOnce((_name,args)=>Promise.resolve({data:{success:true,ticketId:'manual-1',payload:{template:args.p_template}}}))
+      .mockRejectedValueOnce(new Error('connection lost'));
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toEqual({success:false,error:'MANUAL_PRINT_START_UNCONFIRMED'});
+    expect(win.print).not.toHaveBeenCalled();
+    expect(win.close).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+  it.each([
+    {active:false,branchId:null,deviceId:'device',lastError:'PRINT_API_CONTEXT_HTTP_403'},
+    {active:true,branchId:'different-branch',deviceId:'device'},
+  ])('does not change routes on authorization or branch refusal', async (status) => {
+    const {html,send} = await prepareOffline(status);
+    const {open} = popup();
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toMatchObject({success:false,error:'PRINT_CONTEXT_NOT_AUTHORIZED'});
+    expect(open).not.toHaveBeenCalled();
+    expect(db.desktopRpc).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+});
+
+describe('branch A4 sales invoice', () => {
+  const a4Settings = () => mergeEffectiveSettings(global, {
+    logo_url: branchLogo, customer_receipt_layout: 'a4_invoice',
+  } as BranchSettings);
+  const issued = {
+    ...receipt, saleId: 'sale-1', isOpenOrder: false, invoice: '#101',
+    customerName: 'عميل <script>alert(1)</script>', branchName:'فرع اختبار',
+    items: Array.from({length: 32}, (_, i) => ({ name: 'صنف ' + i, qty: 2, price: 10, total: 20 })),
+    subtotal:640, discount:10, tax:88.2, total:718.2, paid:718.2,
+  } satisfies ReceiptData;
+
+  it('renders complete escaped named customer invoice as A4, without restaurant metadata or global branding', async () => {
+    const html = await buildReceiptHtml(issued, a4Settings(), 'ar', true, {authorize:false});
+    expect(html).toContain('size:A4');
+    expect(html).toContain('فاتورة بيع');
+    expect(html).toContain('عميل &lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('dir="rtl"');
+    expect(html).toContain('718.20 EGP');
+    expect(html).toContain('88.20 EGP');
+    expect(html).toContain('thead{display:table-header-group}');
+    expect(html).toContain('صنف 31');
+    expect(html).toContain(branchLogo);
+    expect(html).not.toContain(global.logo_url);
+    expect(html).not.toContain('شكراً لزيارتكم');
+    expect(html).not.toContain('johns-print-auth');
+    expect(db.rpc).not.toHaveBeenCalled();
+    const other = await buildReceiptHtml(issued, settings(80), 'ar', true, {authorize:false});
+    expect(other).not.toContain('size:A4');
+    expect(other).toContain('إيصال العميل');
+    const en = await buildReceiptHtml(issued, a4Settings(), 'en', false, {authorize:false});
+    expect(en).toContain('Sales invoice');
+    expect(en).toContain('dir="ltr"');
+  });
+
+  it('never authorizes, queues, or opens A4 print automatically on payment', async () => {
+    saveCloudPrintAgentConfig({enabled:true,branchId:'branch-1'});
+    const open = vi.spyOn(window,'open').mockReturnValue(null);
+    const printSilent = vi.fn();
+    window.electronAPI = { isElectron:true, supportsReceiptHtml:true, printSilent } as unknown as NonNullable<Window['electronAPI']>;
+    expect(await enqueueAutomaticReceiptPrint({saleId:'sale-1',branchId:'branch-1',receipt:issued,settings:a4Settings(),lang:'ar',isAr:true})).toEqual({accepted:false,error:'EXPLICIT_PRINT_REQUIRED'});
+    expect(open).not.toHaveBeenCalled();
+    expect(printSilent).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('honors authorization on explicit print, skips thermal queue and records the attempt once', async () => {
+    db.from.mockReturnValue({
+      select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),
+      maybeSingle:vi.fn().mockResolvedValue({data:{id:'sale-1',branch_id:'branch-1'},error:null}),
+    });
+    db.rpc.mockResolvedValue({data:{success:true,print_number:1},error:null});
+    saveCloudPrintAgentConfig({enabled:true,branchId:'branch-1'});
+    const printSilent = vi.fn();
+    window.electronAPI={isElectron:true,supportsReceiptHtml:true,printSilent} as unknown as NonNullable<Window['electronAPI']>;
+    const win={closed:false,focus:vi.fn(),print:vi.fn(),document:{body:null,readyState:'complete',write:vi.fn(),close:vi.fn()}};
+    const open=vi.spyOn(window,'open').mockReturnValue(win as unknown as Window);
+    const html=await buildReceiptHtml(issued,a4Settings(),'ar',true);
+    expect(await sendAuthorizedCustomerReceipt(html,80,{allowBrowserPreview:false})).toEqual({success:false,error:'EXPLICIT_PRINT_REQUIRED'});
+    expect(open).not.toHaveBeenCalled();
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toEqual({success:true});
+    await vi.waitFor(()=>expect(db.rpc.mock.calls.map(([name])=>name)).toEqual(['authorize_sale_print','record_sale_print']));
+    expect(win.print).toHaveBeenCalledOnce();
+    expect(win.document.write).toHaveBeenCalledWith(expect.stringContaining('size:A4'));
+    expect(printSilent).not.toHaveBeenCalled();
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toEqual({success:false,error:'PRINT_AUTHORIZATION_EXPIRED'});
   });
 });

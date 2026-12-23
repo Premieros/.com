@@ -1,0 +1,7 @@
+/.well-known/oauth-protected-resource/api/mcp
+  Content-Type: application/json
+  Cache-Control: no-store
+/oauth/consent
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY

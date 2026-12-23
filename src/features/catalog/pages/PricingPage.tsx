@@ -1,3 +1,4 @@
+import '@/components/design/premierNativeRegister.css';
 import { useEffect, useMemo, useState } from 'react';
 import { BadgeDollarSign, Boxes, Package, RefreshCw, Save } from 'lucide-react';
 import { costing, supabase } from '@/api';
@@ -296,7 +297,7 @@ export function PricingPage() {
       : visibleProducts.length;
 
   return (
-    <DesignSurface testId="pricing-page">
+    <DesignSurface testId="pricing-page" className="premier-native-register">
       <DesignPageHeader
         title={ar ? 'التسعير' : 'Pricing'}
         subtitle={ar

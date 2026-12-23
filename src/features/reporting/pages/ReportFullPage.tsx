@@ -1,5 +1,5 @@
 import { ArrowRight, CalendarRange } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { Modal } from '@/components/Modal';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -14,6 +14,9 @@ import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useLanguage } from '@/context/LanguageContext';
 import { businessDateISO, addIsoDays } from '@/lib/businessTime';
 import { comparisonPeriod } from '../reportComparison';
+import { ReportTypeSelect } from '../components/ReportTypeSelect';
+import { FINANCIAL_REPORTS, type ReportSelection } from '../reportSelection';
+import '../components/odooReportWorkspace.css';
 
 export function ReportFullPage() {
   const [compareOpen, setCompareOpen] = useState(false);
@@ -30,23 +33,21 @@ export function ReportFullPage() {
   const from = params.get('from') || addIsoDays(businessDateISO(), -6);
   const to = params.get('to') || businessDateISO();
   const allowedDates = history.clampRange(from, to);
+  const routePeriodKey = `${type ?? ''}:${financialView ?? ''}:${from}:${to}`;
+  const [appliedPeriod, setAppliedPeriod] = useState<{ key: string; from: string; to: string } | null>(null);
+  const rememberPeriod = useCallback((range: { from: string; to: string }) => {
+    setAppliedPeriod(previous => previous?.key === routePeriodKey && previous.from === range.from && previous.to === range.to
+      ? previous : { key: routePeriodKey, ...range });
+  }, [routePeriodKey]);
+  const currentPeriod = appliedPeriod?.key === routePeriodKey ? { from: appliedPeriod.from, to: appliedPeriod.to } : allowedDates;
   const allowedReport = REPORT_REGISTRY.find((item) =>
     item.key === type && item.permissions.every((permission) => can(permission as Permission))
     && businessReportAllowed(runtime, item.key, item.category)
   );
-  const financialNames: Record<string, { ar: string; en: string }> = {
-    trial_balance: { ar: 'ميزان المراجعة', en: 'Trial Balance' },
-    ledger: { ar: 'دفتر الأستاذ', en: 'General Ledger' },
-    treasury_statement: { ar: 'كشف حساب بنك / خزنة', en: 'Bank / Treasury Statement' },
-    inventory_movement: { ar: 'حركة صنف', en: 'Item Movement' },
-    income: { ar: 'قائمة الدخل', en: 'Income Statement' },
-    balance_sheet: { ar: 'الميزانية', en: 'Balance Sheet' },
-    ar_aging: { ar: 'أعمار ديون العملاء', en: 'AR Aging' },
-    ap_aging: { ar: 'أعمار ديون الموردين', en: 'AP Aging' },
-    aging_summary: { ar: 'ملخص الذمم', en: 'Aging Summary' },
-    cash_flow: { ar: 'التدفقات النقدية', en: 'Cash Flow' },
-    party_statement: { ar: 'كشف حساب عميل / مورد', en: 'Party Statement' },
-  };
+  const permittedOperational = REPORT_REGISTRY.filter(item => item.permissions.every(permission => can(permission as Permission))
+    && businessReportAllowed(runtime, item.key, item.category));
+  const permittedFinancial = can('reports.financial') ? FINANCIAL_REPORTS.filter(item => businessFinancialViewAllowed(runtime, item.key)) : [];
+  const financialNames = Object.fromEntries(FINANCIAL_REPORTS.map(item => [item.key, item]));
   const selectedReportTitle = isFinancial && financialView
     ? (isAr ? financialNames[financialView]?.ar : financialNames[financialView]?.en)
     : (isAr ? allowedReport?.title : allowedReport?.titleEn);
@@ -58,7 +59,7 @@ export function ReportFullPage() {
 
   const comparisonOptions = (['previous', 'year'] as const).map((mode) => {
     try {
-      const period = comparisonPeriod({ from, to }, mode);
+      const period = comparisonPeriod(currentPeriod, mode);
       const clamped = history.clampRange(period.from, period.to);
       return { mode, period, allowed: validDates && clamped.from === period.from && clamped.to === period.to };
     } catch {
@@ -74,11 +75,16 @@ export function ReportFullPage() {
     navigate(`/reports/view?${next.toString()}`);
   };
 
+  const pickReport = (selection: ReportSelection | null) => {
+    const dates = { from: currentPeriod.from, to: currentPeriod.to };
+    navigate(selection ? `/reports/view?${new URLSearchParams({ ...selection, ...dates })}` : `/reports?${new URLSearchParams(dates)}`);
+  };
+
   return (
     <section className="min-w-0 space-y-3" dir={isAr ? 'rtl' : 'ltr'} data-testid="report-full-page">
       <PageHeader
         title={selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')}
-        primaryAction={
+        primaryAction={<div className="flex min-w-0 flex-nowrap items-center gap-1.5" data-testid="report-picker-row">
           <button type="button" onClick={() => navigate(validDates ? `/reports?${new URLSearchParams({ from, to })}` : '/reports')}
             data-testid="report-back-to-center"
             aria-label={isAr ? 'العودة إلى التقارير' : 'Back to reports'}
@@ -86,8 +92,10 @@ export function ReportFullPage() {
             <ArrowRight className={`h-3.5 w-3.5 ${isAr ? '' : 'rotate-180'}`} aria-hidden="true" />
             <span className="hidden min-[460px]:inline">{isAr ? 'التقارير' : 'Reports'}</span>
           </button>
-        }
-        actions={<>
+          <ReportTypeSelect isAr={isAr} value={isFinancial ? `financial:${financialView}` : type || 'unavailable'}
+            operational={permittedOperational} financial={permittedFinancial} onPick={pickReport} />
+        </div>}
+        actions={<div data-testid="report-full-actions" data-report-page-tools="true" className="flex shrink-0 items-center gap-1.5">
           {validDates && (allowedReport || financialAllowed) && (
             <button type="button" aria-haspopup="dialog" aria-expanded={compareOpen} data-testid="report-period-comparison"
               aria-label={isAr ? 'مقارنة الفترة' : 'Compare period'}
@@ -97,7 +105,7 @@ export function ReportFullPage() {
               <span className="hidden sm:inline">{isAr ? 'مقارنة الفترة' : 'Compare period'}</span>
             </button>
           )}
-        </>}
+        </div>}
       />
       <Modal open={compareOpen} onClose={() => setCompareOpen(false)} title={isAr ? 'مقارنة الفترة' : 'Compare period'} manageFocus>
         <div className="grid gap-1" dir={isAr ? 'rtl' : 'ltr'}>
@@ -119,10 +127,10 @@ export function ReportFullPage() {
           {isAr ? 'الفترة المحددة غير صحيحة أو خارج نطاق الوصول المسموح.' : 'Invalid dates or history outside your allowed access.'}
         </p>
       ) : financialAllowed ? (
-        <FinancialReportsPage hideViewPicker compactFilters />
+        <FinancialReportsPage hideViewPicker compactFilters key={routePeriodKey} onAppliedPeriodChange={rememberPeriod} />
       ) : !isFinancial && allowedReport ? (
         <ReportsPage key={allowedReport.key} controlledReportType={allowedReport.key as ReportType}
-          controlledFrom={from} controlledTo={to} standalone />
+          controlledFrom={from} controlledTo={to} onAppliedPeriodChange={rememberPeriod} standalone />
       ) : (
         <p role="alert" className="rounded-xl border border-ui-border bg-ui-surface p-5 text-sm text-ui-muted">
           {isAr ? 'التقرير غير متاح لهذه الصلاحيات أو نوع النشاط.' : 'Report unavailable for your permissions or business type.'}

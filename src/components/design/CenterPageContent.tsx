@@ -15,6 +15,7 @@ const screens: Record<string, ComponentType> = {
   [APP_ROUTES.wasteCenter]: lazy(() => import('@/features/inventory/pages/WasteCenterPage').then(m => ({ default: m.WasteCenterPage }))),
   [APP_ROUTES.kitchenDisplay]: lazy(() => import('@/features/inventory/pages/KitchenDisplayPage').then(m => ({ default: m.KitchenDisplayPage }))),
   [APP_ROUTES.kitchenStations]: lazy(() => import('@/features/catalog/pages/KitchenStationsPage').then(m => ({ default: m.KitchenStationsPage }))),
+  [APP_ROUTES.stockHealth]: lazy(() => import('@/features/inventory/pages/StockHealthPage').then(m => ({ default: m.StockHealthPage }))),
   [APP_ROUTES.stockBalances]: lazy(() => import('@/features/inventory/pages/StockBalancesPage').then(m => ({ default: m.StockBalancesPage }))),
   [APP_ROUTES.inventory]: lazy(() => import('@/features/inventory/pages/InventoryPage').then(m => ({ default: m.InventoryPage }))),
   [APP_ROUTES.warehouses]: lazy(() => import('@/features/inventory/pages/WarehousesPage').then(m => ({ default: m.WarehousesPage }))),
@@ -53,8 +54,11 @@ const screens: Record<string, ComponentType> = {
   [APP_ROUTES.auditLog]: lazy(() => import('@/features/reporting/pages/AuditLogPage').then(m => ({ default: m.AuditLogPage }))),
   [APP_ROUTES.settings]: lazy(() => import('@/features/admin/pages/SettingsControlCenterPage').then(m => ({ default: m.SettingsControlCenterPage }))),
   [APP_ROUTES.systemHealth]: lazy(() => import('@/features/admin/pages/SystemHealthPage').then(m => ({ default: m.SystemHealthPage }))),
+  [APP_ROUTES.integrations]: lazy(() => import('@/features/integrations/pages/IntegrationsHubPage').then(m => ({ default: m.IntegrationsHubPage }))),
   [APP_ROUTES.importExport]: lazy(() => import('@/features/import-export/pages/ImportExportCenterPage').then(m => ({ default: m.ImportExportCenterPage }))),
 };
+
+export function canEmbedCenterPage(route: string) { return Object.prototype.hasOwnProperty.call(screens, route); }
 
 export function CenterPageContent({ route }: { route: string }) {
   const Page = screens[route];

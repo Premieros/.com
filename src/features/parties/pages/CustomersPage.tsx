@@ -1,4 +1,5 @@
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { CustomerSupportInbox } from '@/features/support/CustomerSupportInbox';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -33,7 +34,8 @@ import { useCan } from '@/lib/permissions';
 import { useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
-import type { ArAgingRow, Customer } from '@/lib/types';
+import { formatOpenBalance, sumOpenBalances } from '../openBalances';
+import type { Customer } from '@/lib/types';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { qr } from '@/api/domains/qr';
 import { qrError } from '@/features/qr/errors';
@@ -109,8 +111,7 @@ export function CustomersPage() {
   };
   const statementLabel = lang === 'ar' ? 'كشف حساب العميل' : 'Customer statement';
 
-  const [search, setSearch] = useState('');
-  const searchTerm = useDebouncedValue(search, 250);
+  const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
   const { rows: items, loading, total, hasMore, loadMore, loadingMore, refresh: reloadCustomers, fetchAll: fetchAllCustomers } = usePaginatedRows<Customer>({
     table: 'customers',
     filters: record.id ? [{ column: 'id', value: record.id }] : undefined,
@@ -136,7 +137,11 @@ export function CustomersPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [openBalances, setOpenBalances] = useState<Record<string, number>>({});
+  const [retryBalances, setRetryBalances] = useState(0);
+  const [balanceResult, setBalanceResult] = useState<{
+    scope: string;
+    balances: Record<string, number> | null;
+  }>();
   const { effectiveSettings } = useSettings();
   const { branches } = useBranches();
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
@@ -144,25 +149,29 @@ export function CustomersPage() {
   const [businessAttributes, setBusinessAttributes] = useState<Record<string, unknown>>({});
 
   const canViewCustomers = can('customers.view');
+  const balanceScope = JSON.stringify([branchScope.scopeKey, canViewCustomers, retryBalances]);
+  const result = balanceResult?.scope === balanceScope ? balanceResult.balances : undefined;
+  const balancesReady = result != null;
+  const openBalances = useMemo(() => result ?? {}, [result]);
   useEffect(() => {
     let cancelled = false;
     const loadOpenBalances = async () => {
-      if (!canViewCustomers || !branchScope.selectedBranchIds.length) {
-        if (!cancelled) setOpenBalances({});
-        return;
+      if (!canViewCustomers) return;
+      const asOf = businessDateISO();
+      try {
+        const groups = await Promise.all([...new Set(branchScope.selectedBranchIds)].map(async (branchId) => {
+          const { data, error } = await api.accounting.getArAging({ p_branch_id: branchId, p_as_of: asOf });
+          if (error || !Array.isArray(data)) throw new Error('Aging unavailable');
+          return data;
+        }));
+        if (!cancelled) setBalanceResult({ scope: balanceScope, balances: sumOpenBalances(groups) });
+      } catch {
+        if (!cancelled) setBalanceResult({ scope: balanceScope, balances: null });
       }
-      const results = await Promise.all(
-        branchScope.selectedBranchIds.map((branchId) => api.accounting.getArAging({ p_branch_id: branchId, p_as_of: new Date().toISOString().slice(0, 10) })),
-      );
-      const next: Record<string, number> = {};
-      results.forEach(({ data }) => {
-        ((data as ArAgingRow[]) || []).forEach((row) => { next[row.customer_id] = Number(row.open_amount || 0); });
-      });
-      if (!cancelled) setOpenBalances(next);
     };
     void loadOpenBalances();
     return () => { cancelled = true; };
-  }, [canViewCustomers, branchScope.selectedBranchIds]);
+  }, [canViewCustomers, branchScope.selectedBranchIds, balanceScope]);
 
   useEffect(() => {
     let active = true;
@@ -319,12 +328,12 @@ export function CustomersPage() {
     { key: 'email', header: t('emailField'), render: (c) => c.email || '-' },
     { key: 'address', header: t('address'), render: (c) => c.address || '-' },
     { key: 'balance', header: t('amount'),
-      filterValue: (c) => isQrGuest(c) ? '' : balanceFor(c),
-      exportValue: (c) => isQrGuest(c) ? '' : balanceFor(c),
+      filterValue: (c) => isQrGuest(c) || !balancesReady ? '' : balanceFor(c),
+      exportValue: (c) => isQrGuest(c) || !balancesReady ? '' : balanceFor(c),
       render: (c) => {
       if (isQrGuest(c)) return <span className="text-ui-muted" title={lang === 'ar' ? 'لم يتم ربط حساب ائتمان لهذا العميل' : 'No verified credit account linked'}>—</span>;
       const balance = balanceFor(c);
-      return <span className={balance > 0 ? 'text-ui-danger font-medium' : ''}>{formatCurrency(balance, currency, lang)}</span>;
+      return <span className={balance > 0 ? 'text-ui-danger font-medium' : ''}>{formatOpenBalance(balancesReady ? balance : null, currency, lang)}</span>;
     } },
     { key: 'actions', header: t('actions'), filterable: false, render: (c) => {
       const href = statementHref(c);
@@ -358,6 +367,10 @@ export function CustomersPage() {
 
   return (
     <DesignSurface testId="customers-page">
+      {result === null && <div role="alert">
+        {ar ? 'تعذر تحميل أرصدة العملاء.' : 'Customer balances unavailable.'}
+        <Button onClick={() => setRetryBalances((n) => n + 1)}>{ar ? 'إعادة المحاولة' : 'Retry'}</Button>
+      </div>}
       {record.id && <RecordFocus onClear={record.clear} />}
       <DesignPageHeader
         title={customerLabel}
@@ -400,7 +413,7 @@ export function CustomersPage() {
           />
           <StatCard
             title={ar ? 'أرصدة مستحقة' : 'On account, unpaid'}
-            value={formatCurrency(totalOpenBalance, currency, lang)}
+            value={formatOpenBalance(balancesReady ? totalOpenBalance : null, currency, lang)}
             icon={<Wallet className="h-4 w-4" />}
             color="amber"
             trend={outstandingRows.length > 0 ? (ar ? `${outstandingRows.length} حساب` : `${outstandingRows.length} open`) : undefined}
@@ -419,7 +432,7 @@ export function CustomersPage() {
               { key: 'all', ar: 'الكل', en: 'All customers', count: allRows.length },
               { key: 'registered', ar: 'المسجلون', en: 'Registered', count: registeredCount },
               { key: 'qr', ar: 'عملاء QR', en: 'QR guests', count: qrCount },
-              { key: 'outstanding', ar: 'أرصدة مستحقة', en: 'Outstanding', count: outstandingRows.length },
+              { key: 'outstanding', ar: 'أرصدة مستحقة', en: 'Outstanding', count: balancesReady ? outstandingRows.length : '—' },
             ] as const).map((tab) => {
               const active = customerView === tab.key;
               return (
@@ -442,7 +455,7 @@ export function CustomersPage() {
             })}
           </div>
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 sm:flex-initial">
-            <DesignSearch value={search} onChange={setSearch}
+            <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch}
               placeholder={ar ? 'بحث بالاسم أو الهاتف…' : 'Name, phone or city…'}
               label={t('search')} testId="customers-search" className="min-w-0 w-full sm:w-56 xl:w-64" />
             <label className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-muted shadow-ui-sm">
@@ -562,7 +575,7 @@ export function CustomersPage() {
                         <div className="min-w-0">
                           <p className="truncate text-[11px] font-medium text-ui-subtle">{qrGuest ? (ar ? 'مشتريات QR' : 'QR purchases') : (ar ? 'الرصيد المستحق' : 'Open balance')}</p>
                           <p className={`mt-0.5 truncate text-sm font-bold tabular-nums ${balance > 0 ? 'text-ui-danger' : 'text-ui-text'}`}>
-                            {qrGuest ? formatNumber(c.qrHistory?.purchase_count || 0, 0) : formatCurrency(balance, currency, lang)}
+                            {qrGuest ? formatNumber(c.qrHistory?.purchase_count || 0, 0) : formatOpenBalance(balancesReady ? balance : null, currency, lang)}
                           </p>
                         </div>
                         <div className="min-w-0">
@@ -636,7 +649,7 @@ export function CustomersPage() {
                     <div className="text-start sm:text-end">
                       <p className="text-[11px] text-ui-subtle">{qrGuest ? (ar ? 'مشتريات QR' : 'QR purchases') : (ar ? 'الرصيد' : 'Balance')}</p>
                       <p className={`text-sm font-bold tabular-nums ${balance > 0 ? 'text-ui-danger' : 'text-ui-text'}`}>
-                        {qrGuest ? formatNumber(c.qrHistory?.purchase_count || 0, 0) : formatCurrency(balance, currency, lang)}
+                        {qrGuest ? formatNumber(c.qrHistory?.purchase_count || 0, 0) : formatOpenBalance(balancesReady ? balance : null, currency, lang)}
                       </p>
                     </div>
                   </div>
@@ -645,7 +658,7 @@ export function CustomersPage() {
             </div>
           )
         ) : (
-        <DataTable
+        <DataTable renderDesktopTable={renderPremierDesktopTable}
           tableId="customers"
           columns={columns}
           data={filtered}
@@ -655,7 +668,7 @@ export function CustomersPage() {
             if (row.qrHistory) setSelectedQrGuest(row.qrHistory);
             else setSelectedCustomer(row);
           }}
-          enableExport={can('customers.export')}
+          enableExport={balancesReady && can('customers.export')}
           enableTemplate={can('customers.manage')}
           onImportFile={can('customers.manage') ? handleImport : undefined}
           exportFilename="customers"
@@ -742,7 +755,7 @@ export function CustomersPage() {
                 <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">
                   <p className="text-xs text-ui-muted">{ar ? 'الرصيد المستحق' : 'Open balance'}</p>
                   <p className={`mt-1 text-xl font-bold tabular-nums ${balanceFor(selectedCustomer) > 0 ? 'text-ui-danger' : 'text-ui-text'}`}>
-                    {formatCurrency(balanceFor(selectedCustomer), currency, lang)}
+                    {formatOpenBalance(balancesReady ? balanceFor(selectedCustomer) : null, currency, lang)}
                   </p>
                 </div>
                 <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">

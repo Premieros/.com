@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProductsPage } from '@/features/catalog/pages/ProductsPage';
 
 const mock = vi.hoisted(() => ({
-  notice: vi.fn(), log: vi.fn(), rpc: vi.fn(), invalidate: vi.fn(), refresh: vi.fn(), create: vi.fn(), edit: vi.fn(),
+  notice: vi.fn(), log: vi.fn(), rpc: vi.fn(), invalidate: vi.fn(), refresh: vi.fn(), create: vi.fn(), edit: vi.fn(), listing: vi.fn(), rawComponents: vi.fn(),
 }));
 vi.mock('@/api', () => ({
   supabase: { rpc: mock.rpc, from: (table: string) => {
@@ -21,7 +21,7 @@ vi.mock('@/api', () => ({
   } },
   catalog: { createProductOperational: mock.create, editProductOperational: mock.edit, getProductLiveCosts: async () => ({ data: [], error: null }),
     getProductOperationalComposition: async () => ({ data: null, error: null }),
-    getProductDirectRawComponents: async () => ({ items: [], yield_quantity: 1, recipe_version: null }), },
+    getProductDirectRawComponents: mock.rawComponents, },
 }));
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en', t: (s: string) => s }) }));
 vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }) }));
@@ -36,10 +36,13 @@ vi.mock('@/core/modules/OrganizationModulesContext', () => ({ useOrganizationMod
   runtime: { capabilities: new Set(['raw_materials', 'component_groups']), terminology: { item: { ar: 'صنف', en: 'Item' } }, runtimeFields: [] },
   canAccessPath: () => true,
 }) }));
-vi.mock('@/hooks/usePaginatedRows', () => ({ usePaginatedRows: () => ({
-  rows: [{ id: 'p', name: 'Existing demo', barcode: 'OLD001', sku: 'SKU-001', branch_id: 'branch', sale_price: 5, cost_price: 3, is_active: true, product_type: 'ready' }],
-  total: 1, loading: false, hasMore: false, refresh: mock.refresh,
-}) }));
+vi.mock('@/hooks/usePaginatedRows', () => ({ usePaginatedRows: (options: {filters?: {column:string;value:unknown}[]}) => {
+  mock.listing(options);
+  const active = { id: 'p', name: 'Existing demo', barcode: 'OLD001', sku: 'SKU-001', branch_id: 'branch', sale_price: 5, cost_price: 3, is_active: true, product_type: 'ready' };
+  const includeArchived = !options.filters?.some(f => f.column === 'is_active' && f.value === true);
+  const rows = includeArchived ? [active, {...active,id:'a',name:'Archived demo',barcode:'OLD002',is_active:false}] : [active];
+  return { rows, total: rows.length, loading:false, hasMore:false, refresh:mock.refresh };
+} }));
 vi.mock('@/features/catalog/components/BarcodeProductImportDialog', () => ({ BarcodeProductImportDialog: () => null }));
 vi.mock('@/components/Modal', () => ({ Modal: ({open,children}: {open: boolean; children: React.ReactNode}) => open ? <section>{children}</section> : null }));
 vi.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: ({open,onConfirm}: {open:boolean; onConfirm:()=>void}) =>
@@ -50,7 +53,7 @@ function remove() {
   fireEvent.click(screen.getAllByTitle('delete')[0]);
   fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }));
 }
-beforeEach(() => { vi.resetAllMocks(); });
+beforeEach(() => { vi.resetAllMocks(); mock.rawComponents.mockResolvedValue({items:[],yield_quantity:1,recipe_version:null}); });
 afterEach(cleanup);
 
 it('does not confirm a failed delete and archives a referenced item through the guarded RPC', async () => {
@@ -62,7 +65,7 @@ it('does not confirm a failed delete and archives a referenced item through the 
   expect(mock.rpc).toHaveBeenCalledWith('delete_or_archive_product', { p_product_id: 'p', p_branch_id: 'branch' });
   mock.rpc.mockResolvedValueOnce({ data: { success: true, action: 'archived', product_id: 'p' }, error: null });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }));
-  await waitFor(() => expect(mock.notice).toHaveBeenCalledWith(expect.stringContaining('deactivated'), 'success'));
+  await waitFor(() => expect(mock.notice).toHaveBeenCalledWith(expect.stringContaining('Historical invoices and movements are preserved'), 'success'));
   expect(mock.log).toHaveBeenCalledWith('update', 'products', 'p', { is_active: false, reason: 'referenced_record_archived' });
 });
 
@@ -101,6 +104,8 @@ it('keeps the product entry open and does not claim success after a rejected cre
 
 it('shows the barcode alongside SKU and sends a barcode-only edit without replacing unchanged units', async () => {
   mock.edit.mockResolvedValue({ data: { success: true, product_id: 'p' } });
+  // Not in the active raw options returned by the branch anymore.
+  mock.rawComponents.mockResolvedValue({items:[{raw_material_id:'old-raw',quantity:2,wastage_percent:0}],yield_quantity:1,recipe_version:7});
   open();
   expect(screen.getByText('OLD001', { selector: 'bdi' })).toBeInTheDocument();
   expect(screen.getByText(/SKU-001/)).toBeInTheDocument();
@@ -110,8 +115,19 @@ it('shows the barcode alongside SKU and sends a barcode-only edit without replac
   fireEvent.click(form.getByRole('button', { name: 'save' }));
   await waitFor(() => expect(mock.edit).toHaveBeenCalledOnce());
   expect(mock.edit).toHaveBeenCalledWith(expect.objectContaining({
-    p_product_id: 'p', p_branch_id: 'branch', p_units: null,
+    p_product_id: 'p', p_branch_id: 'branch', p_units: null, p_items:null, p_links:null, p_legacy:null,
     p_product: expect.objectContaining({ barcode: '000NEW02', sku: 'SKU-001' }),
   }));
   await waitFor(() => expect(mock.refresh).toHaveBeenCalledOnce());
+});
+
+it('keeps archived products out of server pagination unless explicitly shown', () => {
+  open();
+  expect(mock.listing).toHaveBeenLastCalledWith(expect.objectContaining({
+    filters:[{column:'is_active',value:true}],
+  }));
+  expect(screen.queryByText('Archived demo')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox',{name:'Show inactive items'}));
+  expect(mock.listing).toHaveBeenLastCalledWith(expect.objectContaining({filters:undefined}));
+  expect(screen.getByText('Archived demo')).toBeInTheDocument();
 });

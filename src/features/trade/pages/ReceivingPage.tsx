@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -264,17 +265,17 @@ export function ReceivingPage() {
 
       {tab === 'backorders' && (
         <DesignPanel testId="backorders-panel">
-          <DataTable columns={boColumns} data={backorders} loading={boLoading} emptyMessage={t('noData')} />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} columns={boColumns} data={backorders} loading={boLoading} emptyMessage={t('noData')} />
         </DesignPanel>
       )}
       {tab === 'receipts' && (
         <DesignPanel testId="receipts-panel">
-          <DataTable columns={rColumns} data={receipts} loading={rLoading} emptyMessage={t('noData')} />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} columns={rColumns} data={receipts} loading={rLoading} emptyMessage={t('noData')} />
         </DesignPanel>
       )}
       {tab === 'evaluation' && (
         <DesignPanel testId="evaluation-panel">
-          <DataTable columns={evColumns} data={evaluation as Array<SupplierEvaluationRow & { branch_id?: string }>} loading={evLoading} emptyMessage={t('noData')} />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} columns={evColumns} data={evaluation as Array<SupplierEvaluationRow & { branch_id?: string }>} loading={evLoading} emptyMessage={t('noData')} />
         </DesignPanel>
       )}
 

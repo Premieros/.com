@@ -1,5 +1,6 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, Eye, Send, X, BadgeCheck, Scale, Check } from 'lucide-react';
 import { supabase } from '@/api';
@@ -63,8 +64,7 @@ export function RfqsPage() {
   const { branches } = useBranches();
   const { effectiveSettings } = useSettings();
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
-  const [search, setSearch] = useState('');
-  const searchTerm = useDebouncedValue(search, 250);
+  const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
   const applyingSearch = search !== searchTerm;
   const { rows: items, loading, error, refresh, total, hasMore, loadMore, loadingMore } = usePaginatedRows<RfqRow>({
     table: 'rfqs',
@@ -261,9 +261,9 @@ export function RfqsPage() {
       } />
       <DesignPanel testId="rfqs-table-panel">
         <div data-testid="rfqs-search-panel" className="mb-3">
-          <DesignSearch value={search} onChange={setSearch} label={t('search')} placeholder={t('search')} testId="rfqs-search" />
+          <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} label={t('search')} placeholder={t('search')} testId="rfqs-search" />
         </div>
-        <DataTable columns={columns} data={items} loading={loading || applyingSearch} error={error} emptyMessage={t('noData')} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading || applyingSearch} error={error} emptyMessage={t('noData')} />
         {!applyingSearch && <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />}
       </DesignPanel>
 

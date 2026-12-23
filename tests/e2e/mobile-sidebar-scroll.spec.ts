@@ -6,6 +6,9 @@ const branch = '00000000-0000-0000-0000-000000000042';
 
 for (const lang of ['ar', 'en'] as const) {
   test(`Premier mobile drawer owns scrolling in ${lang}`, async ({ page }) => {
+    // This single regression covers the drawer, reports, and the full floor-plan
+    // editing lifecycle. Give the scenario time without relaxing assertions.
+    test.setTimeout(90_000);
     await page.setViewportSize({ width: 360, height: 460 });
     const areaId = '00000000-0000-0000-0000-000000000043';
     const tableId = '00000000-0000-0000-0000-000000000044';
@@ -139,9 +142,9 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(html).toHaveCSS('overflow-y', 'hidden');
     const mobileAccount = drawer.getByTestId('mobile-sidebar-controls');
     await expect(mobileAccount.getByTestId('mobile-theme-toggle')).toBeHidden();
-    await mobileAccount.locator('summary').click();
+    await mobileAccount.locator(':scope > summary').click();
     await expect(mobileAccount.getByTestId('mobile-theme-toggle')).toBeVisible();
-    await mobileAccount.locator('summary').click();
+    await mobileAccount.locator(':scope > summary').click();
     await expect(drawer).toHaveCSS('touch-action', 'pan-y');
     await expect(drawer).toHaveCSS('overscroll-behavior-y', 'contain');
     await expect(page.getByTestId('mobile-sidebar-backdrop')).toHaveCSS('touch-action', 'none');
@@ -381,7 +384,18 @@ for (const lang of ['ar', 'en'] as const) {
     await ordersDrawer.getByTestId(`pos-open-order-${quickOrderId}`).press('Enter');
     await expect(page).toHaveURL(new RegExp(`/pos/${quickOrderId}$`));
     await expect(ordersDialog).toHaveCount(0);
-    await expect(page.getByTestId('pos-top-action-bar').getByText('#QUICK-43', { exact: true })).toBeVisible();
+    const actionBar = page.getByTestId('pos-top-action-bar');
+    await expect(actionBar.getByText('#QUICK-43', { exact: true })).toBeVisible();
+    for (const width of [320, 390, 430]) {
+      await page.setViewportSize({ width, height: 620 });
+      const dock = page.getByTestId('pos-mobile-command-dock');
+      const workspace = page.getByTestId('pos-main-workspace');
+      await expect(dock).toBeVisible();
+      const [workspaceBox, dockBox] = await Promise.all([workspace.boundingBox(), dock.boundingBox()]);
+      expect(workspaceBox!.y + workspaceBox!.height).toBeLessThanOrEqual(dockBox!.y + 1);
+      expect(await actionBar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    }
+    await page.setViewportSize({ width: 1440, height: 720 });
     await page.goto('/#/pos');
     await posTables.getByTestId(`dining-map-table-${tableId}`).click();
     await expect(posTables).toHaveCount(0);

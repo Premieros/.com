@@ -1,4 +1,7 @@
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
+import { businessDateISO } from '@/lib/businessTime';
+import { sumOpenBalances } from '../openBalances';
+import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -31,7 +34,7 @@ import { useBranches } from '@/hooks/useBranches';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import { useGuidedWorkflow } from '@/core/guard';
 import { SupplierStatementModal } from '../components/SupplierStatementModal';
-import type { ApAgingRow, Supplier, SupplierEvaluationRow } from '@/lib/types';
+import type { Supplier, SupplierEvaluationRow } from '@/lib/types';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 
 export function SuppliersPage() {
@@ -46,8 +49,7 @@ export function SuppliersPage() {
   const { guidedContext, completePrerequisiteAndReturn } = useGuidedWorkflow();
   const canViewSuppliers = can('suppliers.view');
   const canViewStatement = can('purchases.view') || can('accounts.view');
-  const [search, setSearch] = useState('');
-  const searchTerm = useDebouncedValue(search, 250);
+  const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
   const { rows: items, loading, total, hasMore, loadMore, loadingMore, refresh: reloadSuppliers, fetchAll: fetchAllSuppliers } = usePaginatedRows<Supplier>({
     table: 'suppliers',
     filters: record.id ? [{ column: 'id', value: record.id }] : undefined,
@@ -70,6 +72,8 @@ export function SuppliersPage() {
   const [showEvaluation, setShowEvaluation] = useState(false);
   const [evaluation, setEvaluation] = useState<SupplierEvaluationRow[]>([]);
   const [evLoading, setEvLoading] = useState(false);
+  const [balanceStatus, setBalanceStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [retry, setRetry] = useState(0);
   const [openBalances, setOpenBalances] = useState<Record<string, number>>({});
   const { effectiveSettings } = useSettings();
   const { branches } = useBranches();
@@ -81,23 +85,27 @@ export function SuppliersPage() {
   useEffect(() => {
     let cancelled = false;
     const loadOpenBalances = async () => {
-      if (!canViewSuppliers || !selectedBranchIds.length) {
-        if (!cancelled) setOpenBalances({});
-        return;
+      setOpenBalances({});
+      setBalanceStatus('loading');
+      try {
+        const asOf = businessDateISO();
+        const groups = await Promise.all((canViewSuppliers ? [...new Set(selectedBranchIds)] : []).map(async (branchId) => {
+          const { data, error } = await api.accounting.getApAging({ p_branch_id: branchId, p_as_of: asOf });
+          if (error || !Array.isArray(data)) throw new Error('Aging unavailable');
+          return data;
+        }));
+        if (cancelled) return;
+        setOpenBalances(sumOpenBalances(groups));
+        setBalanceStatus('ready');
+      } catch {
+        if (!cancelled) setBalanceStatus('failed');
       }
-      const results = await Promise.all(
-        selectedBranchIds.map((branchId) => api.accounting.getApAging({ p_branch_id: branchId, p_as_of: new Date().toISOString().slice(0, 10) })),
-      );
-      const next: Record<string, number> = {};
-      results.forEach(({ data }) => {
-        ((data as ApAgingRow[]) || []).forEach((row) => { next[row.supplier_id] = Number(row.open_amount || 0); });
-      });
-      if (!cancelled) setOpenBalances(next);
     };
     void loadOpenBalances();
     return () => { cancelled = true; };
-  }, [canViewSuppliers, scopeKey, selectedBranchIds]);
+  }, [canViewSuppliers, scopeKey, selectedBranchIds, retry]);
 
+  const ready = balanceStatus === 'ready';
   const balanceFor = useCallback((supplier: Supplier) => Number(openBalances[supplier.id] || 0), [openBalances]);
   const outstandingCount = useMemo(() => items.filter((s) => balanceFor(s) > 0).length, [items, balanceFor]);
   const filtered = useMemo(() => {
@@ -195,7 +203,7 @@ export function SuppliersPage() {
     { key: 'address', header: t('address'), render: (s) => s.address || '-' },
     { key: 'balance', header: t('amount'), filterValue: balanceFor, exportValue: balanceFor, render: (s) => {
       const balance = balanceFor(s);
-      return <span className={balance > 0 ? 'text-ui-danger font-medium' : ''}>{formatCurrency(balance, currency, lang)}</span>;
+      return <span className={balance > 0 ? 'text-ui-danger font-medium' : ''}>{ready ? formatCurrency(balance, currency, lang) : '—'}</span>;
     } },
     { key: 'actions', header: t('actions'), filterable: false, render: (s) => (
       <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
@@ -248,15 +256,19 @@ export function SuppliersPage() {
           )}
         </>
       } />
+      {balanceStatus === 'failed' && <div role="alert">
+        {ar ? 'تعذر تحميل أرصدة الموردين.' : 'Supplier balances unavailable.'}
+        <Button onClick={() => setRetry((n) => n + 1)}>{ar ? 'إعادة المحاولة' : 'Retry'}</Button>
+      </div>}
       {showEvaluation ? (
         <DesignPanel testId="suppliers-evaluation-panel">
-          <DataTable tableId="supplier-evaluation" columns={evaluationColumns} data={evaluation} loading={evLoading} emptyMessage={t('noData')} enableExport={can('purchases.evaluation')} exportFilename="supplier-evaluation" />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} tableId="supplier-evaluation" columns={evaluationColumns} data={evaluation} loading={evLoading} emptyMessage={t('noData')} enableExport={can('purchases.evaluation')} exportFilename="supplier-evaluation" />
         </DesignPanel>
       ) : (
         <>
           <section className="premier-refresh-stagger grid gap-3.5 sm:grid-cols-3">
             <StatCard title={ar ? 'إجمالي الموردين' : 'Total suppliers'} value={String(items.length)} icon={<Building2 className="h-4 w-4" />} color="brand" />
-            <StatCard title={ar ? 'أرصدة مستحقة للموردين' : 'Open payables'} value={formatCurrency(totalPayables, currency, lang)} icon={<Wallet className="h-4 w-4" />} color="amber" trend={unpaidSuppliers > 0 ? (ar ? `${unpaidSuppliers} مورد` : `${unpaidSuppliers} open`) : undefined} />
+            <StatCard title={ar ? 'أرصدة مستحقة للموردين' : 'Open payables'} value={ready ? formatCurrency(totalPayables, currency, lang) : '—'} icon={<Wallet className="h-4 w-4" />} color="amber" trend={unpaidSuppliers > 0 ? (ar ? `${unpaidSuppliers} مورد` : `${unpaidSuppliers} open`) : undefined} />
             <StatCard title={ar ? 'الفروع النشطة' : 'Branches'} value={String(branches.length)} icon={<MapPin className="h-4 w-4" />} color="green" />
           </section>
           <DesignPanel testId="suppliers-table-panel" bodyClassName="p-4 sm:p-5">
@@ -264,7 +276,7 @@ export function SuppliersPage() {
               <div className="flex min-w-0 flex-wrap items-center gap-2" role="tablist" aria-label={ar ? 'تصفية الموردين' : 'Supplier filters'}>
                 {([
                   { key: 'all', label: ar ? 'الكل' : 'All suppliers', count: items.length },
-                  { key: 'outstanding', label: ar ? 'أرصدة مستحقة' : 'Open payables', count: outstandingCount },
+                  { key: 'outstanding', label: ar ? 'أرصدة مستحقة' : 'Open payables', count: ready ? outstandingCount : undefined },
                 ] as const).map((tab) => {
                   const active = supplierView === tab.key;
                   return (
@@ -285,7 +297,7 @@ export function SuppliersPage() {
                 })}
               </div>
               <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 sm:flex-initial">
-                <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="suppliers-search" className="min-w-0 w-full sm:w-56 xl:w-64" />
+                <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} placeholder={t('search')} label={t('search')} testId="suppliers-search" className="min-w-0 w-full sm:w-56 xl:w-64" />
                 <label className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-muted shadow-ui-sm">
                   <ArrowUpDown className="h-3.5 w-3.5 text-ui-subtle" />
                   <select
@@ -349,7 +361,7 @@ export function SuppliersPage() {
                           <div className="grid grid-cols-2 gap-3 border-t border-ui-border pt-3">
                             <div className="min-w-0">
                               <p className="truncate text-[11px] font-medium text-ui-subtle">{t('amount')}</p>
-                              <p className={`mt-0.5 truncate text-sm font-bold tabular-nums ${balance > 0 ? 'text-ui-danger' : 'text-ui-text'}`}>{formatCurrency(balance, currency, lang)}</p>
+                              <p className={`mt-0.5 truncate text-sm font-bold tabular-nums ${balance > 0 ? 'text-ui-danger' : 'text-ui-text'}`}>{ready ? formatCurrency(balance, currency, lang) : '—'}</p>
                             </div>
                             <div className="min-w-0">
                               <p className="truncate text-[11px] font-medium text-ui-subtle">{t('branch')}</p>
@@ -379,14 +391,14 @@ export function SuppliersPage() {
                 </div>
               )
             ) : (
-            <DataTable
+            <DataTable renderDesktopTable={renderPremierDesktopTable}
               tableId="suppliers"
               columns={columns}
               data={filtered}
               loading={loading}
               emptyMessage={t('noData')}
               onRowClick={can('suppliers.manage') ? openEdit : undefined}
-              enableExport={can('suppliers.manage')}
+              enableExport={ready && can('suppliers.manage')}
               enableTemplate={can('suppliers.manage')}
               exportFilename="suppliers"
               exportDataProvider={async () => {
@@ -426,7 +438,7 @@ export function SuppliersPage() {
                 <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">
                   <p className="text-xs text-ui-muted">{t('amount')}</p>
                   <p className={`mt-1 text-xl font-bold tabular-nums ${balanceFor(selectedSupplier) > 0 ? 'text-ui-danger' : 'text-ui-text'}`}>
-                    {formatCurrency(balanceFor(selectedSupplier), currency, lang)}
+                    {ready ? formatCurrency(balanceFor(selectedSupplier), currency, lang) : '—'}
                   </p>
                 </div>
                 <div className="rounded-[16px] border border-ui-border bg-ui-surface p-3.5 shadow-ui-sm">

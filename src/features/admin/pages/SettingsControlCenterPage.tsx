@@ -329,6 +329,11 @@ export function SettingsControlCenterPage() {
         ) : undefined}
       />
 
+      <Link to={APP_ROUTES.aiConnections} data-testid="settings-ai-link"
+        className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-brand-500/30 bg-brand-600/5 p-4 text-sm font-bold text-ui-text hover:bg-brand-600/10">
+        <span>{isAr ? 'ربط الذكاء الاصطناعي (MCP)' : 'Connect AI (MCP)'}</span>
+        <span className="text-brand-600">{isAr ? 'فتح الشاشة' : 'Open'}</span>
+      </Link>
       {canOpenIntegrations && (
         <Link
           to={APP_ROUTES.integrations}
@@ -376,6 +381,7 @@ export function SettingsControlCenterPage() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Select
                       label={isAr ? 'عرض ورق الإيصال' : 'Receipt Paper Width'}
+                      disabled={branchForm.customer_receipt_layout === 'a4_invoice'}
                       value={branchForm.customer_receipt_width_mm ?? ''}
                       onChange={(e) => setBranchForm((previous) => ({ ...previous, customer_receipt_width_mm: e.target.value === '58' ? 58 : e.target.value === '80' ? 80 : null }))}
                     >
@@ -383,14 +389,16 @@ export function SettingsControlCenterPage() {
                       <option value="58">58 mm</option><option value="80">80 mm</option>
                     </Select>
                     <Select
-                      label={isAr ? 'تنسيق الإيصال' : 'Receipt Layout'}
+                      label={isAr ? 'المستند للعميل' : 'Customer document'}
                       value={branchForm.customer_receipt_layout ?? 'standard'}
-                      onChange={(e) => setBranchForm((previous) => ({ ...previous, customer_receipt_layout: e.target.value === 'compact' ? 'compact' : null }))}
+                      onChange={(e) => setBranchForm((previous) => ({ ...previous, customer_receipt_layout: e.target.value === 'a4_invoice' ? 'a4_invoice' : e.target.value === 'compact' ? 'compact' : null }))}
                     >
                       <option value="standard">{isAr ? 'قياسي' : 'Standard'}</option>
+                      <option value="a4_invoice">{isAr ? 'فاتورة بيع A4 باسم العميل' : 'A4 sales invoice'}</option>
                       <option value="compact">{isAr ? 'مختصر المسافات' : 'Compact spacing'}</option>
                     </Select>
                   </div>
+                  {branchForm.customer_receipt_layout === 'a4_invoice' && <p className="text-xs text-ui-subtle">{isAr ? 'تُحفظ الفاتورة باسم العميل، وتفتح طباعة A4 فقط عند اختيار الطباعة. لا تُرسل إلى طابعة الإيصالات الحرارية.' : 'Save the invoice with the customer name. A4 printing opens only on explicit print; it is not sent to the thermal receipt printer.'}</p>}
                 <div className="space-y-2">
                   <Input
                     key={targetBranchId}

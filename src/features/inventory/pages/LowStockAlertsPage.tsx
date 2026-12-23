@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
@@ -325,7 +326,7 @@ export function LowStockAlertsPage() {
       </div></WorkspaceControls>
 
       <DesignPanel testId="alerts-table-panel">
-        <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
       </DesignPanel>
 
       <Modal open={reorderOpen} onClose={() => setReorderOpen(false)} title={`${t('reorder')} — ${t('createRequest')}`} size="2xl">

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
 const branch = '00000000-0000-0000-0000-000000000002';
@@ -6,9 +6,15 @@ const trader = '00000000-0000-0000-0000-000000000003';
 const stock = '00000000-0000-0000-0000-000000000004';
 const uid = '00000000-0000-0000-0000-000000000001';
 
-test('Premier purchase invoices: search by code and fill two editable approved prices without a purchase write', async ({ page }) => {
+async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPurchase = false) {
+  await page.addInitScript(lang => {
+    localStorage.setItem('pos_lang', lang);
+    localStorage.setItem('pos_lang_preference_locked', '1');
+  }, language);
   const priceReads: URL[] = [];
   const outboundWrites: string[] = [];
+  const purchaseRequests: Array<{ p_action: string; p_operation_id: string; p_input?: unknown }> = [];
+  const receipt = { status: 'posted', invoice_number: 'PUR-RECOVERY', purchase_id: 'purchase-fixture' };
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const profile = { id: uid, email: 'premier-purchase@example.test', full_name: 'Purchase Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'purchase-fixture', created_at: new Date().toISOString() };
   const user = { id: uid, email: profile.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
@@ -23,6 +29,7 @@ test('Premier purchase invoices: search by code and fill two editable approved p
     suppliers: [{ id: trader, name: 'Test Supplier', branch_id: branch, is_active: true }],
     warehouses: [{ id: stock, name: 'Test Warehouse', branch_id: branch, is_active: true }],
     products: [],
+    purchases: [{ id: 'purchase-layout', invoice_number: 'PUR-LAYOUT-01', branch_id: branch, status: 'completed', created_at: new Date().toISOString(), supplier: { name: 'Test Supplier' }, total: 250, paid_amount: 50, returned_amount: 0, is_superseded_purchase_revision: false }],
     raw_materials: [
       { id: 'rice-a', code: 'RICE-01', name: 'Rice', unit: { symbol: 'kg' }, default_cost: 99, branch_id: branch, is_active: true },
       { id: 'salt-a', code: 'SALT-02', name: 'Salt', unit: { symbol: 'g' }, default_cost: 99, branch_id: branch, is_active: true },
@@ -40,7 +47,14 @@ test('Premier purchase invoices: search by code and fill two editable approved p
     if (url.pathname.endsWith('/auth/v1/user')) return json(user);
     if (/get_login_email$/.test(url.pathname)) return json({ success: true, email: profile.email });
     if (/record_login_success$/.test(url.pathname)) return json({ success: true });
-    if (/process_purchase$|update_purchase$/.test(url.pathname)) outboundWrites.push(url.pathname);
+    if (/(process_purchase|guard_purchase_save|update_purchase_invoice)$/.test(url.pathname)) outboundWrites.push(url.pathname);
+    if (recoverPurchase && url.pathname.endsWith('/next_purchase_document_number')) return json({ success: true, number: receipt.invoice_number });
+    if (recoverPurchase && url.pathname.endsWith('/guard_purchase_save')) {
+      const request = route.request().postDataJSON();
+      purchaseRequests.push(request);
+      if (request.p_action === 'submit') return route.fulfill({ status: 504, json: { message: 'Simulated lost response' } });
+      return json(receipt);
+    }
     if (url.pathname.endsWith('/raw_material_price_events')) {
       priceReads.push(url);
       const raw = url.searchParams.get('raw_material_id');
@@ -56,6 +70,41 @@ test('Premier purchase invoices: search by code and fill two editable approved p
   await expect(page).toHaveURL(/#\/dashboard$/);
   await page.goto('/#/purchases');
   await expect(page.getByTestId('purchases-page')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
+  const listPanel = page.getByTestId('purchases-table-panel');
+  await expect(listPanel.getByTestId('design-pagination')).toBeAttached();
+  await expect(listPanel.locator('[aria-busy=false]')).not.toHaveCount(0);
+  const searchPanel = page.getByTestId('purchases-search-panel');
+  const listSearch = searchPanel.getByRole('searchbox');
+  const audit = searchPanel.getByRole('checkbox');
+  await expect(listSearch).toBeVisible();
+  await expect(audit).toBeVisible();
+  const table = page.getByTestId('data-table-scroll');
+  await expect(table.getByTestId('premier-ant-table')).toBeVisible();
+  await expect(table.getByRole('row').filter({ hasText: 'PUR-LAYOUT-01' })).toBeVisible();
+  await expect(page.getByTestId('app-shell')).toHaveAttribute('data-premier-fluid-workspace','true');
+  await expect(listSearch).toHaveCSS('border-top-left-radius','10px');
+  const tableArea = await table.boundingBox();
+  expect(tableArea!.height).toBeLessThan(300);
+  const actionCell = table.getByRole('row').filter({hasText:'PUR-LAYOUT-01'}).locator('.premier-ant-actions');
+  await expect(actionCell).toBeVisible();
+  const actionBox=await actionCell.boundingBox();
+  expect(actionBox!.x).toBeGreaterThanOrEqual(tableArea!.x-1);
+  expect(actionBox!.x+actionBox!.width).toBeLessThanOrEqual(tableArea!.x+tableArea!.width+1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(table).toBeHidden();
+  const mobileRecord = page.getByTestId('purchases-table-panel').locator('dl').filter({ hasText: 'PUR-LAYOUT-01' });
+  await expect(mobileRecord).toBeVisible();
+  await expect(mobileRecord).toContainText('Test Supplier');
+  await expect(mobileRecord).toContainText(/250/);
+  const dimensions = await searchPanel.evaluate(el => ({
+    width: el.getBoundingClientRect().width, scroll: el.scrollWidth, viewport: document.documentElement.clientWidth,
+  }));
+  expect(dimensions.width).toBeLessThanOrEqual(dimensions.viewport);
+  expect(dimensions.scroll).toBeLessThanOrEqual(Math.ceil(dimensions.width));
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   const addPurchase = page.getByTestId('page-top-controls').getByTestId('workspace-primary-target')
     .getByRole('button', { name: /^(إضافة|Add)$/ });
   await expect(addPurchase).toBeVisible();
@@ -85,4 +134,25 @@ test('Premier purchase invoices: search by code and fill two editable approved p
   expect(priceReads.map((url) => url.searchParams.get('branch_id'))).toEqual([`eq.${branch}`, `eq.${branch}`]);
   expect(priceReads.map((url) => url.searchParams.get('limit'))).toEqual(['1', '1']);
   expect(outboundWrites).toEqual([]);
-});
+
+  if (recoverPurchase) {
+    await quantities.first().fill('2');
+    await dialog.getByRole('button', { name: /^(حفظ|Save)$/ }).click();
+    await expect(dialog.getByRole('alert')).toContainText(receipt.invoice_number);
+    await expect(dialog.getByRole('button', { name: /^(حفظ|Save)$/ })).toBeDisabled();
+    await page.reload();
+    const resolve = page.getByRole('button', { name: 'تحقّق وأغلق المحاولة لو الفاتورة ما اتسجلتش' });
+    await expect(resolve).toBeVisible();
+    await resolve.click();
+    await expect(page.getByText('الفاتورة مسجلة: ' + receipt.invoice_number)).toBeVisible();
+    expect(purchaseRequests.map((request) => request.p_action)).toEqual(['submit', 'resolve']);
+    expect(purchaseRequests[1].p_operation_id).toBe(purchaseRequests[0].p_operation_id);
+    expect(purchaseRequests[1]).not.toHaveProperty('p_input');
+  }
+}
+
+for (const language of ['ar', 'en'] as const) {
+  test(`Premier purchase layout and quick entry (${language}): no purchase write`, ({ page }) => verifyPurchaseLayout(page, language));
+}
+
+test('Premier recovers a saved purchase after a lost response and browser reload', ({ page }) => verifyPurchaseLayout(page, 'ar', true));

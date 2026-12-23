@@ -279,12 +279,12 @@ function ScopedSystemHealth({ branchIds }: { branchIds: string[] }) {
   }), [checks]);
 
   return (
-    <div className="space-y-5 pb-10">
-      <div className="rounded-3xl bg-gradient-to-br from-slate-950 via-navy-900 to-slate-800 p-6 text-white shadow-xl">
+    <div className="space-y-3 pb-4" data-testid="system-health-page">
+      <div className="rounded-xl border border-ui-border bg-ui-surface p-4 text-ui-text">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="mb-2 flex items-center gap-2 text-sm text-ui-success"><ShieldCheck className="h-4 w-4" />System Health</div>
-            <h1 className="text-3xl font-bold">{ar ? 'فحص سلامة التشغيل' : 'Operational System Health'}</h1>
+            <h1 className="text-xl font-bold">{ar ? 'فحص سلامة التشغيل' : 'Operational System Health'}</h1>
             <p className="mt-2 max-w-3xl text-sm text-ui-muted">
               {ar ? 'فحص قراءة فقط لدورة التشغيل الفعلية: الورديات والطلبات والطاولات والمحاسبة والمخزون والطباعة والمزامنة.' : 'Read-only operational checks across shifts, orders, tables, accounting, inventory, printing and offline sync.'}
             </p>

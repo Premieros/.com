@@ -14,7 +14,7 @@ describe('Premier Reports Center: reuse, access and truthful presentation', () =
     expect(center).toContain('data-testid="reports-header-actions"');
     expect(center).toContain('data-testid="unified-reports-center"');
     expect(full).toContain('<ReportsPage key={allowedReport.key}');
-    expect(full).toContain('<FinancialReportsPage hideViewPicker compactFilters />');
+    expect(full).toContain('<FinancialReportsPage hideViewPicker compactFilters key={routePeriodKey}');
     expect(routeSource).toContain('path="/reports/view"');
     expect(center).toContain('navigate(`/reports/view?${new URLSearchParams({ ...report, from: dateRange.from, to: dateRange.to })}`');
     expect(center).toContain('data-testid="toggle-reports-filters"');
@@ -26,7 +26,7 @@ describe('Premier Reports Center: reuse, access and truthful presentation', () =
     expect(center).toContain('businessFinancialViewAllowed(runtime');
     expect(center).toContain('useBranchScope()');
     expect(layout).toContain('data-testid="page-branch-wrapper"');
-    expect(layout).toContain('APP_ROUTES.products, APP_ROUTES.reports');
+    expect(layout).toContain('!branchScope.loading && branchScope.organizationBranches.length > 0');
     expect(branchSelector).toContain('useBranchScope()');
     expect(branchSelector).toContain('scope.toggleBranch(branch.id)');
     expect(center).toContain("can('reports.financial')");

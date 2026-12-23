@@ -1,8 +1,11 @@
+import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Cloud, Coffee, Copy, Printer, Receipt, RefreshCw, Save, TestTube2, UtensilsCrossed, WalletCards } from 'lucide-react';
 import { supabase } from '@/api';
-import { supportsDesktopQueue } from '../../services/desktopPrint';
+import { desktopStationTestFailureMessage, getDesktopConnectionState, handoffDesktopPrintJob, markDesktopPrintManualStarted, printDesktopStationTest, resolveNativeStationForTest, supportsDesktopQueue } from '../../services/desktopPrint';
 import { DesktopPrintEnrollment } from './DesktopPrintEnrollment';
+import { PortablePrinterSettings } from './PortablePrinterSettings';
+import { isPortableDesktop } from '../../services/portablePrint';
 import { catalog } from '@/api/domains/catalog';
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
@@ -12,8 +15,8 @@ import { useBranches } from '@/hooks/useBranches';
 import { useCan } from '@/lib/permissions';
 import {
   applyLocalPrinterRoutes,
+  buildFixedThermalTemplateHtml,
   executeCashDrawerKick,
-  executeSilentPrintDetailed,
   getAvailablePrinters,
   getLocalPrinterRoutes,
   isAutoDrawerKickEnabled,
@@ -23,6 +26,7 @@ import {
   setAutoDrawerKick,
   setSilentPrintEnabled,
   type DetectedPrinter,
+  type FixedThermalTemplate,
   type PrinterRouteConfig,
 } from '../../services/localPrintAgent';
 import { filterPrintQueueJobs, printQueueDiagnostics, printQueueJobSummary, scopeVisiblePrintQueueJobs, isStalePrintJob, type PrintQueueFilter } from '../../services/printQueueDiagnostics';
@@ -81,19 +85,15 @@ function iconForStation(code: string): typeof Receipt {
   return normalized.includes('drink') || normalized.includes('bar') || normalized.includes('coffee') ? Coffee : UtensilsCrossed;
 }
 
-function friendlyPrintError(error: string, isAr: boolean): string {
-  const code = String(error || 'PRINT_FAILED').trim();
-  const normalized = code.toUpperCase();
-  let message = isAr ? 'فشل إرسال اختبار الطباعة' : 'Test print submission failed';
-  if (normalized.includes('PRINTER_NOT_FOUND')) message = isAr ? 'الطابعة المختارة لم تعد موجودة في Windows' : 'The selected printer is no longer available in Windows';
-  else if (normalized.includes('INVALID_PRINTER_SETTINGS')) message = isAr ? 'تعريف الطابعة رفض إعدادات الطباعة؛ جرّب تحديث أو إعادة تثبيت تعريف الطابعة' : 'The printer driver rejected the print settings; update or reinstall the printer driver';
-  else if (normalized.includes('PRINT_CALLBACK_TIMEOUT')) message = isAr ? 'تعريف الطابعة لم يرد خلال مهلة الطباعة' : 'The printer driver did not respond before the print timeout';
-  else if (normalized.includes('PRINT_LOAD_TIMEOUT')) message = isAr ? 'تعذر تجهيز صفحة الاختبار للطباعة في الوقت المحدد' : 'The print page could not be prepared before timeout';
-  else if (normalized.includes('NO_CONTENT_TO_PRINT')) message = isAr ? 'لا يوجد محتوى لإرساله للطابعة' : 'There is no content to print';
-  return `${message} — ${code}`;
+function friendlyPrintError(error:string,isAr:boolean):string {
+  return desktopStationTestFailureMessage(error,isAr);
 }
 
-export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPanelProps) {
+export function PrinterSettingsPanel(props: PrinterSettingsPanelProps) {
+  return isPortableDesktop() ? <PortablePrinterSettings /> : <LegacyPrinterSettingsPanel {...props} />;
+}
+
+function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPanelProps) {
   const can = useCan();
   const canManagePrinters = can('settings.manage');
   const { branches } = useBranches();
@@ -119,6 +119,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
   const [queueJobsBranchId, setQueueJobsBranchId] = useState('');
   const [queueLoading, setQueueLoading] = useState(false);
   const [queueError, setQueueError] = useState<string | null>(null);
+  const [manualHandoffJobId, setManualHandoffJobId] = useState<string | null>(null);
   const [queueFilter, setQueueFilter] = useState<PrintQueueFilter>('pending');
   const [queueSearch, setQueueSearch] = useState('');
 
@@ -265,13 +266,14 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
   ), [queueJobs, queueJobsBranchId, selectedBranchId, canManagePrinters]);
 
   const queueCounts = useMemo(() => {
-    const counts = { pending: 0, active: 0, submitted: 0, failed: 0, stale: 0 };
+    const counts = { pending: 0, active: 0, submitted: 0, failed: 0, manual: 0, stale: 0 };
     for (const job of scopedQueueJobs) {
       if (isStalePrintJob(job)) counts.stale += 1;
       if (job.status === 'pending') counts.pending += 1;
       else if (job.status === 'claimed' || job.status === 'printing') counts.active += 1;
       else if (job.status === 'submitted') counts.submitted += 1;
       else if (job.status === 'failed') counts.failed += 1;
+      else if (job.status === 'manual') counts.manual += 1;
     }
     return counts;
   }, [scopedQueueJobs]);
@@ -284,6 +286,87 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
       show(isAr ? 'تم نسخ معرف التذكرة ومعلومات التشخيص.' : 'Job identifiers and diagnostics copied.', 'success');
     } catch {
       show(isAr ? 'تعذر النسخ؛ تحقق من أذونات الحافظة.' : 'Copy failed; check clipboard permissions.', 'error');
+    }
+  };
+  const handoffQueueJobToManual = async (job: CloudPrintQueueRow) => {
+    const isCashier = job.kind === 'receipt';
+    const canResume = job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF';
+    const supportedKind = job.kind === 'kitchen' || isCashier;
+    if (!selectedBranchId || job.branch_id !== selectedBranchId || !supportedKind
+      || !(canResume || ['pending','failed'].includes(job.status))) {
+      show(isAr ? 'هذه العملية غير متاحة للتحويل أو الاستئناف اليدوي.' : 'This job is not eligible for manual handoff or resume.', 'error');
+      return;
+    }
+    const printPermission = isCashier ? 'pos.receipt.print' : 'pos.print_kitchen';
+    if (!can('pos.view') || !can(printPermission)) {
+      show(isAr ? 'لا تملك صلاحية طباعة هذا المستند لهذا الفرع.' : 'You do not have permission to print this document for this branch.', 'error');
+      return;
+    }
+    const connection = getDesktopConnectionState();
+    if (!canResume && job.status === 'pending' && connection.kind === 'ready' && connection.branchId === selectedBranchId) {
+      show(isAr ? 'F2 متصل؛ اتركه يستلم التذكرة. لا تحوّلها يدويًا الآن.' : 'F2 is connected; let it claim this ticket instead of switching paths.', 'info');
+      return;
+    }
+    if (job.status === 'manual' && job.last_error === 'MANUAL_PRINT_STARTED') {
+      show(isAr ? 'راجع الطابعة وسجل الطباعة قبل أي إعادة.' : 'Check the printer and print log before any retry.', 'error');
+      return;
+    }
+    const printWindow = window.open('about:blank', '_blank');
+    if (!printWindow) {
+      show(isAr ? 'اسمح بفتح نافذة الطباعة اليدوية ثم أعد المحاولة.' : 'Allow the manual print window, then retry.', 'error');
+      return;
+    }
+    setManualHandoffJobId(job.id);
+    try {
+      const result = await handoffDesktopPrintJob(selectedBranchId, job.id);
+      if (!result.success || !result.payload?.template) {
+        printWindow.close();
+        const uncertain = result.error === 'DESKTOP_PRINT_MANUAL_OUTCOME_UNKNOWN' || result.error === 'MANUAL_HANDOFF_RESULT_UNKNOWN';
+        const message = uncertain
+          ? (isAr ? 'لم تُفتح الطباعة اليدوية: قد يكون F2 استلم التذكرة أو تغيّرت حالتها. راجع الطابعة وسجل الطباعة قبل أي إعادة طباعة.' : 'Manual printing did not open: F2 may have claimed the ticket or its state changed. Check the printer and print log before any retry.')
+          : (isAr ? 'تعذر سحب التذكرة من F2؛ لم تُفتح نافذة الطباعة.' : 'Could not withdraw the ticket from F2; the print window was not opened.');
+        show(result.traceId ? message + ' (' + result.traceId + ')' : message, 'error');
+        await loadPrintQueue();
+        return;
+      }
+      const html = buildFixedThermalTemplateHtml(result.payload.template as FixedThermalTemplate);
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      addPrintPreviewExit(printWindow);
+      printWindow.document.title = 'Premier — ' + job.station_code + ' — ' + (result.printerName || '');
+      window.setTimeout(() => {
+        if (printWindow.closed) return;
+        void markDesktopPrintManualStarted(selectedBranchId, job.id).then((started) => {
+          if (!started.success) {
+            printWindow.close();
+            show(
+              isAr ? 'لم أفتح نافذة الطباعة لأن بدايتها غير مؤكدة. راجع الطابعة والسجل قبل أي إعادة.'
+                : 'The print dialog was not opened because its start could not be confirmed. Check the printer and print log before retrying.',
+              'error',
+            );
+            void loadPrintQueue();
+            return;
+          }
+          if (!printWindow.closed) {
+            printWindow.focus();
+            printWindow.print();
+          }
+        });
+      }, 300);
+      show(
+        isAr
+          ? 'سُحبت التذكرة من طابور F2. اختر ' + (result.printerName || 'طابعة المحطة') + ' في نافذة المتصفح وتحقق من خروج الورقة.'
+          : 'Ticket withdrawn from F2. Select ' + (result.printerName || 'the station printer') + ' in the browser dialog and verify the paper.',
+        'info',
+      );
+      await loadPrintQueue();
+    } catch {
+      printWindow.close();
+      show(isAr ? 'تعذر تأكيد تحويل التذكرة؛ راجع سجل الطباعة قبل أي إعادة محاولة.' : 'The handoff result could not be confirmed; check the print log before retrying.', 'error');
+      await loadPrintQueue();
+    } finally {
+      setManualHandoffJobId(null);
     }
   };
 
@@ -385,23 +468,44 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
     }
     setTestingStation(station);
     try {
-      const result = await executeSilentPrintDetailed({
-        printerName,
-        text: [
-          '================================',
-          'PREMIER PRINT AGENT - TEST',
-          `Station: ${station}`,
-          `Printer: ${printerName}`,
-          selectedBranch?.name ? `Branch: ${selectedBranch.name}` : branchName ? `Branch: ${branchName}` : '',
-          new Date().toLocaleString(isAr ? 'ar-EG' : 'en-US'),
-          '================================', '', '',
-        ].filter(Boolean).join('\r\n'),
-      });
+      const text = [
+        '================================',
+        'PREMIER F2 - TEST',
+        `Station: ${station}`,
+        `Printer: ${printerName}`,
+        selectedBranch?.name ? `Branch: ${selectedBranch.name}` : branchName ? `Branch: ${branchName}` : '',
+        new Date().toLocaleString(isAr ? 'ar-EG' : 'en-US'),
+        '================================', '', '',
+      ].filter(Boolean).join('\r\n');
+
+      if (supportsDesktopQueue()) {
+        if (!selectedBranchId) {
+          show(isAr ? 'اختر الفرع قبل اختبار طابعة المحطة.' : 'Select the branch before testing its station printer.', 'error');
+          return;
+        }
+        if (!resolveNativeStationForTest(station)) {
+          show(isAr
+            ? 'نوع محطة F2 لهذا الرمز غير محدد. اختبرها من تسجيل محطة ويندوز.'
+            : 'This station code has no F2 route type. Test it from Windows station enrollment.', 'error');
+          return;
+        }
+        const testId = globalThis.crypto?.randomUUID?.()
+          || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const result = await printDesktopStationTest({
+          branchId: selectedBranchId, stationCode: station, printerName, text, paperWidthMm: 80, testId,
+        });
+        show(
+          result.success
+            ? (isAr ? `قَبِل F2 إرسال ورقة اختبار إلى ${printerName}. تحقّق من خروج الورقة.` : `F2 accepted the test sheet for ${printerName}. Check the paper.`)
+            : friendlyPrintError(result.error || 'PRINT_FAILED', isAr),
+          result.success ? 'success' : 'error',
+        );
+        return;
+      }
+
       show(
-        result.success
-          ? (isAr ? `تم إرسال الاختبار إلى ${printerName}` : `Test submitted to ${printerName}`)
-          : friendlyPrintError(result.error || 'PRINT_FAILED', isAr),
-        result.success ? 'success' : 'error',
+        isAr ? 'افتح Premier Desktop F2 لاختبار طابعة المحطة.' : 'Open Premier Desktop F2 to test the station printer.',
+        'error',
       );
     } finally {
       setTestingStation(null);
@@ -511,6 +615,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
         {queueCounts.stale > 0 && <div className="mt-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft p-3 text-xs text-ui-warning" role="status">{isAr ? 'توجد تذاكر طباعة نشطة منذ أكثر من 10 دقائق. تحقق من اتصال وكيل الطباعة والطابعة قبل اتخاذ إجراء؛ لا تعِد إرسال الطلب تلقائيًا.' : 'Active print jobs older than ten minutes. Check the print agent and printer before taking action; do not resend automatically.'}</div>}
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" onClick={() => setQueueFilter('stale')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'stale' ? 'border-brand-500 bg-brand-500/10' : 'border-ui-border text-ui-muted'}`}>{isAr ? 'متأخرة' : 'Stale'} ({queueCounts.stale})</button>
+          <button type="button" onClick={() => setQueueFilter('manual')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'manual' ? 'border-brand-500 bg-brand-500/10' : 'border-ui-border text-ui-muted'}`}>{isAr ? 'يدوي' : 'Manual'} ({queueCounts.manual})</button>
           <button type="button" onClick={() => setQueueFilter('all')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'all' ? 'border-brand-500 bg-brand-500/10 text-brand-700' : 'border-ui-border text-ui-muted'}`}>
             {isAr ? 'الكل' : 'All'} ({scopedQueueJobs.length})
           </button>
@@ -546,6 +651,7 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
                 <th className="px-3 py-2 text-start">{isAr ? 'المحاولات' : 'Attempts'}</th>
                 <th className="px-3 py-2 text-start">{isAr ? 'آخر خطأ' : 'Last error'}</th>
                 <th className="px-3 py-2 text-start">{isAr ? 'التشخيص' : 'Diagnostics'}</th>
+                <th className="px-3 py-2 text-start">{isAr ? 'إجراء' : 'Action'}</th>
               </tr>
             </thead>
             <tbody>
@@ -567,11 +673,24 @@ export function PrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPa
                       aria-label={isAr ? 'نسخ معلومات التذكرة' : 'Copy job diagnostics'}>
                       <Copy className="h-3.5 w-3.5" />{isAr ? 'نسخ' : 'Copy'}
                     </button></td>
+                    <td className="px-3 py-2">
+                      {(job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && job.status === 'manual' && job.last_error === 'MANUAL_PRINT_STARTED' ? (
+                        <span className="inline-flex max-w-[220px] items-center gap-1 text-amber-800" role="status">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          {isAr ? 'راجع الطابعة والسجل قبل أي إعادة.' : 'Check printer and log before retrying.'}
+                        </span>
+                      ) : (job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && (job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF' || job.status === 'failed' || (job.status === 'pending' && getDesktopConnectionState().kind !== 'ready')) ? (
+                        <button type="button" disabled={manualHandoffJobId === job.id} onClick={() => void handoffQueueJobToManual(job)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-2 py-1 font-bold text-amber-800 disabled:opacity-50">
+                          <Printer className="h-3.5 w-3.5" />{manualHandoffJobId === job.id ? (isAr ? 'جارٍ السحب...' : 'Withdrawing...') : (job.status === 'manual' ? (isAr ? 'استئناف نفس الطباعة' : 'Resume same print') : (isAr ? 'طباعة يدوية' : 'Manual print'))}
+                        </button>
+                      ) : '—'}
+                    </td>
                   </tr>
                 );
               })}
               {!queueLoading && visibleQueueJobs.length === 0 ? (
-                <tr><td colSpan={8} className="px-3 py-8 text-center text-ui-muted">{isAr ? 'لا توجد أوامر في هذه الحالة.' : 'No jobs in this status.'}</td></tr>
+                <tr><td colSpan={9} className="px-3 py-8 text-center text-ui-muted">{isAr ? 'لا توجد أوامر في هذه الحالة.' : 'No jobs in this status.'}</td></tr>
               ) : null}
             </tbody>
           </table>

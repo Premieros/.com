@@ -33,8 +33,8 @@ describe('sales whole-history status and calendar-day filters', () => {
     expect(pagination).toContain('return q.range(from, to)');
   });
 
-  it('preserves the older loaded-page customer/source order search and the 100-row server page', () => {
-    expect(sales).toContain('pageSize: 100');
+  it('preserves the older loaded-page customer/source order search and the 20-row server page', () => {
+    expect(sales).toContain('pageSize: 20');
     expect(sales).toContain('i.customer?.name?.toLowerCase().includes(term)');
     expect(sales).toContain('i.source_order?.order_number?.toLowerCase().includes(term)');
     expect(sales).toContain("if (key === 'today') setDisplayDate('')");

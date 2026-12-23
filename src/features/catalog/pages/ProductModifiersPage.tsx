@@ -327,7 +327,7 @@ export function ProductModifiersPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 md:p-6">
+    <div className="premier-modifier-workspace min-w-0 space-y-3" data-testid="product-modifiers-page">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-2xl font-black text-ui-text">{isAr ? 'مجموعات الإضافات' : 'Modifier Groups'}</h1>
