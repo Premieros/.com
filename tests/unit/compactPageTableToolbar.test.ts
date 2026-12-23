@@ -41,7 +41,10 @@ describe('compact above-table page controls', () => {
   it('scrolls rows inside a bounded table and hands vertical scrolling back to the page while keeping labels and the footer visible', () => {
     expect(dataTable).toContain('data-testid="data-table-scroll"');
     expect(dataTable).toContain('overflow-auto overscroll-x-contain overscroll-y-auto');
-    expect(dataTable).toContain('overflow-y-auto overscroll-y-auto');
+    expect(dataTable).toContain('data-testid="data-table-mobile-rows" className="space-y-3"');
+    // Phone rows now belong to the natural document flow, not a second
+    // bounded vertical scroller. Actual touch swipes are verified in e2e.
+    expect(dataTable).not.toContain('overflow-y-auto overscroll-y-auto pe-1');
     expect(dataTable).not.toContain('overflow-auto overscroll-contain');
     expect(dataTable).not.toContain('overflow-y-auto overscroll-contain');
     expect(dataTable).toContain('data-table-viewport');
