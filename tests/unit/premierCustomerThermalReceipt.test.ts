@@ -185,3 +185,71 @@ describe('paid receipt authorization through native F2', () => {
   });
 
 });
+
+describe('branch A4 sales invoice', () => {
+  const a4Settings = () => mergeEffectiveSettings(global, {
+    logo_url: branchLogo, customer_receipt_layout: 'a4_invoice',
+  } as BranchSettings);
+  const issued = {
+    ...receipt, saleId: 'sale-1', isOpenOrder: false, invoice: '#101',
+    customerName: 'عميل <script>alert(1)</script>', branchName:'فرع اختبار',
+    items: Array.from({length: 32}, (_, i) => ({ name: 'صنف ' + i, qty: 2, price: 10, total: 20 })),
+    subtotal:640, discount:10, tax:88.2, total:718.2, paid:718.2,
+  } satisfies ReceiptData;
+
+  it('renders complete escaped named customer invoice as A4, without restaurant metadata or global branding', async () => {
+    const html = await buildReceiptHtml(issued, a4Settings(), 'ar', true, {authorize:false});
+    expect(html).toContain('size:A4');
+    expect(html).toContain('فاتورة بيع');
+    expect(html).toContain('عميل &lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('dir="rtl"');
+    expect(html).toContain('718.20 EGP');
+    expect(html).toContain('88.20 EGP');
+    expect(html).toContain('thead{display:table-header-group}');
+    expect(html).toContain('صنف 31');
+    expect(html).toContain(branchLogo);
+    expect(html).not.toContain(global.logo_url);
+    expect(html).not.toContain('شكراً لزيارتكم');
+    expect(html).not.toContain('johns-print-auth');
+    expect(db.rpc).not.toHaveBeenCalled();
+    const other = await buildReceiptHtml(issued, settings(80), 'ar', true, {authorize:false});
+    expect(other).not.toContain('size:A4');
+    expect(other).toContain('إيصال العميل');
+    const en = await buildReceiptHtml(issued, a4Settings(), 'en', false, {authorize:false});
+    expect(en).toContain('Sales invoice');
+    expect(en).toContain('dir="ltr"');
+  });
+
+  it('never authorizes, queues, or opens A4 print automatically on payment', async () => {
+    saveCloudPrintAgentConfig({enabled:true,branchId:'branch-1'});
+    const open = vi.spyOn(window,'open').mockReturnValue(null);
+    const printSilent = vi.fn();
+    window.electronAPI = { isElectron:true, supportsReceiptHtml:true, printSilent } as unknown as NonNullable<Window['electronAPI']>;
+    expect(await enqueueAutomaticReceiptPrint({saleId:'sale-1',branchId:'branch-1',receipt:issued,settings:a4Settings(),lang:'ar',isAr:true})).toEqual({accepted:false,error:'EXPLICIT_PRINT_REQUIRED'});
+    expect(open).not.toHaveBeenCalled();
+    expect(printSilent).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('honors authorization on explicit print, skips thermal queue and records the attempt once', async () => {
+    db.from.mockReturnValue({
+      select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),
+      maybeSingle:vi.fn().mockResolvedValue({data:{id:'sale-1',branch_id:'branch-1'},error:null}),
+    });
+    db.rpc.mockResolvedValue({data:{success:true,print_number:1},error:null});
+    saveCloudPrintAgentConfig({enabled:true,branchId:'branch-1'});
+    const printSilent = vi.fn();
+    window.electronAPI={isElectron:true,supportsReceiptHtml:true,printSilent} as unknown as NonNullable<Window['electronAPI']>;
+    const win={closed:false,focus:vi.fn(),print:vi.fn(),document:{body:null,readyState:'complete',write:vi.fn(),close:vi.fn()}};
+    const open=vi.spyOn(window,'open').mockReturnValue(win as unknown as Window);
+    const html=await buildReceiptHtml(issued,a4Settings(),'ar',true);
+    expect(await sendAuthorizedCustomerReceipt(html,80,{allowBrowserPreview:false})).toEqual({success:false,error:'EXPLICIT_PRINT_REQUIRED'});
+    expect(open).not.toHaveBeenCalled();
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toEqual({success:true});
+    await vi.waitFor(()=>expect(db.rpc.mock.calls.map(([name])=>name)).toEqual(['authorize_sale_print','record_sale_print']));
+    expect(win.print).toHaveBeenCalledOnce();
+    expect(win.document.write).toHaveBeenCalledWith(expect.stringContaining('size:A4'));
+    expect(printSilent).not.toHaveBeenCalled();
+    expect(await sendAuthorizedCustomerReceipt(html,80)).toEqual({success:false,error:'PRINT_AUTHORIZATION_EXPIRED'});
+  });
+});
