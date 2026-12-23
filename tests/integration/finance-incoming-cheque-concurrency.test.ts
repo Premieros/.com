@@ -46,6 +46,7 @@ const proposals = [
     await q("SET LOCAL TIME ZONE 'Africa/Cairo'");
     for (const name of proposals) await q(readFileSync('supabase/proposals/'+name,'utf8'));
     await q('GRANT EXECUTE ON FUNCTION public.finance_incoming_cheque_record(uuid,uuid,uuid,text,uuid,uuid,numeric,date,date) TO authenticated');
+    await q('GRANT EXECUTE ON FUNCTION public.finance_incoming_cheque_attempt(uuid,uuid,uuid,uuid,text,text,jsonb) TO authenticated');
     const [org,branch,user,holding] = Array.from({length:4},()=>randomUUID());
     const prefix = 'CIC-'+org.slice(0,8);
     await q("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]','global',true) on conflict(role) do nothing");
@@ -60,7 +61,7 @@ const proposals = [
     await q("insert into public.chart_of_accounts(id,branch_id,code,name,account_type) values($1,$2,'CI-CHEQUE','CI cheque holding','asset')",[holding,branch]);
     await q("insert into private.finance_instrument_posting_accounts(branch_id,kind,party_account_id,holding_account_id) values($1,'incoming_cheque',public.resolve_account_key($1,'ar','1100'),$2)",[branch,holding]);
     const fixtures = [];
-    for (const label of ['receipt-first','cash-first','duplicate','return-first']) {
+    for (const label of ['receipt-first','cash-first','duplicate','return-first','attempt-submit-first','attempt-resolve-first','attempt-conflict']) {
       const [party,sale,cheque,receiptRequest,operation,returnRequest] = Array.from({length:6},()=>randomUUID());
       await q("insert into public.customers(id,branch_id,name,customer_type) values($1,$2,$3,'employee')",[party,branch,prefix+'-'+label]);
       await q("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method) values($1,$2,$3,$4,100,100,0,0,'completed','credit')",[sale,branch,party,prefix+'-'+label]);
@@ -82,6 +83,14 @@ const proposals = [
     const collect = (db:Client,f:Fixture,amount:number,action='submit') => scalar(db,
       "select public.guard_accounting_payment($1,$2,$3,'ar',$4,$5,$6::jsonb) result",
       [f.operation,user,branch,f.party,action,action==='submit'?JSON.stringify({amount,method:'cash',invoice_id:null,notes:'CI concurrency'}):null]);
+    const attempt = (db:Client,f:Fixture,mode:'submit'|'resolve',amount='70.00') => scalar(db,
+      `select public.finance_incoming_cheque_attempt($1,$2,$3,$4,'receive',$5,
+        case when $5='submit' then jsonb_build_object('number',$6::text,'customer_id',$7::uuid,
+          'sale_id',$8::uuid,'amount',$9::text,'issued_on',current_date::text,'due_on',(current_date+2)::text)
+        else null::jsonb end) result`,
+      [f.operation,user,branch,f.cheque,mode,prefix+'-'+f.label,f.party,f.sale,amount]);
+    const attemptRows = (f:Fixture) => scalar(admin,
+      'select count(*)::int result from private.finance_incoming_cheque_attempts where operation_id=$1',[f.operation]);
     // Fixture setup COMMIT clears transaction-local auth claims. Read the
     // gated private projection with the same verified synthetic actor in a
     // new short read transaction, rather than weakening its authorization.
@@ -171,6 +180,54 @@ const proposals = [
     expect(await position(four)).toMatchObject({native_paid:100,instrument_paid:0,open:0});
     expect(await scalar(admin,'select count(*)::int result from public.journal_entries where reversal_of=$1',[recognition])).toBe(1);
     expect(await payments(four)).toBe(1);
+
+    // Protected submit commits first: resolve blocks on the operation lock
+    // and reads the exact posted outcome, rather than creating a tombstone.
+    const five=fixtures[4];
+    await begin(a);
+    const submitted=await attempt(a,five,'submit');
+    expect(submitted).toMatchObject({status:'posted',operation_id:five.operation,instrument_id:five.cheque});
+    await begin(b);
+    const resolvePending=attempt(b,five,'resolve').then(result=>({result}),error=>({error}));
+    expect(await release(resolvePending)).toEqual({result:submitted});
+    await b.query('COMMIT');
+    expect(await attemptRows(five)).toBe(1);
+    expect(await receiptCount(five)).toBe(1);
+    expect(await position(five)).toMatchObject({native_paid:0,instrument_paid:70,open:30});
+
+    // Resolve commits first: a delayed submit must block, then replay the
+    // same durable not-posted result, never write a cheque or journal.
+    const six=fixtures[5];
+    await begin(a);
+    const closed=await attempt(a,six,'resolve');
+    expect(closed).toMatchObject({status:'not_posted',operation_id:six.operation,instrument_id:six.cheque});
+    await begin(b);
+    const latePending=attempt(b,six,'submit').then(result=>({result}),error=>({error}));
+    expect(await release(latePending)).toEqual({result:closed});
+    await b.query('COMMIT');
+    expect(await attemptRows(six)).toBe(1);
+    expect(await receiptCount(six)).toBe(0);
+    expect(await scalar(admin,'select count(*)::int result from private.finance_instruments where id=$1',[six.cheque])).toBe(0);
+    expect(await scalar(admin,'select paid_amount::numeric::text result from public.sales where id=$1',[six.sale])).toMatch(/^0(?:\.0+)?$/);
+
+    // Different payload using the same operation UUID cannot replace the
+    // posted original, even if the conflicting request was already waiting.
+    const seven=fixtures[6];
+    await begin(a);
+    const originalAttempt=await attempt(a,seven,'submit','70.00');
+    expect(originalAttempt).toMatchObject({status:'posted'});
+    await begin(b);
+    const conflictPending=attempt(b,seven,'submit','60.00').then(result=>({result}),error=>({error}));
+    const conflict=await release(conflictPending);
+    expect(conflict).toHaveProperty('error');
+    expect(String('error' in conflict ? conflict.error : '')).toMatch(/REQUEST_CONFLICT/);
+    await b.query('ROLLBACK');
+    await begin(b);
+    expect(await attempt(b,seven,'resolve')).toEqual(originalAttempt);
+    await b.query('COMMIT');
+    expect(await attemptRows(seven)).toBe(1);
+    expect(await receiptCount(seven)).toBe(1);
+    expect(await position(seven)).toMatchObject({native_paid:0,instrument_paid:70,open:30});
 
     expect(await scalar(admin,`select count(*)::int result from (
       select j.id from public.journal_entries j join public.journal_entry_lines l on l.journal_entry_id=j.id
