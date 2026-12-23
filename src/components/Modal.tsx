@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import { acquireDocumentScrollLock } from '@/lib/documentScrollLock';
 
 interface ModalProps {
   open?: boolean;
@@ -28,16 +29,15 @@ export function Modal({ open, isOpen, onClose, title, children, size = 'md', man
   const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (isModalOpen) {
-      const previousOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      const handleEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-      document.addEventListener('keydown', handleEsc);
-      return () => {
-        document.body.style.overflow = previousOverflow;
-        document.removeEventListener('keydown', handleEsc);
-      };
-    }
+    if (!isModalOpen) return;
+    return acquireDocumentScrollLock();
+  }, [isModalOpen]);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
   }, [isModalOpen, onClose]);
 
   useEffect(() => {
@@ -95,7 +95,7 @@ export function Modal({ open, isOpen, onClose, title, children, size = 'md', man
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div data-testid="modal-body" className={`min-h-0 flex-1 ${scrollBody ? 'overflow-y-auto overscroll-contain px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4' : 'flex flex-col overflow-hidden'}`}>
+        <div data-testid="modal-body" className={`min-h-0 flex-1 ${scrollBody ? 'overflow-y-auto overscroll-y-contain touch-manipulation px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4' : 'flex flex-col overflow-hidden'}`}>
           {children}
         </div>
       </div>
