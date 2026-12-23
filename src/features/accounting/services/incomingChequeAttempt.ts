@@ -51,9 +51,11 @@ export function createChequeAttemptCoordinator(
     const raw = storage.getItem(key);
     if (raw === null) return null;
     const value: unknown = JSON.parse(raw);
-    if (!record(value) || !validAttempt(value.attempt, scope) ||
-      (value.result !== undefined && !validResult(value.result, value.attempt.action))) throw new Error('INVALID_SAVED_ATTEMPT');
-    return { attempt: value.attempt, ...(value.result !== undefined ? { result: value.result } : {}) };
+    if (!record(value) || !validAttempt(value.attempt, scope)) throw new Error('INVALID_SAVED_ATTEMPT');
+    const { attempt, result } = value;
+    if (result === undefined) return { attempt };
+    if (!validResult(result, attempt.action)) throw new Error('INVALID_SAVED_ATTEMPT');
+    return { attempt, result };
   };
   const write = (value: ChequePending) => {
     storage.setItem(key, JSON.stringify(value));
