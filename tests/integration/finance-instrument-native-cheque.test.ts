@@ -21,6 +21,7 @@ const proposals = [
   'finance_incoming_cheque_collection_choices.sql',
   'finance_incoming_cheque_attempts.sql',
   'finance_incoming_cheque_journal_evidence.sql',
+  'finance_incoming_cheque_lifecycle_choices.sql',
 ];
 
 (local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
@@ -325,6 +326,26 @@ const proposals = [
     expect(await choice()).toMatchObject({native_paid:'20.00',instrument_paid:'70.00',open_amount:'110.00'});
     expect(await statementNet()).toBe(statementBefore-90);
     expect(await bankBalance()).toBe(0);
+    const lifecycleSignature='public.finance_incoming_cheque_lifecycle_choices(uuid,uuid,text,uuid)';
+    const lifecycleSql='select public.finance_incoming_cheque_lifecycle_choices($1,$2,$3,$4) result';
+    const lifecycleChoices=(action:string,after:string|null=null)=>readAsAuthenticated(lifecycleSql,[branch,clearDraft,action,after]);
+    for(const role of ['anon','authenticated','service_role'])
+      expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,lifecycleSignature])).toBe(false);
+    await q('GRANT EXECUTE ON FUNCTION '+lifecycleSignature+' TO authenticated');
+    const bankChoices=await lifecycleChoices('clear');
+    expect(bankChoices).toMatchObject({branch_id:branch,instrument_id:clearDraft,action:'clear',has_more:false,next_id:null});
+    expect(bankChoices.rows).toContainEqual({id:bankId,branch_id:branch,label:'CI-BANK'});
+    expect(bankChoices.rows.map((row:{id:string})=>row.id)).not.toContain(cashAccount);
+    expect(bankChoices.rows.map((row:{id:string})=>row.id)).not.toContain(wrongBranchBank);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(lifecycleSql,[otherBranch,clearDraft,'clear',null],/NOT_ALLOWED/);
+    await rejects(lifecycleSql,[branch,clearDraft,'return_cleared',null],/INVALID_INSTRUMENT_TRANSITION/);
+    await q('RESET ROLE');
+    await useUser(viewer);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(lifecycleSql,[branch,clearDraft,'clear',null],/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    await useUser(user);
     const clear = "select public.finance_instrument_clear_cheque($1,$2,$3) result";
     await q('SET LOCAL ROLE authenticated');
     await rejects(clear,[clearDraft,clearRequest,bankId],/permission denied/);
@@ -380,6 +401,27 @@ const proposals = [
     const foreignLine = await makeLine(foreignStatement,-70,'wrong branch');
     const closedLine = await makeLine(originalStatement,-70,'closed statement');
     const extraLine = await makeLine(returnStatement,-70,'another debit');
+    const returnChoices=await lifecycleChoices('return_cleared');
+    expect(returnChoices).toMatchObject({branch_id:branch,instrument_id:clearDraft,action:'return_cleared',has_more:false,next_id:null});
+    expect(returnChoices.rows).toEqual(expect.arrayContaining([
+      {id:bankLine,branch_id:branch,label:'bank debit',statement_date:cairoDate,amount:'-70.00'},
+      {id:extraLine,branch_id:branch,label:'another debit',statement_date:cairoDate,amount:'-70.00'},
+    ]));
+    expect(returnChoices.rows).toHaveLength(2);
+    // The page is bounded and a cursor resumes strictly after the last ID.
+    await q('SAVEPOINT lifecycle_page');
+    for(let i=0;i<21;i++) await makeLine(returnStatement,-70,'CI pagination '+i);
+    const firstChoicePage=await lifecycleChoices('return_cleared');
+    expect(firstChoicePage.rows).toHaveLength(20);
+    expect(firstChoicePage.has_more).toBe(true);
+    expect(firstChoicePage.next_id).toBe(firstChoicePage.rows[19].id);
+    const nextChoicePage=await lifecycleChoices('return_cleared',firstChoicePage.next_id);
+    expect(nextChoicePage.rows).toHaveLength(3);
+    expect(nextChoicePage.has_more).toBe(false);
+    const allChoiceIds=[...firstChoicePage.rows,...nextChoicePage.rows].map((row:{id:string})=>row.id);
+    expect(allChoiceIds).toEqual([...new Set(allChoiceIds)].sort());
+    await q('ROLLBACK TO SAVEPOINT lifecycle_page');
+    await q('RELEASE SAVEPOINT lifecycle_page');
     const afterBank = "select public.finance_instrument_return_cleared_cheque($1,$2,$3,$4) result";
     const bankReturnRequest = randomUUID();
     const returnedArgs = [clearDraft,bankReturnRequest,bankLine,'CI bank confirmed cheque return'];
@@ -408,6 +450,10 @@ const proposals = [
     await assertCairoJournal(returnJournal);
     expect(returnJournal).toMatch(/^[a-f0-9-]{36}$/);
     expect(await scalar(afterBank,returnedArgs)).toBe(returnJournal);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(lifecycleSql,[branch,clearDraft,'return_cleared',null],/INVALID_INSTRUMENT_TRANSITION/);
+    await q('RESET ROLE');
+    await q('REVOKE EXECUTE ON FUNCTION '+lifecycleSignature+' FROM authenticated');
     await rejects(afterBank,[clearDraft,bankReturnRequest,bankLine,'changed reason'],/REQUEST_CONFLICT/);
     await rejects(afterBank,[clearDraft,bankReturnRequest,extraLine,returnedArgs[3]],/REQUEST_CONFLICT/);
     await rejects(afterBank,[clearDraft,randomUUID(),bankLine,returnedArgs[3]],/INVALID_INSTRUMENT_TRANSITION/);
