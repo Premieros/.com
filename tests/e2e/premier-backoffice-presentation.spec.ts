@@ -115,6 +115,10 @@ test('customer supplier and accounts tables preserve cards, row and search actio
   await expect(accountTable.getByText('Fixture Cash',{exact:true})).toHaveCount(0);
   await page.getByTestId('accounts-search').fill('1001');
   await expect(accountTable).toContainText('Fixture Cash');
+  const sidebar = page.getByTestId('app-sidebar');
+  await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
+  await sidebar.getByTestId('desktop-sidebar-toggle').click();
+  await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
   await expect.poll(async()=> (await page.getByTestId('design-content-surface').boundingBox())!.width).toBeGreaterThan(1296);
   await info.attach('accounts-wide',{body:await page.screenshot({animations:'disabled',...(previewDir?{path:previewDir+'/Accounts.png'}:{})}),contentType:'image/png'});
   expect(writes).toEqual([]);
