@@ -7,7 +7,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, Boxes,
   ChevronDown, ClipboardCheck, Globe, GripVertical, HelpCircle, Keyboard, Landmark,
-  LayoutDashboard, LogOut, Menu, Moon, MoreHorizontal, Package, Plus, Settings,
+  LayoutDashboard, LogOut, Menu, Moon, Package, Plus, Settings,
   ShoppingCart, SlidersHorizontal, Sun, Tags, Truck, Users, X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
@@ -157,12 +157,11 @@ function AccountLayout({ children }: { children: ReactNode }) {
     const saved = readSidebarPreference(`${preferenceKey}:hidden`, null);
     return typeof saved === 'boolean' ? saved : null;
   });
-  // Reviewed registers start wide, like a compact icon rail. A user's
-  // explicit preference still wins; the dashboard keeps its original default.
+  // Keep the same sidebar mode on every route; the user's saved preference wins.
   const fluidWorkspace = usesFluidWorkspace(location.pathname);
   const centerWorkspace = [APP_ROUTES.inventoryCenter,APP_ROUTES.procurementCenter,APP_ROUTES.financeCenter,
     APP_ROUTES.peopleCenter,APP_ROUTES.administrationCenter].some(route=>route===location.pathname);
-  const desktopSidebarHidden = desktopSidebarPreference ?? (fluidWorkspace || centerWorkspace);
+  const desktopSidebarHidden = desktopSidebarPreference ?? false;
   const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     const breakpoint = window.matchMedia('(min-width: 1024px)');
@@ -226,9 +225,6 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const canViewFloorPlan = can('floor_plan.view') && canAccessPath(APP_ROUTES.floorPlan);
   const canOpenSettings = can('settings.manage') && canAccessPath(APP_ROUTES.settings);
 
-  const branchInPageTools = [APP_ROUTES.dashboard, APP_ROUTES.sales, APP_ROUTES.products, APP_ROUTES.reports].some(
-    route => location.pathname === route,
-  );
   const showBackButton = location.pathname !== APP_ROUTES.dashboard;
   // Back-office data grids need the full workspace, not a 1600px cap.
   const fullWidthContent = true;
@@ -377,7 +373,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
     <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-premier-center-workspace={centerWorkspace ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
-        className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"
+        className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui sm:px-5"
       >
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2" data-testid="app-header-navigation">
           <button data-testid="sidebar-open" ref={mobileSidebarOpenButton} type="button" onClick={() => setMobileOpen(true)} aria-expanded={mobileOpen} aria-controls="premier-sidebar-navigation" className="shrink-0 rounded-full border border-ui-border bg-ui-page-alt p-2 text-ui-text hover:border-ui-border-strong lg:hidden" aria-label={ar ? 'فتح القائمة' : 'Open sidebar'}>
@@ -387,7 +383,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
             <span className="lg:hidden"><Logo variant="mark" size={28} tone="navy" showTagline={false} /></span>
             <span className="hidden lg:inline-flex"><Logo variant="horizontal" size={32} tone="navy" showTagline={false} /></span>
           </Link>
-          {showBackButton && (
+          {showBackButton ? (
             <button
               data-testid="header-back-button"
               type="button"
@@ -395,14 +391,14 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 if (window.history.length > 1) navigate(-1);
                 else navigate(APP_ROUTES.dashboard);
               }}
-              className="flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ui-border bg-ui-page-alt text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-surface-raised active:scale-95 2xl:w-auto 2xl:px-3"
+              className="flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ui-border bg-ui-page-alt text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-surface-raised active:scale-95"
               aria-label={ar ? 'رجوع' : 'Back'}
               title={ar ? 'رجوع' : 'Back'}
             >
               {ar ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
-              <span className="hidden 2xl:inline">{ar ? 'رجوع' : 'Back'}</span>
+              <span className="sr-only">{ar ? 'رجوع' : 'Back'}</span>
             </button>
-          )}
+          ) : <span aria-hidden="true" className="hidden h-9 w-9 shrink-0 md:block" />}
         </div>
 
         <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5" data-testid="contextual-header-controls">
@@ -414,7 +410,6 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
         <div className="relative flex shrink-0 items-center justify-end gap-1 sm:gap-1.5" data-testid="app-header-utilities">
           <CommandPaletteTrigger />
-          {!branchInPageTools && <div className="hidden min-w-0 max-w-[135px] shrink lg:block xl:max-w-[180px]" data-testid="header-branch-wrapper"><BranchScopeSelector compact /></div>}
           <div className="hidden shrink-0 2xl:flex"><OfflineStatusIndicator /></div>
           <ApprovalInbox ar={ar} />
           {canViewFloorPlan && (
@@ -586,7 +581,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
           )}
 
           {visibleSections.map((group, index) => {
-            const { daily: items, more } = grouped[group] ?? { daily: [], more: [] };
+            const items = grouped[group] ?? [];
             const SectionIcon = SIDEBAR_ICONS[group];
             if (editingSidebar && !compactSidebar) {
               const label = sidebarSectionLabel(group);
@@ -625,7 +620,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 </section>
               );
             }
-            if (items.length === 1 && more.length === 0 && group === 'main') {
+            if (items.length === 1 && group === 'main') {
               const item = items[0];
               const label = businessMenuLabel(runtime, item.id, lang, item.label?.[lang] ?? t(item.labelKey));
               return (
@@ -684,23 +679,6 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   <div className="premier-motion-nav-panel-inner">
                     <div className="mb-2 ms-5 mt-1 space-y-0.5 border-s border-ui-border ps-2">
                     {items.map((item) => renderSidebarLink(item, groupClosed))}
-                    {more.length > 0 && (
-                      <details key={more.some(item => item.id === activeSidebarItem?.id) ? 'active' : 'idle'}
-                        open={!groupClosed && more.some(item => item.id === activeSidebarItem?.id) || undefined}
-                        className="premier-sidebar-more">
-                        <summary
-                          data-testid={`nav-group-more-${group}`}
-                          aria-label={ar ? `المزيد في ${label}` : `More in ${label}`}
-                          tabIndex={groupClosed ? -1 : undefined}
-                          className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-3 text-[13px] font-semibold text-ui-muted hover:bg-ui-page-alt [&::-webkit-details-marker]:hidden"
-                        >
-                          <MoreHorizontal className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-                          <span className="premier-sidebar-more-label flex-1">{ar ? 'المزيد' : 'More'}</span>
-                          <span className="premier-sidebar-more-count text-[11px] tabular-nums text-ui-muted" aria-hidden="true">{more.length}</span>
-                        </summary>
-                        <div className="space-y-0.5">{more.map((item) => renderSidebarLink(item, groupClosed))}</div>
-                      </details>
-                    )}
                     </div>
                   </div>
                 </div>
@@ -741,7 +719,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
       {mobileOpen && <button data-testid="mobile-sidebar-backdrop" type="button" tabIndex={-1} className="fixed inset-0 z-40 bg-ui-text/35 lg:hidden" onClick={dismissMobileSidebar} aria-label={ar ? 'إغلاق' : 'Close'} />}
 
-      <div data-testid="app-content-shell" className={`min-h-screen pt-[78px] transition-all duration-200 ${desktopSidebarHidden ? 'lg:ms-[96px]' : 'lg:ms-[276px]'}`}>
+      <div data-testid="app-content-shell" className={`min-h-screen transition-[margin] duration-200 ${desktopSidebarHidden ? 'lg:ms-[96px]' : 'lg:ms-[276px]'}`}>
         <ReturnContextBanner />
         {branchScope.isAggregate && (
           <div data-testid="aggregate-branch-action-banner" className="mx-3 mt-5 rounded-[20px] border border-ui-warning/30 bg-ui-warning-soft/60 px-4 py-2.5 sm:mx-5 lg:mx-6">
@@ -783,6 +761,17 @@ function AccountLayout({ children }: { children: ReactNode }) {
             data-testid="design-content-surface"
             className={`w-full min-w-0 space-y-3 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
           >
+            <div className="premier-page-tools" data-testid="page-top-controls" role="group" aria-label={ar ? 'أدوات الصفحة' : 'Page tools'}>
+              {!branchScope.loading && branchScope.organizationBranches.length > 0 && (
+                <div data-testid="page-branch-wrapper" className="min-w-0 max-w-full"><BranchScopeSelector compact /></div>
+              )}
+              <div ref={setPrimaryActionTarget} data-testid="workspace-primary-target" className="shrink-0 empty:hidden" />
+              <div ref={setToolbarTarget} data-testid="workspace-actions" className="workspace-inline-actions empty:hidden" />
+              <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" align="start" closeKey={location.key}
+                label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'فلاتر متقدمة' : 'Advanced filters'}</span></>}>
+                <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
+              </WorkspaceDisclosure>
+            </div>
             {sectionTitle && sectionLinks.length > 1 && (
               <nav className="premier-section-navigation print:hidden" data-testid="workspace-section-navigation" aria-label={sectionTitle}>
                 <div className="premier-section-title">{sectionTitle}</div>
@@ -798,17 +787,6 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 </WorkspaceScrollRow>
               </nav>
             )}
-            <div className="premier-page-tools" data-testid="page-top-controls" role="group" aria-label={ar ? 'أدوات الصفحة' : 'Page tools'}>
-              <div ref={setPrimaryActionTarget} data-testid="workspace-primary-target" className="shrink-0 empty:hidden" />
-              {branchInPageTools && !branchScope.loading && branchScope.organizationBranches.length > 0 && (
-                <div data-testid="page-branch-wrapper" className="min-w-0 max-w-full"><BranchScopeSelector compact /></div>
-              )}
-              <div ref={setToolbarTarget} data-testid="workspace-actions" className="workspace-inline-actions empty:hidden" />
-              <WorkspaceDisclosure className="header-disclosure workspace-filter-disclosure" testId="workspace-filters" align="start" closeKey={location.key}
-                label={<><SlidersHorizontal size={15} aria-hidden="true" /><span className="sr-only xl:not-sr-only">{ar ? 'فلاتر متقدمة' : 'Advanced filters'}</span></>}>
-                <div ref={setFilterTarget} data-testid="workspace-filter-target" className="space-y-3" />
-              </WorkspaceDisclosure>
-            </div>
             <WorkspaceToolbarTarget.Provider value={toolbarTarget}>
               <WorkspaceFilterTarget.Provider value={filterTarget}>
                 <WorkspaceTitleTarget.Provider value={titleTarget}>
