@@ -137,3 +137,34 @@
   flex: 1 1 max(calc((100% - 3 * var(--metric-gap)) / 4), min(100%, 10rem));
   height: auto;
 }
+
+/* Shared frame refinement: preserve Premier's existing shell and semantic
+   navigation while making active pages, secondary links and controls clearer. */
+.premier-unified-sidebar .premier-sidebar-page-link { position:relative; padding-inline-start:.875rem; }
+.premier-unified-sidebar .premier-sidebar-page-link[aria-current="page"]::before {
+  content:""; position:absolute; inset-inline-start:0; inset-block:8px; inline-size:3px;
+  border-radius:3px; background:rgb(var(--ui-primary));
+}
+.premier-unified-sidebar .premier-sidebar-more > summary { gap:.5rem; }
+.premier-unified-sidebar .premier-sidebar-more[open] > summary .premier-sidebar-more-label { display:block; }
+.premier-workspace-header [data-testid="contextual-header-controls"] {
+  min-inline-size:0; overflow:hidden;
+}
+.premier-workspace-header [data-testid="app-header-navigation"],
+.premier-workspace-header [data-testid="app-header-utilities"] { flex-shrink:0; }
+.premier-workspace-header :is([data-testid="app-header-navigation"],[data-testid="app-header-utilities"]) > :is(button,a):focus-visible {
+  outline:2px solid rgb(var(--ui-ring)); outline-offset:2px;
+}
+@media (min-width:1024px) {
+  .premier-unified-sidebar:not([data-desktop-collapsed=true]) .premier-sidebar-group-toggle { min-height:40px; padding-block:6px; }
+  .premier-unified-sidebar:not([data-desktop-collapsed=true]) .premier-sidebar-page-link { min-height:36px; }
+  .premier-unified-sidebar:not([data-desktop-collapsed=true]) .premier-sidebar-more > summary { min-height:36px; }
+}
+@media (max-width:479px) {
+  .premier-workspace-header { gap:4px; padding-inline:8px; }
+  .premier-workspace-header [data-testid="app-header-navigation"],
+  .premier-workspace-header [data-testid="app-header-utilities"] { gap:4px; }
+  .premier-workspace-header .workspace-heading { font-size:.875rem; line-height:1.3; overflow-wrap:anywhere; }
+  .premier-workspace-header [data-testid="premier-header-logo"] { padding-inline-end:0; }
+}
+.premier-unified-sidebar .premier-sidebar-more[open] > summary { background:var(--workspace-clivo-rail-accent); }

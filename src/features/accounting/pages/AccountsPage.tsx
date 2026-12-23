@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { APP_ROUTES } from '@/core/navigation/routes';
@@ -48,6 +49,7 @@ export function AccountsPage() {
   const [form, setForm] = useState({ code: '', name: '', name_en: '', account_type: 'asset' as AccountType, is_active: true });
 
   const effectiveBranchFilter = branchFilter;
+  const reviewOrganizationId = branchScope.branches.find(branch => branch.id === branchScope.actionBranchId)?.organization_id ?? '';
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const isAr = lang === 'ar';
   const canManage = can('accounts.manage');
@@ -144,8 +146,8 @@ export function AccountsPage() {
       <div className="flex gap-1">
         {!a.is_system && canManage && (
           <>
-            <button onClick={() => openEdit(a)} className="ui-icon-action ui-icon-action-info"><Edit2 className="w-4 h-4" /></button>
-            <button onClick={() => setDeleteId(a.id)} className="ui-icon-action ui-icon-action-danger"><Trash2 className="w-4 h-4" /></button>
+            <button onClick={() => openEdit(a)} title={t('edit')} aria-label={t('edit')} className="ui-icon-action ui-icon-action-info"><Edit2 className="w-4 h-4" /></button>
+            <button onClick={() => setDeleteId(a.id)} title={t('delete')} aria-label={t('delete')} className="ui-icon-action ui-icon-action-danger"><Trash2 className="w-4 h-4" /></button>
           </>
         )}
       </div>
@@ -179,7 +181,7 @@ export function AccountsPage() {
 
       {canManage && showOrgSync && (
         <section id="organization-account-review-panel" className="mb-6">
-          <OrganizationAccountSyncWorkbench />
+          <OrganizationAccountSyncWorkbench key={reviewOrganizationId} initialOrganizationId={reviewOrganizationId} />
         </section>
       )}
 
@@ -189,7 +191,7 @@ export function AccountsPage() {
             <DesignSearch value={search} onChange={setSearch} className="flex-1 w-full" label={t('search')} placeholder={t('search')} testId="accounts-search" />
           </div>
         </div>
-        <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>
 

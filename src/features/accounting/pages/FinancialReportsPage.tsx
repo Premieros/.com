@@ -1,3 +1,4 @@
+import '@/features/reporting/components/odooReportWorkspace.css';
 import { WorkspaceControls, WorkspaceFilterTarget } from '@/components/WorkspaceToolbar';
 import { classifyReportFailure, describeReportFailure, type ReportFailure } from '@/features/reporting/reportFailure';
 import { useEffect, useState, useCallback, useRef, useContext } from 'react';
@@ -37,7 +38,7 @@ type BranchScopedArAgingRow = ArAgingRow & { branch_id: string; branch_name: str
 type BranchScopedApAgingRow = ApAgingRow & { branch_id: string; branch_name: string };
 type BranchScopedCashFlowRow = CashFlowRow & { branch_id: string; branch_name: string };
 
-export function FinancialReportsPage({ hideViewPicker = false, compactFilters = false }: { hideViewPicker?: boolean; compactFilters?: boolean } = {}) {
+export function FinancialReportsPage({ hideViewPicker = false, compactFilters = false, onAppliedPeriodChange }: { hideViewPicker?: boolean; compactFilters?: boolean; onAppliedPeriodChange?: (range: { from: string; to: string }) => void } = {}) {
   const { t, lang } = useLanguage();
   const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
@@ -81,6 +82,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     setFrom(allowed.from);
     setTo(allowed.to);
   }, [hasCustomerPreset, searchParams, history]);
+  useEffect(() => { onAppliedPeriodChange?.({ from, to }); }, [from, to, onAppliedPeriodChange]);
   const [loading, setLoading] = useState(false);
   const [reportError, setReportError] = useState(false);
   const [reportFailure, setReportFailure] = useState<ReportFailure | null>(null);
@@ -699,7 +701,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const exportAction = <Button variant="outline" size="sm" disabled={loading || reportError || !effectiveBranchFilter || (hasCustomerPreset && !partyStmt)} onClick={exportData}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>;
 
   return (
-    <DesignSurface testId="financial-reports-page">
+    <DesignSurface testId="financial-reports-page" className="premier-financial-report">
       {hideViewPicker && compactFilters ? (
         <WorkspaceControls>
           <span dir="ltr" className="hidden whitespace-nowrap text-xs text-ui-muted md:inline">

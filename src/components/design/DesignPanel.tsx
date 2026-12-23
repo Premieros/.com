@@ -28,7 +28,7 @@ export function DesignPanel({
 }) {
   const hasHeader = title !== undefined || description !== undefined || icon !== undefined || actions !== undefined;
   return (
-    <Card className={className}>
+    <Card className={clsx('premier-panel-surface',className)}>
       {hasHeader ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ui-border px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -41,7 +41,7 @@ export function DesignPanel({
           {actions ? <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">{actions}</div> : null}
         </div>
       ) : null}
-      <div data-testid={testId} className={clsx(bodyClassName ?? 'p-4')}>
+      <div data-testid={testId} className={clsx('premier-panel-body',bodyClassName ?? 'p-4')}>
         {children}
       </div>
     </Card>

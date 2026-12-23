@@ -325,7 +325,7 @@ export function PosWorkspacePage() {
   const handlePay = useCallback(() => {
     if (!perms.canPay || !shiftChecked || pos.orderLoading || pos.cart.length === 0) return;
     if (blockUnsentOpenOrder()) return;
-    if (posSurface.customerRequired && !pos.customerId) {
+    if ((posSurface.customerRequired || effSettings?.customerReceiptLayout === 'a4_invoice') && !pos.customerId) {
       setCustomerModalOpen(true);
       show(
         isAr ? `اختر ${posSurface.customerLabel.ar} قبل إتمام ${posSurface.transactionLabel.ar}.` : `Select a ${posSurface.customerLabel.en} before completing this ${posSurface.transactionLabel.en.toLowerCase()}.`,
@@ -343,7 +343,7 @@ export function PosWorkspacePage() {
     pos.setPaidAmount(pos.total);
     pos.setCheckoutOpen(true);
     setMobileOrderOpen(true);
-  }, [perms.canPay, shiftChecked, pos, guardPos, products.length, activeShift?.id, posSurface, show, isAr, blockUnsentOpenOrder]);
+  }, [perms.canPay, shiftChecked, pos, guardPos, products.length, activeShift?.id, posSurface, effSettings?.customerReceiptLayout, show, isAr, blockUnsentOpenOrder]);
 
   // Keyboard Shortcuts Hook
   usePosKeyboard({
@@ -1592,7 +1592,7 @@ export function PosWorkspacePage() {
                 onClick={() => { if (!blockUnsentOpenOrder()) void pos.printReceipt(); }}
                 className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-ui-primary hover:bg-ui-primary-hover text-ui-primary-fg font-bold transition-colors"
               >
-                <Printer className="w-5 h-5" /> {t('printReceipt')}
+                <Printer className="w-5 h-5" /> {effSettings?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'طباعة فاتورة A4' : 'Print A4 invoice') : t('printReceipt')}
               </button>
             )}
           </div>

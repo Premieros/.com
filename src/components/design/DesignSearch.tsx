@@ -19,7 +19,7 @@ export interface DesignSearchProps {
 export function DesignSearch({ value, onChange, onSubmitSearch, placeholder, label, testId = 'design-search', className = '' }: DesignSearchProps) {
   const id = useId();
   return (
-    <div className={`relative min-w-0 ${className}`}>
+    <div data-premier-design-search="" className={`relative min-w-0 ${className}`}>
       <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ui-subtle" aria-hidden="true" />
       <input
         id={label ? id : undefined}

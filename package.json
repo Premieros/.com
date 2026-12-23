@@ -21,6 +21,7 @@
   "dependencies": {
     "@sentry/browser": "11.28.0",
     "@supabase/supabase-js": "^2.57.4",
+    "antd": "6.7.4",
     "jsbarcode": "^3.12.3",
     "lucide-react": "^0.344.0",
     "motion": "^15.0.1",

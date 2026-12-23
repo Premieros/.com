@@ -8,6 +8,7 @@ const category = '00000000-0000-4000-8000-000000000804';
 const otherProduct = '00000000-0000-4000-8000-000000000805';
 const barcode = '0012345678901';
 const unitBarcode = '00000012345078901';
+const warehouse = '00000000-0000-4000-8000-000000000810';
 const product = { id: productId, branch_id: branch, category_id: category, name: 'علبة شحن', name_en: 'Shipping box',
   barcode, sku: 'BOX-01', description: '', sale_price: 45, wholesale_price: 35, cost_price: 25,
   product_type: 'ready', is_active: true, created_at: '2026-12-01T09:00:00Z' };
@@ -16,7 +17,7 @@ const units = [
   { id: '00000000-0000-4000-8000-000000000807', product_id: productId, unit_name: 'حزمة', unit_name_en: 'Bundle', conversion_factor: 12, sale_price: 500, barcode: null, is_base: false, is_active: true },
 ];
 
-async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark', manufacturing = false) {
+async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark', manufacturing = false, longList = false) {
   const email = 'product-fixture@example.test';
   const organization = '00000000-0000-4000-8000-000000000809';
   const user = { id: uid, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
@@ -46,15 +47,27 @@ async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark',
     if (url.pathname.endsWith('/branches')) return route.fulfill({ json: [{ id: branch, name: 'Catalog Fixture', is_active: true, ...(manufacturing ? { organization_id: organization } : {}) }] });
     if (manufacturing && url.pathname.endsWith('/organizations')) return route.fulfill({ json: {
       name: 'Manufacturing Fixture', business_type: 'food_manufacturing',
-      business_profile: { capabilities: ['inventory', 'raw_materials', 'stock_counts'] },
+      business_profile: { capabilities: ['inventory', 'raw_materials', 'stock_counts', 'low_stock'] },
     } });
+    if (url.pathname.endsWith('/warehouses')) return route.fulfill({json:[{id:warehouse,branch_id:branch,name:'Synthetic warehouse',address:'',is_active:true}],headers:{'content-range':'0-0/1'}});
+    if (url.pathname.endsWith('/v_current_stock_position')) {
+      const fixtureBalances=[
+        {item_type:'product',item_id:productId,item_name:'Fixture balance A',branch_id:branch,warehouse_id:warehouse,quantity:7,unit_cost:5,sale_price:12,cost_source:'recorded'},
+        {item_type:'raw',item_id:otherProduct,item_name:'Fixture balance B',branch_id:branch,warehouse_id:warehouse,quantity:-2,unit_cost:0,sale_price:0,cost_source:'unknown'},
+      ];
+      const id=url.searchParams.get('item_id');
+      return route.fulfill({json:id?fixtureBalances.filter(row=>id==='eq.'+row.item_id):fixtureBalances});
+    }
+    if (url.pathname.endsWith('/get_workspace_stock_health')) return route.fulfill({json:[{item_type:'product',item_id:productId,item_name:'Fixture balance A',quantity:7,usage_quantity:3,cover_days:70,batch_id:null}]});
     if (url.pathname.endsWith('/categories')) return route.fulfill({ json: [{ id: category, branch_id: branch, name: 'تغليف', is_active: true }] });
     if (url.pathname.endsWith('/products')) {
       reads.push(url);
       const id = url.searchParams.get('id');
       if (id) return route.fulfill({ json: product });
       const products = [product, { ...product, id: otherProduct, category_id: null, name: 'ورق حماية', name_en: 'Packing paper', barcode: '0045678901234', sku: 'PAPER-02' }];
-      const rows = url.searchParams.get('or')?.includes(barcode) ? products.slice(0, 1) : products;
+      const rows = url.searchParams.get('or')?.includes(barcode) ? products.slice(0, 1) : longList
+        ? Array.from({length:20},(_,i)=>({...product,id:`00000000-0000-4000-8000-${String(900+i).padStart(12,'0')}`,sku:`SCROLL-${i}`,name:`Scroll Item ${i}`}))
+        : products;
       return route.fulfill({ json: rows, headers: { 'content-range': '0-' + (rows.length - 1) + '/' + rows.length } });
     }
     if (url.pathname.endsWith('/product_units')) return route.fulfill({ json: units });
@@ -84,6 +97,29 @@ for (const mode of [
     const tableButton = page.getByTitle(mode.locale === 'ar' ? 'عرض الجدول' : 'List view');
     await tableButton.click();
     await expect(tableButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('app-shell')).toHaveAttribute('data-premier-fluid-workspace','true');
+    await expect(search).toHaveCSS('border-top-left-radius','10px');
+    const kpis = page.getByTestId('products-page').locator('section.dashboard-fill-grid > div');
+    await expect(kpis).toHaveCount(4);
+    await expect(kpis.nth(2).locator('div').last()).toContainText('0');
+    if(mode.width < 640) {
+      const first=await kpis.nth(0).boundingBox(), second=await kpis.nth(1).boundingBox();
+      expect(Math.abs(first!.y-second!.y)).toBeLessThan(3);
+      expect(first!.height).toBeLessThan(105);
+    }
+    if (mode.width >= 1024) {
+      const sidebar = page.getByTestId('app-sidebar');
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
+      await expect.poll(async () => (await page.getByTestId('design-content-surface').boundingBox())!.width / mode.width).toBeGreaterThan(0.90);
+      await expect.poll(async () => (await panel.boundingBox())!.y).toBeLessThan(285);
+      await page.getByTestId('desktop-sidebar-toggle').click();
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
+      await expect(sidebar.getByTestId('nav-item-products')).toBeVisible();
+      await page.getByTestId('desktop-sidebar-toggle').click();
+      await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
+    }
+    if (mode.width >= 640) await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+    else await expect(panel.getByTestId('premier-ant-table')).toBeHidden();
     await search.fill(barcode);
     await expect.poll(() => reads.some(url => url.searchParams.get('or')?.includes(barcode))).toBe(true);
     await expect(panel.getByText('علبة شحن', { exact: true }).filter({ visible: true }).first()).toBeVisible();
@@ -96,6 +132,7 @@ for (const mode of [
     await info.attach('product-list', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     await page.goto('/#/products/' + productId);
     const detail = page.getByTestId('product-detail-page');
+    await expect(page.getByTestId('app-shell')).toHaveAttribute('data-premier-fluid-workspace','true');
     await expect(detail.getByText(barcode, { exact: true })).toBeVisible();
     await expect(detail.getByText(unitBarcode, { exact: true })).toBeVisible();
     const unitTable = detail.getByRole('table', { name: mode.locale === 'ar' ? 'وحدات البيع' : 'Sales units' });
@@ -188,5 +225,157 @@ for (const [route, table, searchId, column, relations] of [
     } finally {
       await page.clock.resume();
     }
+  });
+}
+
+test('Catalog, inventory and procurement desktop registers use the shared presentation without removing routes', async ({page}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({width:1440,height:900});
+  await fixture(page,'en','light',true);
+  await page.goto('/#/recipes');
+  await expect(page).toHaveURL(/#\/products$/); // Existing legacy alias, not a second recipe screen.
+  const routes=[
+    ['categories','categories-page'],['inventory-units','inventory-units-page'],
+    ['raw-materials','raw-materials-page'],
+    ['inventory-batches','inventory-batches-page'],['inventory-ledger','inventory-ledger-page'],
+    ['low-stock-alerts','low-stock-alerts-page'],['stock-counts','stock-counts-page'],['stock-health','stock-health-page'],
+    ['transfers','transfers-page'],['warehouses','warehouses-page'],
+    ['waste-center','waste-center'],['purchases','purchases-page'],
+    ['purchases/requests','purchase-requests-page'],['purchases/rfqs','rfqs-page'],
+    ['purchases/receiving','receiving-page'],
+  ] as const;
+  for (const [route,id] of routes) {
+    await page.goto('/#/'+route);
+    const panel=page.getByTestId(id);
+    await expect(panel,route).toBeVisible();
+    if (route === 'warehouses') await page.getByRole('button',{name:'Table view',exact:true}).click();
+    await expect(panel.getByTestId('premier-ant-table').first(),route).toBeVisible();
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    if (route === 'raw-materials') {
+      await panel.getByRole('button',{name:'Branch Stock',exact:true}).click();
+      await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+      await panel.getByRole('button',{name:'Batches',exact:true}).click();
+      await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+    }
+    if (route === 'purchases/receiving') {
+      await panel.getByRole('button',{name:'Receipts',exact:true}).click();
+      await expect(panel.getByTestId('receipts-panel').getByTestId('premier-ant-table')).toBeVisible();
+      await panel.getByRole('button',{name:'Supplier Evaluation',exact:true}).click();
+      await expect(panel.getByTestId('evaluation-panel').getByTestId('premier-ant-table')).toBeVisible();
+    }
+  }
+  for (const [route,id] of [['stock-balances','stock-balances-page'],['pricing','pricing-page'],['production','production-orders-page']] as const) {
+    await page.goto('/#/'+route);
+    await expect(page.getByTestId(id),route).toBeVisible();
+    await expect(page.getByTestId(id)).toHaveClass(/premier-native-register/);
+  }
+});
+
+test('Stock balances preserve recorded negative quantities and unknown costs with native register styling', async ({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await fixture(page,'en','light',true);
+  await page.goto('/#/stock-balances');
+  const panel=page.getByTestId('stock-balances-page');
+  await expect(panel.locator('tr').filter({hasText:'Fixture balance A'})).toContainText('35');
+  const negative=panel.locator('tr').filter({hasText:'Fixture balance B'});
+  await expect(negative).toContainText('-2');
+  await expect(negative).toContainText('—');
+  await page.getByTestId('workspace-filters').locator('summary').click();
+  await page.getByLabel('Balance status',{exact:true}).selectOption('negative');
+  await expect(panel.locator('tr').filter({hasText:'Fixture balance A'})).toHaveCount(0);
+  await expect(negative).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.goto('/#/stock-health');
+  await expect(page.getByTestId('stock-health-page').getByRole('link',{name:'Fixture balance A',exact:true})).toHaveAttribute('href', '#/stock-balances?record='+productId);
+});
+
+
+for (const mode of [{locale:'en',width:1280,height:520},{locale:'ar',width:390,height:550}] as const) {
+  test(`table row scrolling hands off to the page at its boundary (${mode.locale})`,async({page})=>{
+    await page.setViewportSize({width:mode.width,height:mode.height});
+    await fixture(page,mode.locale,'light',false,true);
+    await page.goto('/#/products');
+    const panel=page.getByTestId('products-table-panel');
+    await page.getByTitle(mode.locale==='ar'?'عرض الجدول':'List view').click();
+    const viewport=panel.locator('[data-table-viewport]:visible');
+    await expect(viewport).toBeVisible();
+    await expect.poll(()=>viewport.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(150);
+    if(mode.width>=640) await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
+    // Move the real page to the lowest visible portion of the table.
+    // A second wheel direction must move rows, then hand off once the rows hit their boundary.
+    await viewport.scrollIntoViewIfNeeded();
+    await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+    const box=(await viewport.boundingBox())!;
+    const y=Math.min(mode.height-75,Math.max(95,box.y+Math.min(box.height/2,100)));
+    await page.mouse.move(box.x+box.width/2,y);
+    await viewport.evaluate(el=>{el.scrollTop=0;});
+    const before=await page.evaluate(()=>window.scrollY);
+    expect(before).toBeGreaterThan(0);
+    await page.mouse.wheel(0,200);
+    await expect.poll(()=>viewport.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+    await viewport.evaluate(el=>{el.scrollTop=0;});
+    await page.mouse.wheel(0,-450);
+    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThan(before);
+    // The reverse boundary must also hand off: finish the rows and keep
+    // wheeling down without moving outside the scrollable table.
+    await page.waitForTimeout(400);
+    await viewport.evaluate(el=>{
+      const maxPage=document.documentElement.scrollHeight-innerHeight;
+      window.scrollTo(0,Math.max(0,Math.min(maxPage-32,window.scrollY+el.getBoundingClientRect().top-100)));
+    });
+    // Let the measured table viewport settle before placing it at its exact bottom.
+    await viewport.evaluate(async el=>{
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+      el.scrollTop=el.scrollHeight;
+    });
+    await expect.poll(()=>viewport.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThanOrEqual(1);
+    const bottomBox=(await viewport.boundingBox())!;
+    await page.mouse.move(bottomBox.x+bottomBox.width/2,Math.min(mode.height-75,Math.max(95,bottomBox.y+Math.min(bottomBox.height/2,100))));
+    const beforeBottom=await page.evaluate(()=>window.scrollY);
+    expect(beforeBottom).toBeLessThan(await page.evaluate(()=>document.documentElement.scrollHeight-innerHeight));
+    await page.mouse.wheel(0,400);
+    // Fractional row geometry can consume a pixel on the first wheel pulse.
+    // Continuing the same gesture from the same pointer location must scroll the page.
+    await page.waitForTimeout(300);
+    await page.mouse.wheel(0,400);
+    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(beforeBottom);
+  });
+}
+
+for (const lang of ['en','ar'] as const) {
+  test(`column filter opens beside its own header with usable viewport placement (${lang})`,async({page})=>{
+    await page.setViewportSize({width:1280,height:720});
+    await fixture(page,lang,'light');
+    await page.goto('/#/products');
+    await page.getByTitle(lang==='ar'?'عرض الجدول':'List view').click();
+    const table=page.getByTestId('products-table-panel').getByTestId('premier-ant-table');
+    await expect(table).toBeVisible();
+    const triggers=table.locator('thead button[data-column-filter]');
+    // Exercise two different columns including a trailing one; the menu must
+    // follow the active header rather than the table's outer corner.
+    for(const button of [triggers.nth(1),triggers.last()]){
+      await button.click();
+      const menu=page.getByTestId('data-table-filter-menu');
+      await expect(menu).toBeVisible();
+      const anchor=(await button.locator('xpath=ancestor::th[1]').boundingBox())!;
+      const popup=(await menu.boundingBox())!;
+      expect(popup.x).toBeGreaterThanOrEqual(7);
+      expect(popup.x+popup.width).toBeLessThanOrEqual(1273);
+      expect(popup.y).toBeGreaterThanOrEqual(7);
+      expect(popup.y+popup.height).toBeLessThanOrEqual(713);
+      expect(popup.x).toBeLessThan(anchor.x+anchor.width);
+      expect(popup.x+popup.width).toBeGreaterThan(anchor.x);
+      const edgeGap=Math.min(Math.abs(popup.y-(anchor.y+anchor.height)),Math.abs(popup.y+popup.height-anchor.y));
+      expect(edgeGap).toBeLessThan(12);
+      await expect(menu.getByRole('checkbox').first()).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(button).toBeFocused();
+    }
+    await triggers.nth(1).click();
+    await expect(page.getByTestId('data-table-filter-menu')).toBeVisible();
+    await page.getByTestId('products-search').click();
+    await expect(page.getByTestId('data-table-filter-menu')).toHaveCount(0);
   });
 }

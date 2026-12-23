@@ -1,5 +1,5 @@
 import { useMovementActors } from '@/hooks/useMovementActors';
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Trash2, FileText, Edit2, RotateCcw, Eye, Printer, RefreshCw, CalendarDays, Filter, ReceiptText, Wallet, Banknote } from 'lucide-react';
 import { supabase } from '@/api';
@@ -59,6 +59,10 @@ interface SaleRow {
   source_order?: { order_number: string } | null;
   sale_items?: { id: string; product_id: string | null; product_name_snapshot: string | null; product_sku_snapshot: string | null; product_barcode_snapshot: string | null; unit_name: string; quantity: number; unit_price: number; discount_amount: number; refunded_quantity: number; refunded_amount: number; total: number; product?: { name: string } | null }[];
 }
+
+// Load the optional desktop renderer only when the desktop DataTable requests it.
+const PremierSalesAntTable = lazy(() => import('@/components/design/PremierAntTable')
+  .then(({ PremierAntTable }) => ({ default: PremierAntTable<SaleRow> })));
 
 const saleItemHistoricalName = (item: NonNullable<SaleRow['sale_items']>[number], lang: string) =>
   item.product_name_snapshot?.trim() || (lang === 'ar' ? 'اسم الصنف غير مسجل وقت البيع' : 'Item name was not recorded at sale time');
@@ -260,7 +264,9 @@ export function SalesPage() {
         isAr,
         { authorize: false },
       );
-      setReceiptPreviewTitle(isAr ? `معاينة شيك العميل — ${sale.invoice_number}` : `Customer Receipt Preview — ${sale.invoice_number}`);
+      setReceiptPreviewTitle(receiptSettings.customerReceiptLayout === 'a4_invoice'
+        ? (isAr ? `معاينة فاتورة البيع — ${sale.invoice_number}` : `Sales Invoice Preview — ${sale.invoice_number}`)
+        : (isAr ? `معاينة شيك العميل — ${sale.invoice_number}` : `Customer Receipt Preview — ${sale.invoice_number}`));
       setReceiptPreviewHtml(html);
       setReceiptPreviewOpen(true);
     } catch (err) {
@@ -286,7 +292,9 @@ export function SalesPage() {
         show(isAr ? `لم تتأكد طباعة الإيصال: ${result.error}` : `Receipt printing not confirmed: ${result.error}`, 'error');
         return;
       }
-      show(isAr ? 'تم إرسال الشيك إلى مسار طباعة الكاشير.' : 'Receipt sent to the cashier print path.', 'success');
+      show(receiptSettings.customerReceiptLayout === 'a4_invoice'
+        ? (isAr ? 'تم فتح نافذة طباعة الفاتورة؛ اختر طابعة A4 أو الحفظ PDF.' : 'Invoice print dialog opened; select an A4 printer or save as PDF.')
+        : (isAr ? 'تم إرسال الشيك إلى مسار طباعة الكاشير.' : 'Receipt sent to the cashier print path.'), 'success');
     } catch (err) {
       if (err instanceof ReceiptPrintApprovalError && err.code === 'REPRINT_APPROVAL_PENDING') {
         show(
@@ -694,6 +702,7 @@ export function SalesPage() {
             disabled={receiptBusyId === r.id}
           >
             <Eye className="w-4 h-4" />
+            {effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' && <span className="sr-only">{isAr ? 'معاينة فاتورة البيع' : 'Preview sales invoice'}</span>}
           </button>
         )}
         {canPrintReceipt && (
@@ -704,6 +713,7 @@ export function SalesPage() {
             disabled={receiptBusyId === r.id}
           >
             <Printer className="w-4 h-4" />
+            {effectiveSettings(r.branch_id)?.customerReceiptLayout === 'a4_invoice' && <span className="sr-only">{isAr ? 'طباعة فاتورة A4' : 'Print A4 invoice'}</span>}
           </button>
         )}
         {canEditSale && (
@@ -893,6 +903,7 @@ export function SalesPage() {
           <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')}
             onRowClick={openViewSale} showCheckbox selectedIds={selectedIds} onSelectionChange={setSelectedIds}
             tableId="sales-invoices-layout" fitColumns
+            renderDesktopTable={(presentation) => <PremierSalesAntTable {...presentation} />}
             columnTotals={branchScope.selectedBranchIds.length === 1 ? [
               { key: 'total', label: isAr ? 'إجمالي الفواتير المعروضة' : 'Visible invoices total', value: (row) => Number(row.total), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
               { key: 'paid_amount', label: isAr ? 'إجمالي المدفوع المعروض' : 'Visible paid total', value: (row) => Number(row.paid_amount), format: (sum) => formatFinancialCurrency(sum, currency, lang) },
@@ -923,7 +934,7 @@ export function SalesPage() {
               <div className="flex flex-wrap gap-2">
                 {canPreviewReceipt && (
                   <Button variant="secondary" size="sm" onClick={() => void previewSaleReceipt(viewSale)} disabled={receiptBusyId === viewSale.id}>
-                    <Eye className="w-4 h-4" /> {isAr ? 'معاينة الشيك' : 'Receipt preview'}
+                    <Eye className="w-4 h-4" /> {effectiveSettings(viewSale.branch_id)?.customerReceiptLayout === 'a4_invoice' ? (isAr ? 'معاينة الفاتورة' : 'Invoice preview') : (isAr ? 'معاينة الشيك' : 'Receipt preview')}
                   </Button>
                 )}
                 {canPrintReceipt && (

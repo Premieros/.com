@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState, useCallback, useMemo } from 'react';
@@ -278,16 +279,16 @@ export function TreasuryPage() {
   const actors = useMovementActors('treasury_transactions', transactions);
   const txColumns: Column<TreasuryTransaction>[] = [
     actors.column('created_by', lang === 'ar' ? 'منفّذ الحركة' : 'Performed by', lang === 'ar'),
-    { key: 'created_at', header: t('date'), render: (tx) => formatDateTime(tx.created_at, lang) },
-    { key: 'transaction_type', header: t('referenceType'), render: (tx) => (
+    { key: 'created_at', header: t('date'), mobilePriority: true, render: (tx) => formatDateTime(tx.created_at, lang) },
+    { key: 'transaction_type', header: t('referenceType'), mobilePriority: true, render: (tx) => (
       <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${tx.transaction_type === 'deposit' ? 'bg-ui-success-soft text-ui-success dark:text-ui-success' : tx.transaction_type === 'withdrawal' ? 'bg-ui-danger-soft text-ui-danger dark:text-ui-danger' : 'bg-ui-info-soft text-ui-info dark:text-ui-info'}`}>
         {{ transfer: t('transfer'), deposit: t('deposit'), withdrawal: t('withdrawal') }[tx.transaction_type]}
       </span>
     ) },
-    { key: 'reference_number', header: t('entryNumber'), render: (tx) => <span className="font-mono text-xs">{tx.reference_number || '-'}</span> },
+    { key: 'reference_number', header: t('entryNumber'), mobilePriority: true, render: (tx) => <span className="font-mono text-xs">{tx.reference_number || '-'}</span> },
     { key: 'from', header: t('fromAccount'), render: (tx) => tx.from_account?.account_name || '-' },
     { key: 'to', header: t('toAccount'), render: (tx) => tx.to_account?.account_name || '-' },
-    { key: 'amount', header: t('amount'), render: (tx) => <span className="font-semibold text-ui-text">{formatCurrency(tx.amount, currency, lang)}</span> },
+    { key: 'amount', header: t('amount'), mobilePriority: true, render: (tx) => <span className="font-semibold text-ui-text">{formatCurrency(tx.amount, currency, lang)}</span> },
   ];
   const dailyColumns: Column<TreasuryDailyDisplayRow>[] = [
     { key: 'business_date', header: isAr ? 'التاريخ' : 'Date', render: (row) => <span className="font-bold text-ui-text">{row.business_date}</span> },
@@ -358,8 +359,10 @@ export function TreasuryPage() {
         </div>
       </DesignPanel>
 
+      {/* Stacked treasury registers share the page's vertical scroll; a viewport-sized
+          row cap would otherwise shrink the later tables to one visible row. */}
       <DesignPanel title={treasuryView === 'main' ? (isAr ? 'رصيد الخزنة الرئيسية' : 'Main treasury balance') : t('treasuryBalances')} testId="treasury-balances-panel">
-        <DataTable columns={balanceColumns} data={displayedBalances} loading={loading} error={txError} emptyMessage={t('noData')} />
+        <DataTable internalScroll={false} renderDesktopTable={renderPremierDesktopTable} columns={balanceColumns} data={displayedBalances} loading={loading} error={txError} emptyMessage={t('noData')} />
       </DesignPanel>
 
       {treasuryView === 'branch' && (
@@ -369,12 +372,12 @@ export function TreasuryPage() {
               ? 'يشمل الملخص حسابات النقدية والبنك التابعة للفرع. حركات الخزنة الرئيسية للمؤسسة تظهر في تبويب الخزنة الرئيسية. صافي اليوم = المبيعات - الآجل - المصروفات - المشتريات. رصيد آخر أحدث يوم يطابق الرصيد الحالي الفعلي لخزنة الفرع، وأي إيداع أو سحب أو تحويل يظهر في حركة الخزنة أدناه.'
               : 'Includes branch cash and bank accounts. Organization-level movements appear under Main Treasury. Day net = sales - credit - expenses - purchases. The latest closing balance matches the live branch treasury balance; deposits, withdrawals and transfers remain visible in Treasury Movements below.'}
           </div>
-          <DataTable columns={dailyColumns} data={dailyRows} loading={loading} error={txError} emptyMessage={t('noData')} />
+          <DataTable internalScroll={false} renderDesktopTable={renderPremierDesktopTable} columns={dailyColumns} data={dailyRows} loading={loading} error={txError} emptyMessage={t('noData')} />
         </DesignPanel>
       )}
 
       <DesignPanel title={treasuryView === 'main' ? (isAr ? 'حركة الخزنة الرئيسية' : 'Main Treasury Movements') : (isAr ? 'حركة خزنة الفرع' : 'Branch Treasury Movements')} testId="treasury-transactions-panel">
-        <DataTable columns={txColumns} data={transactions} loading={txLoading} error={txError} emptyMessage={t('noData')} />
+        <DataTable internalScroll={false} renderDesktopTable={renderPremierDesktopTable} columns={txColumns} data={transactions} loading={txLoading} error={txError} emptyMessage={t('noData')} />
         <DesignPagination loaded={transactions.length} total={txTotal} hasMore={txHasMore} loadingMore={loadingMoreTx} onLoadMore={loadMoreTx} />
       </DesignPanel>
 

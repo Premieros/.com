@@ -1,4 +1,5 @@
-﻿import { useState } from 'react';
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
+import { useState } from 'react';
 import { Plus, Edit2, Trash2 } from 'lucide-react';
 import { supabase, branches as branchesApi } from '@/api';
 import { useAuth } from '@/context/AuthContext';
@@ -111,8 +112,8 @@ export function BranchesPage() {
     )},
     { key: 'actions', header: t('actions'), render: (b) => (
       <div className="flex gap-1">
-        <button onClick={() => openEdit(b)} className="ui-icon-action ui-icon-action-info"><Edit2 className="w-4 h-4" /></button>
-        <button onClick={() => setDeleteId(b.id)} className="ui-icon-action ui-icon-action-danger"><Trash2 className="w-4 h-4" /></button>
+        <button onClick={() => openEdit(b)} title={t('edit')} aria-label={t('edit')} className="ui-icon-action ui-icon-action-info"><Edit2 className="w-4 h-4" /></button>
+        <button onClick={() => setDeleteId(b.id)} title={t('delete')} aria-label={t('delete')} className="ui-icon-action ui-icon-action-danger"><Trash2 className="w-4 h-4" /></button>
       </div>
     )},
   ];
@@ -121,7 +122,7 @@ export function BranchesPage() {
     <DesignSurface testId="branches-page">
       <DesignPageHeader title={t('branches')} actions={<Button size="sm" onClick={openAdd} data-testid="branches-add"><Plus className="w-4 h-4" /> {t('add')}</Button>} />
       <DesignPanel testId="branches-table-panel" className="ui-accent-system">
-        <DataTable columns={columns} data={items} loading={loading} emptyMessage={t('noData')} />
+        <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading} emptyMessage={t('noData')} />
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? t('edit') : t('add')}>

@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { businessDateISO } from '@/lib/businessTime';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState, useCallback, useRef } from 'react';
@@ -13,7 +14,7 @@ import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
 import { Input, Select, Textarea } from '@/components/Input';
 import { Modal } from '@/components/Modal';
-import { formatCurrency, formatDateTime } from '@/lib/format';
+import { formatCurrency, formatDateTime, formatFinancialCurrency } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
@@ -111,10 +112,13 @@ export function PaymentsPage() {
 
   const agingRequest = useRef(0);
   const [agingFailed, setAgingFailed] = useState(false);
+  const [verifiedAgingScope, setVerifiedAgingScope] = useState<string | null>(null);
+  const agingScope = `${tab}:${branchScope.scopeKey}`;
   const agingError = agingFailed ? (lang === 'ar' ? 'تعذر تحميل الأرصدة المستحقة' : 'Could not load outstanding balances') : undefined;
   const loadAging = useCallback(async () => {
     const request = ++agingRequest.current;
     setAgingFailed(false);
+    setVerifiedAgingScope(null);
     setLoading(true);
     try {
       if (branchScope.selectedBranchIds.length === 0) {
@@ -129,14 +133,14 @@ export function PaymentsPage() {
           if (error || !Array.isArray(data)) throw new Error('Aging unavailable');
           return data.map((row) => ({ ...row, id: row.customer_id, branch_id: branchId }));
         }));
-        if (request === agingRequest.current) setRows(results.flat());
+        if (request === agingRequest.current) { setRows(results.flat()); setVerifiedAgingScope(agingScope); }
       } else {
         const results = await Promise.all(branchScope.selectedBranchIds.map(async (branchId) => {
           const { data, error } = await api.accounting.getApAging({ p_branch_id: branchId, p_as_of: asOf });
           if (error || !Array.isArray(data)) throw new Error('Aging unavailable');
           return data.map((row) => ({ ...row, id: row.supplier_id, branch_id: branchId }));
         }));
-        if (request === agingRequest.current) setApRows(results.flat());
+        if (request === agingRequest.current) { setApRows(results.flat()); setVerifiedAgingScope(agingScope); }
       }
     } catch {
       if (request !== agingRequest.current) return;
@@ -146,7 +150,7 @@ export function PaymentsPage() {
     } finally {
       if (request === agingRequest.current) setLoading(false);
     }
-  }, [branchScope.selectedBranchIds, tab]);
+  }, [branchScope.selectedBranchIds, tab, agingScope]);
 
   useEffect(() => { void loadAging(); }, [loadAging]);
 
@@ -338,25 +342,31 @@ export function PaymentsPage() {
     </div>
   );
 
+  // Aging amounts are authoritative only when actually received.
+  // Distinguish verified zero from unavailable, without altering sums or posting.
+  const formatAgingAmount = (amount: number | null | undefined) =>
+    amount == null || !Number.isFinite(Number(amount)) ? '—' : formatFinancialCurrency(Number(amount), currency, lang);
+  const formatAgingTotal = (amount: number) => loading || agingFailed || verifiedAgingScope !== agingScope ? '—' : formatAgingAmount(amount);
+
   const columns: Column<ScopedArAgingRow>[] = [
     { key: 'name', header: t('customer'), render: (r) => <span className="font-medium text-ui-text">{r.name}</span> },
     { key: 'phone', header: t('phone'), render: (r) => r.phone || '-' },
-    { key: 'open_amount', header: t('openBalance'), render: (r) => <span className="font-semibold text-ui-danger">{formatCurrency(r.open_amount, currency, lang)}</span> },
-    { key: 'bucket_0_30', header: t('days30'), render: (r) => formatCurrency(r.bucket_0_30, currency, lang) },
-    { key: 'bucket_31_60', header: t('days60'), render: (r) => formatCurrency(r.bucket_31_60, currency, lang) },
-    { key: 'bucket_61_90', header: t('days90'), render: (r) => formatCurrency(r.bucket_61_90, currency, lang) },
-    { key: 'bucket_90_plus', header: t('days90Plus'), render: (r) => <span className={r.bucket_90_plus > 0 ? 'text-ui-danger font-semibold' : ''}>{formatCurrency(r.bucket_90_plus, currency, lang)}</span> },
+    { key: 'open_amount', header: t('openBalance'), render: (r) => <span className="font-semibold text-ui-danger">{formatAgingAmount(r.open_amount)}</span> },
+    { key: 'bucket_0_30', header: t('days30'), render: (r) => formatAgingAmount(r.bucket_0_30) },
+    { key: 'bucket_31_60', header: t('days60'), render: (r) => formatAgingAmount(r.bucket_31_60) },
+    { key: 'bucket_61_90', header: t('days90'), render: (r) => formatAgingAmount(r.bucket_61_90) },
+    { key: 'bucket_90_plus', header: t('days90Plus'), render: (r) => <span className={r.bucket_90_plus > 0 ? 'text-ui-danger font-semibold' : ''}>{formatAgingAmount(r.bucket_90_plus)}</span> },
     { key: 'actions', header: t('actions'), render: (r) => can('sales.payment.receive') ? <Button size="sm" onClick={() => openCollect(r)}><HandCoins className="w-4 h-4" /> {t('collect')}</Button> : null },
   ];
 
   const apColumns: Column<ScopedApAgingRow>[] = [
     { key: 'name', header: t('supplier'), render: (r) => <span className="font-medium text-ui-text">{r.name}</span> },
     { key: 'phone', header: t('phone'), render: (r) => r.phone || '-' },
-    { key: 'open_amount', header: t('openBalance'), render: (r) => <span className="font-semibold text-ui-danger">{formatCurrency(r.open_amount, currency, lang)}</span> },
-    { key: 'bucket_0_30', header: t('days30'), render: (r) => formatCurrency(r.bucket_0_30, currency, lang) },
-    { key: 'bucket_31_60', header: t('days60'), render: (r) => formatCurrency(r.bucket_31_60, currency, lang) },
-    { key: 'bucket_61_90', header: t('days90'), render: (r) => formatCurrency(r.bucket_61_90, currency, lang) },
-    { key: 'bucket_90_plus', header: t('days90Plus'), render: (r) => <span className={r.bucket_90_plus > 0 ? 'text-ui-danger font-semibold' : ''}>{formatCurrency(r.bucket_90_plus, currency, lang)}</span> },
+    { key: 'open_amount', header: t('openBalance'), render: (r) => <span className="font-semibold text-ui-danger">{formatAgingAmount(r.open_amount)}</span> },
+    { key: 'bucket_0_30', header: t('days30'), render: (r) => formatAgingAmount(r.bucket_0_30) },
+    { key: 'bucket_31_60', header: t('days60'), render: (r) => formatAgingAmount(r.bucket_31_60) },
+    { key: 'bucket_61_90', header: t('days90'), render: (r) => formatAgingAmount(r.bucket_61_90) },
+    { key: 'bucket_90_plus', header: t('days90Plus'), render: (r) => <span className={r.bucket_90_plus > 0 ? 'text-ui-danger font-semibold' : ''}>{formatAgingAmount(r.bucket_90_plus)}</span> },
     { key: 'actions', header: t('actions'), render: (r) => can('procurement.payment.create') ? <Button size="sm" onClick={() => openPay(r)}><HandCoins className="w-4 h-4" /> {t('paySupplier')}</Button> : null },
   ];
 
@@ -390,31 +400,31 @@ export function PaymentsPage() {
       {!collecting && !paying && recoveryBanner}
       {recoveryUnavailable && <p role="alert">{storageMessage}</p>}
       <div className="flex gap-2 mb-6">
-        <button onClick={() => setTab('ar')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${tab === 'ar' ? 'bg-brand-600 text-white' : 'bg-ui-page-alt text-ui-muted hover:bg-ui-page-alt dark:hover:bg-ui-page-alt'}`}>
+        <button type="button" aria-pressed={tab === 'ar'} onClick={() => setTab('ar')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${tab === 'ar' ? 'bg-ui-primary text-ui-primary-fg' : 'bg-ui-surface text-ui-muted hover:bg-ui-page-alt'}`}>
           <User className="w-4 h-4" /> {t('customerPayments')}
         </button>
-        <button onClick={() => setTab('ap')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${tab === 'ap' ? 'bg-brand-600 text-white' : 'bg-ui-page-alt text-ui-muted hover:bg-ui-page-alt dark:hover:bg-ui-page-alt'}`}>
+        <button type="button" aria-pressed={tab === 'ap'} onClick={() => setTab('ap')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${tab === 'ap' ? 'bg-ui-primary text-ui-primary-fg' : 'bg-ui-surface text-ui-muted hover:bg-ui-page-alt'}`}>
           <Building2 className="w-4 h-4" /> {t('supplierPayments')}
         </button>
       </div>
 
       {tab === 'ar' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <StatCard title={t('openBalance')} value={formatCurrency(rows.reduce((s, r) => s + Number(r.open_amount), 0), currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="red" />
-          <StatCard title={t('days30')} value={formatCurrency(rows.reduce((s, r) => s + Number(r.bucket_0_30), 0), currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="amber" />
-          <StatCard title={t('days90')} value={formatCurrency(rows.reduce((s, r) => s + Number(r.bucket_61_90), 0), currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="blue" />
-          <StatCard title={t('days90Plus')} value={formatCurrency(rows.reduce((s, r) => s + Number(r.bucket_90_plus), 0), currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="purple" />
+          <StatCard title={t('openBalance')} value={formatAgingTotal(rows.reduce((s, r) => s + Number(r.open_amount), 0))} icon={<HandCoins className="w-5 h-5" />} color="red" />
+          <StatCard title={t('days30')} value={formatAgingTotal(rows.reduce((s, r) => s + Number(r.bucket_0_30), 0))} icon={<HandCoins className="w-5 h-5" />} color="amber" />
+          <StatCard title={t('days90')} value={formatAgingTotal(rows.reduce((s, r) => s + Number(r.bucket_61_90), 0))} icon={<HandCoins className="w-5 h-5" />} color="blue" />
+          <StatCard title={t('days90Plus')} value={formatAgingTotal(rows.reduce((s, r) => s + Number(r.bucket_90_plus), 0))} icon={<HandCoins className="w-5 h-5" />} color="purple" />
         </div>
       )}
 
       {tab === 'ap' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <StatCard title={t('apTotal')} value={formatCurrency(apRows.reduce((s, r) => s + Number(r.open_amount), 0), currency, lang)} icon={<Building2 className="w-5 h-5" />} color="red" />
-          <StatCard title={t('days30')} value={formatCurrency(apRows.reduce((s, r) => s + Number(r.bucket_0_30), 0), currency, lang)} icon={<Building2 className="w-5 h-5" />} color="amber" />
-          <StatCard title={t('days90')} value={formatCurrency(apRows.reduce((s, r) => s + Number(r.bucket_61_90), 0), currency, lang)} icon={<Building2 className="w-5 h-5" />} color="blue" />
-          <StatCard title={t('days90Plus')} value={formatCurrency(apRows.reduce((s, r) => s + Number(r.bucket_90_plus), 0), currency, lang)} icon={<Building2 className="w-5 h-5" />} color="purple" />
+          <StatCard title={t('apTotal')} value={formatAgingTotal(apRows.reduce((s, r) => s + Number(r.open_amount), 0))} icon={<Building2 className="w-5 h-5" />} color="red" />
+          <StatCard title={t('days30')} value={formatAgingTotal(apRows.reduce((s, r) => s + Number(r.bucket_0_30), 0))} icon={<Building2 className="w-5 h-5" />} color="amber" />
+          <StatCard title={t('days90')} value={formatAgingTotal(apRows.reduce((s, r) => s + Number(r.bucket_61_90), 0))} icon={<Building2 className="w-5 h-5" />} color="blue" />
+          <StatCard title={t('days90Plus')} value={formatAgingTotal(apRows.reduce((s, r) => s + Number(r.bucket_90_plus), 0))} icon={<Building2 className="w-5 h-5" />} color="purple" />
         </div>
       )}
 
@@ -427,22 +437,22 @@ export function PaymentsPage() {
       {tab === 'ar' ? (
         <>
           <DesignPanel title={t('arAging')} testId="payments-ar-aging-panel">
-            <DataTable columns={columns} data={filtered} loading={loading} error={agingError} emptyMessage={t('noData')} />
+            <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} loading={loading} error={agingError} emptyMessage={t('noData')} />
           </DesignPanel>
 
           <DesignPanel title={t('customerPayments')} testId="payments-ar-table-panel">
-            <DataTable columns={paymentColumns} data={payments} loading={paymentsLoading} error={paymentsError} emptyMessage={t('noData')} />
+            <DataTable renderDesktopTable={renderPremierDesktopTable} columns={paymentColumns} data={payments} loading={paymentsLoading} error={paymentsError} emptyMessage={t('noData')} />
             <DesignPagination loaded={payments.length} total={paymentsTotal} hasMore={paymentsHasMore} loadingMore={loadingMorePayments} onLoadMore={loadMorePayments} />
           </DesignPanel>
         </>
       ) : (
         <>
           <DesignPanel title={t('apAging')} testId="payments-ap-aging-panel">
-            <DataTable columns={apColumns} data={filteredAp} loading={loading} error={agingError} emptyMessage={t('noData')} />
+            <DataTable renderDesktopTable={renderPremierDesktopTable} columns={apColumns} data={filteredAp} loading={loading} error={agingError} emptyMessage={t('noData')} />
           </DesignPanel>
 
           <DesignPanel title={t('supplierPayments')} testId="payments-ap-table-panel">
-            <DataTable columns={supplierPaymentColumns} data={supplierPayments} loading={supplierPaymentsLoading} error={supplierPaymentsError} emptyMessage={t('noData')} />
+            <DataTable renderDesktopTable={renderPremierDesktopTable} columns={supplierPaymentColumns} data={supplierPayments} loading={supplierPaymentsLoading} error={supplierPaymentsError} emptyMessage={t('noData')} />
             <DesignPagination loaded={supplierPayments.length} total={supplierPaymentsTotal} hasMore={supplierPaymentsHasMore} loadingMore={loadingMoreSupplierPayments} onLoadMore={loadMoreSupplierPayments} />
           </DesignPanel>
         </>

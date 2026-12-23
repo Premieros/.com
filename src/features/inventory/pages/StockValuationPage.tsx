@@ -1,5 +1,5 @@
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import { supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
 import { useBranchFilter } from '@/lib/useBranchFilter';
@@ -12,6 +12,9 @@ import { Select } from '@/components/Input';
 import { formatNumber } from '@/lib/format';
 import { exportToExcel } from '@/lib/excel';
 import type { StockValuationRow, Warehouse } from '@/lib/types';
+
+const PremierValuationAntTable = lazy(() => import('@/components/design/PremierAntTable')
+  .then(({ PremierAntTable }) => ({ default: PremierAntTable<StockValuationRow & { id: string }> })));
 
 export function StockValuationPage() {
   const { t, lang } = useLanguage();
@@ -183,6 +186,7 @@ export function StockValuationPage() {
 
       <DesignPanel testId="valuation-table-panel">
         <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')}
+          renderDesktopTable={(presentation) => <PremierValuationAntTable {...presentation} />}
           columnTotals={[{ key: 'total_value', label: t('totalValue'), value: (row) => Number(row.total_value), format: (sum) => formatNumber(sum, 2) }]} />
       </DesignPanel>
     </DesignSurface>

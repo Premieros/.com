@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { CustomerSupportInbox } from '@/features/support/CustomerSupportInbox';
@@ -657,7 +658,7 @@ export function CustomersPage() {
             </div>
           )
         ) : (
-        <DataTable
+        <DataTable renderDesktopTable={renderPremierDesktopTable}
           tableId="customers"
           columns={columns}
           data={filtered}

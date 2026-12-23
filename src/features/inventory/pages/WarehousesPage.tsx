@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useMemo, useState } from 'react';
@@ -255,7 +256,7 @@ export function WarehousesPage() {
             </section>
           )
         ) : (
-          <DataTable columns={columns} data={filtered} loading={loading} emptyMessage={t('noData')} onRowClick={can('warehouses.manage') ? openEdit : undefined} />
+          <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} loading={loading} emptyMessage={t('noData')} onRowClick={can('warehouses.manage') ? openEdit : undefined} />
         )}
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>

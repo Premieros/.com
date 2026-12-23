@@ -1,5 +1,6 @@
 import './premierWorkspaceClivo.css';
-import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
+import './design/premierFluidWorkspace.css';
+import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceScrollRow, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { useBranchWebsitePublication } from '@/features/qr/useBranchWebsitePublication';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -32,6 +33,52 @@ import { useOrganizationModules } from '@/core/modules/OrganizationModulesContex
 import { businessMenuLabel } from '@/core/organizations/businessRuntime';
 import { moduleForPath } from '@/core/modules/module.config';
 import { useBranchScope } from '@/lib/branchScope';
+
+// Explicit back-office only. Dashboard contents, POS/KDS, printing and
+// untouched routes retain their existing visual presentation.
+const FLUID_WORKSPACE_ROUTES = new Set<string>([
+  APP_ROUTES.products, APP_ROUTES.categories, APP_ROUTES.inventoryUnits,
+  APP_ROUTES.rawMaterials, APP_ROUTES.inventoryBatches, APP_ROUTES.inventoryLedger,
+  APP_ROUTES.lowStockAlerts, APP_ROUTES.stockCounts, APP_ROUTES.stockHealth,
+  APP_ROUTES.transfers, APP_ROUTES.warehouses, APP_ROUTES.wasteCenter,
+  APP_ROUTES.stockBalances, APP_ROUTES.stockValuation, APP_ROUTES.production,
+  APP_ROUTES.pricing, APP_ROUTES.purchases, APP_ROUTES.purchaseRequests,
+  APP_ROUTES.rfqs, APP_ROUTES.receiving, APP_ROUTES.sales,
+  APP_ROUTES.reports, APP_ROUTES.reportView, APP_ROUTES.financialReports,
+  APP_ROUTES.customers, APP_ROUTES.suppliers, APP_ROUTES.businessRecords,
+  APP_ROUTES.accounts, APP_ROUTES.payments, APP_ROUTES.treasury, APP_ROUTES.journal,
+  APP_ROUTES.reconciliation, APP_ROUTES.employeeReceivables, APP_ROUTES.openingBalances,
+  APP_ROUTES.expenses, APP_ROUTES.shifts, APP_ROUTES.branches, APP_ROUTES.users, APP_ROUTES.auditLog,
+  APP_ROUTES.costingCenter, APP_ROUTES.inventory, APP_ROUTES.productModifiers, APP_ROUTES.productModifierOptions,
+  APP_ROUTES.approvals, APP_ROUTES.permissions, APP_ROUTES.systemHealth, APP_ROUTES.importExport,
+  APP_ROUTES.integrations, APP_ROUTES.aiConnections,
+  APP_ROUTES.orderHours, APP_ROUTES.consumptionReport, APP_ROUTES.monthReview, APP_ROUTES.periodDocuments,
+]);
+
+// The only reviewed parameterized route is product detail/setup; no
+// wildcard extends the opt-in to POS, settings or other feature routes.
+function usesFluidWorkspace(pathname: string) {
+  return FLUID_WORKSPACE_ROUTES.has(pathname) || /^\/products\/[^/]+$/.test(pathname);
+}
+
+// Sections are real route links, not duplicate in-page tab state. Exclude
+// the operation-critical screens and device settings from new navigation.
+const SECTION_NAV_EXCLUDED = new Set<string>([
+  APP_ROUTES.dashboard, APP_ROUTES.pos, APP_ROUTES.kitchenDisplay,
+  APP_ROUTES.floorPlan, APP_ROUTES.orderBoard, APP_ROUTES.delivery,
+  APP_ROUTES.kitchenStations, APP_ROUTES.settings,
+  APP_ROUTES.inventoryCenter, APP_ROUTES.procurementCenter, APP_ROUTES.financeCenter, APP_ROUTES.peopleCenter, APP_ROUTES.administrationCenter,
+]);
+const SECTION_TITLES: Partial<Record<string, readonly [string, string]>> = {
+  [APP_ROUTES.products]: ['الأصناف والإنتاج', 'Catalog & production'],
+  [APP_ROUTES.sales]: ['المبيعات والطلبات', 'Sales & orders'],
+  [APP_ROUTES.inventoryCenter]: ['المخزون', 'Inventory'],
+  [APP_ROUTES.procurementCenter]: ['المشتريات', 'Purchasing'],
+  [APP_ROUTES.customers]: ['الأطراف والعملاء', 'People & customers'],
+  [APP_ROUTES.financeCenter]: ['المالية', 'Finance'],
+  [APP_ROUTES.reports]: ['التقارير', 'Reports'],
+  [APP_ROUTES.administrationCenter]: ['الإدارة', 'Administration'],
+};
 
 const SIDEBAR_ICONS = {
   main: LayoutDashboard,
@@ -74,6 +121,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileSidebarOpenButton = useRef<HTMLButtonElement>(null);
   const mobileSidebarCloseButton = useRef<HTMLButtonElement>(null);
+  const mobileSidebarRef = useRef<HTMLElement>(null);
   const mainContentRef = useRef<HTMLElement>(null);
   const dismissMobileSidebar = useCallback(() => {
     setMobileOpen(false);
@@ -83,6 +131,22 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const { show } = useToast();
   const [accountOpen, setAccountOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const accountOpenedFromDrawer = useRef(false);
+  const helpOpenedFromDrawer = useRef(false);
+  const closeAccount = useCallback(() => {
+    setAccountOpen(false);
+    if (accountOpenedFromDrawer.current) {
+      accountOpenedFromDrawer.current = false;
+      requestAnimationFrame(() => mobileSidebarOpenButton.current?.focus({ preventScroll: true }));
+    }
+  }, []);
+  const closeHelp = useCallback(() => {
+    setHelpOpen(false);
+    if (helpOpenedFromDrawer.current) {
+      helpOpenedFromDrawer.current = false;
+      requestAnimationFrame(() => mobileSidebarOpenButton.current?.focus({ preventScroll: true }));
+    }
+  }, []);
   const quickNewRef = useRef<HTMLDivElement>(null);
   const [primaryActionTarget, setPrimaryActionTarget] = useState<HTMLDivElement | null>(null);
   const [titleTarget, setTitleTarget] = useState<HTMLDivElement | null>(null);
@@ -93,7 +157,12 @@ function AccountLayout({ children }: { children: ReactNode }) {
     const saved = readSidebarPreference(`${preferenceKey}:hidden`, null);
     return typeof saved === 'boolean' ? saved : null;
   });
-  const desktopSidebarHidden = desktopSidebarPreference ?? false;
+  // Reviewed registers start wide, like a compact icon rail. A user's
+  // explicit preference still wins; the dashboard keeps its original default.
+  const fluidWorkspace = usesFluidWorkspace(location.pathname);
+  const centerWorkspace = [APP_ROUTES.inventoryCenter,APP_ROUTES.procurementCenter,APP_ROUTES.financeCenter,
+    APP_ROUTES.peopleCenter,APP_ROUTES.administrationCenter].some(route=>route===location.pathname);
+  const desktopSidebarHidden = desktopSidebarPreference ?? (fluidWorkspace || centerWorkspace);
   const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     const breakpoint = window.matchMedia('(min-width: 1024px)');
@@ -108,13 +177,28 @@ function AccountLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!mobileOpen || desktopWide) return;
     mobileSidebarCloseButton.current?.focus({ preventScroll: true });
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      dismissMobileSidebar();
+    const handleDrawerKeys = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || document.activeElement?.closest('[role="dialog"][aria-modal="true"]')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dismissMobileSidebar();
+        return;
+      }
+      if (event.key !== 'Tab' || !mobileSidebarRef.current) return;
+      const drawer = mobileSidebarRef.current;
+      const focusable = [...drawer.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex]')]
+        .filter(element => !element.matches(':disabled') && element.tabIndex >= 0
+          && !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!drawer.contains(document.activeElement) || (event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus({ preventScroll: true });
+      }
     };
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', handleDrawerKeys);
+    return () => document.removeEventListener('keydown', handleDrawerKeys);
   }, [desktopWide, dismissMobileSidebar, mobileOpen]);
   const compactSidebar = desktopWide && desktopSidebarHidden;
   const [sectionOrder, setSectionOrder] = useState(() =>
@@ -192,6 +276,27 @@ function AccountLayout({ children }: { children: ReactNode }) {
   }, [quickNewOpen]);
   const grouped = useMemo(() => organizeNavigation(visibleItems), [visibleItems]);
   const workspace = workspaceSectionForPath(location.pathname);
+  const sectionLinks = workspace && !SECTION_NAV_EXCLUDED.has(workspace.route)
+    ? workspace.section.links.flatMap(link => {
+        const item = visibleItems.find(entry => entry.route === link.route);
+        return item ? [{ ...link, item }] : [];
+      })
+    : [];
+  const sectionTitle = workspace && SECTION_TITLES[workspace.section.anchor]?.[ar ? 0 : 1];
+
+  // A brief, non-blocking entrance on reviewed routes only. No animation
+  // waits, delayed navigation, remounts, or interference with inputs.
+  const lastAnimatedPath = useRef(location.pathname);
+  useEffect(() => {
+    if (lastAnimatedPath.current === location.pathname) return;
+    lastAnimatedPath.current = location.pathname;
+    if (!usesFluidWorkspace(location.pathname) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const surface = mainContentRef.current?.querySelector('[data-testid="design-content-surface"]');
+    const animation = surface?.animate?.([{ opacity: 0.94 }, { opacity: 1 }], {
+      duration: 160, easing: 'ease-out',
+    });
+    return () => animation?.cancel();
+  }, [location.pathname]);
 
   const activeSidebarItem = visibleItems
     .filter((item) => location.pathname === item.route || location.pathname.startsWith(`${item.route}/`))
@@ -243,6 +348,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
   }
 
   function renderSidebarLink(item: MenuItemConfig, groupClosed: boolean) {
+    const label = businessMenuLabel(runtime, item.id, ar ? 'ar' : 'en',
+      item.label ? item.label[ar ? 'ar' : 'en'] : item.labelKey ? t(item.labelKey) : item.id);
     return (
       <Link
         data-testid={`nav-item-${item.id}`}
@@ -253,21 +360,21 @@ function AccountLayout({ children }: { children: ReactNode }) {
         onClick={() => activateSidebarRoute(item.route)}
         tabIndex={groupClosed ? -1 : undefined}
         aria-current={activeSidebarItem?.id === item.id ? 'page' : undefined}
-        className={`group flex min-h-11 items-center rounded-xl px-3 text-sm transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
+        title={label}
+        className={`premier-sidebar-page-link group flex min-h-11 items-center rounded-xl px-3 text-sm transition-colors ${activeSidebarItem?.id === item.id ? 'bg-ui-primary font-semibold text-ui-primary-fg shadow-ui-sm' : 'font-medium text-ui-text hover:bg-ui-page-alt'}`}
       >
-        <span className="flex-1 truncate">{businessMenuLabel(
-          runtime,
-          item.id,
-          ar ? 'ar' : 'en',
-          item.label ? item.label[ar ? 'ar' : 'en'] : item.labelKey ? t(item.labelKey) : item.id,
-        )}</span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {item.id === 'active-orders' && activeOrderCount > 0 && (
+          <span data-testid="sidebar-active-order-count" className="ms-1 shrink-0 rounded-full bg-ui-danger px-1.5 py-0.5 text-[10px] font-bold text-ui-danger-fg"
+            aria-label={ar ? `${activeOrderCount} طلب نشط` : `${activeOrderCount} active orders`}>{activeOrderCount}</span>
+        )}
       </Link>
     );
   }
 
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-mobile-sidebar-open={mobileOpen ? true : undefined}>
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-premier-center-workspace={centerWorkspace ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui transition-all duration-200 sm:px-5"
@@ -354,6 +461,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => setAccountOpen(true)}
             aria-haspopup="dialog"
+            aria-expanded={accountOpen}
             aria-label={ar ? 'قائمة الحساب' : 'Account menu'}
             className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-ui-border bg-ui-primary-soft text-xs font-bold text-ui-primary transition hover:border-ui-border-strong lg:flex"
           >
@@ -363,6 +471,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
       </header>
 
       <aside
+        ref={mobileSidebarRef}
         data-testid="app-sidebar"
         data-desktop-collapsed={compactSidebar}
         aria-label={ar ? 'القائمة الجانبية' : 'Sidebar'}
@@ -384,6 +493,17 @@ function AccountLayout({ children }: { children: ReactNode }) {
             </summary>
             <div className="grid gap-3 border-t border-ui-border p-3">
               <BranchScopeSelector mobile />
+              <div className="flex flex-wrap items-center gap-2" data-testid="mobile-connection-status">
+                <OfflineStatusIndicator />
+              </div>
+              <button data-testid="mobile-open-account" type="button" onClick={() => { accountOpenedFromDrawer.current = true; setMobileOpen(false); setAccountOpen(true); }}
+                className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-start text-xs font-semibold text-ui-text">
+                <span>{ar ? 'قائمة الحساب الكاملة' : 'Full account menu'}</span><ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </button>
+              <button data-testid="mobile-open-help" type="button" onClick={() => { helpOpenedFromDrawer.current = true; setMobileOpen(false); setHelpOpen(true); }}
+                className="flex min-h-10 items-center gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-start text-xs font-semibold text-ui-text">
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />{ar ? 'الاختصارات والمساعدة' : 'Help & keys'}
+              </button>
 
               <div className="grid grid-cols-3 gap-2">
                 <button
@@ -415,6 +535,18 @@ function AccountLayout({ children }: { children: ReactNode }) {
                 </button>
               </div>
 
+              {quickCreateActions.length > 0 && <details data-testid="mobile-quick-new" className="rounded-lg border border-ui-border bg-ui-surface">
+                <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-ui-primary">
+                  <Plus className="h-4 w-4" aria-hidden="true" />{ar ? 'إنشاء سريع' : 'Quick create'}
+                </summary>
+                <div className="border-t border-ui-border p-1">
+                  {quickCreateActions.map(action => <button key={action.id} type="button"
+                    onClick={() => { setMobileOpen(false); navigate(action.to); }}
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-start text-xs font-semibold text-ui-text hover:bg-ui-page-alt">
+                    {action.icon}<span className="min-w-0 flex-1 break-words">{ar ? action.ar : action.en}</span>
+                  </button>)}
+                </div>
+              </details>}
               <button type="button" onClick={() => {setMobileOpen(false); navigate(APP_ROUTES.aiConnections);}}
                 className="flex min-h-10 items-center justify-center gap-2 rounded-full bg-ui-primary-soft px-3 text-xs font-bold text-ui-primary">
                 <Settings className="h-4 w-4" />{ar ? 'ربط الذكاء الاصطناعي' : 'Connect AI'}
@@ -534,7 +666,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
                   data-active-group={activeMenuGroup === group ? '' : undefined}
                   aria-expanded={!groupClosed}
                   aria-controls={`nav-group-items-${group}`}
-                  className="flex min-h-11 w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-sm font-semibold text-ui-text transition hover:bg-ui-page-alt"
+                  className="premier-sidebar-group-toggle flex min-h-11 w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-sm font-semibold text-ui-text transition hover:bg-ui-page-alt"
                 >
                   <span className="flex min-w-0 items-center gap-3 text-start">
                     <SectionIcon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
@@ -563,7 +695,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
                           className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-3 text-[13px] font-semibold text-ui-muted hover:bg-ui-page-alt [&::-webkit-details-marker]:hidden"
                         >
                           <MoreHorizontal className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-                          <span className="premier-sidebar-more-label">{ar ? 'المزيد' : 'More'}</span>
+                          <span className="premier-sidebar-more-label flex-1">{ar ? 'المزيد' : 'More'}</span>
+                          <span className="premier-sidebar-more-count text-[11px] tabular-nums text-ui-muted" aria-hidden="true">{more.length}</span>
                         </summary>
                         <div className="space-y-0.5">{more.map((item) => renderSidebarLink(item, groupClosed))}</div>
                       </details>
@@ -650,6 +783,21 @@ function AccountLayout({ children }: { children: ReactNode }) {
             data-testid="design-content-surface"
             className={`w-full min-w-0 space-y-3 ${fullWidthContent ? 'max-w-none' : 'mx-auto max-w-[1600px]'}`}
           >
+            {sectionTitle && sectionLinks.length > 1 && (
+              <nav className="premier-section-navigation print:hidden" data-testid="workspace-section-navigation" aria-label={sectionTitle}>
+                <div className="premier-section-title">{sectionTitle}</div>
+                <WorkspaceScrollRow className="premier-section-links" activePath={location.pathname}>
+                  {sectionLinks.map(({ route, label, item }) => (
+                    <Link key={route} to={route} data-testid={`workspace-section-${item.id}`}
+                      aria-current={route === workspace?.route ? 'page' : undefined}
+                      onPointerEnter={event => { if (event.pointerType === 'mouse') prefetchAppRoute(route); }}
+                      className="premier-section-link">
+                      {businessMenuLabel(runtime, item.id, lang, label[ar ? 0 : 1])}
+                    </Link>
+                  ))}
+                </WorkspaceScrollRow>
+              </nav>
+            )}
             <div className="premier-page-tools" data-testid="page-top-controls" role="group" aria-label={ar ? 'أدوات الصفحة' : 'Page tools'}>
               <div ref={setPrimaryActionTarget} data-testid="workspace-primary-target" className="shrink-0 empty:hidden" />
               {branchInPageTools && !branchScope.loading && branchScope.organizationBranches.length > 0 && (
@@ -673,19 +821,19 @@ function AccountLayout({ children }: { children: ReactNode }) {
       </div>
 
       <CommandPalette />
-      <Modal open={accountOpen} onClose={() => setAccountOpen(false)} title={ar ? 'الحساب' : 'Account'} size="sm" manageFocus>
+      <Modal open={accountOpen} onClose={closeAccount} title={ar ? 'الحساب' : 'Account'} size="sm" manageFocus>
         <p className="mb-3 truncate font-semibold text-ui-text">{user?.full_name || user?.email}</p>
         <div className="grid gap-2">
-          {canOpenSettings && <Link to={APP_ROUTES.settings} onClick={() => setAccountOpen(false)}
+          {canOpenSettings && <Link to={APP_ROUTES.settings} onClick={closeAccount}
             className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">
             <Settings className="h-4 w-4" />{ar ? 'الإعدادات' : 'Settings'}
           </Link>}
-          <Link to={APP_ROUTES.aiConnections} onClick={() => setAccountOpen(false)}
+          <Link to={APP_ROUTES.aiConnections} onClick={closeAccount}
             className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">
             <Settings className="h-4 w-4" />{ar ? 'ربط الذكاء الاصطناعي' : 'Connect AI'}
           </Link>
           {websiteBranchId && websiteOrigin &&
-            <Link to={`/website-contact/${websiteBranchId}`} onClick={() => setAccountOpen(false)}
+            <Link to={`/website-contact/${websiteBranchId}`} onClick={closeAccount}
               className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">
               <Globe className="h-4 w-4" />{ar ? 'تعديل موقع الفرع' : 'Edit branch website'}
             </Link>}
@@ -703,7 +851,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
               saveThemePreference();
               lockLanguagePreference();
               show(ar ? 'تم حفظ المظهر واللغة على هذا المتصفح.' : 'Appearance and language saved in this browser.', 'success');
-              setAccountOpen(false);
+              closeAccount();
             } catch {
               show(ar ? 'تعذّر حفظ التفضيلات على هذا المتصفح.' : 'This browser could not save your preferences.', 'error');
             }
@@ -716,7 +864,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
           </button>
         </div>
       </Modal>
-      <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title={ar ? 'اختصارات لوحة المفاتيح والمساعدة' : 'Keyboard shortcuts & help'} size="sm">
+      <Modal open={helpOpen} onClose={closeHelp} title={ar ? 'اختصارات لوحة المفاتيح والمساعدة' : 'Keyboard shortcuts & help'} size="sm" manageFocus>
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between rounded-[16px] border border-ui-border bg-ui-page-alt px-4 py-3">
             <span className="flex items-center gap-2 font-semibold text-ui-text"><Keyboard className="h-4 w-4 text-ui-primary" />{ar ? 'البحث السريع والأوامر' : 'Quick search & command palette'}</span>
@@ -729,7 +877,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
           {canOpenSettings && (
             <button
               type="button"
-              onClick={() => { setHelpOpen(false); navigate(APP_ROUTES.settings); }}
+              onClick={() => { closeHelp(); navigate(APP_ROUTES.settings); }}
               className="flex w-full items-center justify-between rounded-[16px] border border-ui-border bg-ui-surface px-4 py-3 font-semibold text-ui-text transition hover:border-ui-primary/40 hover:bg-ui-page-alt"
             >
               <span>{ar ? 'إعدادات المظهر والفرع' : 'Appearance & branch settings'}</span>

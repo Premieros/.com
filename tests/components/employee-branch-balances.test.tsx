@@ -1,5 +1,5 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EmployeeReceivablesPage } from '@/features/accounting/pages/EmployeeReceivablesPage';
 
 const state = vi.hoisted(() => ({ branch: 'A', toast: vi.fn(), rpc: vi.fn() }));
@@ -20,7 +20,8 @@ vi.mock('@/api', () => ({
     }),
   },
 }));
-afterEach(cleanup);
+beforeEach(() => { state.branch = 'A'; state.rpc.mockReset(); state.toast.mockClear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 it('ignores old branch responses after the current branch has loaded', async () => {
   let resolve!: (value: { data: never[] }) => void;
@@ -32,4 +33,18 @@ it('ignores old branch responses after the current branch has loaded', async () 
   await act(async () => { resolve({ data: [] }); });
   expect(screen.queryByText('Employee A')).toBeNull();
   expect(screen.getByText('Employee B')).toBeTruthy();
+});
+
+it('requests the Cairo date across UTC midnight and retries unavailable balances', async () => {
+  vi.setSystemTime(new Date('2026-12-20T22:30:00Z'));
+  state.rpc.mockResolvedValueOnce({ error: { message: 'timeout' } }).mockResolvedValue({ data: [] });
+  render(<EmployeeReceivablesPage />);
+  await screen.findByRole('alert');
+  expect(state.rpc).toHaveBeenCalledWith('get_employee_receivable_balances', {
+    p_branch_id: 'A', p_as_of: '2026-12-21',
+  });
+  expect(screen.queryByText('Employee A')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await screen.findByText('Employee A');
+  expect(screen.queryByRole('alert')).toBeNull();
 });

@@ -1,3 +1,4 @@
+import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { supabase } from '@/api';
@@ -246,7 +247,7 @@ export function BusinessRecordsPage() {
         </DesignPanel>
       ) : (
         <DesignPanel>
-          <DataTable
+          <DataTable renderDesktopTable={renderPremierDesktopTable}
             columns={columns}
             data={rows}
             loading={loading}

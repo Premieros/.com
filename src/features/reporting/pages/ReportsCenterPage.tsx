@@ -12,21 +12,11 @@ import { addIsoDays, businessDateISO } from '@/lib/businessTime';
 import { useLanguage } from '@/context/LanguageContext';
 import { REPORT_REGISTRY, REPORT_CATEGORIES, type ReportCategory } from '../reportRegistry';
 import type { ReportType } from '../reportFilters';
+import { ReportTypeSelect } from '../components/ReportTypeSelect';
+import { FINANCIAL_REPORTS, type FinancialView } from '../reportSelection';
+import '../components/odooReportWorkspace.css';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { businessFinancialViewAllowed, businessReportAllowed } from '@/core/organizations/businessRuntime';
-
-type FinancialView =
-  | 'trial_balance'
-  | 'ledger'
-  | 'treasury_statement'
-  | 'inventory_movement'
-  | 'income'
-  | 'balance_sheet'
-  | 'ar_aging'
-  | 'ap_aging'
-  | 'aging_summary'
-  | 'cash_flow'
-  | 'party_statement';
 
 // Reuse the same registry, permissions and report loaders used by the
 // operational screens. No shadow reporting engine or summary SQL is created.
@@ -39,19 +29,6 @@ function loadFavorites(): string[] {
   } catch { return []; }
 }
 
-const FINANCIAL_REPORTS: Array<{ key: FinancialView; ar: string; en: string }> = [
-  { key: 'treasury_statement', ar: 'كشف حساب بنك / خزنة', en: 'Bank / Treasury Statement' },
-  { key: 'inventory_movement', ar: 'حركة صنف', en: 'Item Movement' },
-  { key: 'ledger', ar: 'دفتر الأستاذ', en: 'General Ledger' },
-  { key: 'trial_balance', ar: 'ميزان المراجعة', en: 'Trial Balance' },
-  { key: 'income', ar: 'قائمة الدخل', en: 'Income Statement' },
-  { key: 'balance_sheet', ar: 'الميزانية', en: 'Balance Sheet' },
-  { key: 'ar_aging', ar: 'أعمار ديون العملاء', en: 'AR Aging' },
-  { key: 'ap_aging', ar: 'أعمار ديون الموردين', en: 'AP Aging' },
-  { key: 'aging_summary', ar: 'ملخص الذمم', en: 'Aging Summary' },
-  { key: 'cash_flow', ar: 'التدفقات النقدية', en: 'Cash Flow' },
-  { key: 'party_statement', ar: 'كشف حساب عميل / مورد', en: 'Party Statement' },
-];
 
 function validDate(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -84,6 +61,7 @@ export function ReportsCenterPage() {
   const [activeCategory, setActiveCategory] = useState<ReportCategory | 'all'>('all');
   const [favorites, setFavorites] = useState<string[]>(loadFavorites);
   const [showDirectory, setShowDirectory] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const toggleFavorite = useCallback((key: string) => {
     setFavorites((previous) => {
@@ -106,7 +84,8 @@ export function ReportsCenterPage() {
 
   const filteredOperational = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const categoryReports = activeCategory === 'all' ? permittedOperational : permittedOperational.filter((item) => item.category === activeCategory);
+    const categoryReports = (activeCategory === 'all' ? permittedOperational : permittedOperational.filter((item) => item.category === activeCategory))
+      .filter(item => !favoritesOnly || favorites.includes(item.key));
     if (!q) return categoryReports;
     return categoryReports.filter((report) =>
       report.title.toLowerCase().includes(q)
@@ -115,11 +94,12 @@ export function ReportsCenterPage() {
       || report.descriptionEn.toLowerCase().includes(q)
       || report.key.toLowerCase().includes(q)
     );
-  }, [search, activeCategory, permittedOperational]);
+  }, [search, activeCategory, permittedOperational, favoritesOnly, favorites]);
 
   const filteredFinancial = useMemo(() => {
     if (!canFinancial || (activeCategory !== 'all' && activeCategory !== 'financial')) return [];
-    const allowed = FINANCIAL_REPORTS.filter((report) => businessFinancialViewAllowed(runtime, report.key));
+    const allowed = FINANCIAL_REPORTS.filter((report) => businessFinancialViewAllowed(runtime, report.key)
+      && (!favoritesOnly || favorites.includes(`financial:${report.key}`)));
     const q = search.trim().toLowerCase();
     if (!q) return allowed;
     return allowed.filter((report) =>
@@ -127,7 +107,7 @@ export function ReportsCenterPage() {
       || report.en.toLowerCase().includes(q)
       || report.key.toLowerCase().includes(q)
     );
-  }, [search, activeCategory, canFinancial, runtime]);
+  }, [search, activeCategory, canFinancial, runtime, favoritesOnly, favorites]);
 
   const permittedCategories = useMemo(() => {
     const used = new Set(permittedOperational.map((item) => item.category));
@@ -195,9 +175,18 @@ export function ReportsCenterPage() {
             className="h-10 w-full rounded-lg border border-ui-border bg-ui-page-alt ps-9 pe-3 text-sm text-ui-text outline-none focus-visible:ring-2 focus-visible:ring-ui-ring"
           />
         </label>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <button type="button" aria-pressed={favoritesOnly} data-testid="reports-favorites-only"
+            onClick={() => setFavoritesOnly(value => !value)}
+            className="inline-flex items-center gap-1 rounded-lg border border-ui-border px-2.5 py-1.5 text-xs font-semibold text-ui-text aria-pressed:bg-ui-primary-soft aria-pressed:text-ui-primary">
+            <Star className="h-3.5 w-3.5" aria-hidden="true" />{isAr ? 'المفضلة فقط' : 'Favorites only'}
+          </button>
+          <span className="self-center text-xs text-ui-muted" data-testid="reports-directory-count">{filteredOperational.length + filteredFinancial.length} {isAr ? 'تقرير' : 'reports'}</span>
+        </div>
         <div className="mt-3 flex gap-1 overflow-x-auto pb-1 lg:flex-wrap">
           <button
             type="button"
+            aria-pressed={activeCategory === 'all'}
             onClick={() => setActiveCategory('all')}
             className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${activeCategory === 'all' ? 'bg-ui-primary text-ui-primary-fg' : 'bg-ui-page-alt text-ui-muted hover:text-ui-text'}`}
           >
@@ -207,6 +196,7 @@ export function ReportsCenterPage() {
             <button
               type="button"
               key={key}
+              aria-pressed={activeCategory === key}
               onClick={() => setActiveCategory(key)}
               className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${activeCategory === key ? 'bg-ui-primary text-ui-primary-fg' : 'bg-ui-page-alt text-ui-muted hover:text-ui-text'}`}
             >
@@ -216,7 +206,12 @@ export function ReportsCenterPage() {
         </div>
       </div>
       <div className="max-h-[min(76vh,760px)] overflow-y-auto p-2">
-        {filteredOperational.map((report) => (
+        {permittedCategories.map(([categoryKey, category]) => {
+          const group = filteredOperational.filter(report => report.category === categoryKey);
+          if (group.length === 0) return null;
+          return <section key={categoryKey} className="mb-3" aria-label={isAr ? category.title : category.titleEn}>
+            <h3 className="px-3 py-2 text-xs font-bold text-ui-muted border-b border-ui-border">{isAr ? category.title : category.titleEn}</h3>
+            {group.map((report) => (
             <div key={report.key} className="group mb-1 flex items-center rounded-lg transition hover:bg-ui-page-alt">
               <button
                 type="button"
@@ -229,23 +224,33 @@ export function ReportsCenterPage() {
               <button
                 type="button"
                 onClick={() => toggleFavorite(report.key)}
+                aria-pressed={favorites.includes(report.key)}
                 aria-label={favorites.includes(report.key) ? (isAr ? 'إزالة من المفضلة' : 'Remove favorite') : (isAr ? 'إضافة للمفضلة' : 'Add favorite')}
                 className="shrink-0 rounded-lg p-2 text-ui-muted hover:text-ui-primary"
               >
                 <Star className={`h-4 w-4 ${favorites.includes(report.key) ? 'fill-current text-ui-primary' : ''}`} />
               </button>
             </div>
-        ))}
-        {filteredFinancial.map((report) => (
-            <button
-              key={report.key}
-              type="button"
-              onClick={() => openReport({ section: 'financial', view: report.key })}
-              className="mb-1 block w-full rounded-lg px-3 py-2.5 text-start text-xs font-bold text-ui-text transition hover:bg-ui-page-alt"
-            >
-              {isAr ? report.ar : report.en}
-            </button>
-        ))}
+            ))}
+          </section>;
+        })}
+        {filteredFinancial.length > 0 && <section className="mb-3" aria-label={isAr ? 'التقارير المالية' : 'Financial reports'}>
+          <h3 className="px-3 py-2 text-xs font-bold text-ui-muted border-b border-ui-border">{isAr ? 'التقارير المالية' : 'Financial reports'}</h3>
+          {filteredFinancial.map((report) => (
+            <div key={report.key} className="flex items-center rounded-lg hover:bg-ui-page-alt">
+              <button type="button" onClick={() => openReport({ section: 'financial', view: report.key })}
+                className="min-w-0 flex-1 rounded-lg px-3 py-2.5 text-start text-xs font-bold text-ui-text">
+                {isAr ? report.ar : report.en}
+              </button>
+              <button type="button" onClick={() => toggleFavorite(`financial:${report.key}`)}
+                aria-pressed={favorites.includes(`financial:${report.key}`)}
+                aria-label={favorites.includes(`financial:${report.key}`) ? (isAr ? 'إزالة من المفضلة' : 'Remove favorite') : (isAr ? 'إضافة للمفضلة' : 'Add favorite')}
+                className="shrink-0 rounded-lg p-2 text-ui-muted hover:text-ui-primary">
+                <Star className={`h-4 w-4 ${favorites.includes(`financial:${report.key}`) ? 'fill-current text-ui-primary' : ''}`} />
+              </button>
+            </div>
+          ))}
+        </section>}
         {filteredOperational.length === 0 && filteredFinancial.length === 0 && (
           <p className="px-3 py-8 text-center text-sm text-ui-muted">{isAr ? 'لا توجد تقارير متاحة بهذه الصلاحيات أو الفلاتر' : 'No reports available for this search or permissions'}</p>
         )}
@@ -257,12 +262,15 @@ export function ReportsCenterPage() {
     <section className="space-y-3" dir={isAr ? 'rtl' : 'ltr'} data-testid="unified-reports-center">
       <PageHeader title={isAr ? 'التقارير' : 'Reports'}
         subtitle={isAr ? 'ملخص مجمع مباشر' : 'Live summary'}
-        actions={<div className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="reports-header-actions">
+        primaryAction={<ReportTypeSelect isAr={isAr} value="overview" operational={permittedOperational}
+          financial={canFinancial ? FINANCIAL_REPORTS.filter(report => businessFinancialViewAllowed(runtime, report.key)) : []}
+          onPick={report => { if (report) openReport(report); }} />}
+        actions={<div className="flex min-w-0 flex-nowrap items-center gap-1.5" data-testid="reports-header-actions" data-report-page-tools="true">
           <button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory} aria-haspopup="dialog"
             aria-controls="reports-type-directory" onClick={() => setShowDirectory(true)}
             className="inline-flex min-h-10 min-w-0 items-center gap-1.5 rounded-full bg-ui-primary px-2.5 text-xs font-bold text-ui-primary-fg sm:px-3">
             <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{isAr ? 'اختر تقريرًا' : 'Choose a report'}</span>
+            <span className="sr-only">{isAr ? 'بحث ومفضلة التقارير' : 'Search and favorite reports'}</span>
             <ChevronDown className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
           </button>
           {!hasReportsSidebar && permittedOperational.some(report => report.key === 'component_consumption' || report.key === 'raw_material_consumption' || report.key === 'top_consumed_components') && (
@@ -279,7 +287,7 @@ export function ReportsCenterPage() {
               {isAr ? 'مراجعة الشهر' : 'Month-end review'}
             </button>
           )}
-          <div className="inline-flex max-w-full flex-wrap items-center gap-1" role="group" aria-label={isAr ? 'الفترة' : 'Date range'}>
+          <div className="inline-flex shrink-0 flex-nowrap items-center gap-1" role="group" aria-label={isAr ? 'الفترة' : 'Date range'}>
             {([1, 7, 30, 90] as const).map(days => {
               const { from, to } = history.clampRange(addIsoDays(today, 1 - days), today);
               return <button type="button" key={days}
@@ -336,9 +344,10 @@ export function ReportsCenterPage() {
       <div className="relative min-w-0">
         <Modal open={showDirectory} onClose={() => setShowDirectory(false)} title={isAr ? 'نوع التقرير' : 'Report type'} manageFocus>
           <div id="reports-type-directory" dir={isAr ? 'rtl' : 'ltr'} data-testid="reports-collapsible-directory">
-            {reportList}
+            {showDirectory && reportList}
           </div>
         </Modal>
+        <div className="min-w-0" data-testid="reports-workspace-layout">
         <main dir={isAr ? 'rtl' : 'ltr'} className="min-w-0 space-y-3" data-testid="premier-reports-content">
           {(
             <ReportsShowcase
@@ -356,6 +365,7 @@ export function ReportsCenterPage() {
             <ReportsExecutiveKpis controlledFrom={dateRange.from} controlledTo={dateRange.to} onVerifiedTotal={setVerifiedIncome} />
           )}
         </main>
+        </div>
       </div>
 
     </section>

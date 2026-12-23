@@ -80,7 +80,17 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
   await expect(listSearch).toBeVisible();
   await expect(audit).toBeVisible();
   const table = page.getByTestId('data-table-scroll');
+  await expect(table.getByTestId('premier-ant-table')).toBeVisible();
   await expect(table.getByRole('row').filter({ hasText: 'PUR-LAYOUT-01' })).toBeVisible();
+  await expect(page.getByTestId('app-shell')).toHaveAttribute('data-premier-fluid-workspace','true');
+  await expect(listSearch).toHaveCSS('border-top-left-radius','10px');
+  const tableArea = await table.boundingBox();
+  expect(tableArea!.height).toBeLessThan(300);
+  const actionCell = table.getByRole('row').filter({hasText:'PUR-LAYOUT-01'}).locator('.premier-ant-actions');
+  await expect(actionCell).toBeVisible();
+  const actionBox=await actionCell.boundingBox();
+  expect(actionBox!.x).toBeGreaterThanOrEqual(tableArea!.x-1);
+  expect(actionBox!.x+actionBox!.width).toBeLessThanOrEqual(tableArea!.x+tableArea!.width+1);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(table).toBeHidden();

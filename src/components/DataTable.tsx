@@ -1,4 +1,7 @@
-import { type ChangeEvent, type ReactNode, isValidElement, useMemo, useRef, useState } from 'react';
+import { Suspense, type ChangeEvent, type ReactNode, isValidElement, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { DeferredDesktopTable, OptionalDesktopTableBoundary } from './design/OptionalDesktopTable';
+import { useDesktopPresentation } from './design/useDesktopPresentation';
 import { LayoutGrid, Rows3, Table2, X } from 'lucide-react';
 import { downloadTemplate, exportToExcel } from '@/lib/excel';
 import { useTableViewport } from './useTableViewport';
@@ -18,7 +21,28 @@ export interface Column<T> {
   mobilePriority?: boolean;
 }
 
-interface DataTableProps<T> {
+/** Render-only contract. Existing DataTable owns data scope, filters, ordering,
+ * selection, density, exports, visibility, mobile cards and visible totals.
+ * A pilot renderer must not apply a second data filter or pagination. */
+export interface DesktopTablePresentation<T extends { id?: string }> {
+  rows: T[];
+  columns: Column<T>[];
+  totals: Array<{ key: string; label: string; sum: number; format: (total: number) => ReactNode }>;
+  showCheckbox: boolean;
+  allSelected: boolean;
+  selectedIds?: Set<string>;
+  toggleAll: () => void;
+  toggleRow: (id: string) => void;
+  renderCell: (row: T, column: Column<T>) => ReactNode;
+  renderFilter: (column: Column<T>) => ReactNode;
+  onRowClick?: (row: T) => void;
+  fitColumns: boolean;
+  density: 'comfortable' | 'compact';
+  isRtl: boolean;
+  emptyMessage: string;
+}
+
+interface DataTableProps<T extends { id?: string }> {
   columns: Column<T>[];
   data: T[];
   loading?: boolean;
@@ -49,6 +73,8 @@ interface DataTableProps<T> {
   /** Set false for embedded detail tables. */
   internalScroll?: boolean;
   fitColumns?: boolean;
+  /** Explicitly opt in for one audited page; no global change to other tables. */
+  renderDesktopTable?: (presentation: DesktopTablePresentation<T>) => ReactNode;
 }
 
 type ColumnFilterState = {
@@ -114,7 +140,9 @@ export function DataTable<T extends { id?: string }>({
   columnTotals,
   internalScroll = true,
   fitColumns = false,
+  renderDesktopTable,
 }: DataTableProps<T>) {
+  const desktopPresentationVisible = useDesktopPresentation(!!renderDesktopTable);
   const branchScope = useBranchScope();
   const isRtl = typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
   const branchNameById = useMemo(
@@ -168,6 +196,71 @@ export function DataTable<T extends { id?: string }>({
   const [filterSearches, setFilterSearches] = useState<Record<string, string>>({});
   const [sortState, setSortState] = useState<SortState>(null);
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null);
+  const [filterAnchor, setFilterAnchor] = useState<HTMLButtonElement | null>(null);
+  const filterMenuRef = useRef<HTMLDivElement>(null);
+  const [filterPosition, setFilterPosition] = useState<{left: number; top?: number; bottom?: number; width: number; maxHeight: number} | null>(null);
+  // Desktop filter popovers are anchored to the header, not the table corner.
+  // Render outside the scrolling rows to avoid sticky-header/overflow clipping.
+  useLayoutEffect(() => {
+    if (!openFilterKey || !filterAnchor) return;
+    if (loading || error) { setOpenFilterKey(null); setFilterAnchor(null); return; }
+    const anchor = filterAnchor;
+    const close = (restoreFocus = false) => {
+      setOpenFilterKey(null);
+      setFilterAnchor(null);
+      if (restoreFocus && anchor.isConnected) anchor.focus({preventScroll:true});
+    };
+    const reposition = () => {
+      if (!anchor.isConnected || window.innerWidth < 640) { close(); return; }
+      const button = anchor.getBoundingClientRect();
+      const header = (anchor.closest('th') ?? anchor).getBoundingClientRect();
+      // If the header leaves the visible pane, don't keep a disconnected menu.
+      const scroller = anchor.closest('[data-testid="data-table-scroll"]')?.getBoundingClientRect();
+      if (button.bottom < 0 || button.top > window.innerHeight || button.right < 0 || button.left > window.innerWidth
+          || (scroller && (button.right < scroller.left || button.left > scroller.right || button.bottom < scroller.top || button.top > scroller.bottom))) {
+        close(); return;
+      }
+      const margin = 8, gap = 5;
+      const width = Math.min(288, window.innerWidth - margin * 2);
+      // Use the visible portion of the header, and respect the current RTL/LTR direction.
+      const start = isRtl ? Math.min(header.right, scroller?.right ?? window.innerWidth) - width : Math.max(header.left, scroller?.left ?? 0);
+      const left = Math.max(margin, Math.min(start, window.innerWidth - width - margin));
+      const below = window.innerHeight - header.bottom - margin - gap;
+      const above = header.top - margin - gap;
+      const opensAbove = below < 300 && above > below;
+      const maxHeight = Math.max(80, Math.min(560, opensAbove ? above : below));
+      const next: {left: number; width: number; maxHeight: number; top?: number; bottom?: number} = {left,width,maxHeight,...(opensAbove ? {bottom:window.innerHeight-header.top+gap} : {top:header.bottom+gap})};
+      setFilterPosition(current => current && current.left===next.left && current.width===next.width && current.maxHeight===next.maxHeight
+        && current.top===next.top && current.bottom===next.bottom ? current : next);
+    };
+    const onOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !anchor.contains(event.target) && !filterMenuRef.current?.contains(event.target)) close();
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
+    };
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && filterMenuRef.current?.contains(event.target)) return;
+      reposition();
+    };
+    reposition();
+    const focusFrame = requestAnimationFrame(() => filterMenuRef.current?.querySelector<HTMLElement>('button')?.focus({preventScroll:true}));
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reposition);
+    observer?.observe(anchor.closest('th') ?? anchor);
+    document.addEventListener('pointerdown', onOutside, true);
+    document.addEventListener('keydown', onEscape, true);
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      cancelAnimationFrame(focusFrame);
+      observer?.disconnect();
+      document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('keydown', onEscape, true);
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [filterAnchor, openFilterKey, isRtl, loading, error]);
+
   const [displayMode, setDisplayMode] = useState<'table' | 'cards'>('table');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const importRef = useRef<HTMLInputElement>(null);
@@ -396,8 +489,15 @@ export function DataTable<T extends { id?: string }>({
         data-column-filter="true"
         onClick={(event) => {
           event.stopPropagation();
-          setOpenFilterKey((current) => current === col.key ? null : col.key);
+          if (openFilterKey === col.key && filterAnchor === event.currentTarget) {
+            setOpenFilterKey(null);
+            setFilterAnchor(null);
+          } else {
+            setFilterAnchor(event.currentTarget);
+            setOpenFilterKey(col.key);
+          }
         }}
+        aria-haspopup="dialog"
         aria-expanded={openFilterKey === col.key}
         aria-label={`${labels.filter}: ${col.header}`}
         title={`${labels.filter}: ${col.header}`}
@@ -422,11 +522,19 @@ export function DataTable<T extends { id?: string }>({
     const selectedValues = state.selectedValues;
     const allChecked = selectedValues === null || selectedValues.length === allValues.length;
     const active = isColumnFiltered(col.key);
-    return (
-        <div data-testid="data-table-filter-menu" className="mb-3 rounded-xl border border-ui-border bg-ui-surface p-3 text-start normal-case tracking-normal sm:absolute sm:end-0 sm:top-0 sm:z-50 sm:mb-0 sm:max-h-[min(75dvh,560px)] sm:w-[min(18rem,calc(100vw-2rem))] sm:overflow-y-auto sm:shadow-xl">
+    const menu = (
+        <div ref={filterMenuRef} data-testid="data-table-filter-menu" role={filterAnchor ? 'dialog' : undefined}
+          aria-label={`${labels.filter}: ${col.header}`} dir={isRtl ? 'rtl' : 'ltr'}
+          style={filterAnchor ? {position:'fixed',...filterPosition,visibility:filterPosition ? 'visible' : 'hidden'} : undefined}
+          className={`rounded-xl border border-ui-border bg-ui-surface p-3 text-start normal-case tracking-normal ${filterAnchor ? 'z-[65] overflow-y-auto shadow-xl' : 'mb-3'}`}>
+
           <div className="mb-2 flex items-center justify-between gap-2 border-b border-ui-border px-1 pb-2">
             <strong className="truncate text-xs font-bold text-ui-text">{labels.filter}: {col.header}</strong>
-            <button type="button" onClick={() => setOpenFilterKey(null)}
+            <button type="button" onClick={() => {
+                setOpenFilterKey(null);
+                setFilterAnchor(null);
+                filterAnchor?.focus({preventScroll:true});
+              }}
               aria-label={isRtl ? 'إغلاق فلتر العمود' : 'Close column filter'}
               className="grid size-11 shrink-0 place-items-center rounded-lg text-xl text-ui-muted hover:bg-ui-page-alt sm:size-8">×</button>
           </div>
@@ -505,6 +613,8 @@ export function DataTable<T extends { id?: string }>({
           </div>
         </div>
     );
+    // Within a modal, keep its own focus boundary intact.
+    return filterAnchor ? createPortal(menu, filterAnchor.closest('[data-testid="modal-panel"]') ?? document.body) : menu;
   };
 
   if (loading) {
@@ -619,6 +729,88 @@ export function DataTable<T extends { id?: string }>({
   const hasActiveFilters = Object.keys(filters).some(isColumnFiltered);
   const filterableColumns = enableColumnFilters ? visibleColumns.filter((col) => col.filterable !== false && col.key !== 'actions') : [];
   const hasDataTools = !!onImportFile || enableExport || enableTemplate;
+
+  const renderLegacyDesktopTable = () => (
+        <table className={`w-full text-sm ${fitColumns ? 'table-fixed' : 'min-w-max'}`}>
+          <thead className="sticky top-0 z-20 bg-ui-page-alt">
+            <tr className="border-b border-ui-border bg-ui-page-alt">
+              {showCheckbox && (
+                <th className={`sticky top-0 z-20 bg-ui-page-alt ${fitColumns ? 'w-9 px-2 py-2' : 'w-10 px-4 py-3'}`}>
+                  <input type="checkbox" checked={!!allSelected} onChange={toggleAll}
+                    className="h-4 w-4 rounded border-ui-border-strong text-ui-primary focus:ring-ui-ring" />
+                </th>
+              )}
+              {visibleColumns.map((col, index) => (
+                <th
+                  key={col.key}
+                  className={`sticky top-0 z-20 bg-ui-page-alt text-start text-xs font-extrabold uppercase tracking-wide text-ui-text ${fitColumns ? 'whitespace-normal px-2 py-2' : 'whitespace-nowrap px-4 py-3'} ${index === 0 && !showCheckbox ? 'start-0 z-30' : ''} ${col.className || ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span>{col.header}</span>
+                    {renderFilterMenu(col)}
+                  </div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-ui-border">
+            {displayData.length === 0 ? (
+              <tr>
+                <td colSpan={visibleColumns.length + (showCheckbox ? 1 : 0)}>
+                  <div data-testid="table-empty" className="flex flex-col items-center justify-center py-12 text-ui-muted">
+                    <p className="text-sm font-medium text-ui-text">{hasActiveFilters ? labels.noData : (emptyMessage || 'No data')}</p>
+                  </div>
+                </td>
+              </tr>
+            ) : displayData.map((row, i) => (
+              <tr
+                key={row.id || i}
+                tabIndex={onRowClick ? 0 : undefined}
+                aria-keyshortcuts={onRowClick ? 'Enter Space' : undefined}
+                onKeyDown={onRowClick ? (event) => {
+                  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                  event.preventDefault();
+                  if (!event.repeat) onRowClick(row);
+                } : undefined}
+                onClick={(e) => {
+                  if (e.target instanceof Element && e.target.closest('button, a, input, select, textarea, summary, [role="button"]')) return;
+                  onRowClick?.(row);
+                }}
+                className={`hover:bg-ui-page-alt/60 transition-colors duration-150 ${onRowClick ? 'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ui-ring' : ''} ${selectedIds?.has(row.id || '') ? 'bg-ui-primary-soft/50' : ''}`}
+              >
+                {showCheckbox && (
+                  <td className={fitColumns ? 'px-2 py-2' : 'px-4 py-3'} onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" checked={!!(row.id && selectedIds?.has(row.id))}
+                      onChange={() => row.id && toggleRow(row.id)}
+                      className="h-4 w-4 rounded border-ui-border-strong text-ui-primary focus:ring-ui-ring" />
+                  </td>
+                )}
+                {visibleColumns.map((col, index) => (
+                  <td key={col.key} className={`font-medium text-ui-text ${fitColumns ? `break-words px-2 ${density === 'compact' ? 'py-1.5 text-xs' : 'py-2'}` : `px-4 ${density === 'compact' ? 'py-2 text-xs' : 'py-3'}`} ${index === 0 && !showCheckbox ? 'sticky start-0 z-[1] bg-ui-surface' : ''} ${col.className || ''}`}>
+                    {renderCell(row, col)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+          {visibleTotals.length > 0 && displayData.length > 0 && (
+            <tfoot className="sticky bottom-0 z-10 border-t-2 border-ui-border bg-ui-page-alt">
+              <tr>
+                {showCheckbox && <td />}
+                {visibleColumns.map((column, index) => {
+                  const total = visibleTotals.find((entry) => entry.key === column.key);
+                  return (
+                    <td key={column.key} className={`font-bold tabular-nums text-ui-text ${fitColumns ? 'break-words px-2 py-2' : 'whitespace-nowrap px-4 py-2'} ${index === 0 && !showCheckbox ? 'sticky start-0 bg-ui-page-alt' : ''} ${column.className || ''}`}>
+                      {index === 0 && !total && (isRtl ? 'إجمالي الصفوف المعروضة' : 'Visible rows total')}
+                      {total && <span data-testid={`data-table-total-${total.key}`} aria-label={total.label}>{total.format(total.sum)}</span>}
+                    </td>
+                  );
+                })}
+              </tr>
+            </tfoot>
+          )}
+        </table>
+  );
 
   return (
     <div ref={tableViewportRef} data-testid="data-table" className="relative min-w-0 max-w-full">
@@ -759,7 +951,7 @@ export function DataTable<T extends { id?: string }>({
           <select
             className="min-h-11 w-full min-w-0 rounded-lg border border-ui-border bg-ui-page px-2.5 text-sm text-ui-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-ring"
             value={filterableColumns.some((col) => col.key === openFilterKey) ? openFilterKey ?? '' : ''}
-            onChange={(event) => setOpenFilterKey(event.target.value || null)}
+            onChange={(event) => { setFilterAnchor(null); setOpenFilterKey(event.target.value || null); }}
           >
             <option value="">{labels.chooseColumn}</option>
             {filterableColumns.map((col) => (
@@ -787,7 +979,7 @@ export function DataTable<T extends { id?: string }>({
         )}
 
         <div data-table-viewport={internalScroll ? '' : undefined}
-          className={`space-y-3 ${internalScroll ? 'overflow-y-auto overscroll-contain pe-1' : ''}`}>
+          className={`space-y-3 ${internalScroll ? 'overflow-y-auto overscroll-y-auto pe-1' : ''}`}>
         {displayData.length === 0 ? (
           <div data-testid="table-empty" className="flex flex-col items-center justify-center py-12 text-ui-muted">
             <p className="text-sm font-medium text-ui-text">{hasActiveFilters ? labels.noData : (emptyMessage || 'No data')}</p>
@@ -915,86 +1107,20 @@ export function DataTable<T extends { id?: string }>({
         </div>
       )}
 
-      <div data-testid="data-table-scroll" data-table-viewport={internalScroll ? '' : undefined} role="region" aria-label={isRtl ? 'صفوف الجدول القابلة للتمرير' : 'Scrollable table rows'} tabIndex={0} className={`ui-accent-top ui-accent-neutral max-w-full overflow-auto overscroll-contain rounded-[18px] border border-ui-border bg-ui-surface shadow-ui-sm [scrollbar-gutter:stable] ${displayMode === 'cards' ? 'hidden' : 'hidden sm:block'}`}>
-        <table className={`w-full text-sm ${fitColumns ? 'table-fixed' : 'min-w-max'}`}>
-          <thead className="sticky top-0 z-20 bg-ui-page-alt">
-            <tr className="border-b border-ui-border bg-ui-page-alt">
-              {showCheckbox && (
-                <th className={`sticky top-0 z-20 bg-ui-page-alt ${fitColumns ? 'w-9 px-2 py-2' : 'w-10 px-4 py-3'}`}>
-                  <input type="checkbox" checked={!!allSelected} onChange={toggleAll}
-                    className="h-4 w-4 rounded border-ui-border-strong text-ui-primary focus:ring-ui-ring" />
-                </th>
-              )}
-              {visibleColumns.map((col, index) => (
-                <th
-                  key={col.key}
-                  className={`sticky top-0 z-20 bg-ui-page-alt text-start text-xs font-extrabold uppercase tracking-wide text-ui-text ${fitColumns ? 'whitespace-normal px-2 py-2' : 'whitespace-nowrap px-4 py-3'} ${index === 0 && !showCheckbox ? 'start-0 z-30' : ''} ${col.className || ''}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span>{col.header}</span>
-                    {renderFilterMenu(col)}
-                  </div>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-ui-border">
-            {displayData.length === 0 ? (
-              <tr>
-                <td colSpan={visibleColumns.length + (showCheckbox ? 1 : 0)}>
-                  <div data-testid="table-empty" className="flex flex-col items-center justify-center py-12 text-ui-muted">
-                    <p className="text-sm font-medium text-ui-text">{hasActiveFilters ? labels.noData : (emptyMessage || 'No data')}</p>
-                  </div>
-                </td>
-              </tr>
-            ) : displayData.map((row, i) => (
-              <tr
-                key={row.id || i}
-                tabIndex={onRowClick ? 0 : undefined}
-                aria-keyshortcuts={onRowClick ? 'Enter Space' : undefined}
-                onKeyDown={onRowClick ? (event) => {
-                  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
-                  event.preventDefault();
-                  if (!event.repeat) onRowClick(row);
-                } : undefined}
-                onClick={(e) => {
-                  if (e.target instanceof Element && e.target.closest('button, a, input, select, textarea, summary, [role="button"]')) return;
-                  onRowClick?.(row);
-                }}
-                className={`hover:bg-ui-page-alt/60 transition-colors duration-150 ${onRowClick ? 'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ui-ring' : ''} ${selectedIds?.has(row.id || '') ? 'bg-ui-primary-soft/50' : ''}`}
-              >
-                {showCheckbox && (
-                  <td className={fitColumns ? 'px-2 py-2' : 'px-4 py-3'} onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" checked={!!(row.id && selectedIds?.has(row.id))}
-                      onChange={() => row.id && toggleRow(row.id)}
-                      className="h-4 w-4 rounded border-ui-border-strong text-ui-primary focus:ring-ui-ring" />
-                  </td>
-                )}
-                {visibleColumns.map((col, index) => (
-                  <td key={col.key} className={`font-medium text-ui-text ${fitColumns ? `break-words px-2 ${density === 'compact' ? 'py-1.5 text-xs' : 'py-2'}` : `px-4 ${density === 'compact' ? 'py-2 text-xs' : 'py-3'}`} ${index === 0 && !showCheckbox ? 'sticky start-0 z-[1] bg-ui-surface' : ''} ${col.className || ''}`}>
-                    {renderCell(row, col)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-          {visibleTotals.length > 0 && displayData.length > 0 && (
-            <tfoot className="sticky bottom-0 z-10 border-t-2 border-ui-border bg-ui-page-alt">
-              <tr>
-                {showCheckbox && <td />}
-                {visibleColumns.map((column, index) => {
-                  const total = visibleTotals.find((entry) => entry.key === column.key);
-                  return (
-                    <td key={column.key} className={`font-bold tabular-nums text-ui-text ${fitColumns ? 'break-words px-2 py-2' : 'whitespace-nowrap px-4 py-2'} ${index === 0 && !showCheckbox ? 'sticky start-0 bg-ui-page-alt' : ''} ${column.className || ''}`}>
-                      {index === 0 && !total && (isRtl ? 'إجمالي الصفوف المعروضة' : 'Visible rows total')}
-                      {total && <span data-testid={`data-table-total-${total.key}`} aria-label={total.label}>{total.format(total.sum)}</span>}
-                    </td>
-                  );
-                })}
-              </tr>
-            </tfoot>
-          )}
-        </table>
+      <div data-testid="data-table-scroll" data-table-viewport={internalScroll ? '' : undefined} role="region" aria-label={isRtl ? 'صفوف الجدول القابلة للتمرير' : 'Scrollable table rows'} tabIndex={0} className={`ui-accent-top ui-accent-neutral max-w-full ${internalScroll ? 'overflow-auto overscroll-x-contain overscroll-y-auto' : 'overflow-x-auto overflow-y-hidden overscroll-auto pb-px'} rounded-[18px] border border-ui-border bg-ui-surface shadow-ui-sm [scrollbar-gutter:stable] ${displayMode === 'cards' ? 'hidden' : 'hidden sm:block'}`}>
+        {renderDesktopTable && desktopPresentationVisible && displayMode === 'table' ? (
+          <OptionalDesktopTableBoundary fallback={<DeferredDesktopTable render={renderLegacyDesktopTable} />}>
+            <Suspense fallback={<DeferredDesktopTable render={renderLegacyDesktopTable} />}>
+              {renderDesktopTable({
+                rows: displayData, columns: visibleColumns, totals: visibleTotals,
+                showCheckbox: !!showCheckbox, allSelected: !!allSelected, selectedIds,
+                toggleAll, toggleRow, renderCell, renderFilter: renderFilterMenu,
+                onRowClick, fitColumns, density, isRtl,
+                emptyMessage: hasActiveFilters ? labels.noData : (emptyMessage || 'No data'),
+              })}
+            </Suspense>
+          </OptionalDesktopTableBoundary>
+        ) : renderLegacyDesktopTable()}
       </div>
       <div data-testid="data-table-footer" className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-ui-border px-2 py-2 text-xs font-semibold text-ui-muted" aria-live="polite">
         <span>{isRtl ? 'الصفوف المعروضة' : 'Visible rows'}: <strong className="tabular-nums text-ui-text">{displayData.length}</strong></span>
