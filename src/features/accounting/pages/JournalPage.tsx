@@ -8,6 +8,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel } from '@/components/design';
+import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { StatCard } from '@/components/PageHeader';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Input, Select } from '@/components/Input';
@@ -63,11 +64,8 @@ export function JournalPage() {
   const { branches } = useBranches();
   const [items, setItems] = useState<ScopedJournalDto[]>([]);
   const [loading, setLoading] = useState(true);
-  // Journal tables are the main workspace on desktop. Start in the expanded
-  // view so even short datasets never hide rows below tiny scroll windows.
-  const [tableExpanded, setTableExpanded] = useState(
-    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 768px)').matches,
-  );
+  // Keep the application shell visible on entry; fullscreen is opt-in.
+  const [tableExpanded, setTableExpanded] = useState(false);
   const [search, setSearch] = useState('');
   const [refType, setRefType] = useState('');
   const [viewing, setViewing] = useState<ScopedJournalDto | null>(null);
@@ -325,6 +323,9 @@ export function JournalPage() {
             subtitle={t('journal')}
             actions={(
               <div className="flex flex-wrap items-center gap-2">
+                <div data-testid="journal-search-panel" className="min-w-0">
+                  <DesignSearch value={search} onChange={setSearch} className="min-w-[10rem]" label={t('search')} placeholder={t('search')} testId="journal-search" />
+                </div>
                 <Button size="sm" variant="outline" onClick={() => setTableExpanded(true)}>
                   <Maximize2 className="w-4 h-4" />
                   {isAr ? 'تكبير الجدول' : 'Expand table'}
@@ -337,6 +338,16 @@ export function JournalPage() {
               </div>
             )}
           />
+          <WorkspaceControls filters active={!!(refType || from || to)}>
+            <div className="grid gap-2">
+              <Select label={t('referenceType')} value={refType} onChange={(e) => setRefType(e.target.value)}>
+                <option value="">{t('allTypes')}</option>
+                {Object.entries(REF_TYPE_KEYS).map(([value, key]) => <option key={value} value={value}>{t(key as never)}</option>)}
+              </Select>
+              <Input label={t('from')} type="date" value={from} min={history.minDate} onChange={(e) => setFrom(history.clampRange(e.target.value, to).from)} />
+              <Input label={t('to')} type="date" value={to} onChange={(e) => { const allowed = history.clampRange(from, e.target.value); setFrom(allowed.from); setTo(allowed.to); }} />
+            </div>
+          </WorkspaceControls>
           <div className="grid grid-cols-1 gap-4 mb-6 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard title={t('journalEntries')} value={String(items.length)} icon={<Scale className="w-5 h-5" />} color="brand" />
             <StatCard title={t('totalDebit')} value={formatCurrency(items.reduce((sum, entry) => sum + Number(entry.debit_total), 0), currency, lang)} icon={<Scale className="w-5 h-5" />} color="blue" />
@@ -344,19 +355,6 @@ export function JournalPage() {
             <StatCard title={t('balance')} value={formatCurrency(items.reduce((sum, entry) => sum + Number(entry.debit_total) - Number(entry.credit_total), 0), currency, lang)} icon={<Scale className="w-5 h-5" />} color="green" />
           </div>
           <DesignPanel testId="journal-table-panel">
-            <div data-testid="journal-search-panel" className="mb-4">
-              <div className="flex flex-col flex-wrap items-end justify-between gap-3 sm:flex-row">
-                <DesignSearch value={search} onChange={setSearch} className="w-full flex-1" label={t('search')} placeholder={t('search')} testId="journal-search" />
-                <div className="flex flex-wrap items-end gap-3">
-                  <Select label={t('referenceType')} value={refType} onChange={(e) => setRefType(e.target.value)}>
-                    <option value="">{t('allTypes')}</option>
-                    {Object.entries(REF_TYPE_KEYS).map(([value, key]) => <option key={value} value={value}>{t(key as never)}</option>)}
-                  </Select>
-                  <Input label={t('from')} type="date" value={from} min={history.minDate} onChange={(e) => setFrom(history.clampRange(e.target.value, to).from)} />
-                  <Input label={t('to')} type="date" value={to} onChange={(e) => { const allowed = history.clampRange(from, e.target.value); setFrom(allowed.from); setTo(allowed.to); }} />
-                </div>
-              </div>
-            </div>
             <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading} emptyMessage={t('noData')} />
           </DesignPanel>
         </>

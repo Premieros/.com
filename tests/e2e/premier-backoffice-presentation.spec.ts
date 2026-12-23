@@ -154,6 +154,10 @@ test('journal keeps original full screen register and normal view, including sco
  const {writes,journalReads}=await fixture(page,'en','light');
  await page.goto('/#/journal');
  const fullscreen=page.getByTestId('journal-expanded-workspace');
+ await expect(fullscreen).toHaveCount(0);
+ await expect(page.getByTestId('app-header')).toBeVisible();
+ await expect(page.getByTestId('journal-table-panel')).toContainText('FIX-J-01');
+ await page.getByRole('button',{name:'Expand table',exact:true}).click();
  await expect(fullscreen).toContainText('FIX-J-01');
  await expect(fullscreen.getByTestId('premier-ant-table')).toHaveCount(0);
  await fullscreen.getByRole('button',{name:/Exit|Close|Collapse|Normal/i}).click();
@@ -353,3 +357,49 @@ test('Arabic account review uses active organization and readable bounded candid
   expect(writes).toEqual([]);
   await page.screenshot({path:'/tmp/premier-account-review-ar.png',animations:'disabled'});
 });
+
+for (const lang of ['ar','en'] as const) {
+  test(`shared frame is stable across routes in ${lang}`, async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});
+    const {writes}=await fixture(page,lang,'light');
+    const routes=[
+      [APP_ROUTES.dashboard,'dashboard-permission-kpis'],
+      [APP_ROUTES.products,'products-page'],
+      [APP_ROUTES.treasury,'treasury-page'],
+      [APP_ROUTES.journal,'journal-page'],
+      [APP_ROUTES.reports,'unified-reports-center'],
+      [APP_ROUTES.users,'users-page'],
+    ];
+    for (const width of [1440,390]) {
+      await page.setViewportSize({width,height:900});
+      let baseline: number[] | undefined;
+      for (const [route,id] of routes) {
+        await page.goto('/#'+route);
+        const surface=page.getByTestId(id);
+        // All samples run through the real router and layout, with synthetic reads only.
+        await expect(surface).toBeVisible();
+        const header=page.getByTestId('app-header');
+        const tools=page.getByTestId('page-top-controls');
+        await expect(tools.getByTestId('page-branch-wrapper')).toBeVisible();
+        await expect(header.getByTestId('branch-scope-indicator')).toHaveCount(0);
+        const h=await header.boundingBox();
+        const t=await tools.boundingBox();
+        const sidebar=await page.getByTestId('app-sidebar').boundingBox();
+        expect(h).not.toBeNull(); expect(t).not.toBeNull();
+        const geometry=[h!.x,h!.y,h!.width,h!.height,t!.x,t!.y,t!.width,width>=1024?sidebar!.width:0].map(Math.round);
+        if (!baseline) baseline=geometry;
+        expect(geometry).toEqual(baseline);
+        await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+        await expect(page.locator('[data-testid^="nav-group-more-"]')).toHaveCount(0);
+        if (route===APP_ROUTES.journal) {
+          await expect(page.getByTestId('journal-expanded-workspace')).toHaveCount(0);
+          await expect(tools.getByTestId('journal-search')).toBeVisible();
+          await tools.getByTestId('workspace-filters').locator('summary').click();
+          await expect(tools.getByTestId('workspace-filter-target').getByRole('combobox')).toBeVisible();
+          await page.keyboard.press('Escape');
+        }
+      }
+    }
+    expect(writes).toEqual([]);
+  });
+}
