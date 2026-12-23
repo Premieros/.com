@@ -133,6 +133,14 @@ jobs:
         run: |
           set -o pipefail
           npm run test:integration -- tests/integration/carton-production-native-posting.test.ts 2>&1 | tee -a integration-test.log
+      - name: Prove native incoming cheque concurrency on disposable baseline
+        if: matrix.schema == 'baseline'
+        shell: bash
+        env:
+          INCOMING_CHEQUE_CONCURRENCY_CI_ONLY: 'true'
+        run: |
+          set -o pipefail
+          npm run test:integration -- tests/integration/finance-incoming-cheque-concurrency.test.ts 2>&1 | tee -a integration-test.log
       - name: Upload integration failure log
         if: always()
         uses: actions/upload-artifact@v4
