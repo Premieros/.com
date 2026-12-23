@@ -9,7 +9,7 @@ export function useTableViewport(enabled = true) {
     const main = root?.closest<HTMLElement>('[data-testid="app-main"]');
     if (!enabled || !root || !main || typeof ResizeObserver === 'undefined') return;
     let frame = 0;
-    const naturalScroll = window.matchMedia('(max-width: 639px), (max-width: 1023px) and (pointer: coarse)');
+    const naturalScroll = window.matchMedia('(max-width: 639px), (max-width: 1366px) and (pointer: coarse)');
 
     const measure = () => {
       // Native page scrolling on phones and touch tablets avoids resize/scroll

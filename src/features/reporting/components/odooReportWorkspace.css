@@ -40,7 +40,7 @@
     background: rgb(var(--ui-page-alt));
     border-block-start: 1px solid rgb(var(--ui-border));
   }
-  @media (max-width: 639px), (max-width: 1023px) and (pointer: coarse) {
+  @media (max-width: 639px), (max-width: 1366px) and (pointer: coarse) {
     .premier-financial-report .overflow-x-auto:has(> table) {
       max-block-size: none;
       overflow-x: auto;

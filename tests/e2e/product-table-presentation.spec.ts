@@ -464,3 +464,42 @@ test('mobile WebKit scroll layout: natural rows and drawer lock release', async 
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   } finally { await context.close(); }
 });
+
+for (const lang of ['ar','en'] as const) {
+  test(`touch phone and tablet shell dimensions stay identical across routes (${lang})`, async ({browser}) => {
+    test.setTimeout(90_000);
+    const context=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:390,height:844},hasTouch:true,isMobile:true,serviceWorkers:'block'});
+    try {
+      const page=await context.newPage();
+      await fixture(page,lang,'light',false,true);
+      for (const size of [{width:320,height:568},{width:390,height:844},{width:430,height:932},{width:844,height:390},{width:768,height:1024},{width:1024,height:768},{width:1180,height:820}]) {
+        await page.setViewportSize(size);
+        let previous: {x:number;y:number;width:number;height:number}|null=null;
+        for (const [route,id] of [['products','products-page'],['purchases','purchases-page'],['reports','premier-reports-content']] as const) {
+          await page.goto('/#/'+route);
+          await expect(page.getByTestId(id),route).toBeVisible();
+          await page.evaluate(()=>window.scrollTo(0,0));
+          const header=page.getByTestId('app-header');
+          const main=page.getByTestId('app-main');
+          await expect(header).toBeVisible();
+          await expect.poll(()=>header.evaluate(el=>Math.round(el.getBoundingClientRect().height))).toBe(56);
+          const box=(await header.boundingBox())!;
+          const gutter=size.width<360?10:12;
+          expect(box.x).toBeCloseTo(gutter,0);
+          expect(box.x+box.width).toBeCloseTo(size.width-gutter,0);
+          if(previous){
+            expect(box.x).toBeCloseTo(previous.x,0);
+            expect(box.y).toBeCloseTo(previous.y,0);
+            expect(box.width).toBeCloseTo(previous.width,0);
+            expect(box.height).toBeCloseTo(previous.height,0);
+          }
+          previous=box;
+          await expect(main).toHaveCSS('padding-left',gutter+'px');
+          await expect(main).toHaveCSS('padding-right',gutter+'px');
+          expect((await main.boundingBox())!.y).toBeGreaterThanOrEqual(box.y+box.height);
+          await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+        }
+      }
+    } finally { await context.close(); }
+  });
+}

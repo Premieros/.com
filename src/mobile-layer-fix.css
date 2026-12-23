@@ -39,14 +39,6 @@
     min-height: 100dvh !important;
   }
 
-  [data-testid="app-header"] {
-    height: calc(56px + env(safe-area-inset-top)) !important;
-    min-height: calc(56px + env(safe-area-inset-top)) !important;
-    padding-top: env(safe-area-inset-top) !important;
-    padding-inline: 0.5rem !important;
-    gap: 0.35rem !important;
-  }
-
   [data-testid="app-header"] > div:first-child,
   [data-testid="app-header"] > div:last-child {
     min-width: 0 !important;
@@ -98,17 +90,6 @@
   [data-testid="app-navigation"] a,
   [data-testid="app-navigation"] button {
     touch-action: manipulation;
-  }
-
-  .premier-backoffice:not(:has(.kds-expanded)) [data-testid="app-content-shell"] {
-    padding-top: calc(66px + env(safe-area-inset-top)) !important;
-    min-height: 100dvh !important;
-  }
-
-  .premier-backoffice:not(:has(.kds-expanded)) [data-testid="app-main"] {
-    min-height: calc(100dvh - 66px - env(safe-area-inset-top)) !important;
-    padding: 0.75rem !important;
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom)) !important;
   }
 
   [data-testid="design-content-surface"] {
@@ -169,14 +150,6 @@
   [data-testid="branch-indicator"] {
     max-width: 8rem !important;
   }
-
-}
-
-@media (max-width: 359px) {
-  [data-testid="app-main"] {
-    padding-inline: 0.625rem !important;
-  }
-
 
 }
 
@@ -724,7 +697,7 @@
 /* One vertical scroll owner for ordinary mobile back-office pages. The
  * deliberate full-screen journal, drawer, POS and modal retain their own
  * vertical surfaces. Keep horizontal table/toolbar panning available. */
-@media (max-width: 639px), (max-width: 1023px) and (pointer: coarse) {
+@media (max-width: 639px), (max-width: 1366px) and (pointer: coarse) {
   [data-testid="app-main"] [data-table-viewport]:not([data-testid="journal-expanded-table"] *) {
     min-height: 0;
     max-height: none;
@@ -746,5 +719,94 @@
     overscroll-behavior-x: contain;
     overscroll-behavior-y: auto;
     touch-action: manipulation;
+  }
+}
+
+/* A single shell geometry contract for phones and touch tablets, including
+ * landscape iPads at the desktop breakpoint. Header height never includes
+ * browser safe-area padding; the whole frame sits inside the safe rectangle.
+ * Physical left/right use the correct asymmetric landscape notch in RTL too.
+ * The dashboard content and the intentional full-screen KDS/POS are unchanged. */
+@media screen and (max-width: 1023px), screen and (max-width: 1366px) and (pointer: coarse) {
+  .premier-backoffice {
+    --premier-header-height: 56px !important;
+    --premier-frame-inset: 12px !important;
+    --premier-content-padding: 12px !important;
+    --premier-header-top: max(6px, env(safe-area-inset-top)) !important;
+    --premier-content-top: calc(var(--premier-header-top) + var(--premier-header-height) + 6px) !important;
+    --premier-sidebar-top: calc(var(--premier-content-top) + 4px) !important;
+    --premier-toolbar-control: 44px !important;
+    --premier-safe-left: max(var(--premier-frame-inset), calc(env(safe-area-inset-left) + 8px));
+    --premier-safe-right: max(var(--premier-frame-inset), calc(env(safe-area-inset-right) + 8px));
+  }
+
+  .premier-backoffice > [data-testid="app-header"] {
+    top: var(--premier-header-top) !important;
+    left: var(--premier-safe-left) !important;
+    right: var(--premier-safe-right) !important;
+    height: var(--premier-header-height) !important;
+    min-height: var(--premier-header-height) !important;
+    max-height: var(--premier-header-height) !important;
+    box-sizing: border-box;
+    padding-block: 0 !important;
+    padding-inline: 8px !important;
+    gap: 4px !important;
+  }
+
+  .premier-backoffice:not(:has(.kds-expanded)) [data-testid="app-content-shell"] {
+    padding-top: var(--premier-content-top) !important;
+    min-height: 100dvh !important;
+    min-width: 0;
+  }
+
+  .premier-backoffice:not(:has(.kds-expanded)) [data-testid="app-main"] {
+    min-height: calc(100dvh - var(--premier-content-top)) !important;
+    min-width: 0;
+    padding-top: 6px !important;
+    padding-left: var(--premier-safe-left) !important;
+    padding-right: var(--premier-safe-right) !important;
+    padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .premier-backoffice [data-testid="app-header-navigation"],
+  .premier-backoffice [data-testid="app-header-utilities"] {
+    max-height: 44px;
+    flex-wrap: nowrap;
+    gap: 4px !important;
+  }
+
+  .premier-backoffice [data-testid="contextual-header-controls"] {
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+  .premier-backoffice [data-testid="contextual-header-controls"] :is(.workspace-heading, [data-testid="page-title"]) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .premier-backoffice [data-testid="design-content-surface"] {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .premier-backoffice [data-testid="design-content-surface"] > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+}
+
+@media screen and (max-width: 359px) {
+  .premier-backoffice { --premier-frame-inset: 10px !important; }
+}
+
+@media screen and (min-width: 1024px) and (max-width: 1366px) and (pointer: coarse) {
+  .premier-backoffice > [data-testid="app-sidebar"] {
+    inset-block-start: var(--premier-sidebar-top) !important;
+    inset-inline-start: max(var(--premier-frame-inset), env(safe-area-inset-left)) !important;
+    inset-block-end: max(var(--premier-frame-inset), env(safe-area-inset-bottom)) !important;
+  }
+  .premier-backoffice[dir="rtl"] > [data-testid="app-sidebar"] {
+    inset-inline-start: max(var(--premier-frame-inset), env(safe-area-inset-right)) !important;
   }
 }
