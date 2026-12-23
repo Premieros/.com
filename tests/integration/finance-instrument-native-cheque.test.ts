@@ -19,6 +19,7 @@ const proposals = [
   'finance_incoming_cheque_collection_candidate.sql',
   'finance_incoming_cheque_employee_aging_candidate.sql',
   'finance_incoming_cheque_collection_choices.sql',
+  'finance_incoming_cheque_attempts.sql',
 ];
 
 (local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
@@ -545,6 +546,60 @@ const proposals = [
       }
     }
     await q('REVOKE EXECUTE ON FUNCTION '+choiceSignature+' FROM authenticated');
+    // Exercise the sole proposed public client boundary, not internal grants.
+    const attemptSignature='public.finance_incoming_cheque_attempt(uuid,uuid,uuid,uuid,text,text,jsonb)';
+    const attemptSql='select public.finance_incoming_cheque_attempt($1,$2,$3,$4,$5,$6,$7::jsonb) result';
+    for(const role of ['anon','authenticated','service_role']) {
+      expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,attemptSignature])).toBe(false);
+      expect(await scalar("select has_table_privilege($1,'private.finance_incoming_cheque_attempts','SELECT,INSERT,UPDATE,DELETE') result",[role])).toBe(false);
+    }
+    await q('GRANT EXECUTE ON FUNCTION '+attemptSignature+' TO authenticated');
+    const [opSale,opInstrument,receiveOp,clearOp,returnOp,cancelOp,cancelInstrument,failedOp,failedInstrument,pendingOp,pendingInstrument,pendingReturnOp] =
+      Array.from({length:12},()=>randomUUID());
+    await q("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method) values($1,$2,$3,$4,100,100,0,0,'completed','credit')",
+      [opSale,branch,customer,note+'-ATTEMPT']);
+    const receiptInput={number:note+'-ATTEMPT',customer_id:customer,sale_id:opSale,amount:'10.00',issued_on:cairoDate,due_on:cairoDate};
+    const attempt=(id:string,instrument:string,action:string,mode:string,input:Record<string,unknown>|null=null)=>
+      readAsAuthenticated(attemptSql,[id,user,branch,instrument,action,mode,input===null?null:JSON.stringify(input)]);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(attemptSql,[receiveOp,viewer,branch,opInstrument,'receive','submit',JSON.stringify(receiptInput)],/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    const received=await attempt(receiveOp,opInstrument,'receive','submit',receiptInput);
+    expect(received).toMatchObject({status:'posted',state:'pending',operation_id:receiveOp,instrument_id:opInstrument});
+    expect(await attempt(receiveOp,opInstrument,'receive','submit',receiptInput)).toEqual(received);
+    expect(await attempt(receiveOp,opInstrument,'receive','resolve')).toEqual(received);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(attemptSql,[receiveOp,user,branch,opInstrument,'receive','submit',JSON.stringify({...receiptInput,amount:'11.00'})],/REQUEST_CONFLICT/);
+    await rejects(attemptSql,[receiveOp,user,otherBranch,opInstrument,'receive','resolve',null],/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    const beforeLate=await attempt(cancelOp,cancelInstrument,'receive','resolve');
+    expect(beforeLate).toMatchObject({status:'not_posted'});
+    expect(await attempt(cancelOp,cancelInstrument,'receive','submit',{...receiptInput,number:note+'-CANCEL'})).toEqual(beforeLate);
+    expect(await scalar('select count(*)::int result from private.finance_instruments where id=$1',[cancelInstrument])).toBe(0);
+    const rejected=await attempt(failedOp,failedInstrument,'receive','submit',{...receiptInput,number:note+'-OVER',amount:'91.00'});
+    expect(rejected).toMatchObject({status:'rejected',error:'PAYMENT_EXCEEDS_AVAILABLE_INVOICE'});
+    expect(await attempt(failedOp,failedInstrument,'receive','resolve')).toEqual(rejected);
+    expect(await scalar('select count(*)::int result from private.finance_instruments where id=$1',[failedInstrument])).toBe(0);
+    const clearedVia=await attempt(clearOp,opInstrument,'clear','submit',{bank_id:bankId});
+    expect(clearedVia).toMatchObject({status:'posted',state:'cleared'});
+    expect(await attempt(clearOp,opInstrument,'clear','resolve')).toEqual(clearedVia);
+    expect(await attempt(clearOp,opInstrument,'clear','submit',{bank_id:bankId})).toEqual(clearedVia);
+    const evidence=await makeLine(returnStatement,-10,'CI attempted bank return');
+    const returnedVia=await attempt(returnOp,opInstrument,'return_cleared','submit',{statement_line_id:evidence,reason:'CI attempt bank return'});
+    expect(returnedVia).toMatchObject({status:'posted',state:'returned'});
+    expect(await attempt(returnOp,opInstrument,'return_cleared','resolve')).toEqual(returnedVia);
+    expect(await scalar('select matched_journal_entry_id result from public.bank_statement_lines where id=$1',[evidence])).toBe(returnedVia.journal_id);
+    const pendingVia=await attempt(pendingOp,pendingInstrument,'receive','submit',{...receiptInput,number:note+'-PENDING',amount:'5.00'});
+    expect(pendingVia).toMatchObject({status:'posted',state:'pending'});
+    const pendingBack=await attempt(pendingReturnOp,pendingInstrument,'return_pending','submit',{reason:'CI pending return'});
+    expect(pendingBack).toMatchObject({status:'posted',state:'returned'});
+    expect(await attempt(pendingReturnOp,pendingInstrument,'return_pending','resolve')).toEqual(pendingBack);
+    expect(await scalar('select count(*)::int result from private.finance_incoming_cheque_attempts where branch_id=$1',[branch])).toBe(7);
+    expect(await scalar('select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and journal_id is not null',[opInstrument])).toBe(3);
+    expect(await scalar('select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and journal_id is not null',[pendingInstrument])).toBe(2);
+    expect(await scalar('select paid_amount::float8 result from public.sales where id=$1',[opSale])).toBe(0);
+    await q('REVOKE EXECUTE ON FUNCTION '+attemptSignature+' FROM authenticated');
+
   } finally {
     await q('ROLLBACK');
     await db.end();
