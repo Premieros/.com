@@ -20,6 +20,7 @@ const proposals = [
   'finance_incoming_cheque_employee_aging_candidate.sql',
   'finance_incoming_cheque_collection_choices.sql',
   'finance_incoming_cheque_attempts.sql',
+  'finance_incoming_cheque_journal_evidence.sql',
 ];
 
 (local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
@@ -549,11 +550,22 @@ const proposals = [
     // Exercise the sole proposed public client boundary, not internal grants.
     const attemptSignature='public.finance_incoming_cheque_attempt(uuid,uuid,uuid,uuid,text,text,jsonb)';
     const attemptSql='select public.finance_incoming_cheque_attempt($1,$2,$3,$4,$5,$6,$7::jsonb) result';
+    const journalSignature='public.finance_incoming_cheque_journal_evidence(uuid,uuid,uuid,uuid,text,uuid)';
+    const journalSql='select public.finance_incoming_cheque_journal_evidence($1,$2,$3,$4,$5,$6) result';
+    const journalProof=(op:string,instrument:string,action:string,journal:string)=>
+      readAsAuthenticated(journalSql,[op,user,branch,instrument,action,journal]);
+    const verifyJournal=async (op:string,instrument:string,action:string,posted:{journal_id:string;state:string}) =>
+      expect(await journalProof(op,instrument,action,posted.journal_id)).toEqual({
+        operation_id:op,actor_id:user,branch_id:branch,instrument_id:instrument,action,
+        journal_id:posted.journal_id,state:posted.state,posted:true,
+      });
     for(const role of ['anon','authenticated','service_role']) {
       expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,attemptSignature])).toBe(false);
+      expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,journalSignature])).toBe(false);
       expect(await scalar("select has_table_privilege($1,'private.finance_incoming_cheque_attempts','SELECT,INSERT,UPDATE,DELETE') result",[role])).toBe(false);
     }
     await q('GRANT EXECUTE ON FUNCTION '+attemptSignature+' TO authenticated');
+    await q('GRANT EXECUTE ON FUNCTION '+journalSignature+' TO authenticated');
     const [opSale,opInstrument,receiveOp,clearOp,returnOp,cancelOp,cancelInstrument,failedOp,failedInstrument,pendingOp,pendingInstrument,pendingReturnOp] =
       Array.from({length:12},()=>randomUUID());
     await q("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method) values($1,$2,$3,$4,100,100,0,0,'completed','credit')",
@@ -568,6 +580,18 @@ const proposals = [
     expect(received).toMatchObject({status:'posted',state:'pending',operation_id:receiveOp,instrument_id:opInstrument});
     expect(await attempt(receiveOp,opInstrument,'receive','submit',receiptInput)).toEqual(received);
     expect(await attempt(receiveOp,opInstrument,'receive','resolve')).toEqual(received);
+    await verifyJournal(receiveOp,opInstrument,'receive',received);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(journalSql,[receiveOp,user,branch,opInstrument,'receive',ordinaryJournal],/JOURNAL_EVIDENCE_NOT_FOUND/);
+    await rejects(journalSql,[receiveOp,user,branch,opInstrument,'clear',received.journal_id],/JOURNAL_EVIDENCE_NOT_FOUND/);
+    await rejects(journalSql,[receiveOp,user,otherBranch,opInstrument,'receive',received.journal_id],/NOT_ALLOWED|JOURNAL_EVIDENCE_NOT_FOUND/);
+    await rejects(journalSql,[receiveOp,viewer,branch,opInstrument,'receive',received.journal_id],/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    await useUser(viewer);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(journalSql,[receiveOp,viewer,branch,opInstrument,'receive',received.journal_id],/NOT_ALLOWED|JOURNAL_EVIDENCE_NOT_FOUND/);
+    await q('RESET ROLE');
+    await useUser(user);
     await q('SET LOCAL ROLE authenticated');
     await rejects(attemptSql,[receiveOp,user,branch,opInstrument,'receive','submit',JSON.stringify({...receiptInput,amount:'11.00'})],/REQUEST_CONFLICT/);
     await rejects(attemptSql,[receiveOp,user,otherBranch,opInstrument,'receive','resolve',null],/NOT_ALLOWED/);
@@ -579,26 +603,37 @@ const proposals = [
     const rejected=await attempt(failedOp,failedInstrument,'receive','submit',{...receiptInput,number:note+'-OVER',amount:'91.00'});
     expect(rejected).toMatchObject({status:'rejected',error:'PAYMENT_EXCEEDS_AVAILABLE_INVOICE'});
     expect(await attempt(failedOp,failedInstrument,'receive','resolve')).toEqual(rejected);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(journalSql,[cancelOp,user,branch,cancelInstrument,'receive',received.journal_id],/JOURNAL_EVIDENCE_NOT_FOUND/);
+    await rejects(journalSql,[failedOp,user,branch,failedInstrument,'receive',received.journal_id],/JOURNAL_EVIDENCE_NOT_FOUND/);
+    await q('RESET ROLE');
     expect(await scalar('select count(*)::int result from private.finance_instruments where id=$1',[failedInstrument])).toBe(0);
     const clearedVia=await attempt(clearOp,opInstrument,'clear','submit',{bank_id:bankId});
     expect(clearedVia).toMatchObject({status:'posted',state:'cleared'});
     expect(await attempt(clearOp,opInstrument,'clear','resolve')).toEqual(clearedVia);
+    await verifyJournal(clearOp,opInstrument,'clear',clearedVia);
     expect(await attempt(clearOp,opInstrument,'clear','submit',{bank_id:bankId})).toEqual(clearedVia);
     const evidence=await makeLine(returnStatement,-10,'CI attempted bank return');
     const returnedVia=await attempt(returnOp,opInstrument,'return_cleared','submit',{statement_line_id:evidence,reason:'CI attempt bank return'});
     expect(returnedVia).toMatchObject({status:'posted',state:'returned'});
     expect(await attempt(returnOp,opInstrument,'return_cleared','resolve')).toEqual(returnedVia);
+    await verifyJournal(returnOp,opInstrument,'return_cleared',returnedVia);
+    // Earlier posted operations remain independently reviewable after a later lifecycle event.
+    await verifyJournal(receiveOp,opInstrument,'receive',received);
+    await verifyJournal(clearOp,opInstrument,'clear',clearedVia);
     expect(await scalar('select matched_journal_entry_id result from public.bank_statement_lines where id=$1',[evidence])).toBe(returnedVia.journal_id);
     const pendingVia=await attempt(pendingOp,pendingInstrument,'receive','submit',{...receiptInput,number:note+'-PENDING',amount:'5.00'});
     expect(pendingVia).toMatchObject({status:'posted',state:'pending'});
     const pendingBack=await attempt(pendingReturnOp,pendingInstrument,'return_pending','submit',{reason:'CI pending return'});
     expect(pendingBack).toMatchObject({status:'posted',state:'returned'});
     expect(await attempt(pendingReturnOp,pendingInstrument,'return_pending','resolve')).toEqual(pendingBack);
+    await verifyJournal(pendingReturnOp,pendingInstrument,'return_pending',pendingBack);
     expect(await scalar('select count(*)::int result from private.finance_incoming_cheque_attempts where branch_id=$1',[branch])).toBe(7);
     expect(await scalar('select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and journal_id is not null',[opInstrument])).toBe(3);
     expect(await scalar('select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and journal_id is not null',[pendingInstrument])).toBe(2);
     expect(await scalar('select paid_amount::float8 result from public.sales where id=$1',[opSale])).toBe(0);
     await q('REVOKE EXECUTE ON FUNCTION '+attemptSignature+' FROM authenticated');
+    await q('REVOKE EXECUTE ON FUNCTION '+journalSignature+' FROM authenticated');
 
   } finally {
     await q('ROLLBACK');
