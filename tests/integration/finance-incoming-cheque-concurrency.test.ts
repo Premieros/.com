@@ -64,7 +64,7 @@ const proposals = [
     await q("insert into public.warehouses(id,name,branch_id,is_active,is_default) values($1,'CI cheque WH',$2,true,true)",[warehouse,branch]);
     await q("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id) values($1,'CI cheque product',$2,7,100,100,true,'ready',$3)",[product,prefix+'-PROD',branch]);
     const fixtures = [];
-    for (const label of ['receipt-first','cash-first','duplicate','return-first','attempt-submit-first','attempt-resolve-first','attempt-conflict','refund-after-receipt','correction-after-receipt']) {
+    for (const label of ['receipt-first','cash-first','duplicate','return-first','attempt-submit-first','attempt-resolve-first','attempt-conflict','refund-after-receipt','correction-after-receipt','receive-before-close','receive-after-close']) {
       const [party,sale,cheque,receiptRequest,operation,returnRequest] = Array.from({length:6},()=>randomUUID());
       await q("insert into public.customers(id,branch_id,name,customer_type) values($1,$2,$3,'employee')",[party,branch,prefix+'-'+label]);
       await q("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method) values($1,$2,$3,$4,100,100,0,0,'completed','credit')",[sale,branch,party,prefix+'-'+label]);
@@ -264,6 +264,54 @@ const proposals = [
     expect(await scalar(admin,"select payment_method result from public.sales where id=$1",[correction.sale])).toBe('cash');
     expect(await scalar(admin,"select count(*)::int result from private.sale_payment_method_changes where sale_id=$1",[correction.sale])).toBe(0);
     expect(await position(correction)).toMatchObject({native_paid:0,instrument_paid:70,open:30});
+
+    // The actual native finalizer must see the receipt as part of its immutable
+    // journal archive, or the receipt must reject without a journal. Neither
+    // direction is allowed to create an unrepresented movement on a sealed day.
+    const beforeClose=fixtures[9],afterClose=fixtures[10];
+    await begin(a);
+    const sealedJournal=await record(a,beforeClose);
+    await begin(b,true);
+    const closePending=scalar(b,'select public._finalize_day_close($1,current_date,$2) result',[branch,user])
+      .then(result=>({result}),error=>({error}));
+    // Commit the writer only after the native finalizer is observed waiting.
+    const sealed=await release(closePending);
+    expect(sealed).toMatchObject({result:{success:true,already_closed:false}});
+    const closeId='result' in sealed?sealed.result.daily_close_id:null;
+    // Hold the close transaction uncommitted while a separate receipt waits.
+    // Reuse a as waiter; observe the inverse backend dependency explicitly.
+    await begin(a);
+    const lateReceipt=attempt(a,afterClose,'submit').then(result=>({result}),error=>({error}));
+    try {
+      let blocked=false;
+      for(let i=0;i<50;i++){
+        if(await scalar(admin,'select $1::int=any(pg_blocking_pids($2::int)) result',[bPid,aPid])){
+          blocked=true;break;
+        }
+        await delay(100);
+      }
+      expect(blocked).toBe(true);
+    } finally { await b.query('COMMIT'); }
+    expect(await lateReceipt).toMatchObject({result:{status:'rejected',error:'CHEQUE_ACCOUNTING_DAY_CLOSED'}});
+    await a.query('COMMIT');
+    expect(await receiptCount(afterClose)).toBe(0);
+    expect(await scalar(admin,'select count(*)::int result from private.finance_instruments where id=$1',[afterClose.cheque])).toBe(0);
+    const archived=await scalar(admin,`select coalesce(jsonb_agg(evidence order by source_id),'[]'::jsonb) result
+      from private.closed_day_detail_lines where close_id=$1 and kind='journal_line'
+      and evidence->>'journal_id'=$2`,[closeId,sealedJournal]);
+    expect(archived).toHaveLength(2);
+    expect(archived.map((line:{debit:number,credit:number})=>[line.debit,line.credit]))
+      .toEqual(expect.arrayContaining([[70,0],[0,70]]));
+    await begin(a,true);
+    // A retry of the original receipt still resolves the exact original
+    // journal without mutating the day, despite the newly sealed date.
+    expect(await record(a,beforeClose)).toBe(sealedJournal);
+    expect(await scalar(a,'select public._finalize_day_close($1,current_date,$2) result',[branch,user]))
+      .toMatchObject({success:true,already_closed:true,daily_close_id:closeId});
+    await a.query('COMMIT');
+    expect(await scalar(admin,`select coalesce(jsonb_agg(evidence order by source_id),'[]'::jsonb) result
+      from private.closed_day_detail_lines where close_id=$1 and kind='journal_line'
+      and evidence->>'journal_id'=$2`,[closeId,sealedJournal])).toEqual(archived);
 
     expect(await scalar(admin,`select count(*)::int result from (
       select j.id from public.journal_entries j join public.journal_entry_lines l on l.journal_entry_id=j.id

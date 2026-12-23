@@ -117,7 +117,9 @@ export function IncomingChequeRecoveryPanel({ scope, ar, createClient, onVerifie
             ? (ar ? 'تأكد عدم تسجيل العملية؛ راجع الحالة قبل البدء من جديد.' : 'Confirmed not posted; review the outcome before starting again.')
             : (ar ? 'النتيجة غير مؤكدة. لا تُكرر العملية؛ افحص نفس المحاولة.' : 'Outcome uncertain. Do not repeat the operation; check the same attempt.')}</p>
       {pending.result?.status === 'posted' && <div>{ar ? 'القيد' : 'Journal'}: <span className="break-all font-mono text-xs">{pending.result.journalId}</span></div>}
-      {pending.result?.status === 'rejected' && <p>{ar ? 'سبب الرفض' : 'Reject code'}: {pending.result.error}</p>}
+      {pending.result?.status === 'rejected' && <p>{ar ? 'سبب الرفض' : 'Reject code'}: {pending.result.error === 'CHEQUE_ACCOUNTING_DAY_CLOSED'
+        ? (ar ? 'تاريخ القيد مغلق. لم تُرحّل العملية؛ راجع اليوم المحاسبي قبل تسجيلها من جديد.' : 'The accounting date is sealed. No journal was posted; review the accounting date before recording again.')
+        : pending.result.error}</p>}
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(pending.result ? 'review' : 'resolve')}>
         {pending.result ? (status === 'posted' ? (ar ? 'تحقق من القيد' : 'Verify journal') : (ar ? 'راجعت النتيجة' : 'Acknowledge outcome'))
           : (ar ? 'افحص نفس المحاولة' : 'Check same attempt')}

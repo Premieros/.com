@@ -710,6 +710,42 @@ const proposals = [
     expect(await scalar('select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and journal_id is not null',[opInstrument])).toBe(3);
     expect(await scalar('select count(*)::int result from private.finance_instrument_events where instrument_id=$1 and journal_id is not null',[pendingInstrument])).toBe(2);
     expect(await scalar('select paid_amount::float8 result from public.sales where id=$1',[opSale])).toBe(0);
+    // A sealed Cairo journal date is immutable independently of the monthly
+    // accounting period and shift business-day window.
+    const sealPending=randomUUID(),sealCleared=randomUUID();
+    const sealReceipt=await attempt(randomUUID(),sealPending,'receive','submit',
+      {...receiptInput,number:note+'-SEAL-PENDING',amount:'5.00'});
+    expect(sealReceipt).toMatchObject({status:'posted'});
+    expect(await attempt(randomUUID(),sealCleared,'receive','submit',
+      {...receiptInput,number:note+'-SEAL-CLEARED',amount:'5.00'})).toMatchObject({status:'posted'});
+    expect(await attempt(randomUUID(),sealCleared,'clear','submit',{bank_id:bankId})).toMatchObject({status:'posted'});
+    const sealEvidence=await makeLine(returnStatement,-5,'CI sealed bank return');
+    const close=await scalar('select public._finalize_day_close($1,current_date,$2) result',[branch,user]);
+    expect(close).toMatchObject({success:true,already_closed:false});
+    const sealSnapshot=()=>scalar("select jsonb_build_object('report',d.report_snapshot,'lines',(select jsonb_agg(to_jsonb(l) order by l.kind,l.source_id) from private.closed_day_detail_lines l where l.close_id=d.id)) result from public.daily_closes d where d.id=$1",[close.daily_close_id]);
+    const frozen=await sealSnapshot();
+    const journalCount=()=>scalar('select count(*)::int result from public.journal_entries where branch_id=$1',[branch]);
+    const beforeSealed=await journalCount();
+    const forbidden=[
+      [randomUUID(),'receive',{...receiptInput,number:note+'-SEAL-NEW',amount:'5.00'}],
+      [sealPending,'clear',{bank_id:bankId}],
+      [sealPending,'return_pending',{reason:'CI sealed pending return'}],
+      [sealCleared,'return_cleared',{statement_line_id:sealEvidence,reason:'CI sealed cleared return'}],
+    ] as const;
+    for(const [instrument,action,payload] of forbidden){
+      const op=randomUUID();
+      const rejectedClose=await attempt(op,instrument,action,'submit',payload);
+      expect(rejectedClose).toMatchObject({status:'rejected',error:'CHEQUE_ACCOUNTING_DAY_CLOSED'});
+      expect(await attempt(op,instrument,action,'resolve')).toEqual(rejectedClose);
+    }
+    expect(await journalCount()).toBe(beforeSealed);
+    expect(await scalar('select state result from private.finance_instruments where id=$1',[sealPending])).toBe('pending');
+    expect(await scalar('select state result from private.finance_instruments where id=$1',[sealCleared])).toBe('cleared');
+    expect(await scalar('select matched_journal_entry_id result from public.bank_statement_lines where id=$1',[sealEvidence])).toBeNull();
+    expect(await attempt(receiveOp,opInstrument,'receive','resolve')).toEqual(received);
+    expect(await sealSnapshot()).toEqual(frozen);
+    for(const role of ['anon','authenticated','service_role'])
+      expect(await scalar("select has_function_privilege($1,'private.finance_incoming_cheque_assert_unsealed(uuid,date)','EXECUTE') result",[role])).toBe(false);
     await q('REVOKE EXECUTE ON FUNCTION '+attemptSignature+' FROM authenticated');
     await q('REVOKE EXECUTE ON FUNCTION '+journalSignature+' FROM authenticated');
 

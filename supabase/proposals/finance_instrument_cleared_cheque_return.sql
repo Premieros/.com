@@ -75,6 +75,7 @@ begin
     return e.journal_id;
   end if;
   if v.state<>'cleared' then raise exception 'INVALID_INSTRUMENT_TRANSITION'; end if;
+  perform private.finance_incoming_cheque_assert_unsealed(v.branch_id,day);
   perform 1 from public.sales s where s.id=v.document_id and s.branch_id=v.branch_id
     and s.customer_id=v.party_id and s.status<>'returned' and not s.is_archived for update;
   if not found then raise exception 'DOCUMENT_SCOPE'; end if;

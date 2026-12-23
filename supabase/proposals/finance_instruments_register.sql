@@ -146,6 +146,27 @@ revoke all on function public.finance_instrument_link_event(uuid,uuid,text,uuid)
 revoke all on function public.finance_instrument_register(uuid) from public,anon,authenticated,service_role;
 -- Intentional: no runtime grants or API contract until posting/allocations are implemented.
 
+-- The native day-close archive selects journal lines by entry_date, not
+-- the shift's operational window. Protect the exact Cairo accounting date
+-- against all three existing seal paths. Acquire before invoice or journal
+-- locks, after validated instrument replay, and hold until commit.
+CREATE FUNCTION private.finance_incoming_cheque_assert_unsealed(p_branch uuid,p_day date)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+  IF p_branch IS NULL OR p_day IS DISTINCT FROM
+    (transaction_timestamp() AT TIME ZONE 'Africa/Cairo')::date
+  THEN RAISE EXCEPTION 'ACCOUNTING_DATE_MISMATCH'; END IF;
+  -- Scheduled close / rollover serialize by branch; standalone finalize by
+  -- branch and business_date. Reuse the canonical keys, not new locks.
+  PERFORM pg_advisory_xact_lock(hashtextextended('auto_business_day_close:'||p_branch::text,0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('day_close:'||p_branch::text||':'||p_day::text,0));
+  IF EXISTS (SELECT 1 FROM public.daily_closes d
+    WHERE d.branch_id=p_branch AND d.business_date=p_day)
+  THEN RAISE EXCEPTION 'CHEQUE_ACCOUNTING_DAY_CLOSED'; END IF;
+END $$;
+REVOKE ALL ON FUNCTION private.finance_incoming_cheque_assert_unsealed(uuid,date)
+FROM public,anon,authenticated,service_role;
+
 -- Atomic return for a recognized but not yet cleared/paid instrument.
 -- Existing native reversal enforces period/date and copies original posted lines.
 create function public.finance_instrument_return_pending(p_id uuid,p_request uuid,p_reason text,p_date date)
@@ -177,6 +198,7 @@ begin
   -- New returns post on the current Cairo accounting date. Replays above
   -- still resolve their original dated evidence, even on a later day.
   if p_date<>current_date then raise exception 'INVALID_RETURN_DATE'; end if;
+  perform private.finance_incoming_cheque_assert_unsealed(v.branch_id,p_date);
   -- Match recognition's instrument → invoice → journal lock order. Never let
   -- a return write its reversal while a native collection is changing the
   -- source invoice; the same invoice row serializes both writers.

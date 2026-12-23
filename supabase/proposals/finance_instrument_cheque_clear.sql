@@ -29,6 +29,7 @@ begin
     return e.journal_id;
   end if;
   if v.state<>'pending' or v.recognition_journal_id is null then raise exception 'INVALID_INSTRUMENT_TRANSITION'; end if;
+  perform private.finance_incoming_cheque_assert_unsealed(v.branch_id,day);
   perform 1 from public.sales s where s.id=v.document_id and s.branch_id=v.branch_id
     and s.customer_id=v.party_id for update;
   if not found then raise exception 'DOCUMENT_SCOPE'; end if;

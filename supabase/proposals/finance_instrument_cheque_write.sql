@@ -29,6 +29,7 @@ begin
   end if;
   if v.state<>'draft' or v.issued_on>day then raise exception 'INVALID_INSTRUMENT_TRANSITION'; end if;
 
+  perform private.finance_incoming_cheque_assert_unsealed(v.branch_id,day);
   plan:=private.finance_instrument_allocation_preflight(v.id);
   holding:=(plan->>'holding_account_id')::uuid;
   party:=(plan->>'party_account_id')::uuid;
