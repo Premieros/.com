@@ -108,6 +108,13 @@ export function buildRawReorderLines(rows: RawReorderSource[]): ReorderLine[] {
   return lines.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export function invalidReorderQuantity(lines: ReorderLine[], qtyOverride: Record<string, number>): ReorderLine | undefined {
+  return lines.find((line) => {
+    const quantity = qtyOverride[line.key] ?? line.suggested_qty;
+    return !Number.isFinite(quantity) || quantity < 0;
+  });
+}
+
 export function reorderLinesToProcurementItems(
   lines: ReorderLine[],
   qtyOverride: Record<string, number>
@@ -121,5 +128,5 @@ export function reorderLinesToProcurementItems(
       unit_name: l.unit_name,
       estimated_cost: l.estimated_cost > 0 ? l.estimated_cost : undefined,
     }))
-    .filter((i) => i.quantity > 0);
+    .filter((i) => Number.isFinite(i.quantity) && i.quantity > 0);
 }

@@ -23,6 +23,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'webkit-mobile-scroll', use: { ...devices['iPhone 13'], launchOptions: { args: [] } }, grep: /mobile WebKit scroll layout/ },
   ],
   webServer: {
     command: 'npm run preview -- --host 0.0.0.0 --port 4173',

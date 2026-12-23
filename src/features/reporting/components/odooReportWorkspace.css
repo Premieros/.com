@@ -40,6 +40,15 @@
     background: rgb(var(--ui-page-alt));
     border-block-start: 1px solid rgb(var(--ui-border));
   }
+  @media (max-width: 639px), (max-width: 1366px) and (pointer: coarse) {
+    .premier-financial-report .overflow-x-auto:has(> table) {
+      max-block-size: none;
+      overflow-x: auto;
+      overflow-y: visible;
+      touch-action: manipulation;
+    }
+    /* A natural-height horizontal wrapper has no independent vertical scroll. */
+  }
   @media (max-width: 639px) {
     .premier-financial-report table { min-inline-size: max-content; }
     .premier-financial-report table th,

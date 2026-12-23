@@ -1890,7 +1890,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
               : (lang === 'ar' ? `لا توجد سجلات فعلية لهذا التقرير في الفترة ${from} إلى ${to} ونطاق الفروع الحالي. جرّب توسيع الفترة أو تغيير الفرع.` : `No records exist for this report from ${from} to ${to} within the current branch scope. Try another period or branch.`)}</div>
         ) : (
           <div ref={reportRowsRef}>
-            <div data-testid="reports-mobile-results" data-table-viewport="" className="space-y-2 overflow-y-auto overscroll-y-auto sm:hidden">
+            <div data-testid="reports-mobile-results" className="space-y-2 sm:hidden">
               {pagedRows.rows.map((row, index) => (
                 <article key={index} className="rounded-xl border border-ui-border bg-ui-surface p-3 shadow-ui-sm">
                   <dl className="divide-y divide-ui-border">

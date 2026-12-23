@@ -23,6 +23,7 @@ import {
   buildProductReorderLines,
   buildRawReorderLines,
   reorderLinesToProcurementItems,
+  invalidReorderQuantity,
   type ReorderLine,
 } from '@/lib/reorder';
 import type { LowStockAlertRow, Warehouse, Supplier } from '@/lib/types';
@@ -222,6 +223,11 @@ export function LowStockAlertsPage() {
   const submitReorder = async () => {
     if (loadingReorder || reorderError) { show(reorderError || t('loading'), 'error'); return; }
     if (!reorderForm.branch_id) { show(t('required') + ': ' + t('branch'), 'error'); return; }
+    const invalidLine = invalidReorderQuantity(reorderItems, qtyOverride);
+    if (invalidLine) {
+      show(isAr ? `كمية غير صالحة للصنف: ${invalidLine.name}. راجع الكمية قبل إنشاء الطلب.` : `Invalid quantity for ${invalidLine.name}. Review the quantity before creating the request.`, 'error');
+      return;
+    }
     const items = reorderLinesToProcurementItems(reorderItems, qtyOverride);
     if (items.length === 0) { show(t('required') + ': ' + t('addItem'), 'error'); return; }
     setSavingReorder(true);

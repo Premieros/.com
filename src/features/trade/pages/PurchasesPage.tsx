@@ -54,7 +54,7 @@ const EMPTY_LINE: PurchaseFormItem = { line_type: 'product', product_id: '', raw
 type SupplierOption = Pick<Supplier, 'id' | 'branch_id' | 'name'>;
 type WarehouseOption = Pick<Warehouse, 'id' | 'branch_id' | 'name'>;
 type ProductOption = Pick<Product, 'id' | 'name'>;
-type RawMaterialOption = Pick<RawMaterial, 'id' | 'branch_id' | 'name' | 'code'> & {
+type RawMaterialOption = Pick<RawMaterial, 'id' | 'branch_id' | 'name' | 'code' | 'unit_id'> & {
   unit?: Pick<NonNullable<RawMaterial['unit']>, 'name' | 'symbol'> | null;
 };
 
@@ -165,7 +165,7 @@ export function PurchasesPage() {
   async function loadMeta() {
     let supplierQuery = supabase.from('suppliers').select('id,branch_id,name').order('name');
     let productQuery = supabase.from('products').select('id,name').eq('is_active', true).order('name');
-    let rawMaterialQuery = supabase.from('raw_materials').select('id,branch_id,name,code,unit:units(name,symbol)').eq('is_active', true).order('name');
+    let rawMaterialQuery = supabase.from('raw_materials').select('id,branch_id,name,code,unit_id,unit:measurement_units!raw_materials_unit_id_fkey(name,symbol)').eq('is_active', true).order('name');
     let warehouseQuery = supabase.from('warehouses').select('id,branch_id,name').order('name');
     if (branchFilter) {
       supplierQuery = supplierQuery.eq('branch_id', branchFilter);
@@ -477,6 +477,23 @@ export function PurchasesPage() {
   };
 
   const savePurchase = async (onStart: () => void, onDispatch: (reference: string) => void, markUnconfirmed: (reference: string) => void) => {
+    // Legacy materials can lack unit_id. Fail before requesting a new
+    // invoice number, before writing the protected attempt, and before any
+    // conversion using the display-only unit fallback. Never guess a unit.
+    for (const line of lineItems) {
+      if (line.line_type !== 'raw' || !line.raw_material_id || line.quantity <= 0) continue;
+      const raw = rawMaterials.find(item => item.id === line.raw_material_id && item.branch_id === form.branch_id);
+      if (!raw) {
+        show(lang === 'ar' ? 'تعذر التحقق من الخامة في فرع الفاتورة. حدّث الصفحة وراجع البند قبل الحفظ.' : 'Could not verify the material in the invoice branch. Refresh and review the line before saving.', 'error');
+        return;
+      }
+      if (!raw.unit_id || !(raw.unit?.symbol || raw.unit?.name)) {
+        show(lang === 'ar'
+          ? `وحدة التخزين لخامة «${raw.name}» غير محددة أو غير متاحة. راجع تعريف الخامة مع مسؤول المخزون؛ لم يُرسل طلب حفظ.`
+          : `The stock unit for “${raw.name}” is missing or unavailable. Review its setup with the inventory manager; no save was sent.`, 'error');
+        return;
+      }
+    }
     if (lineItems.some((line) => line.line_type === 'raw' && line.raw_material_id && line.quantity > 0 && line.priceStatus)) {
       show(lang === 'ar' ? 'انتظر السعر المعتمد أو أدخل سعر الفاتورة يدويًا.' : 'Wait for the approved price or enter the invoice price manually.', 'error');
       return;
@@ -655,7 +672,7 @@ export function PurchasesPage() {
       <p role={purchaseSaving ? 'status' : 'alert'}>{canResolveHere
         ? (lang === 'ar' ? 'حفظ ' + pendingCreate.invoiceNumber + ' غير مؤكد. تحقّق قبل التكرار.' : 'Saving ' + pendingCreate.invoiceNumber + ' is unconfirmed. Check before retrying.')
         : (lang === 'ar' ? 'في فاتورة غير مؤكدة. افتح فرع الفاتورة عشان تراجع المحاولة.' : 'A purchase is unconfirmed. Select its branch to check the attempt.')}</p>
-      {canResolveHere && <Button variant="secondary" disabled={purchaseSaving} onClick={() => void resolveCreateAttempt()}>
+      {canResolveHere && <Button variant="secondary" busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ التحقق…' : 'Checking…'} disabled={purchaseSaving} onClick={() => void resolveCreateAttempt()}>
         {lang === 'ar' ? 'تحقّق وأغلق المحاولة لو الفاتورة ما اتسجلتش' : 'Check and close attempt if invoice was not saved'}
       </Button>}
     </div>
@@ -1009,7 +1026,7 @@ export function PurchasesPage() {
                       <div className="flex gap-1">
                         <select aria-label={`${t('rawMaterial')} ${i + 1}`} value={l.raw_material_id} onChange={(e) => selectRawMaterial(e.target.value, i)} className="min-w-0 flex-1 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">
                           <option value="">--</option>
-                          {formRawMaterials.map((rm) => <option key={rm.id} value={rm.id}>{rm.name}</option>)}
+                          {formRawMaterials.map((rm) => <option key={rm.id} value={rm.id}>{rm.name} · {rm.unit?.symbol || rm.unit?.name || (lang === 'ar' ? 'وحدة غير محددة' : 'Unit not set')}</option>)}
                         </select>
                         {can('raw_materials.manage') && (
                           <button
@@ -1066,7 +1083,7 @@ export function PurchasesPage() {
             <span className="text-lg font-bold">{t('total')}: {formatCurrency(subtotal, currency, lang)}</span>
             <div className="flex gap-2">
               <Button variant="secondary" disabled={purchaseSaving} onClick={() => { setModalOpen(false); setEditingPurchase(null); }}>{t('cancel')}</Button>
-              <Button disabled={purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
+              <Button keepAccessibleLabel busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…'} disabled={purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
             </div>
           </div>
         </div>

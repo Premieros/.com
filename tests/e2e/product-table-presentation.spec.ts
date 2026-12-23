@@ -294,7 +294,7 @@ test('Stock balances preserve recorded negative quantities and unknown costs wit
 });
 
 
-for (const mode of [{locale:'en',width:1280,height:520},{locale:'ar',width:390,height:550}] as const) {
+for (const mode of [{locale:'en',width:1280,height:520},{locale:'ar',width:1280,height:520}] as const) {
   test(`table row scrolling hands off to the page at its boundary (${mode.locale})`,async({page})=>{
     await page.setViewportSize({width:mode.width,height:mode.height});
     await fixture(page,mode.locale,'light',false,true);
@@ -380,5 +380,126 @@ for (const lang of ['en','ar'] as const) {
     await expect(page.getByTestId('data-table-filter-menu')).toBeVisible();
     await page.getByTestId('products-search').click();
     await expect(page.getByTestId('data-table-filter-menu')).toHaveCount(0);
+  });
+}
+
+for (const locale of ['ar','en'] as const) {
+  test(`phone cards scroll with the document using touch in both directions (${locale})`, async ({browser}) => {
+    const context=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:390,height:700},hasTouch:true,isMobile:true,serviceWorkers:'block'});
+    try {
+      const page=await context.newPage();
+      await fixture(page,locale,'light',false,true);
+      await page.goto('/#/products');
+      const panel=page.getByTestId('products-table-panel');
+      await page.getByTitle(locale==='ar'?'عرض الجدول':'List view').click();
+      const rows=panel.getByTestId('data-table-mobile-rows');
+      await expect(rows).toBeVisible();
+      await expect(rows.locator(':scope > div')).toHaveCount(20);
+      await expect(rows).toHaveCSS('max-height','none');
+      await expect(rows).toHaveCSS('overflow-y','visible');
+      await expect.poll(()=>rows.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(panel.locator('[data-table-viewport]:visible')).toHaveCount(0);
+      // Put the middle of a real row at the center of the viewport.
+      const first=rows.locator(':scope > div').first();
+      await first.evaluate(el=>window.scrollTo(0,window.scrollY+el.getBoundingClientRect().top-200));
+      const before=await page.evaluate(()=>window.scrollY);
+      const cdp=await context.newCDPSession(page);
+      const swipe=async(startY:number,endY:number)=>{
+        const x=190;
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:startY}]});
+        for(let i=1;i<=12;i++){
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:startY+(endY-startY)*i/12}]});
+          await page.waitForTimeout(20);
+        }
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      };
+      await swipe(530,240);
+      await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(before+50);
+      await page.waitForTimeout(500);
+      const down=await page.evaluate(()=>window.scrollY);
+      await swipe(240,530);
+      await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThan(down-50);
+      await expect(rows).toHaveJSProperty('scrollTop',0);
+      await rows.locator(':scope > div').last().scrollIntoViewIfNeeded();
+      await expect(rows.locator(':scope > div').last()).toBeInViewport();
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+
+      // Opening and closing a real product dialog must not leave the document locked.
+      if (locale === 'en') {
+      await panel.getByTitle('Barcode',{exact:true}).filter({visible:true}).last().click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.locator('html')).toHaveCSS('overflow-y','hidden');
+      await page.getByRole('dialog').getByRole('button',{name:'Close'}).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.locator('html')).not.toHaveCSS('overflow-y','hidden');
+      await expect.poll(()=>page.evaluate(()=>document.body.style.overflowY)).toBe('');
+      }
+    } finally { await context.close(); }
+  });
+}
+
+test('mobile WebKit scroll layout: natural rows and drawer lock release', async ({browser,browserName})=>{
+  test.skip(browserName!=='webkit','Focused WebKit mobile regression');
+  const context=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:390,height:844},hasTouch:true,isMobile:true,serviceWorkers:'block'});
+  try {
+    const page=await context.newPage();
+    await fixture(page,'ar','light',false,true);
+    await page.goto('/#/products');
+    await page.getByTitle('عرض الجدول').click();
+    const rows=page.getByTestId('data-table-mobile-rows');
+    await expect(rows).toBeVisible();
+    await expect(rows.locator(':scope > div')).toHaveCount(20);
+    await expect(rows).toHaveCSS('overflow-y','visible');
+    await expect(rows).toHaveCSS('max-height','none');
+    await expect.poll(()=>rows.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
+    await rows.locator(':scope > div').last().scrollIntoViewIfNeeded();
+    await expect(rows.locator(':scope > div').last()).toBeInViewport();
+    expect(await page.evaluate(()=>window.scrollY)).toBeGreaterThan(500);
+    await page.getByTestId('sidebar-open').click();
+    await expect(page.locator('html')).toHaveCSS('overflow-y','hidden');
+    await page.getByTestId('sidebar-close').click();
+    await expect(page.locator('html')).not.toHaveCSS('overflow-y','hidden');
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThan(2);
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  } finally { await context.close(); }
+});
+
+for (const lang of ['ar','en'] as const) {
+  test(`touch phone and tablet shell dimensions stay identical across routes (${lang})`, async ({browser}) => {
+    test.setTimeout(90_000);
+    const context=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:390,height:844},hasTouch:true,isMobile:true,serviceWorkers:'block'});
+    try {
+      const page=await context.newPage();
+      await fixture(page,lang,'light',false,true);
+      for (const size of [{width:320,height:568},{width:390,height:844},{width:430,height:932},{width:844,height:390},{width:768,height:1024},{width:1024,height:768},{width:1180,height:820}]) {
+        await page.setViewportSize(size);
+        let previous: {x:number;y:number;width:number;height:number}|null=null;
+        for (const [route,id] of [['products','products-page'],['purchases','purchases-page'],['reports','premier-reports-content']] as const) {
+          await page.goto('/#/'+route);
+          await expect(page.getByTestId(id),route).toBeVisible();
+          await page.evaluate(()=>window.scrollTo(0,0));
+          const header=page.getByTestId('app-header');
+          const main=page.getByTestId('app-main');
+          await expect(header).toBeVisible();
+          await expect.poll(()=>header.evaluate(el=>Math.round(el.getBoundingClientRect().height))).toBe(56);
+          const box=(await header.boundingBox())!;
+          const gutter=size.width<360?10:12;
+          expect(box.x).toBeCloseTo(gutter,0);
+          expect(box.x+box.width).toBeCloseTo(size.width-gutter,0);
+          if(previous){
+            expect(box.x).toBeCloseTo(previous.x,0);
+            expect(box.y).toBeCloseTo(previous.y,0);
+            expect(box.width).toBeCloseTo(previous.width,0);
+            expect(box.height).toBeCloseTo(previous.height,0);
+          }
+          previous=box;
+          await expect(main).toHaveCSS('padding-left',gutter+'px');
+          await expect(main).toHaveCSS('padding-right',gutter+'px');
+          expect((await main.boundingBox())!.y).toBeGreaterThanOrEqual(box.y+box.height);
+          await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+        }
+      }
+    } finally { await context.close(); }
   });
 }

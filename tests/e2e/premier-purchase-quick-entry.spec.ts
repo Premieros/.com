@@ -14,6 +14,8 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
   const priceReads: URL[] = [];
   const outboundWrites: string[] = [];
   const purchaseRequests: Array<{ p_action: string; p_operation_id: string; p_input?: unknown }> = [];
+  let releaseSubmit!: () => void;
+  const submitGate = new Promise<void>(resolve => { releaseSubmit = resolve; });
   const receipt = { status: 'posted', invoice_number: 'PUR-RECOVERY', purchase_id: 'purchase-fixture' };
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const profile = { id: uid, email: 'premier-purchase@example.test', full_name: 'Purchase Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'purchase-fixture', created_at: new Date().toISOString() };
@@ -31,8 +33,8 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
     products: [],
     purchases: [{ id: 'purchase-layout', invoice_number: 'PUR-LAYOUT-01', branch_id: branch, status: 'completed', created_at: new Date().toISOString(), supplier: { name: 'Test Supplier' }, total: 250, paid_amount: 50, returned_amount: 0, is_superseded_purchase_revision: false }],
     raw_materials: [
-      { id: 'rice-a', code: 'RICE-01', name: 'Rice', unit: { symbol: 'kg' }, default_cost: 99, branch_id: branch, is_active: true },
-      { id: 'salt-a', code: 'SALT-02', name: 'Salt', unit: { symbol: 'g' }, default_cost: 99, branch_id: branch, is_active: true },
+      { id: 'rice-a', code: 'RICE-01', name: 'Rice', unit_id: 'kg-unit', unit: { symbol: 'kg' }, default_cost: 99, branch_id: branch, is_active: true },
+      { id: 'salt-a', code: 'SALT-02', name: 'Salt', unit_id: 'g-unit', unit: { symbol: 'g' }, default_cost: 99, branch_id: branch, is_active: true },
     ],
   };
   await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => { ws.onMessage(() => {}); });
@@ -52,7 +54,10 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
     if (recoverPurchase && url.pathname.endsWith('/guard_purchase_save')) {
       const request = route.request().postDataJSON();
       purchaseRequests.push(request);
-      if (request.p_action === 'submit') return route.fulfill({ status: 504, json: { message: 'Simulated lost response' } });
+      if (request.p_action === 'submit') {
+        await submitGate;
+        return route.fulfill({ status: 504, json: { message: 'Simulated lost response' } });
+      }
       return json(receipt);
     }
     if (url.pathname.endsWith('/raw_material_price_events')) {
@@ -137,7 +142,21 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
 
   if (recoverPurchase) {
     await quantities.first().fill('2');
-    await dialog.getByRole('button', { name: /^(حفظ|Save)$/ }).click();
+    const save = dialog.getByRole('button', { name: /^(حفظ|Save)$/ });
+    const before = (await save.boundingBox())!;
+    try {
+      await save.click();
+      await expect.poll(() => purchaseRequests.filter(request => request.p_action === 'submit').length).toBe(1);
+      await expect(save).toHaveAttribute('aria-busy','true');
+      await expect(save).toBeDisabled();
+      await expect(save.getByText('جارٍ الحفظ…')).toBeVisible();
+      const pending = (await save.boundingBox())!;
+      expect(pending.width).toBeCloseTo(before.width,0);
+      expect(pending.height).toBeCloseTo(before.height,0);
+      // Tap the physical location again while the real request is pending.
+      await page.mouse.click(pending.x+pending.width/2,pending.y+pending.height/2);
+      expect(purchaseRequests.filter(request => request.p_action === 'submit')).toHaveLength(1);
+    } finally { releaseSubmit(); }
     await expect(dialog.getByRole('alert')).toContainText(receipt.invoice_number);
     await expect(dialog.getByRole('button', { name: /^(حفظ|Save)$/ })).toBeDisabled();
     await page.reload();
