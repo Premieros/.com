@@ -31,8 +31,8 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
     products: [],
     purchases: [{ id: 'purchase-layout', invoice_number: 'PUR-LAYOUT-01', branch_id: branch, status: 'completed', created_at: new Date().toISOString(), supplier: { name: 'Test Supplier' }, total: 250, paid_amount: 50, returned_amount: 0, is_superseded_purchase_revision: false }],
     raw_materials: [
-      { id: 'rice-a', code: 'RICE-01', name: 'Rice', unit: { symbol: 'kg' }, default_cost: 99, branch_id: branch, is_active: true },
-      { id: 'salt-a', code: 'SALT-02', name: 'Salt', unit: { symbol: 'g' }, default_cost: 99, branch_id: branch, is_active: true },
+      { id: 'rice-a', code: 'RICE-01', name: 'Rice', unit_id: 'kg-unit', unit: { symbol: 'kg' }, default_cost: 99, branch_id: branch, is_active: true },
+      { id: 'salt-a', code: 'SALT-02', name: 'Salt', unit_id: 'g-unit', unit: { symbol: 'g' }, default_cost: 99, branch_id: branch, is_active: true },
     ],
   };
   await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => { ws.onMessage(() => {}); });
