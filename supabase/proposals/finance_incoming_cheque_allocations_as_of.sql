@@ -8,12 +8,13 @@ RETURNS TABLE(document_id uuid, party_id uuid, allocated numeric)
 LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
 DECLARE cutoff date := public.history_clamp_as_of(p_as_of);
 BEGIN
-  IF auth.uid() IS NULL OR public.user_may_access_branch(p_branch) IS NOT TRUE
-    OR public.can_permission('accounts.view') IS NOT TRUE
-    OR public.can_permission('sales.view') IS NOT TRUE
-    OR public.can_permission('customers.view') IS NOT TRUE THEN
-    RAISE EXCEPTION 'NOT_ALLOWED';
-  END IF;
+  -- Internal-only computation. A branch-visible sales reader may receive it
+  -- through the separately checked private adapter; no accounts.view requirement
+  -- is added to the existing customer aging reader.
+  IF COALESCE(current_setting('role',true),'') <> 'service_role' AND (
+    auth.uid() IS NULL OR public.user_may_access_branch(p_branch) IS NOT TRUE
+    OR (public.is_platform_admin() IS NOT TRUE AND public.can_permission('sales.view') IS NOT TRUE)
+  ) THEN RAISE EXCEPTION 'NOT_ALLOWED'; END IF;
   RETURN QUERY
     SELECT i.document_id, i.party_id, SUM(i.amount)
     FROM private.finance_instruments i

@@ -14,6 +14,7 @@ const proposals = [
   'finance_incoming_cheque_record.sql',
   'finance_incoming_cheque_list.sql',
   'finance_incoming_cheque_allocations_as_of.sql',
+  'finance_incoming_cheque_aging_candidate.sql',
 ];
 
 (local ? it : it.skip)('rehearses incoming cheque receipt, clearance and bank-confirmed return on the full Premier baseline without opening production grants', async () => {
@@ -42,6 +43,12 @@ const proposals = [
     // Use the CI-replayed real schema and writer bodies. The proposed objects,
     // temporary test identities, and all ledger rows are rolled back together.
     for (const name of proposals) await q(readFileSync('supabase/proposals/'+name,'utf8'));
+    const agingReadSignature='private.finance_incoming_cheque_visible_allocations(uuid,date)';
+    for (const role of ['anon','authenticated','service_role']) {
+      expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,agingReadSignature])).toBe(false);
+    }
+    // Only the disposable transaction gets the exact reader permission.
+    await q('GRANT EXECUTE ON FUNCTION '+agingReadSignature+' TO authenticated,service_role');
     const [org, otherOrg, branch, otherBranch, user, viewer, customer, otherCustomer, sale, otherSale, draft, receipt, returned, holding] =
       Array.from({ length:14 },()=>randomUUID());
     const note = 'CI-'+draft.slice(0,8);
@@ -96,6 +103,15 @@ const proposals = [
         where document_id=$3 and party_id=$4`, [b, priorDay ? 1 : 0,sale,customer]);
     expect(await allocation()).toBe(0);
     expect(await scalar("select has_function_privilege('authenticated','private.finance_incoming_cheque_allocations_as_of(uuid,date)','EXECUTE') result")).toBe(false);
+    const aging = async () => {
+      await q('SET LOCAL ROLE authenticated');
+      try {
+        const rows = await scalar('select public.get_ar_aging($1,current_date) result',[branch]);
+        return Number(rows.find((r:{customer_id:string})=>r.customer_id===customer)?.open_amount ?? 0);
+      } finally { await q('RESET ROLE'); }
+    };
+    expect(await aging()).toBe(200);
+
     const cashSql = "select public.receive_payment($1,$2,$3,'cash',$4,null) result";
     const cash = async (amount:number) => scalar(cashSql,[customer,branch,amount,sale]);
 
@@ -120,6 +136,12 @@ const proposals = [
     expect(await allocation()).toBe(120);
     expect(await allocation(branch,true)).toBe(0);
     expect(await allocation(otherBranch)).toBe(0);
+    expect(await aging()).toBe(80);
+    await useUser(viewer);
+    await q('SET LOCAL ROLE authenticated');
+    expect(await scalar('select count(*)::int result from private.finance_incoming_cheque_visible_allocations($1,current_date)',[otherBranch])).toBe(0);
+    await q('RESET ROLE');
+    await useUser(user);
     expect(await treasury()).toEqual(treasuryStart);
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(0);
 
@@ -129,6 +151,7 @@ const proposals = [
     await q('RESET ROLE');
     expect(await position()).toMatchObject({native_paid:20,instrument_paid:120,effective_paid:140,open:60});
     expect(await allocation()).toBe(120);
+    expect(await aging()).toBe(60);
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
     const tenderAfterCash = await treasury();
 
@@ -147,6 +170,7 @@ const proposals = [
     await rejects(returnSql,[draft,randomUUID(),'CI returned by bank'],/INVALID_INSTRUMENT_TRANSITION/);
     expect(await position()).toMatchObject({native_paid:20,instrument_paid:0,effective_paid:20,open:180});
     expect(await allocation()).toBe(0);
+    expect(await aging()).toBe(180);
     expect(await treasury()).toEqual(tenderAfterCash);
     expect(await closedSnapshot()).toEqual(before);
     expect(await scalar('select count(*)::int result from private.finance_instrument_reversal_permits')).toBe(0);
@@ -222,6 +246,7 @@ const proposals = [
     const effective = () => scalar('select private.finance_instrument_invoice_position($1) result',[clearDraft]);
     expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
     expect(await allocation()).toBe(70);
+    expect(await aging()).toBe(110);
     expect(await bankBalance()).toBe(0);
     const clear = "select public.finance_instrument_clear_cheque($1,$2,$3) result";
     await q('SET LOCAL ROLE authenticated');
@@ -251,6 +276,7 @@ const proposals = [
     expect(await bankBalance()).toBe(70);
     expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
     expect(await allocation()).toBe(70);
+    expect(await aging()).toBe(110);
     expect(await scalar('select count(*)::int result from public.customer_payments where sale_id=$1',[sale])).toBe(1);
     expect(await scalar('select count(*)::int result from public.treasury_transactions where branch_id=$1',[branch])).toBe(tenderAfterCash.transactions);
     expect(await closedSnapshot()).toEqual(before);
@@ -287,6 +313,7 @@ const proposals = [
     }
     expect(await effective()).toMatchObject({native_paid:20,instrument_paid:70,open:110});
     expect(await allocation()).toBe(70);
+    expect(await aging()).toBe(110);
     await q('SAVEPOINT simulate_return_period_close');
     await q("update public.accounting_periods set status='CLOSED',closed_at=transaction_timestamp() where id=(select period_id from public.journal_entries where id=$1)",[cleared]);
     await rejects(afterBank,returnedArgs,/ACCOUNTING_PERIOD_CLOSED/);
@@ -301,6 +328,7 @@ const proposals = [
     await rejects(afterBank,[clearDraft,randomUUID(),bankLine,returnedArgs[3]],/INVALID_INSTRUMENT_TRANSITION/);
     expect(await effective()).toMatchObject({native_paid:20,instrument_paid:0,open:180});
     expect(await allocation()).toBe(0);
+    expect(await aging()).toBe(180);
     expect(await bankBalance()).toBe(0);
     expect(await frozen()).toEqual(originalEvidence);
     expect(await closedSnapshot()).toEqual(before);
