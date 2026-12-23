@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
-import type { ChequeScope, ChequePending } from '../services/incomingChequeAttempt';
+import type { ChequeScope, ChequePending, ChequeAction } from '../services/incomingChequeAttempt';
 import type { createBrowserChequeAttempts } from '../services/incomingChequeBrowser';
 
 export type IncomingChequeRecoveryClient = ReturnType<typeof createBrowserChequeAttempts>;
 export type IncomingChequeRecoveryFactory = (scope: ChequeScope) => IncomingChequeRecoveryClient;
 
-export function IncomingChequeRecoveryPanel({ scope, ar, createClient, onVerified }: {
-  scope: ChequeScope; ar: boolean; createClient: IncomingChequeRecoveryFactory; onVerified: () => void;
+export type LifecycleSubmit = (instrumentId: string, action: ChequeAction, payload: Readonly<Record<string, unknown>>) => Promise<void>;
+export function IncomingChequeRecoveryPanel({ scope, ar, createClient, onVerified, renderAction }: {
+  scope: ChequeScope; ar: boolean; createClient: IncomingChequeRecoveryFactory; onVerified: () => void; renderAction?: (submit: LifecycleSubmit, busy: boolean) => ReactNode;
 }) {
   const client = useRef<IncomingChequeRecoveryClient | null>(null);
   const generation = useRef(0);
@@ -79,10 +80,30 @@ export function IncomingChequeRecoveryPanel({ scope, ar, createClient, onVerifie
     }
   }
 
+  async function submit(instrumentId: string, action: ChequeAction, payload: Readonly<Record<string, unknown>>) {
+    const active = client.current;
+    if (!active || lock.current) return;
+    const id = generation.current;
+    lock.current = true; setBusy(true); setNotice('none');
+    try {
+      if (active.pending()) throw new Error('RESOLVE_OR_REVIEW_EXISTING_ATTEMPT');
+      await active.submit(instrumentId, action, payload);
+      if (id !== generation.current) return;
+      setPending(active.pending());
+    } catch {
+      if (id !== generation.current) return;
+      setNotice('unconfirmed');
+      try { setPending(active.pending()); }
+      catch { setAvailable(false); setNotice('unavailable'); }
+    } finally {
+      if (id === generation.current) { lock.current = false; setBusy(false); }
+    }
+  }
+
   if (!available || notice === 'unavailable') return <p role="alert" className="text-sm text-ui-danger">
     {ar ? 'تعذر فتح سجل محاولات الشيكات بأمان؛ لا تبدأ عملية أخرى حتى تستعيد الاتصال أو مساحة التخزين.' : 'Cheque recovery is unavailable. Do not start another operation until secure storage and access are restored.'}
   </p>;
-  if (!pending && notice !== 'verified') return null;
+  if (!pending && notice === 'none') return renderAction ? <>{renderAction(submit, busy)}</> : null;
   const status = pending?.result?.status;
   return <section data-testid="incoming-cheque-recovery" aria-label={ar ? 'متابعة محاولة الشيك' : 'Cheque attempt recovery'}
     className="space-y-2 rounded-lg border border-ui-border p-3 text-sm">
@@ -104,6 +125,7 @@ export function IncomingChequeRecoveryPanel({ scope, ar, createClient, onVerifie
     </>}
     {notice === 'unconfirmed' && <p role="alert" className="text-ui-danger">{ar ? 'تعذر تأكيد النتيجة؛ المحاولة محفوظة. افحصها مرة أخرى فقط.' : 'Result not confirmed; the attempt is retained. Check it again only.'}</p>}
     {notice === 'review_failed' && <p role="alert" className="text-ui-danger">{ar ? 'تعذر مطابقة دليل العملية؛ لم تُمسح المحاولة.' : 'Evidence could not be verified; the attempt was not cleared.'}</p>}
+    {!pending && !busy && renderAction && notice !== 'unconfirmed' && renderAction(submit,busy)}
     {notice === 'verified' && <p role="status">{ar ? 'تمت مراجعة نتيجة العملية.' : 'Attempt outcome reviewed.'}</p>}
   </section>;
 }

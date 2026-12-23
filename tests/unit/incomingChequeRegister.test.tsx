@@ -128,4 +128,31 @@ describe('incoming cheque register pilot', () => {
     expect(screen.queryByText(posted.journalId)).not.toBeInTheDocument();
     expect(recovery.acknowledge).not.toHaveBeenCalled();
   });
+  it('opt-in submit is locked, retains attempt and waits for verified journal', async()=>{
+    const branch='00000000-0000-4000-8000-000000000010', bank='00000000-0000-4000-8000-000000000012';
+    scope.branch=branch;
+    const source=fixture(branch), instrumentId=source.rows[0].id;
+    const operationId='00000000-0000-4000-8000-000000000014',journalId='00000000-0000-4000-8000-000000000015';
+    const posted:ChequeResult={status:'posted',state:'cleared',journalId};
+    let pending:ChequePending|null=null,resolveSubmit!:(r:ChequeResult)=>void;
+    const recovery:IncomingChequeRecoveryClient={pending:()=>pending,resolve:vi.fn(),acknowledge:vi.fn(async()=>{pending=null}),submit:vi.fn(async()=>{
+      pending={attempt:{actorId:'user',branchId:branch,operationId,instrumentId,action:'clear'}};
+      const result=await new Promise<ChequeResult>(resolve=>{resolveSubmit=resolve});pending={attempt:pending!.attempt,result};return result;
+    })};
+    const load=vi.fn().mockResolvedValue(source);
+    const lifecycle=vi.fn().mockResolvedValue({branch_id:branch,instrument_id:instrumentId,action:'clear',has_more:false,next_id:null,rows:[{id:bank,branch_id:branch,label:'Bank A'}]});
+    render(<IncomingChequeRegister load={load} recovery={()=>recovery} lifecycle={lifecycle}/>);
+    fireEvent.change(await screen.findByRole('combobox',{name:'Cheque'}),{target:{value:instrumentId}});
+    await screen.findByRole('option',{name:'Bank A'});
+    fireEvent.change(screen.getByRole('combobox',{name:'Bank account'}),{target:{value:bank}});
+    const submitButton=screen.getByRole('button',{name:'Submit cheque action'});
+    fireEvent.click(submitButton);fireEvent.click(submitButton);
+    expect(recovery.submit).toHaveBeenCalledTimes(1);
+    await act(async()=>{resolveSubmit(posted)});
+    expect(await screen.findByText(journalId)).toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Submit cheque action'})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Verify journal'}));
+    expect(await screen.findByText('Attempt outcome reviewed.')).toBeInTheDocument();
+    expect(recovery.acknowledge).toHaveBeenCalledWith(operationId);
+  });
 });
