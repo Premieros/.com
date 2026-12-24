@@ -296,6 +296,42 @@ begin
 end $$;
 revoke all on function public.finance_incoming_cheque_configure(uuid,uuid) from public,anon,authenticated,service_role;
 
+-- Setup read contract, isolated candidate; same administrator permissions as
+-- configure, bounded keyset list, no raw mapping table or arbitrary account ID.
+create function public.finance_incoming_cheque_setup(p_branch uuid,p_after_id uuid default null)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare cfg private.finance_instrument_posting_accounts%rowtype;
+  party uuid;
+  locked boolean;
+  result jsonb;
+begin
+  if auth.uid() is null or p_branch is null
+    or public.user_may_access_branch(p_branch) is not true
+    or not exists(select 1 from public.branches b where b.id=p_branch and b.is_active)
+    or public.can_permission('accounts.manage') is not true
+    or public.can_permission('accounting.reconciliation.manage') is not true
+    or public.can_permission('accounting.journal.post') is not true
+  then raise exception 'NOT_ALLOWED'; end if;
+  party:=public.resolve_account_key(p_branch,'ar','1100');
+  select * into cfg from private.finance_instrument_posting_accounts where branch_id=p_branch and kind='incoming_cheque';
+  locked:=exists(select 1 from private.finance_instruments i where i.branch_id=p_branch and i.kind='incoming_cheque' and i.recognition_journal_id is not null);
+  with eligible as (
+    select a.id,a.branch_id,a.code,a.name from public.chart_of_accounts a
+    where a.branch_id=p_branch and not locked and (p_after_id is null or a.id>p_after_id)
+      and private.finance_incoming_cheque_mapping_valid(p_branch,party,a.id)
+      and not exists(select 1 from public.journal_entry_lines l where l.account_id=a.id)
+    order by a.id limit 21
+  ), page as (select * from eligible order by id limit 20)
+  select jsonb_build_object('branch_id',p_branch,'party_account_id',party,
+    'holding_account_id',cfg.holding_account_id,
+    'ready',coalesce(private.finance_incoming_cheque_mapping_valid(p_branch,cfg.party_account_id,cfg.holding_account_id),false),
+    'locked',locked,'has_more',(select count(*)>20 from eligible),
+    'next_id',case when (select count(*)>20 from eligible) then (select id from page order by id desc limit 1) else null end,
+    'rows',coalesce((select jsonb_agg(to_jsonb(p) order by id) from page p),'[]'::jsonb)) into result;
+  return result;
+end $$;
+revoke all on function public.finance_incoming_cheque_setup(uuid,uuid) from public,anon,authenticated,service_role;
+
 create function private.finance_instrument_allocation_preflight(p_instrument_id uuid)
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare

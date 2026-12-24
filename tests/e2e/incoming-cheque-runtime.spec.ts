@@ -9,6 +9,8 @@ const other = '10000000-0000-4000-8000-000000000003';
 const party = '10000000-0000-4000-8000-000000000004';
 const sale = '10000000-0000-4000-8000-000000000005';
 const journal = '10000000-0000-4000-8000-000000000006';
+const arAccount='10000000-0000-4000-8000-000000000007';
+const holding='10000000-0000-4000-8000-000000000008';
 
 // Bundle the actual React runtime and form components for an intercepted,
 // synthetic HTTPS origin. Only context providers are fixtures. The browser
@@ -30,7 +32,7 @@ import {createRoot} from 'react-dom/client';
 import {IncomingChequeRuntime} from '@/features/accounting/components/IncomingChequeRuntime';
 import {state} from 'cheque-pilot-hooks';
 const root=createRoot(document.getElementById('app'));
-function render(){root.render(<IncomingChequeRuntime config={{projectUrl:'${host}',publishableKey:'sb_publishable_fixture'}}/>);}
+function render(){root.render(<IncomingChequeRuntime config={{projectUrl:'${host}',publishableKey:'sb_publishable_fixture',enableSetup:true}}/>);}
 document.getElementById('switch').onclick=()=>{state.branch=state.branch==='${branch}'?'${other}':'${branch}';render();};
 document.getElementById('deny').onclick=()=>{state.allowed=false;render();};
 render();
@@ -45,6 +47,8 @@ render();
   const html='<html><body><button id="switch">Switch synthetic branch</button><button id="deny">Revoke synthetic access</button><div id="app"></div><script type="module" src="/fixture.js"></script></body></html>';
   const attempts:Record<string,unknown>[]=[];
   const journalReads:Record<string,unknown>[]=[];
+  const configurations:Record<string,unknown>[]=[];
+  let configured=false;
   await context.route(host+'/**',async route=>{
     const path=new URL(route.request().url()).pathname;
     if(path==='/')return route.fulfill({contentType:'text/html',body:html});
@@ -56,6 +60,15 @@ render();
     expect([branch,other]).toContain(body.p_branch);
     const current=body.p_branch as string;
     const base={branch_id:current,has_more:false,rows:[]};
+    if(path.endsWith('_setup')){
+      return route.fulfill({json:{...base,party_account_id:arAccount,holding_account_id:current===branch&&configured?holding:null,
+        ready:current===branch&&configured,locked:false,next_id:null,rows:current===branch?[{id:holding,branch_id:branch,code:'1234',name:'Dedicated cheque holding'}]:[]}});
+    }
+    if(path.endsWith('_configure')){
+      configurations.push(body);expect(current).toBe(branch);expect(body.p_holding).toBe(holding);
+      configured=true;
+      return route.fulfill({json:{configured:true,branch_id:branch,party_account_id:arAccount,holding_account_id:holding}});
+    }
     if(path.endsWith('_list'))return route.fulfill({json:{...base,next_cursor:null}});
     if(path.endsWith('_customers'))return route.fulfill({json:{...base,next_id:null,rows:current===branch?[{id:party,branch_id:branch,name:'Pilot customer'}]:[]}});
     if(path.endsWith('_collectible_invoices')){
@@ -77,6 +90,11 @@ render();
   await page.goto(host+'/');
   await expect(page.getByRole('heading',{name:'Incoming cheques'})).toBeVisible();
   expect(await page.evaluate(()=>isSecureContext && !!navigator.locks && !!crypto.randomUUID)).toBe(true);
+  await expect(page.getByLabel('Receipt customer')).toHaveCount(0);
+  await page.getByLabel('Dedicated cheque account').selectOption(holding);
+  await page.getByRole('button',{name:'Save cheque account'}).click();
+  await expect(page.getByText('Cheque account verified and saved')).toBeVisible();
+  expect(configurations).toHaveLength(1);
   await page.getByLabel('Receipt customer').selectOption(party);
   await page.getByLabel('Receipt invoice').selectOption(sale);
   await page.getByLabel('Cheque number').fill('0000123');
@@ -89,7 +107,7 @@ render();
   expect(attempts[0]).toMatchObject({p_actor:actor,p_branch:branch,p_mode:'submit',p_action:'receive',p_payload:{number:'0000123',customer_id:party,sale_id:sale,amount:'10.50'}});
   await page.getByRole('button',{name:'Switch synthetic branch'}).click();
   await expect(page.getByTestId('incoming-cheque-recovery')).toHaveCount(0);
-  await expect(page.getByLabel('Receipt customer')).toBeVisible();
+  await expect(page.getByLabel('Receipt customer')).toHaveCount(0);
   await expect(page.getByRole('option',{name:'Pilot customer'})).toHaveCount(0);
   await page.getByRole('button',{name:'Switch synthetic branch'}).click();
   await page.reload(); // first synthetic branch; persisted same operation metadata

@@ -4,6 +4,7 @@ import type { IncomingChequeLoader } from './incomingChequeRead';
 import type { ChequeCustomerLoader } from './incomingChequeCustomerChoices';
 import type { CollectibleInvoiceLoader } from './collectibleInvoiceChoices';
 import type { LifecycleChoiceLoader } from './incomingChequeLifecycle';
+import type { ChequeSetupLoaders } from './incomingChequeSetup';
 import type { SaleChequePositionLoader } from '@/features/trade/services/incomingChequeSalePositions';
 
 // Explicit candidate transport: no default route, environment lookup, public
@@ -21,7 +22,9 @@ type RpcName =
   | 'finance_incoming_cheque_lifecycle_choices'
   | 'finance_incoming_cheque_sale_positions'
   | 'finance_incoming_cheque_attempt'
-  | 'finance_incoming_cheque_journal_evidence';
+  | 'finance_incoming_cheque_journal_evidence'
+  | 'finance_incoming_cheque_setup'
+  | 'finance_incoming_cheque_configure';
 
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const same = (a: ChequeScope | null, b: ChequeScope) => a?.actorId === b.actorId && a.branchId === b.branchId;
@@ -144,5 +147,17 @@ export function createScopedChequeRpc(scope: ChequeScope, ports: Ports, timeoutM
     return createBrowserChequeAttempts(fixed, browserPorts, timeoutMs, origin.origin);
   };
 
-  return { load, receipt: { customers, invoices }, lifecycle, salePositions, recovery };
+  const setup:ChequeSetupLoaders={
+    load:(b,cursor)=>{
+      if(cursor!==null&&!uuid(cursor))throw new Error('INVALID_CHEQUE_SETUP_CURSOR');
+      return read(b,'finance_incoming_cheque_setup',{p_after_id:cursor});
+    },
+    configure:(b,holding)=>{
+      if(!uuid(holding))throw new Error('INVALID_CHEQUE_HOLDING');
+      // Same bounded one-request transport, no retry. UI must read back the
+      // current configuration before treating this as a verified save.
+      return read(b,'finance_incoming_cheque_configure',{p_holding:holding});
+    },
+  };
+  return { load, receipt: { customers, invoices }, lifecycle, salePositions, recovery, setup };
 }
