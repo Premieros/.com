@@ -252,3 +252,23 @@ it('marks irreversible financial writes and stock changes as potentially destruc
   for(const name of ['create_sale','create_purchase','receive_customer_payment','pay_supplier','post_expense','adjust_stock','remove_product'])expect(list.find((t:{name:string})=>t.name===name).annotations).toMatchObject({readOnlyHint:false,destructiveHint:true,idempotentHint:true});
   expect(list.find((t:{name:string})=>t.name==='create_product').annotations.destructiveHint).toBe(false);
 });
+
+it('keeps company knowledge behind the live manifest and exact branch read gateway',async()=>{
+  const f=vi.fn().mockImplementation(async(_url:string,init:RequestInit)=>{
+    const args=JSON.parse(String(init.body));
+    return Response.json(args.p_tool==='context'?{...context,tools:['search_company_knowledge']}:{success:true,branch_id:branch,matches:[],live_business_data:false});
+  });
+  vi.stubGlobal('fetch',f);
+  const list=await (await call('tools/list')).json();
+  expect(list.result.tools.map((x:{name:string})=>x.name)).toContain('search_company_knowledge');
+  expect((await (await call('tools/call',{name:'search_company_knowledge',arguments:{query:'policy'}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  expect((await (await call('tools/call',{name:'search_company_knowledge',arguments:{branch_id:branch,query:'policy',url:'https://example.invalid'}})).json()).result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  const response=await call('tools/call',{name:'search_company_knowledge',arguments:{branch_id:branch,query:'policy'}});
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect((await response.json()).result.structuredContent).toMatchObject({success:true,branch_id:branch});
+  const [target,opts]=f.mock.calls[f.mock.calls.length-1]!;
+  expect(target).toMatch(/\/rpc\/premier_mcp_query$/);
+  expect(JSON.parse(opts.body)).toEqual({p_tool:'search_company_knowledge',p_branch_id:branch,p_args:{query:'policy'}});
+  f.mockResolvedValueOnce(Response.json(context));
+  expect((await (await call('tools/call',{name:'search_company_knowledge',arguments:{branch_id:branch,query:'policy'}})).json()).result.structuredContent.error).toBe('TOOL_NOT_ALLOWED');
+});

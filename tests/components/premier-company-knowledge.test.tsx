@@ -1,0 +1,26 @@
+import {render,screen,fireEvent,waitFor} from '@testing-library/react';
+import {beforeEach,expect,it,vi} from 'vitest';
+const m=vi.hoisted(()=>({rpc:vi.fn()}));
+vi.mock('@/api',()=>({supabase:{rpc:m.rpc}}));
+vi.mock('@/hooks/useBranches',()=>({useBranches:()=>({branches:[{id:'a',name:'Branch A',is_active:true},{id:'b',name:'Branch B',is_active:true}]})}));
+import {CompanyKnowledgePanel} from '@/features/ai/CompanyKnowledgePanel';
+beforeEach(()=>{m.rpc.mockReset();});
+it('requires explicit branch and publication opt-in; switching branch does not carry the old text',async()=>{
+  m.rpc.mockImplementation(async(_name:string,args:{p_branch_id:string;p_action:string})=>({error:null,data:{success:true,branch_id:args.p_branch_id,documents:[]}}));
+  render(<CompanyKnowledgePanel ar={false}/>);
+  expect(m.rpc).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Select branch'),{target:{value:'a'}});
+  await screen.findByText('No sources.');
+  fireEvent.click(screen.getByRole('button',{name:'New text source'}));
+  fireEvent.change(screen.getByLabelText('Source title'),{target:{value:'Policy'}});
+  fireEvent.change(screen.getByLabelText('Source text'),{target:{value:'Synthetic text'}});
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button',{name:'Save source'}));
+  await waitFor(()=>expect(m.rpc).toHaveBeenCalledWith('premier_company_knowledge_manage',expect.objectContaining({p_branch_id:'a',p_action:'save',p_args:expect.objectContaining({publish:false,body:'Synthetic text'})})));
+  await screen.findByText('Change confirmed.');
+  fireEvent.click(screen.getByRole('button',{name:'New text source'}));
+  fireEvent.change(screen.getByLabelText('Source text'),{target:{value:'Private A'}});
+  fireEvent.change(screen.getByLabelText('Select branch'),{target:{value:'b'}});
+  await screen.findByText('No sources.');
+  expect(screen.queryByDisplayValue('Private A')).not.toBeInTheDocument();
+});
