@@ -79,7 +79,7 @@ export async function onRequest({request,env}:{request:Request;env:Env}):Promise
     const runtime=(action:string,args:Obj={})=>rpc('premier_assistant_provider_runtime',{p_branch_id:branch,p_action:action,p_args:args});
     const config=await runtime('routes');
     if(config.success!==true||config.branch_id!==branch||!Array.isArray(config.routes))return reply({success:false,error:'ASSISTANT_NOT_CONFIGURED'},503);
-    const routes=config.routes.filter(isObj).filter(x=>uuid(x.id)&&x.provider==='openrouter'&&typeof x.account_id==='string'&&typeof x.model==='string'&&typeof x.priority==='number'&&x.enabled===true) as unknown as ProviderRoute[];
+    const routes=config.routes.filter(isObj).filter(x=>uuid(x.id)&&x.provider==='openrouter'&&typeof x.account_id==='string'&&typeof x.model==='string'&&typeof x.priority==='number'&&x.enabled===true).map(x=>({id:x.id as string,provider:'openrouter' as const,accountId:x.account_id as string,model:x.model as string,priority:x.priority as number,enabled:true})) satisfies ProviderRoute[];
     const reservations=new Map<string,string>();
     let quotaError=false;
     const result=await routeFreeText({system,prompt:data.message,classification:'restricted'},routes,{
