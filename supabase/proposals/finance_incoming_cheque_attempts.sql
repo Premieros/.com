@@ -32,6 +32,7 @@ DECLARE prior private.finance_incoming_cheque_attempts%ROWTYPE;
 BEGIN
   IF auth.uid() IS NULL OR p_actor IS DISTINCT FROM auth.uid()
     OR p_branch IS NULL OR public.user_may_access_branch(p_branch) IS NOT TRUE
+    OR NOT EXISTS(SELECT 1 FROM public.branches b WHERE b.id=p_branch)
     OR public.can_permission('accounts.view') IS NOT TRUE
     OR public.can_permission('sales.view') IS NOT TRUE
     OR public.can_permission('customers.view') IS NOT TRUE

@@ -48,7 +48,7 @@ async function snapshot(db){
       order by n.nspname,p.proname,pg_get_function_identity_arguments(p.oid)),'[]'::jsonb)
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ${scopes} and p.prokind in ('f','p')),
     'relations',(select coalesce(jsonb_agg(jsonb_build_object('schema',n.nspname,'name',c.relname,'kind',c.relkind,'owner',pg_get_userbyid(c.relowner),
-      'acl',(select array_agg(x::text order by x::text) from unnest(c.relacl) x),'rls',c.relrowsecurity,'force',c.relforcerowsecurity,
+      'acl',(select array_agg(x::text order by x::text) from unnest(coalesce(c.relacl,acldefault(case when c.relkind='S' then 's'::"char" else 'r'::"char" end,c.relowner))) x),'rls',c.relrowsecurity,'force',c.relforcerowsecurity,
       'view',case when c.relkind in ('v','m') then pg_get_viewdef(c.oid) end) order by n.nspname,c.relname),'[]'::jsonb)
       from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ${scopes} and c.relkind in ('r','p','v','m','S')),
     'policies',(select coalesce(jsonb_agg(to_jsonb(p) order by p.schemaname,p.tablename,p.policyname),'[]'::jsonb) from pg_policies p where p.schemaname in ${scopes}),
@@ -106,7 +106,24 @@ try {
   assert.equal(digest(restored.rows),digest(expected.rows),'restored table/sequence data differs');
   // Compare each metadata family separately so a failure is actionable
   // without printing large definitions or financial values.
-  for(const k of Object.keys(expected.catalog))assert.equal(digest(restored.catalog[k]),digest(expected.catalog[k]),'restored catalog differs: '+k);
+  for(const k of Object.keys(expected.catalog)){
+    if(digest(restored.catalog[k])!==digest(expected.catalog[k])){
+      // Diagnostic metadata only: distinguish missing/changed objects and
+      // effective ACL differences. No row data or SQL function bodies logged.
+      const key=o=>[o.schema??o.schemaname,o.table??o.tablename,o.name??o.signature??o.policyname].join('.');
+      const before=new Map(expected.catalog[k].map(o=>[key(o),o]));
+      const after=new Map(restored.catalog[k].map(o=>[key(o),o]));
+      const differences=[];
+      for(const name of new Set([...before.keys(),...after.keys()])){
+        const a=before.get(name),b=after.get(name);
+        if(!a||!b){differences.push({name,missing:!b,extra:!a});continue;}
+        const fields=Object.keys(a).filter(f=>digest(a[f]??null)!==digest(b[f]??null));
+        if(fields.length)differences.push({name,fields,...(fields.includes('acl')?{expectedAcl:a.acl,restoredAcl:b.acl}:{})});
+      }
+      console.error('Restored catalog discrepancy:',JSON.stringify({family:k,examples:differences.slice(0,12),total:differences.length,orderOnly:differences.length===0}));
+    }
+    assert.equal(digest(restored.catalog[k]),digest(expected.catalog[k]),'restored catalog differs: '+k);
+  }
   assert.deepEqual(await checkFinancialEvidence(target),expectedFinancial);
   assert.equal(digest((await snapshot(source)).rows),digest(expected.rows),'source changed during restore');
   console.log('PASS post-commit synthetic pg_dump/pg_restore: separate database, exact table and sequence hashes, catalog/ACL/RLS/triggers and posted cheque/AR evidence preserved. Source unchanged; no hosted backup accessed.');

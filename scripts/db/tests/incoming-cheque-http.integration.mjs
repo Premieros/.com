@@ -94,7 +94,11 @@ try {
   await deny('finance_incoming_cheque_attempt',submit,null);
   await deny('finance_incoming_cheque_attempt',submit,cashier);
   await deny('finance_incoming_cheque_attempt',{...submit,p_actor:viewer});
-  await deny('finance_incoming_cheque_attempt',{...submit,p_branch:randomUUID()});
+  const absentBranch=randomUUID();
+  const absentSubmit=await deny('finance_incoming_cheque_attempt',{...submit,p_branch:absentBranch});
+  assert.equal(absentSubmit.data.message,'NOT_ALLOWED','unknown branch must fail authorization, not a foreign key');
+  const absentResolve=await deny('finance_incoming_cheque_attempt',{...submit,p_branch:absentBranch,p_mode:'resolve',p_payload:null});
+  assert.equal(absentResolve.data.message,'NOT_ALLOWED');
   await deny('finance_incoming_cheque_attempt',submit,mcp);
   await deny('finance_incoming_cheque_attempt',submit,jwt({sub:actor,role:'authenticated',client_id:randomUUID()}));
   const bad=normal.split('.').slice(0,2).join('.')+'.invalid';
