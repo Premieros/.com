@@ -4,7 +4,7 @@ vi.mock('@/context/AuthContext',()=>({useAuth:()=>({session:{access_token:'synth
 import {AssistantProvidersPanel} from '@/features/ai/AssistantProvidersPanel';
 afterEach(()=>vi.unstubAllGlobals());
 it('submits a password field only to the same-origin encrypted endpoint, clears it and never implies activation',async()=>{
-  const f=vi.fn().mockResolvedValueOnce(Response.json({success:true,rows:[]})).mockResolvedValueOnce(Response.json({success:true,version:1})).mockResolvedValueOnce(Response.json({success:true,rows:[{id:'a',provider:'openrouter',account_id:'acct',label:'Fixture key',model:'openrouter/free',priority:100,version:1}]}));
+  const f=vi.fn().mockResolvedValueOnce(Response.json({success:true,rows:[]})).mockResolvedValueOnce(Response.json({success:true,states:[]})).mockResolvedValueOnce(Response.json({success:true,version:1})).mockResolvedValueOnce(Response.json({success:true,rows:[{id:'a',provider:'openrouter',account_id:'acct',label:'Fixture key',model:'openrouter/free',priority:100,version:1}]})).mockResolvedValueOnce(Response.json({success:true,states:[]}));
   vi.stubGlobal('fetch',f);
   render(<AssistantProvidersPanel ar={false}/>);
   const newKey=screen.getByRole('button',{name:'New key'});
@@ -19,6 +19,27 @@ it('submits a password field only to the same-origin encrypted endpoint, clears 
   expect(screen.getByText('Awaiting verification')).toBeInTheDocument();
   expect(screen.queryByLabelText('API key')).not.toBeInTheDocument();
   expect(screen.queryByText('synthetic-key-123')).not.toBeInTheDocument();
-  expect(f.mock.calls[1][0]).toBe('/api/assistant/providers');
-  expect(JSON.parse(f.mock.calls[1][1].body)).toMatchObject({action:'save',args:{key:'synthetic-key-123',model:'openrouter/free'}});
+  expect(f.mock.calls[2][0]).toBe('/api/assistant/providers');
+  expect(JSON.parse(f.mock.calls[2][1].body)).toMatchObject({action:'save',args:{key:'synthetic-key-123',model:'openrouter/free'}});
+});
+it('allows verified free connection and deactivation without displaying provider secret',async()=>{
+ let active=false;
+ const row={id:'11111111-1111-4111-8111-111111111111',provider:'openrouter',account_id:'acct',label:'Free key',model:'openrouter/free',priority:100,version:1};
+ const f=vi.fn(async (path:string,options:RequestInit)=>{
+   const body=JSON.parse(String(options.body));
+   if(path==='/api/assistant/providers')return Response.json({success:true,rows:[row]});
+   if(body.action==='states')return Response.json({success:true,states:[{id:row.id,version:1,active}]});
+   if(body.action==='verify'||body.action==='deactivate'){active=body.action==='verify';return Response.json({success:true,id:row.id,version:1,active});}
+   throw Error();
+ });
+ vi.stubGlobal('fetch',f);
+ render(<AssistantProvidersPanel ar={false}/>);
+ await screen.findByText('Free key');
+ fireEvent.click(screen.getByRole('button',{name:'Verify free connection'}));
+ await screen.findByText('Active - free');
+ expect(f.mock.calls.some(([path,options])=>path==='/api/assistant/provider-check'&&JSON.parse(String(options.body)).action==='verify')).toBe(true);
+ fireEvent.click(screen.getByRole('button',{name:'Deactivate'}));
+ await screen.findByText('Awaiting verification');
+ expect(screen.queryByText('Active - free')).not.toBeInTheDocument();
+ expect(f.mock.calls.some(([path,options])=>path==='/api/assistant/provider-check'&&JSON.parse(String(options.body)).action==='deactivate')).toBe(true);
 });

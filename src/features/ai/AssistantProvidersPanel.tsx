@@ -11,6 +11,7 @@ export function AssistantProvidersPanel({ar}:{ar:boolean}){
   const token=session?.access_token;
   const [rows,setRows]=useState<Row[]|null>(null),[form,setForm]=useState<Form|null>(null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[rev,setRev]=useState(0);
   const lock=useRef(false);
+  const [active,setActive]=useState<Record<string,number>>({});
   async function rpc(action:string,args:object={}){
     if(!token)throw Error();
     const res=await fetch('/api/assistant/providers',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,args}),cache:'no-store',redirect:'error'});
@@ -24,6 +25,9 @@ export function AssistantProvidersPanel({ar}:{ar:boolean}){
     void fetch('/api/assistant/providers',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'list',args:{}}),cache:'no-store',redirect:'error'})
       .then(async r=>{const d=await r.json();if(!r.ok||d.success!==true||!Array.isArray(d.rows))throw Error();if(alive)setRows(d.rows);})
       .catch(()=>{if(alive){setRows(null);setNotice(ar?'خزنة المفاتيح لم تُفعّل أو لا يمكن الوصول إليها.':'Provider vault is unavailable or not configured.');}});
+    void fetch('/api/assistant/provider-check',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'states'}),cache:'no-store',redirect:'error'})
+      .then(async r=>{const d=await r.json();if(!r.ok||d.success!==true||!Array.isArray(d.states))throw Error();if(alive)setActive(Object.fromEntries(d.states.filter((s:{active:boolean})=>s.active).map((s:{id:string;version:number})=>[s.id,s.version])));})
+      .catch(()=>{if(alive)setActive({});});
     return()=>{alive=false;};
   },[token,ar,rev]);
   async function execute(action:string,args:object){
@@ -33,14 +37,25 @@ export function AssistantProvidersPanel({ar}:{ar:boolean}){
     catch{setNotice(ar?'لم يتأكد التغيير. حدّث القائمة قبل المحاولة مجددًا.':'Change not confirmed. Refresh before retrying.');}
     finally{lock.current=false;setBusy(false);setForm(f=>f?{...f,key:''}:null);}
   }
+  async function verify(r:Row,action:'verify'|'deactivate'){
+    if(lock.current||!token)return;
+    lock.current=true;setBusy(true);setNotice('');
+    try{
+      const res=await fetch('/api/assistant/provider-check',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,id:r.id,version:r.version}),cache:'no-store',redirect:'error'});
+      const d=await res.json();
+      if(!res.ok||d.success!==true){setNotice(d.error==='QUOTA_EXHAUSTED'?(ar?'الحصة المجانية غير متاحة، حاول لاحقًا.':'Free quota unavailable. Try later.'):(ar?'لم يتأكد تفعيل المزوّد، راجع حالة المفتاح المجاني.':'Activation not confirmed. Check free provider availability.'));return;}
+      setNotice(d.active?(ar?'نجحت التجربة المجانية؛ المزوّد نشط.':'Free connection verified; provider active.'):(ar?'تم إيقاف المزوّد.':'Provider deactivated.'));
+    }catch{setNotice(ar?'لم تتأكد النتيجة؛ حدّث القائمة.':'Result not confirmed; refresh the list.');}
+    finally{lock.current=false;setBusy(false);setRev(v=>v+1);}
+  }
   return <Card className="min-w-0 space-y-3 p-4">
     <h2 className="font-bold">{ar?'مزودو المساعد والمفاتيح':'Assistant providers and keys'}</h2>
-    <p className="text-sm text-ui-muted">{ar?'حفظ مشفّر فقط. لا يتم تشغيل المزوّد قبل التحقق من منع الفوترة. المفاتيح لا تظهر بعد الحفظ.':'Encrypted storage only. A provider cannot be used before billing protection is verified. Keys are never displayed after saving.'}</p>
+    <p className="text-sm text-ui-muted">{ar?'حفظ مشفّر فقط. يلزم مفتاح OpenRouter من الحساب المجاني بحد ائتماني 0 دولار. باقي المزوّدين لا يعملون قبل إثبات منع الفوترة. المفاتيح لا تظهر بعد الحفظ.':'Encrypted storage only. OpenRouter requires a free-tier API key with a $0 credit limit. Other providers stay inactive until billing protection is verified. Keys are never displayed after saving.'}</p>
     <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{setForm(null);setNotice('');setRev(v=>v+1);}}>{ar?'تحديث':'Refresh providers'}</Button><Button disabled={busy||!rows||!!form||rows.length>=48} onClick={()=>setForm(blank())}>{ar?'مفتاح جديد':'New key'}</Button></div>
     {notice&&<p role="status" className="text-sm">{notice}</p>}
     {rows?.map(r=><div key={r.id} className="flex flex-wrap justify-between gap-2 rounded-md border border-ui-border p-3">
-      <div className="min-w-0 break-words"><p className="font-medium">{r.label}</p><p className="text-xs text-ui-muted" dir="ltr">{r.provider} · {r.model} · ••••••</p><p className="text-xs text-ui-muted">{ar?'بانتظار التحقق':'Awaiting verification'}</p></div>
-      <div className="flex gap-2"><Button variant="secondary" disabled={busy||!!form} onClick={()=>setForm({...r,key:''})}>{ar?'استبدال المفتاح':'Replace key'}</Button><Button variant="secondary" disabled={busy||!!form} onClick={()=>{if(window.confirm(ar?'حذف المفتاح من بريمير؟':'Remove this key from Premier?'))void execute('remove',{id:r.id,version:r.version});}}>{ar?'حذف':'Remove'}</Button></div>
+      <div className="min-w-0 break-words"><p className="font-medium">{r.label}</p><p className="text-xs text-ui-muted" dir="ltr">{r.provider} · {r.model} · ••••••</p><p className="text-xs text-ui-muted">{active[r.id]===r.version?(ar?'نشط - مجاني':'Active - free'):r.provider==='openrouter'?(ar?'بانتظار التحقق':'Awaiting verification'):(ar?'محفوظ فقط؛ يتطلب إثبات منع الفوترة':'Stored only; billing proof required')}</p></div>
+      <div className="flex flex-wrap gap-2">{r.provider==='openrouter'&&<Button variant="secondary" disabled={busy||!!form} onClick={()=>void verify(r,active[r.id]===r.version?'deactivate':'verify')}>{active[r.id]===r.version?(ar?'إيقاف':'Deactivate'):(ar?'اختبار وتفعيل مجاني':'Verify free connection')}</Button>}<Button variant="secondary" disabled={busy||!!form} onClick={()=>setForm({...r,key:''})}>{ar?'استبدال المفتاح':'Replace key'}</Button><Button variant="secondary" disabled={busy||!!form} onClick={()=>{if(window.confirm(ar?'حذف المفتاح من بريمير؟':'Remove this key from Premier?'))void execute('remove',{id:r.id,version:r.version});}}>{ar?'حذف':'Remove'}</Button></div>
     </div>)}
     {form&&<form className="space-y-2 rounded-lg border border-ui-border p-3" onSubmit={e=>{e.preventDefault();const {id,version,provider,account_id,label,model,priority,key}=form;void execute('save',{id,version,provider,account_id,label,model,priority,key});}}>
       <label className="block text-sm">{ar?'المزوّد':'Provider'}<select className={field} value={form.provider} disabled={busy||form.version>0} onChange={e=>setForm({...form,provider:e.target.value,model:e.target.value==='openrouter'?'openrouter/free':''})}><option value="openrouter">OpenRouter</option><option value="gemini">Google Gemini</option><option value="groq">Groq</option></select></label>

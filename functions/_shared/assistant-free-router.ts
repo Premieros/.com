@@ -17,6 +17,9 @@ type Dependencies={
   // No verifier is installed by default. Until there is a provider-backed
   // no-billing guarantee, account-only adapters stay configured but inactive.
   verifyFreeAccount?:(route:ProviderRoute)=>Promise<FreeAccountEvidence|null>;
+  // Production callers require authoritative key metadata in addition to
+  // the request-level price cap. Test-only router fixtures can omit this.
+  requireOpenRouterZeroLimit?:boolean;
   cooldownUntil:(provider:ProviderId,accountId:string)=>Promise<number>;
   setCooldown:(provider:ProviderId,accountId:string,until:number)=>Promise<void>;
   now:()=>number;
@@ -76,6 +79,16 @@ export async function routeFreeText(input:{system:string;prompt:string;classific
       }
       const key=await deps.getKey(route);
       if(!key||/[\r\n]/.test(key))continue;
+      if(route.provider==='openrouter'&&deps.requireOpenRouterZeroLimit){
+        const status=await deps.fetch('https://openrouter.ai/api/v1/key',{method:'GET',headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(5000),redirect:'error'});
+        if(status.status===429||status.status===402){quota=true;exhausted.add(account);await deps.setCooldown(route.provider,route.accountId,retryAfter(status,deps.now()));continue;}
+        if(!status.ok){unavailable=true;continue;}
+        const proof=await status.json() as {data?:{limit?:unknown;limit_remaining?:unknown;is_free_tier?:unknown;byok_usage?:unknown;free_model_daily_requests?:{remaining?:unknown}}};
+        const d=proof?.data;
+        if(d?.limit!==0||d.limit_remaining!==0||d.is_free_tier!==true||d.byok_usage!==0){unavailable=true;continue;}
+        const remaining=d.free_model_daily_requests?.remaining;
+        if(typeof remaining!=='number'||!Number.isInteger(remaining)||remaining<=0){quota=true;exhausted.add(account);continue;}
+      }
       const req=request(route,key,input.system,input.prompt,input.classification==='restricted');
       tried++;
       const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),8000);

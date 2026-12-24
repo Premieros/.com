@@ -17,6 +17,7 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     await q(readFileSync(new URL('../../scripts/db/candidates/premier_assistant_provider_vault_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
     await q(readFileSync(new URL('../../scripts/db/candidates/premier_embedded_assistant_gateway_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
     await q(readFileSync(new URL('../../scripts/db/candidates/premier_embedded_assistant_runtime_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+    await q(readFileSync(new URL('../../scripts/db/candidates/premier_assistant_provider_probe_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
     await q("insert into public.organizations(id,name,slug,business_type) values($1,'Knowledge CI',$1::uuid::text,'retail'),($2,'Other Knowledge',$2::uuid::text,'retail')",[org,otherOrg]);
     await q("insert into public.branches(id,name,organization_id,is_active) values($1,'Knowledge branch',$3,true),($2,'Other branch',$4,true)",[branch,other,org,otherOrg]);
     await q("insert into public.subscriptions(tenant_id,plan_id,status,trial_ends_at,auto_renew) select $1,id,'trialing',now()+interval '14 days',false from public.plans order by id limit 1",[org]);
@@ -91,6 +92,28 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect(await runtime(branch,'cooldown',{request_id:reservation,until_ms:Date.now()+90000})).toMatchObject({success:true});
     await identity(admin,false,webAdmin);
     expect(await rpc('select public.premier_assistant_provider_manage($1,$2) v',['save',JSON.stringify({...synthetic,id:key1,version:1})])).toMatchObject({success:true,version:2});
+    expect((await runtime(branch,'routes')).routes).toEqual([expect.objectContaining({id:key2})]);
+    // Probe uses the same global quota; only normal super-admin plus server proof can
+    // read a cipher for a fixed synthetic verification. Refresh fixture timing only.
+    const probe=(action:string,args:object={},p=proof)=>rpc('select public.premier_assistant_provider_probe($1,$2,$3) v',[p,action,JSON.stringify(args)]);
+    await identity(staff,false,webStaff);
+    expect(await probe('states')).toMatchObject({success:false,error:'NOT_ALLOWED'});
+    await identity(admin,false,webAdmin);
+    expect(await probe('states',{},'invalid')).toMatchObject({success:false,error:'NOT_ALLOWED'});
+    expect(await probe('finish',{key_id:key1,version:2,request_id:randomUUID(),passed:true})).toMatchObject({error:'PROBE_NOT_PENDING'});
+    expect(await probe('start',{key_id:key1,version:1,request_id:randomUUID()})).toMatchObject({error:'STALE_PROVIDER'});
+    expect(await probe('start',{key_id:key1,version:2,request_id:randomUUID()})).toMatchObject({error:'QUOTA_EXHAUSTED'});
+    await q("update private.premier_assistant_quota set last_attempt=clock_timestamp()-interval '10 seconds',cooldown_until='-infinity'");
+    const probeId=randomUUID();
+    expect(await probe('start',{key_id:key1,version:2,request_id:probeId})).toMatchObject({success:true,id:key1,version:2,envelope:synthetic.envelope});
+    expect((await runtime(branch,'routes')).routes).toEqual([expect.objectContaining({id:key2})]);
+    expect(await probe('finish',{key_id:key1,version:2,request_id:probeId,passed:true})).toMatchObject({success:true,active:true});
+    expect(await probe('finish',{key_id:key1,version:2,request_id:probeId,passed:true})).toMatchObject({error:'PROBE_NOT_PENDING'});
+    const states=await probe('states');
+    expect(states.states).toEqual(expect.arrayContaining([{id:key1,version:2,active:true},{id:key2,version:1,active:true}]));
+    expect(JSON.stringify(states)).not.toContain('ciphertext');
+    expect((await q("select attempts from private.premier_assistant_quota where provider='openrouter'")).rows[0].attempts).toBe(2);
+    expect(await probe('deactivate',{key_id:key1,version:2})).toMatchObject({success:true,active:false});
     expect((await runtime(branch,'routes')).routes).toEqual([expect.objectContaining({id:key2})]);
     await q("update private.premier_assistant_runtime_secret set enabled=false");
     expect(await web('context',null)).toMatchObject({success:false,error:'UNAUTHORIZED'});

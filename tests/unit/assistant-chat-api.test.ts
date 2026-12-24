@@ -10,6 +10,7 @@ const envelope=()=>sealProviderKey(env.PREMIER_ASSISTANT_VAULT_KEY,{id:keyId,pro
 afterEach(()=>vi.unstubAllGlobals());
 async function fixtures(model:object,tools=[{tool:'open_shift',write:true},{tool:'list_products',write:false}]){
   const sealed=await envelope();const f=vi.fn().mockImplementation(async(url:string,options:RequestInit)=>{
+    if(url==='https://openrouter.ai/api/v1/key')return Response.json({data:{limit:0,limit_remaining:0,is_free_tier:true,byok_usage:0,free_model_daily_requests:{remaining:40}}});
     const data=JSON.parse(String(options.body));
     if(url.endsWith('premier_web_assistant_call')){
       if(data.p_tool==='branch_capabilities')return Response.json({success:true,branch_id:branch,tools});
@@ -34,10 +35,10 @@ it('model proposes exact write but does not execute until signed proposal confir
   const r=await onRequest({request:req('ask',{message:'Open shift',external_consent:true}),env});const p=await r.json();
   expect(p).toMatchObject({success:true,kind:'proposal',tool:'open_shift',args:{notes:'Test'}});
   expect(f.mock.calls.filter(x=>String(x[0]).endsWith('premier_web_assistant_call')).length).toBe(1);
-  const modelReq=f.mock.calls.find(x=>String(x[0]).includes('openrouter.ai'))!;expect(JSON.parse(String(modelReq[1].body))).toMatchObject({provider:{zdr:true,data_collection:'deny',max_price:{prompt:0,completion:0}}});
+  const modelReq=f.mock.calls.find(x=>String(x[0]).endsWith('/api/v1/chat/completions'))!;expect(JSON.parse(String(modelReq[1].body))).toMatchObject({provider:{zdr:true,data_collection:'deny',max_price:{prompt:0,completion:0}}});
   const bad=await onRequest({request:req('confirm',{proposal:p.proposal+'x'}),env});expect(bad.status).toBe(403);
   const executed=await onRequest({request:req('confirm',{proposal:p.proposal}),env});expect(await executed.json()).toMatchObject({kind:'outcome',success:true,operation_id:p.operation_id});
-  const call=f.mock.calls.find(x=>JSON.parse(x[1].body).p_tool==='open_shift');expect(JSON.parse(call![1].body)).toMatchObject({p_branch_id:branch,p_operation_id:p.operation_id,p_args:{notes:'Test'}});
+  const call=f.mock.calls.find(x=>x[1].body&&JSON.parse(x[1].body).p_tool==='open_shift');expect(JSON.parse(call![1].body)).toMatchObject({p_branch_id:branch,p_operation_id:p.operation_id,p_args:{notes:'Test'}});
 });
 it('rejects an unauthorized or cross-branch proposal; authorized read returns database data without sending it back to model',async()=>{
   let f=await fixtures({kind:'action',tool:'create_sale',args:{}});
@@ -47,5 +48,5 @@ it('rejects an unauthorized or cross-branch proposal; authorized read returns da
   f=await fixtures({kind:'action',tool:'list_products',args:{}});
   const r=await onRequest({request:req('ask',{message:'Find products',external_consent:true}),env});
   expect(await r.json()).toMatchObject({kind:'read',success:true,result:{data:[{name:'Synthetic product'}]}});
-  expect(f.mock.calls.filter(x=>String(x[0]).includes('openrouter.ai'))).toHaveLength(1);
+  expect(f.mock.calls.filter(x=>String(x[0]).endsWith('/api/v1/chat/completions'))).toHaveLength(1);
 });

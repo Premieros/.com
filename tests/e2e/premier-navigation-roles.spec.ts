@@ -200,7 +200,7 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     });
     await page.getByRole('checkbox').check();
     await submit.click();
-    await expect(page.getByRole('status')).toContainText('المساعد لم يُفعّل بعد');
+    await expect(page.getByTestId('assistant-chat-page').getByRole('status')).toContainText('المساعد لم يُفعّل بعد');
     expect(requests).toBe(1);
 
   });
