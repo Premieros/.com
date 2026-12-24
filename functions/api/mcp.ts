@@ -1,3 +1,4 @@
+import { assistantInstructions, knowledgeVersion, searchGuidance } from '../_shared/assistant-knowledge';
 // Streamable HTTP, MCP 2026-07-28 and legacy 2025-06-18 / 2025-11-25.
 // All authorization and business effects are checked transactionally in the
 // allowlisted database gateway. Never accept a user-supplied upstream URL/RPC.
@@ -9,7 +10,7 @@ const modernVersion = '2026-07-28';
 const legacyVersions = ['2025-11-25','2025-06-18'];
 const versions = [modernVersion,...legacyVersions];
 const identity = {name:'PremierOS',version:'1.0.0'};
-const instructions = 'Choose the authorized branch explicitly. Use same operation_id for the same intended action. Never replay an unknown financial result with a new id.';
+const instructions = assistantInstructions;
 const cacheHints = {ttlMs:0,cacheScope:'private'};
 const challenge = 'Bearer resource_metadata="'+origin+'/.well-known/oauth-protected-resource/api/mcp"';
 const str = {type:'string'} as const;
@@ -28,11 +29,12 @@ const list = (name:string, description:string, more:Record<string,object> = {})=
 const write = (name:string, description:string, properties:Record<string,object>, required:string[])=>({
   name,description:description+' Supply and retain a unique operation_id for this intended action. If the result is unknown, check operation_status before another attempt; do not invent a second ID.',
   inputSchema:obj({...branch,...operation,...properties},['branch_id','operation_id',...required]),
-  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:false}});
+  annotations:{readOnlyHint:false,destructiveHint:['create_sale','create_purchase','receive_customer_payment','pay_supplier','post_expense','adjust_stock','remove_product'].includes(name),idempotentHint:true,openWorldHint:false}});
 const descriptors = [
   {name:'list_branches',description:'List accessible active branches, 20 per page.',inputSchema:obj(page),annotations:{readOnlyHint:true}},
   {name:'whoami',description:'Check live account role and available Premier tools.',inputSchema:obj({}),annotations:{readOnlyHint:true}},
   {name:'branch_capabilities',description:'List the permitted read/write operations in the selected branch after checking active modules. Use before planning business operations.',inputSchema:obj(branch,['branch_id']),annotations:{readOnlyHint:true}},
+  {name:'search_workflow_guidance',description:'Search reviewed Premier workflow knowledge in Arabic or English, with source IDs. Supply an authorized branch_id for branch-specific tool guidance; without a branch only general rules are returned. This is not live business data, never executes writes, and does not search private company documents.',inputSchema:obj({query:{...str,minLength:2,maxLength:200},...branch},['query']),annotations:{readOnlyHint:true,openWorldHint:false}},
   list('list_categories','Search current categories within the selected branch.',{search:{...str,maxLength:100}}),
   {name:'get_sale',description:'Read a particular branch invoice and up to 20 recorded line items, with offset pagination.',inputSchema:obj({...branch,...page,sale_id:idStr},['branch_id','sale_id']),annotations:{readOnlyHint:true}},
   list('list_products','Search active products by name, SKU or barcode. 20 per page.',{search:{...str,maxLength:100}}),
@@ -188,7 +190,7 @@ export async function onRequest({request}:{request:Request}):Promise<Response>{
     const context=await run(authorization,'context',null,{},null);
     if(context.success!==true)return unauth();
     const permitted=new Set(Array.isArray(context.tools)?context.tools:[]);
-    permitted.add('whoami');permitted.add('list_branches');permitted.add('operation_status');permitted.add('branch_capabilities');
+    permitted.add('whoami');permitted.add('list_branches');permitted.add('operation_status');permitted.add('branch_capabilities');permitted.add('search_workflow_guidance');
     if(id===undefined){
       if(body.method.startsWith('notifications/'))return new Response(null,{status:202});
       return rpcErr(null,-32600,'Request id required');
@@ -209,6 +211,22 @@ export async function onRequest({request}:{request:Request}):Promise<Response>{
     if(!record(supplied)||!valid(selected.inputSchema,supplied))return toolResult(id,{success:false,error:'INVALID_ARGUMENTS'},modern);
     if(selected.name==='whoami')return toolResult(id,context,modern);
     const {branch_id,operation_id,...args}=supplied;
+    if(selected.name==='search_workflow_guidance') {
+      try {
+        let available:Set<string>|null=null;
+        if(typeof branch_id==='string') {
+          const scoped=await run(authorization,'branch_capabilities',branch_id,{},null);
+          if(scoped.error==='UNAUTHORIZED')return unauth();
+          if(scoped.success!==true||typeof scoped.branch_id!=='string'||scoped.branch_id.toLowerCase()!==branch_id.toLowerCase()||!Array.isArray(scoped.tools))return toolResult(id,{success:false,error:'BRANCH_GUIDANCE_UNAVAILABLE'},modern);
+          if(scoped.tools.some(t=>!record(t)||typeof t.tool!=='string'||typeof t.write!=='boolean'))return toolResult(id,{success:false,error:'BRANCH_GUIDANCE_UNAVAILABLE'},modern);
+          available=new Set(scoped.tools.filter(t=>record(t)&&typeof t.tool==='string'&&permitted.has(t.tool)&&descriptors.some(d=>d.name===t.tool&&d.annotations.readOnlyHint===!t.write)).map(t=>t.tool as string));
+          available.add('whoami');available.add('list_branches');available.add('branch_capabilities');available.add('operation_status');
+        }
+        const matches=searchGuidance(args.query as string,available);
+        return toolResult(id,{success:true,knowledge_version:knowledgeVersion,scope:available?'branch':'general',...(available?{branch_id}:{}),live_business_data:false,matches,
+          guidance:matches.length?'Cite the source IDs. Use separately permitted live tools for actual records.':'No matching reviewed guidance. Do not invent an answer; check available tools or ask for clarification.'},modern);
+      } catch {return toolResult(id,{success:false,error:'GUIDANCE_UNAVAILABLE',instruction:'Read-only guidance unavailable; retry later.'},modern);}
+    }
     try {
       const value=await run(authorization,selected.name,typeof branch_id==='string'?branch_id:null,args,typeof operation_id==='string'?operation_id:null);
       if(value.error==='UNAUTHORIZED')return unauth();

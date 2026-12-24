@@ -43,3 +43,9 @@ it('reports native revocation failure honestly while access remains disabled',as
   fireEvent.click(screen.getByRole('button',{name:'إلغاء الربط'}));
   expect(await screen.findByText(/تم إيقاف الوصول إلى MCP. تعذر/)).toBeInTheDocument();
 });
+it('explains source-grounded guidance without claiming private document search or embedded chat',async()=>{
+  render(<MemoryRouter><AiConnectionsPage/></MemoryRouter>);
+  await screen.findByText('Test MCP');
+  expect(screen.getByTestId('ai-grounded-guidance')).toHaveTextContent('مساعد بريمير المعتمد على المصادر');
+  expect(screen.getByTestId('ai-grounded-guidance')).toHaveTextContent('ليس بحثًا في مستندات شركتك الخاصة');
+});
