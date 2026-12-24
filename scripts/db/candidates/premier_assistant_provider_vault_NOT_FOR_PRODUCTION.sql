@@ -59,27 +59,7 @@ BEGIN
     jsonb_typeof(enc) IS DISTINCT FROM 'object' OR enc-ARRAY['v','iv','ciphertext']<>'{}'::jsonb OR
     enc->'v' IS DISTINCT FROM '1'::jsonb OR jsonb_typeof(enc->'iv') IS DISTINCT FROM 'string' OR
     jsonb_typeof(enc->'ciphertext') IS DISTINCT FROM 'string' OR (enc->>'iv')!~'^[A-Za-z0-9+/]{16}$' OR
-    char_length(enc->>'ciphertext') NOT BETWEEN 32 AND 704 OR (enc->>'ciphertext')!~'^[A-Za-z0-9+/]+={0,2} OR
-    (v_provider='openrouter' AND v_model<>'openrouter/free' AND v_model !~ '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+:free$') THEN
-   RETURN jsonb_build_object('success',false,'error','INVALID_ARGUMENTS');
- END IF;
- IF keyrecord.id IS NULL THEN
-   IF expected<>0 THEN RETURN jsonb_build_object('success',false,'error','STALE_PROVIDER'); END IF;
-   IF (SELECT count(*) FROM private.premier_assistant_provider_keys)>=48 THEN RETURN jsonb_build_object('success',false,'error','PROVIDER_LIMIT'); END IF;
-   INSERT INTO private.premier_assistant_provider_keys(id,provider,account_id,label,model,priority,envelope,version,updated_by)
-   VALUES(target,v_provider,v_account,v_label,v_model,v_priority,enc,1,actor) RETURNING * INTO keyrecord;
- ELSE
-   IF expected<>keyrecord.version OR v_provider<>keyrecord.provider OR v_account<>keyrecord.account_id THEN
-     RETURN jsonb_build_object('success',false,'error','STALE_PROVIDER');
-   END IF;
-   UPDATE private.premier_assistant_provider_keys SET label=v_label,model=v_model,priority=v_priority,envelope=enc,version=version+1,updated_by=actor,updated_at=now() WHERE id=target RETURNING * INTO keyrecord;
- END IF;
- RETURN jsonb_build_object('success',true,'id',target,'version',keyrecord.version);
-EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN RETURN jsonb_build_object('success',false,'error','INVALID_ARGUMENTS');
-END $$;
-REVOKE ALL ON FUNCTION public.premier_assistant_provider_manage(text,jsonb) FROM PUBLIC,anon,authenticated,premier_mcp_agent;
-GRANT EXECUTE ON FUNCTION public.premier_assistant_provider_manage(text,jsonb) TO authenticated;
- OR
+    char_length(enc->>'ciphertext') NOT BETWEEN 32 AND 704 OR (enc->>'ciphertext')!~'^[A-Za-z0-9+/]+={0,2}$' OR
     (v_provider='openrouter' AND v_model<>'openrouter/free' AND v_model !~ '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+:free$') THEN
    RETURN jsonb_build_object('success',false,'error','INVALID_ARGUMENTS');
  END IF;
