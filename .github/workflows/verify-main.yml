@@ -162,6 +162,15 @@ jobs:
           printf '%s  %s\n' 'b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac' "$pgrest_dir/postgrest.tar.xz" | sha256sum --check
           tar -xJf "$pgrest_dir/postgrest.tar.xz" -C "$pgrest_dir"
           PGRST_TEST_BINARY="$pgrest_dir/postgrest" node scripts/db/tests/incoming-cheque-http.integration.mjs 2>&1 | tee -a integration-test.log
+      - name: Restore committed incoming cheque synthetic database separately
+        if: matrix.schema == 'baseline'
+        shell: bash
+        env:
+          INCOMING_CHEQUE_RESTORE_CI_ONLY: 'true'
+          CHEQUE_CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -o pipefail
+          node scripts/db/tests/incoming-cheque-restore.integration.mjs 2>&1 | tee -a integration-test.log
       - name: Upload integration failure log
         if: always()
         uses: actions/upload-artifact@v4
