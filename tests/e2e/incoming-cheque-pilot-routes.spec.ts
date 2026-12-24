@@ -34,12 +34,13 @@ test('actual authenticated pilot routes: Finance, Sales and Collections use the 
       if(!id.endsWith('/src/app/App.tsx'))return;
       if(code.split('<AppRoutes />').length!==2)throw Error('EXPECTED_SINGLE_APP_ROUTE_ENTRY');
       injected++;
-      return code.replace('<AppRoutes />',`<AppRoutes isolatedChequePilot={{branchId:"${branch}",enableSetup:false}} />`);
+      return code.replace('<AppRoutes />','<AppRoutes organizationAddons />');
     }}],build:{outDir:out,emptyOutDir:true,reportCompressedSize:false}});
     expect(injected).toBe(1);
     const requests:{name:string;body:Record<string,unknown>}[]=[];
     const writes:string[]=[];
     let failChoices=false;
+    let admitted=false;let enabled=false;
     const saleRow={id:sale,invoice_number:'PILOT-101',source_order_id:null,subtotal:100,discount_amount:0,tax_amount:0,
       total:100,paid_amount:0,refunded_amount:0,payment_method:'credit',status:'completed',notes:null,created_at:now,
       customer_id:customer,branch_id:branch,order_type:'quick',guest_count:null,is_archived:false,customer:{name:'Pilot customer'},source_order:null,sale_items:[]};
@@ -72,13 +73,18 @@ test('actual authenticated pilot routes: Finance, Sales and Collections use the 
       if(name==='sales')return rows([saleRow]);
       if(name==='get_ar_aging')return json([{customer_id:customer,name:'Pilot customer',open_amount:74.88,bucket_0_30:74.88,bucket_31_60:0,bucket_61_90:0,bucket_90_plus:0}]);
       if(name==='premier_mcp_connections')return json({success:true,connections:[],activity:[]});
+      if(name==='get_branch_addon_availability'){
+        expect(route.request().postDataJSON()).toEqual({p_branch_ids:[branch]});
+        return json({rows:[{branch_id:branch,feature_key:'incoming_cheques',admitted,enabled}]});
+      }
       if(name.startsWith('finance_incoming_cheque_')){
         const body=route.request().postDataJSON() as Record<string,unknown>;
         requests.push({name,body});
         expect(body.p_branch).toBe(branch);
         expect(route.request().headers().authorization).toBe('Bearer '+session.access_token);
         expect(route.request().headers().apikey).toBe('sb_publishable_fixture');
-        if(name.endsWith('_pilot_state'))return json({branch_id:branch,enabled:true,configured:true});
+        if(name.endsWith('_pilot_state'))return json({branch_id:branch,enabled,configured:true});
+        if(name.endsWith('_setup'))return json({branch_id:branch,ready:true,locked:true,holding_account_id:'10000000-0000-4000-8000-000000000005',party_account_id:'10000000-0000-4000-8000-000000000006',rows:[],has_more:false,next_id:null});
         if(name.endsWith('_list'))return json({branch_id:branch,has_more:false,next_cursor:null,rows:[]});
         if(name.endsWith('_customers'))return json({branch_id:branch,has_more:false,next_id:null,rows:[{id:customer,branch_id:branch,name:'Pilot customer'}]});
         if(name.endsWith('_sale_positions')){
@@ -106,8 +112,22 @@ test('actual authenticated pilot routes: Finance, Sales and Collections use the 
     await page.locator('form').getByRole('button',{name:/Sign in/i}).click();
     await expect(page).toHaveURL(/#\/dashboard$/);
     await page.goto(app+'/#/finance');
+    // An unadmitted branch never mounts the cheque register.
+    await expect(page.getByTestId('finance-center-collections')).toBeVisible();
+    await expect(page.getByTestId('incoming-cheque-register')).toHaveCount(0);
+    expect(requests.length).toBe(0);
+    admitted=true;enabled=true;
+    await page.reload();
     await expect(page.getByTestId('incoming-cheque-register')).toBeVisible();
     await expect(page.getByLabel('Receipt customer')).toBeVisible();
+    await page.getByTestId('finance-center-collections').click();
+    const embedded=page.getByTestId('payments-ar-aging-panel').getByTestId('premier-ant-table');
+    await expect(embedded).toContainText('Pilot customer');
+    await embedded.getByRole('button',{name:'Collect',exact:true}).click();
+    const embeddedDialog=page.getByRole('dialog');
+    await embeddedDialog.getByLabel('Invoice',{exact:true}).selectOption(sale);
+    await expect(embeddedDialog.getByRole('spinbutton',{name:'Amount',exact:true})).toHaveValue('74.88');
+    await embeddedDialog.getByRole('button',{name:'Cancel',exact:true}).click();
     await page.goto(app+'/#/sales');
     const sales=page.getByTestId('sales-table-panel');
     await expect(sales.getByText('PILOT-101',{exact:true}).filter({visible:true}).first()).toBeVisible();
@@ -139,6 +159,12 @@ test('actual authenticated pilot routes: Finance, Sales and Collections use the 
     await ar.getByRole('button',{name:'Collect',exact:true}).click();
     await expect(page.getByText('Invoice verification failed. No payment was sent.')).toBeVisible();
     await expect(dialog.getByRole('button',{name:'Collect',exact:true})).toBeDisabled();
+    enabled=false;
+    await page.goto(app+'/#/finance');
+    await expect(page.getByTestId('incoming-cheque-register')).toBeVisible();
+    await expect(page.getByLabel('Receipt customer')).toHaveCount(0);
+    await page.goto(app+'/#/sales');
+    await expect(page.getByText(/Cheques:.*25\.12.*Due:.*74\.88/).filter({visible:true}).first()).toBeVisible();
     expect(requests.some(r=>r.name.endsWith('_pilot_state'))).toBe(true);
     expect(requests.some(r=>r.name.endsWith('_sale_positions'))).toBe(true);
     expect(requests.some(r=>r.name.endsWith('_collectible_invoices'))).toBe(true);

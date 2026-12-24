@@ -20,7 +20,8 @@ const proposalNames=[
   'finance_incoming_cheque_aging_summary_candidate','finance_incoming_cheque_open_invoices_candidate',
   'finance_incoming_cheque_collection_candidate','finance_incoming_cheque_employee_aging_candidate',
   'finance_incoming_cheque_collection_choices','finance_incoming_cheque_attempts','finance_incoming_cheque_journal_evidence',
-  'finance_incoming_cheque_lifecycle_choices','finance_incoming_cheque_api_grants_CI_ONLY'
+  'finance_incoming_cheque_lifecycle_choices','finance_organization_addon_controls',
+  'finance_incoming_cheque_api_grants_CI_ONLY','finance_organization_addon_grants_CI_ONLY'
 ];
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const ident=v=>'"'+v.replaceAll('"','""')+'"';

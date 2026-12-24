@@ -70,12 +70,20 @@
     {
       "file": "finance_incoming_cheque_lifecycle_choices.sql",
       "sha256": "9d04c410e650635a8ccc4c895490eca7db7474772f14f7788f9594a5a702fe67"
+    },
+    {
+      "file": "finance_organization_addon_controls.sql",
+      "sha256": "663ec22abf53f0357d91b11cf0882db5921289c1db23381736810fb8b195dd8b"
     }
   ],
   "operational_and_reader_grants": [
     {
       "file": "finance_incoming_cheque_api_grants_CI_ONLY.sql",
       "sha256": "821d31d20320fb9b8485d1dd6622dd8733620762b55870d4324f219e089d8cb2"
+    },
+    {
+      "file": "finance_organization_addon_grants_CI_ONLY.sql",
+      "sha256": "419b03aad38f392820c8b0155134d1614bd472b230dfbc6d717bca40b58f9f09"
     }
   ],
   "setup_grants": [
@@ -92,6 +100,10 @@
     {
       "file": "finance_incoming_cheque_api_disable_CI_ONLY.sql",
       "sha256": "e3bdf866f559ffedb8ac806d51e0ea8e724d721a389896176699bd49ed46e745"
+    },
+    {
+      "file": "finance_organization_addon_disable_CI_ONLY.sql",
+      "sha256": "0c2532e0f3972300d999e2b438dbe2adcf1ef1f276bd1c6b7a373ea5a8bded78"
     }
   ],
   "pilot_allowlist_seed": [],

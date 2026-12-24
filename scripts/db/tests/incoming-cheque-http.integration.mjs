@@ -23,11 +23,14 @@ try {
   await proposal('finance_incoming_cheque_lifecycle_choices');
   await proposal('finance_incoming_cheque_journal_evidence');
   await proposal('finance_incoming_cheque_api_disable_CI_ONLY');
+  await proposal('finance_organization_addon_controls');
   await query("REVOKE EXECUTE ON FUNCTION public.finance_incoming_cheque_record(uuid,uuid,uuid,text,uuid,uuid,numeric,date,date) FROM public,anon,authenticated,service_role");
   const [org,branch,actor,viewer,customer,sale,holding,operation,instrument] = Array.from({length:9},()=>randomUUID());
   const number='HTTP-'+operation.slice(0,8);
+  const otherBranch=randomUUID();
   await query("insert into public.organizations(id,name,slug,business_type) values($1,'CI cheque HTTP',$1::uuid::text,'restaurant')",[org]);
   await query("insert into public.branches(id,name,organization_id,is_active) values($1,'CI cheque HTTP',$2,true)",[branch,org]);
+  await query("insert into public.branches(id,name,organization_id,is_active) values($1,'CI other unadmitted branch',$2,true)",[otherBranch,org]);
   await query("select set_config('app.register_branch','on',true)");
   for(const [id,role] of [[actor,'super_admin'],[viewer,'cashier']]){
     await query('insert into auth.users(id,email) values($1,$2)',[id,id+'@ci.invalid']);
@@ -87,6 +90,7 @@ try {
   await deny('finance_incoming_cheque_configure',configBody);
   await proposal('finance_incoming_cheque_setup_grants_CI_ONLY');
   await proposal('finance_incoming_cheque_api_grants_CI_ONLY');
+  await proposal('finance_organization_addon_grants_CI_ONLY');
   await query("NOTIFY pgrst, 'reload schema'");
   await delay(750);
   assert.deepEqual(await allow(stateName,stateBody),{branch_id:branch,enabled:false,configured:false});
@@ -98,7 +102,30 @@ try {
   await deny('finance_incoming_cheque_configure',configBody,null);
   assert.equal((await deny('finance_incoming_cheque_configure',configBody)).data.message,'CHEQUE_PILOT_NOT_ENABLED');
   assert.equal(await scalar('select count(*)::int result from private.finance_instrument_posting_accounts where branch_id=$1',[branch]),0);
-  await query('insert into private.finance_incoming_cheque_pilots(branch_id,enabled) values($1,true)',[branch]);
+  const addonCatalog={p_organization_id:org},addonScope={p_branch_ids:[branch]};
+  const addonToggle={p_organization_id:org,p_branch_id:branch,p_feature_key:'incoming_cheques',p_enabled:true};
+  const addonState=(admitted,enabled)=>({rows:[{branch_id:branch,feature_key:'incoming_cheques',admitted,enabled}]});
+  assert.deepEqual(await allow('get_branch_addon_availability',addonScope),addonState(false,false));
+  assert.equal((await allow('get_organization_addon_catalog',addonCatalog)).rows.find(r=>r.branch_id===branch).admitted,false);
+  await deny('set_organization_branch_addon',{...addonToggle,p_branch_id:otherBranch});
+  await deny('get_organization_addon_catalog',addonCatalog,cashier);
+  await deny('get_branch_addon_availability',addonScope,null);
+  await deny('get_branch_addon_availability',{p_branch_ids:[branch,branch]});
+  await deny('get_branch_addon_availability',{p_branch_ids:[randomUUID()]});
+  await deny('set_organization_branch_addon',addonToggle,cashier);
+  await deny('set_organization_branch_addon',addonToggle,null);
+  assert.equal((await deny('set_organization_branch_addon',addonToggle)).data.message,'ADDON_BRANCH_NOT_ADMITTED');
+  await query('insert into private.finance_incoming_cheque_pilots(branch_id,enabled) values($1,false)',[branch]);
+  assert.deepEqual(await allow('get_branch_addon_availability',addonScope),addonState(true,false));
+  await deny('set_organization_branch_addon',{...addonToggle,p_organization_id:randomUUID()});
+  await deny('set_organization_branch_addon',{...addonToggle,p_feature_key:'unknown'});
+  assert.equal((await allow('set_organization_branch_addon',addonToggle)).enabled,true);
+  assert.deepEqual(await allow('get_branch_addon_availability',addonScope),addonState(true,true));
+  const catalogue=(await allow('get_organization_addon_catalog',addonCatalog)).rows;
+  assert.equal(catalogue.find(r=>r.branch_id===branch).enabled,true);
+  assert.equal(catalogue.find(r=>r.branch_id===otherBranch).admitted,false);
+  assert.equal(catalogue.find(r=>r.branch_id===otherBranch).enabled,false);
+
   assert.deepEqual(await allow(stateName,stateBody),{branch_id:branch,enabled:true,configured:false});
   const beforeSetup=await allow('finance_incoming_cheque_setup',setupBody);
   assert.equal(beforeSetup.ready,false);
@@ -134,12 +161,13 @@ try {
   await deny('finance_incoming_cheque_record',{p_id:instrument,p_request:operation,p_branch:branch,p_number:number,p_customer:customer,p_sale:sale,p_amount:25,p_issue:today,p_due:today});
   assert.equal(await scalar('select count(*)::int result from private.finance_incoming_cheque_attempts where operation_id=$1',[operation]),0);
   // Pause is authoritative even for a valid super admin, not merely hidden UI.
-  await query('update private.finance_incoming_cheque_pilots set enabled=false where branch_id=$1',[branch]);
+  assert.equal((await allow('set_organization_branch_addon',{...addonToggle,p_enabled:false})).enabled,false);
+  assert.deepEqual(await allow('get_branch_addon_availability',addonScope),addonState(true,false));
   const blockedOperation=randomUUID(),blockedInstrument=randomUUID();
   const blocked=await allow('finance_incoming_cheque_attempt',{...submit,p_operation:blockedOperation,p_instrument:blockedInstrument});
   assert.equal(blocked.status,'rejected');assert.equal(blocked.error,'CHEQUE_PILOT_NOT_ENABLED');
   assert.equal(await scalar('select count(*)::int result from private.finance_instruments where id=$1',[blockedInstrument]),0);
-  await query('update private.finance_incoming_cheque_pilots set enabled=true where branch_id=$1',[branch]);
+  assert.equal((await allow('set_organization_branch_addon',addonToggle)).enabled,true);
   assert.deepEqual(await allow('finance_incoming_cheque_attempt',{...submit,p_operation:blockedOperation,p_instrument:blockedInstrument}),blocked);
   const result=await allow('finance_incoming_cheque_attempt',submit);
   assert.equal(result.status,'posted');
@@ -168,7 +196,8 @@ try {
   const aging=async()=>{const rows=await allow('get_ar_aging',{p_branch_id:branch,p_as_of:today});return Number(rows.find(x=>x.customer_id===customer).open_amount);};
   assert.equal(await aging(),75);
   assert.equal(Number((await allow('get_aging_summary',{p_branch_id:branch,p_as_of:today})).ar_open),75);
-  await query('update private.finance_incoming_cheque_pilots set enabled=false where branch_id=$1',[branch]);
+  assert.equal((await allow('set_organization_branch_addon',{...addonToggle,p_enabled:false})).enabled,false);
+  assert.deepEqual(await allow('get_branch_addon_availability',addonScope),addonState(true,false));
   assert.deepEqual(await allow(stateName,stateBody),{branch_id:branch,enabled:false,configured:true});
   assert.deepEqual(await allow('finance_incoming_cheque_attempt',submit),result);
   assert.deepEqual(await allow('finance_incoming_cheque_attempt',{...submit,p_mode:'resolve',p_payload:null}),result);
@@ -182,9 +211,12 @@ try {
   assert.equal(lockedSetup.locked,true);assert.deepEqual(lockedSetup.rows,[]);
   await proposal('finance_incoming_cheque_setup_disable_CI_ONLY');
   await proposal('finance_incoming_cheque_api_disable_CI_ONLY');
+  await proposal('finance_organization_addon_disable_CI_ONLY');
   await query("NOTIFY pgrst, 'reload schema'");
   await delay(750);
   await deny('finance_incoming_cheque_attempt',submit);
+  await deny('set_organization_branch_addon',addonToggle);
+  assert.deepEqual(await allow('get_branch_addon_availability',addonScope),addonState(true,false));
   await deny(listName,list);
   await deny(stateName,stateBody);
   await deny('finance_incoming_cheque_setup',setupBody);

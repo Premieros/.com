@@ -1,3 +1,5 @@
+import { OrganizationAddonsEnabledContext } from '@/core/modules/organizationAddons';
+import { OrganizationAddonPage, PilotSalesPage, PilotPaymentsPage } from '@/features/accounting/components/OrganizationAddonPage';
 import { Suspense, lazy, type ReactNode } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -9,7 +11,7 @@ import { APP_ROUTES, type AppRoute } from '@/core/navigation/routes';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { moduleForPath, moduleForRoute, type OrganizationModuleKey } from '@/core/modules/module.config';
 import { PageLoadFallback } from '@/components/PageProgressLoader';
-import { pilotFinanceConfig, useIncomingChequePilotReads, type IsolatedIncomingChequePilot } from '@/features/accounting/services/useIncomingChequePilotReads';
+import { pilotFinanceConfig, type IsolatedIncomingChequePilot } from '@/features/accounting/services/useIncomingChequePilotReads';
 
 const DeliveryWorkspacePage = lazy(() => import('../features/operations/delivery/DeliveryWorkspacePage'));
 const LoginPage = lazy(() => import('../features/auth/pages/LoginPage').then(m => ({ default: m.LoginPage })));
@@ -193,19 +195,11 @@ function DefaultRoute() {
   return landingRoute ? <Navigate to={landingRoute} replace /> : <NoAccessPage />;
 }
 
-function PilotSalesPage({pilot}:{pilot:IsolatedIncomingChequePilot}){
-  const reads=useIncomingChequePilotReads(pilot,'sales');
-  return <SalesPage isolatedChequePositions={reads.salePositions}/>;
-}
-function PilotPaymentsPage({pilot}:{pilot:IsolatedIncomingChequePilot}){
-  const reads=useIncomingChequePilotReads(pilot,'payments');
-  return <PaymentsPage isolatedCollectibleInvoiceLoader={reads.collectibleInvoices}/>;
-}
-
 // Explicit injection only in a trusted isolated harness. App.tsx continues
 // to render <AppRoutes /> and never reads pilot config from URL or storage.
-export function AppRoutes({isolatedChequePilot}:{isolatedChequePilot?:IsolatedIncomingChequePilot}={}) {
+export function AppRoutes({isolatedChequePilot,organizationAddons=false}:{isolatedChequePilot?:IsolatedIncomingChequePilot;organizationAddons?:boolean}={}) {
   return (
+    <OrganizationAddonsEnabledContext.Provider value={organizationAddons}>
     <Suspense fallback={<PageLoader />}>
       <Routes>
         <Route path={APP_ROUTES.login} element={<PublicRoute><LoginPage /></PublicRoute>} />
@@ -224,7 +218,7 @@ export function AppRoutes({isolatedChequePilot}:{isolatedChequePilot?:IsolatedIn
         <Route path={APP_ROUTES.inventoryCenter} element={<ProtectedRoute permission="inventory.view"><InventoryCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.procurementCenter} element={<ProtectedRoute permission="purchases.view"><ProcurementCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.peopleCenter} element={<ProtectedRoute permissionsAny={["customers.view", "suppliers.view"]}><PeopleCenterPage /></ProtectedRoute>} />
-        <Route path={APP_ROUTES.financeCenter} element={<ProtectedRoute permissionsAny={["accounts.view", "expenses.view", "sales.view", "shifts.view", "reports.view", "reports.financial", "reports.costing"]}>{isolatedChequePilot ? <FinanceCenterPage isolatedIncomingChequeRuntime={pilotFinanceConfig(isolatedChequePilot)} /> : <FinanceCenterPage />}</ProtectedRoute>} />
+        <Route path={APP_ROUTES.financeCenter} element={<ProtectedRoute permissionsAny={["accounts.view", "expenses.view", "sales.view", "shifts.view", "reports.view", "reports.financial", "reports.costing"]}>{isolatedChequePilot ? <FinanceCenterPage isolatedIncomingChequeRuntime={pilotFinanceConfig(isolatedChequePilot)} /> : organizationAddons?<OrganizationAddonPage kind="finance"/>:<FinanceCenterPage />}</ProtectedRoute>} />
         <Route path={APP_ROUTES.administrationCenter} element={<ProtectedRoute permissionsAny={["branches.manage", "users.view", "roles.permissions.manage", "approvals.review", "audit.view", "settings.manage"]}><AdministrationCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.manufacturingCenter} element={<Navigate to={APP_ROUTES.inventoryUnits} replace />} />
         <Route path={APP_ROUTES.pos} element={<ProtectedRoute permission="pos.view" fullscreen><PosWorkspacePage /></ProtectedRoute>} />
@@ -271,7 +265,7 @@ export function AppRoutes({isolatedChequePilot}:{isolatedChequePilot?:IsolatedIn
         <Route path={APP_ROUTES.businessRecords} element={<ProtectedRoute permissionsAny={["customers.view", "suppliers.view", "products.view"]}><BusinessRecordsPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.suppliers} element={<ProtectedRoute permission="suppliers.view"><SuppliersPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.expenses} element={<ProtectedRoute permission="expenses.view"><ExpensesPage /></ProtectedRoute>} />
-        <Route path={APP_ROUTES.sales} element={<ProtectedRoute permission="sales.view">{isolatedChequePilot ? <PilotSalesPage pilot={isolatedChequePilot} /> : <SalesPage />}</ProtectedRoute>} />
+        <Route path={APP_ROUTES.sales} element={<ProtectedRoute permission="sales.view">{isolatedChequePilot ? <PilotSalesPage pilot={isolatedChequePilot} /> : organizationAddons?<OrganizationAddonPage kind="sales"/>:<SalesPage />}</ProtectedRoute>} />
         <Route path={APP_ROUTES.shifts} element={<ProtectedRoute permission="shifts.view"><ShiftsPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.orderHours} element={<ProtectedRoute permission="reports.view"><OrderHoursPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.reports} element={<ProtectedRoute permissionsAny={["reports.view", "reports.financial"]}><ReportsCenterPage /></ProtectedRoute>} />
@@ -284,7 +278,7 @@ export function AppRoutes({isolatedChequePilot}:{isolatedChequePilot?:IsolatedIn
         <Route path={APP_ROUTES.accounts} element={<ProtectedRoute permission="accounts.view"><AccountsPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.openingBalances} element={<ProtectedRoute permission="accounts.view"><OpeningBalancesPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.employeeReceivables} element={<ProtectedRoute permission="accounts.view"><EmployeeReceivablesPage /></ProtectedRoute>} />
-        <Route path={APP_ROUTES.payments} element={<ProtectedRoute permission="accounts.view">{isolatedChequePilot ? <PilotPaymentsPage pilot={isolatedChequePilot} /> : <PaymentsPage />}</ProtectedRoute>} />
+        <Route path={APP_ROUTES.payments} element={<ProtectedRoute permission="accounts.view">{isolatedChequePilot ? <PilotPaymentsPage pilot={isolatedChequePilot} /> : organizationAddons?<OrganizationAddonPage kind="payments"/>:<PaymentsPage />}</ProtectedRoute>} />
         <Route path={APP_ROUTES.journal} element={<ProtectedRoute permission="accounts.view"><JournalPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.treasury} element={<ProtectedRoute permission="accounts.view"><TreasuryPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.reconciliation} element={<ProtectedRoute permission="accounts.view"><ReconciliationPage /></ProtectedRoute>} />
@@ -296,12 +290,13 @@ export function AppRoutes({isolatedChequePilot}:{isolatedChequePilot?:IsolatedIn
         <Route path={APP_ROUTES.aiConnections} element={<ProtectedRoute><AiConnectionsPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.settings} element={<ProtectedRoute permission="settings.manage"><SettingsControlCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.integrations} element={<ProtectedRoute permission="settings.manage"><IntegrationsHubPage /></ProtectedRoute>} />
-        <Route path={APP_ROUTES.superAdmin} element={<ProtectedRoute superAdminOnly><SuperAdminConsolePage /></ProtectedRoute>} />
+        <Route path={APP_ROUTES.superAdmin} element={<ProtectedRoute superAdminOnly><SuperAdminConsolePage organizationAddons={organizationAddons} /></ProtectedRoute>} />
         <Route path={APP_ROUTES.basicSettings} element={<ProtectedRoute permission="settings.manage"><Navigate to={APP_ROUTES.settings} replace /></ProtectedRoute>} />
         <Route path={APP_ROUTES.systemHealth} element={<ProtectedRoute permission="settings.manage"><SystemHealthPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.importExport} element={<ProtectedRoute permission="settings.manage"><ImportExportCenterPage /></ProtectedRoute>} />
         <Route path="*" element={<DefaultRoute />} />
       </Routes>
     </Suspense>
+    </OrganizationAddonsEnabledContext.Provider>
   );
 }
