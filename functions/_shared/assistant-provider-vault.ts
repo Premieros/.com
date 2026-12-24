@@ -6,12 +6,12 @@ const encoder=new TextEncoder();
 const decoder=new TextDecoder('utf-8',{fatal:true});
 const b64=(bytes:Uint8Array)=>btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
 const unb64=(value:string)=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
-function additional(identity:ProviderIdentity):Uint8Array{
+function additional(identity:ProviderIdentity){
   if(!identity.id||!identity.provider||!identity.accountId)throw Error('INVALID_PROVIDER_IDENTITY');
   return encoder.encode(JSON.stringify(['premier-provider-key-v1',identity.id,identity.provider,identity.accountId]));
 }
 async function master(value:string){
-  let raw:Uint8Array;
+  let raw:ReturnType<typeof unb64>;
   try{raw=unb64(value);}catch{throw Error('VAULT_UNAVAILABLE');}
   if(raw.length!==32)throw Error('VAULT_UNAVAILABLE');
   return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
