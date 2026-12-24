@@ -141,6 +141,19 @@ jobs:
         run: |
           set -o pipefail
           npm run test:integration -- tests/integration/finance-incoming-cheque-concurrency.test.ts 2>&1 | tee -a integration-test.log
+      - name: Prove signed incoming cheque HTTP and API disablement on disposable baseline
+        if: matrix.schema == 'baseline'
+        shell: bash
+        env:
+          INCOMING_CHEQUE_HTTP_CI_ONLY: 'true'
+        run: |
+          set -euo pipefail
+          pgrest_dir="$(mktemp -d)"
+          trap 'rm -rf "$pgrest_dir"' EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 https://github.com/PostgREST/postgrest/releases/download/v16.8/postgrest-v16.8-linux-static-x86-64.tar.xz -o "$pgrest_dir/postgrest.tar.xz"
+          printf '%s  %s\n' 'b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac' "$pgrest_dir/postgrest.tar.xz" | sha256sum --check
+          tar -xJf "$pgrest_dir/postgrest.tar.xz" -C "$pgrest_dir"
+          PGRST_TEST_BINARY="$pgrest_dir/postgrest" node scripts/db/tests/incoming-cheque-http.integration.mjs 2>&1 | tee -a integration-test.log
       - name: Upload integration failure log
         if: always()
         uses: actions/upload-artifact@v4
