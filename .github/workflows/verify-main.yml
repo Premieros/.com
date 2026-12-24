@@ -41,6 +41,8 @@ jobs:
       - name: Typecheck application and test suites
         run: npm run typecheck:all
       - run: npm run test:unit
+      - name: Verify isolated incoming cheque proposal hashes and order (no production connection)
+        run: node scripts/db/check-incoming-cheque-proposal.mjs
       - name: Verify ERP catalog preflight invariants (no production connection)
         run: node --test scripts/db/check-production-catalog.test.mjs scripts/db/check-production-attestation.test.mjs scripts/db/check-production-parity.test.mjs scripts/db/stage-erp-security-candidates.test.mjs
       - name: Verify read-only production readiness audit invariants (no production connection)

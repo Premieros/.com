@@ -1,0 +1,99 @@
+{
+  "status": "isolated_proposal_not_authorized_for_production",
+  "scope": "incoming_cheques_only",
+  "baseline_main": "446856abcb9875b960b72dca996673516f004fca",
+  "schema_install": [
+    {
+      "file": "finance_instruments_register.sql",
+      "sha256": "b5c222213f39f0b0dd1616ed036d1d59b105b473e7fe74334a30f2922520561b"
+    },
+    {
+      "file": "finance_instrument_document_locking.sql",
+      "sha256": "228b695bb3ccaabd458719b41897c9b5d9d34bce76c594ac815ebeb81ccfdeb0"
+    },
+    {
+      "file": "finance_instrument_cheque_write.sql",
+      "sha256": "2a0a6a2fb7c36eeb41c774a4d2a1cc8ca2e35f2c06d8479d71b33b8a74415e05"
+    },
+    {
+      "file": "finance_instrument_cheque_clear.sql",
+      "sha256": "dfe3ad14f7e340d37a3c98dd268c6303a5324c6628605c506ef7e9c8e9d7ebd4"
+    },
+    {
+      "file": "finance_instrument_cleared_cheque_return.sql",
+      "sha256": "920bf8e22ab7ac1abf93a99e8f276e3ed093fe5306bb42e8b66fbd035db5e8fa"
+    },
+    {
+      "file": "finance_incoming_cheque_record.sql",
+      "sha256": "c8628dd3953fc218cbbe714383d7f95e3abca6dc983d6912cd2a4668adce5eb8"
+    },
+    {
+      "file": "finance_incoming_cheque_list.sql",
+      "sha256": "df1c9b98da7d3ba5ce4f56e6c9e30695e21d73ce9042f7b7c1cb9c1bcda7ea7c"
+    },
+    {
+      "file": "finance_incoming_cheque_allocations_as_of.sql",
+      "sha256": "83ce1f81f7ec1a500166d430715234316723635ec410223b41c9b4ef4bc93c84"
+    },
+    {
+      "file": "finance_incoming_cheque_aging_candidate.sql",
+      "sha256": "69c5cfbaf150290c62142487d75e6e34638418607680b0bbf5f9939f501735d7"
+    },
+    {
+      "file": "finance_incoming_cheque_aging_summary_candidate.sql",
+      "sha256": "c893bbcff51427943690c73c24ce67bbe0b4c4629d435c763bdb3239f9daab00"
+    },
+    {
+      "file": "finance_incoming_cheque_open_invoices_candidate.sql",
+      "sha256": "f522fd7160cd18bfa8fb6db7b0660e0aec5214afb01f6ece94c40b7f26c83583"
+    },
+    {
+      "file": "finance_incoming_cheque_collection_candidate.sql",
+      "sha256": "34091929f7b0d9518917fc20ad622bf73e0d640bb137a23a64cac634fd198a75"
+    },
+    {
+      "file": "finance_incoming_cheque_employee_aging_candidate.sql",
+      "sha256": "8890b6f91141484f72926a66ed58f8a25963296cccc77cb5ce04f805cd749c37"
+    },
+    {
+      "file": "finance_incoming_cheque_collection_choices.sql",
+      "sha256": "ae4660ed31051e1af0301a1add28471d5120cb2159917f3837cd31ea0a2bba28"
+    },
+    {
+      "file": "finance_incoming_cheque_attempts.sql",
+      "sha256": "461d81af9a16188a2548fe29fd37983cc83bfda1207adf4a7fe459a8aecfde82"
+    },
+    {
+      "file": "finance_incoming_cheque_journal_evidence.sql",
+      "sha256": "d05a769996ec88c65ffd53d8123ba1dc498117617ba2ec38b9f85181cae75a86"
+    },
+    {
+      "file": "finance_incoming_cheque_lifecycle_choices.sql",
+      "sha256": "9d04c410e650635a8ccc4c895490eca7db7474772f14f7788f9594a5a702fe67"
+    }
+  ],
+  "operational_and_reader_grants": [
+    {
+      "file": "finance_incoming_cheque_api_grants_CI_ONLY.sql",
+      "sha256": "821d31d20320fb9b8485d1dd6622dd8733620762b55870d4324f219e089d8cb2"
+    }
+  ],
+  "setup_grants": [
+    {
+      "file": "finance_incoming_cheque_setup_grants_CI_ONLY.sql",
+      "sha256": "d77019c67f551d9f70721ec73bb19f45df934fa69ff659154fac4b1681fa70c1"
+    }
+  ],
+  "emergency_disable": [
+    {
+      "file": "finance_incoming_cheque_setup_disable_CI_ONLY.sql",
+      "sha256": "c1f8a28c89bcb3da37ac6486d3b2c91d21b89778c10d41267e8b12bd166c9c74"
+    },
+    {
+      "file": "finance_incoming_cheque_api_disable_CI_ONLY.sql",
+      "sha256": "e3bdf866f559ffedb8ac806d51e0ea8e724d721a389896176699bd49ed46e745"
+    }
+  ],
+  "pilot_allowlist_seed": [],
+  "production_execution_authorized": false
+}
