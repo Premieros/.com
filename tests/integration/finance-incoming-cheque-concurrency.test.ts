@@ -53,6 +53,7 @@ const proposals = [
     await q("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]','global',true) on conflict(role) do nothing");
     await q("insert into public.organizations(id,name,slug,is_active,business_type) values($1,'CI concurrent cheque',$1::uuid::text,true,'restaurant')",[org]);
     await q("insert into public.branches(id,name,organization_id,is_active) values($1,'CI concurrent cheque',$2,true)",[branch,org]);
+    await q("insert into private.finance_incoming_cheque_pilots(branch_id,enabled) values($1,true)",[branch]);
     await q("select set_config('app.register_branch','on',true)");
     await q("insert into auth.users(id,email) values($1,$2)",[user,user+'@ci.invalid']);
     await q("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,'CI holder','super_admin',$3,true)",[user,user+'@ci.invalid',branch]);

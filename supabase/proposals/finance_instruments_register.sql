@@ -257,6 +257,28 @@ returns boolean language sql stable security invoker set search_path='' as $$
 $$;
 revoke all on function private.finance_incoming_cheque_mapping_valid(uuid,uuid,uuid) from public,anon,authenticated,service_role;
 
+-- Explicit deployment-operator pilot allowlist. Empty on installation.
+-- No application role can grant itself entry; even a global admin must
+-- receive an independently approved branch enablement. Disable preserves
+-- historical readers, resolution and settlement/return of existing cheques.
+create table private.finance_incoming_cheque_pilots (
+  branch_id uuid primary key references public.branches(id),
+  enabled boolean not null default false,
+  enabled_at timestamptz not null default now()
+);
+alter table private.finance_incoming_cheque_pilots enable row level security;
+revoke all on private.finance_incoming_cheque_pilots from public,anon,authenticated,service_role;
+
+create function private.finance_incoming_cheque_require_pilot(p_branch uuid)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+  -- Serialize receipt/setup with operator pause. No row means denied.
+  perform 1 from private.finance_incoming_cheque_pilots where branch_id=p_branch and enabled for share;
+  if not found or not exists(select 1 from public.branches b where b.id=p_branch and b.is_active)
+    then raise exception 'CHEQUE_PILOT_NOT_ENABLED'; end if;
+end $$;
+revoke all on function private.finance_incoming_cheque_require_pilot(uuid) from public,anon,authenticated,service_role;
+
 -- Configuration proposal only; no default grant, no auto-create or arbitrary
 -- selection. Explicit account chosen by an authorized branch administrator.
 create function public.finance_incoming_cheque_configure(p_branch uuid,p_holding uuid)
@@ -271,6 +293,7 @@ begin
     or public.can_permission('accounting.reconciliation.manage') is not true
     or public.can_permission('accounting.journal.post') is not true
   then raise exception 'NOT_ALLOWED'; end if;
+  perform private.finance_incoming_cheque_require_pilot(p_branch);
   -- Serialize competing first-time setups even when no row exists yet.
   perform pg_advisory_xact_lock(hashtextextended('incoming-cheque-config:'||p_branch::text,0));
   select * into cfg from private.finance_instrument_posting_accounts

@@ -83,12 +83,15 @@ try {
   // No default setup grant: separately staged for this disposable HTTP proof.
   await deny('finance_incoming_cheque_setup',setupBody);
   await deny('finance_incoming_cheque_configure',configBody);
-  await query('GRANT EXECUTE ON FUNCTION public.finance_incoming_cheque_setup(uuid,uuid),public.finance_incoming_cheque_configure(uuid,uuid) TO authenticated');
+  await proposal('finance_incoming_cheque_setup_grants_CI_ONLY');
   await query("NOTIFY pgrst, 'reload schema'");
   await delay(750);
   await deny('finance_incoming_cheque_setup',setupBody,cashier);
   await deny('finance_incoming_cheque_configure',configBody,cashier);
   await deny('finance_incoming_cheque_configure',configBody,null);
+  assert.equal((await deny('finance_incoming_cheque_configure',configBody)).data.message,'CHEQUE_PILOT_NOT_ENABLED');
+  assert.equal(await scalar('select count(*)::int result from private.finance_instrument_posting_accounts where branch_id=$1',[branch]),0);
+  await query('insert into private.finance_incoming_cheque_pilots(branch_id,enabled) values($1,true)',[branch]);
   const beforeSetup=await allow('finance_incoming_cheque_setup',setupBody);
   assert.equal(beforeSetup.ready,false);
   assert.deepEqual(beforeSetup.rows.map(r=>r.id),[holding]);
@@ -124,6 +127,14 @@ try {
   await deny('finance_incoming_cheque_attempt',submit,cashier,{'request.jwt.claims':JSON.stringify({sub:actor,role:'authenticated'})});
   await deny('finance_incoming_cheque_record',{p_id:instrument,p_request:operation,p_branch:branch,p_number:number,p_customer:customer,p_sale:sale,p_amount:25,p_issue:today,p_due:today});
   assert.equal(await scalar('select count(*)::int result from private.finance_incoming_cheque_attempts where operation_id=$1',[operation]),0);
+  // Pause is authoritative even for a valid super admin, not merely hidden UI.
+  await query('update private.finance_incoming_cheque_pilots set enabled=false where branch_id=$1',[branch]);
+  const blockedOperation=randomUUID(),blockedInstrument=randomUUID();
+  const blocked=await allow('finance_incoming_cheque_attempt',{...submit,p_operation:blockedOperation,p_instrument:blockedInstrument});
+  assert.equal(blocked.status,'rejected');assert.equal(blocked.error,'CHEQUE_PILOT_NOT_ENABLED');
+  assert.equal(await scalar('select count(*)::int result from private.finance_instruments where id=$1',[blockedInstrument]),0);
+  await query('update private.finance_incoming_cheque_pilots set enabled=true where branch_id=$1',[branch]);
+  assert.deepEqual(await allow('finance_incoming_cheque_attempt',{...submit,p_operation:blockedOperation,p_instrument:blockedInstrument}),blocked);
   const result=await allow('finance_incoming_cheque_attempt',submit);
   assert.equal(result.status,'posted');
   assert.equal(result.state,'pending');
@@ -151,9 +162,18 @@ try {
   const aging=async()=>{const rows=await allow('get_ar_aging',{p_branch_id:branch,p_as_of:today});return Number(rows.find(x=>x.customer_id===customer).open_amount);};
   assert.equal(await aging(),75);
   assert.equal(Number((await allow('get_aging_summary',{p_branch_id:branch,p_as_of:today})).ar_open),75);
+  await query('update private.finance_incoming_cheque_pilots set enabled=false where branch_id=$1',[branch]);
+  assert.deepEqual(await allow('finance_incoming_cheque_attempt',submit),result);
+  assert.deepEqual(await allow('finance_incoming_cheque_attempt',{...submit,p_mode:'resolve',p_payload:null}),result);
+  assert.equal((await allow('finance_incoming_cheque_journal_evidence',evidence)).posted,true);
+  assert.equal(await aging(),75);
+  for(const role of ['anon','authenticated','service_role']){
+    assert.equal(await scalar("select has_table_privilege($1,'private.finance_incoming_cheque_pilots','SELECT,INSERT,UPDATE,DELETE') result",[role]),false);
+    assert.equal(await scalar("select has_function_privilege($1,'private.finance_incoming_cheque_require_pilot(uuid)','EXECUTE') result",[role]),false);
+  }
   const lockedSetup=await allow('finance_incoming_cheque_setup',setupBody);
   assert.equal(lockedSetup.locked,true);assert.deepEqual(lockedSetup.rows,[]);
-  await query('REVOKE EXECUTE ON FUNCTION public.finance_incoming_cheque_setup(uuid,uuid),public.finance_incoming_cheque_configure(uuid,uuid) FROM authenticated');
+  await proposal('finance_incoming_cheque_setup_disable_CI_ONLY');
   await proposal('finance_incoming_cheque_api_disable_CI_ONLY');
   await query("NOTIFY pgrst, 'reload schema'");
   await delay(750);

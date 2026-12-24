@@ -83,6 +83,7 @@ BEGIN
   BEGIN
     IF p_payload IS NULL OR jsonb_typeof(p_payload)<>'object' THEN RAISE EXCEPTION 'INVALID_REQUEST'; END IF;
     IF p_action='receive' THEN
+      PERFORM private.finance_incoming_cheque_require_pilot(p_branch);
       IF NOT (p_payload ?& ARRAY['number','customer_id','sale_id','amount','issued_on','due_on'])
         OR (SELECT count(*) FROM jsonb_object_keys(p_payload))<>6
         OR jsonb_typeof(p_payload->'amount')<>'string'
