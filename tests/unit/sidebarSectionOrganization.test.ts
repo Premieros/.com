@@ -130,7 +130,13 @@ describe('Premier sidebar section organization', () => {
       'login', 'register', 'frontendV2', 'driveThru', 'manufacturingCenter', 'components',
       'recipes', 'productionUnits', 'reportView', 'accounting', 'employees', 'basicSettings',
       'customerOrder', 'customerTrack',
+      // Customer service is an authenticated header-only destination, not a duplicate sidebar link.
+      'assistantChat',
     ]);
+    // The authenticated help entry is deliberately in the shared header.
+    const layout = readFileSync('src/components/Layout.tsx', 'utf8');
+    expect(layout).toContain('to={APP_ROUTES.assistantChat} data-testid="header-customer-service"');
+    expect(MENU_ITEMS.filter(item => item.route === APP_ROUTES.assistantChat)).toHaveLength(0);
     const routed = new Set(MENU_ITEMS.map(item => item.route));
     expect(Object.entries(APP_ROUTES)
       .filter(([key, route]) => !contextualOrRedirects.has(key) && !routed.has(route))

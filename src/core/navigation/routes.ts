@@ -79,6 +79,7 @@ export const APP_ROUTES = {
   settings: '/settings',
   integrations: '/settings/integrations',
   aiConnections: '/ai-connections',
+  assistantChat: '/customer-service',
   basicSettings: '/settings/basic',
   systemHealth: '/system-health',
   importExport: '/import-export',

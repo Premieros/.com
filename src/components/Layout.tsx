@@ -51,7 +51,7 @@ const FLUID_WORKSPACE_ROUTES = new Set<string>([
   APP_ROUTES.expenses, APP_ROUTES.shifts, APP_ROUTES.branches, APP_ROUTES.users, APP_ROUTES.auditLog,
   APP_ROUTES.costingCenter, APP_ROUTES.inventory, APP_ROUTES.productModifiers, APP_ROUTES.productModifierOptions,
   APP_ROUTES.approvals, APP_ROUTES.permissions, APP_ROUTES.systemHealth, APP_ROUTES.importExport,
-  APP_ROUTES.integrations, APP_ROUTES.aiConnections,
+  APP_ROUTES.integrations, APP_ROUTES.aiConnections, APP_ROUTES.assistantChat,
   APP_ROUTES.orderHours, APP_ROUTES.consumptionReport, APP_ROUTES.monthReview, APP_ROUTES.periodDocuments,
 ]);
 
@@ -409,6 +409,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
         </div>
 
         <div className="relative flex shrink-0 items-center justify-end gap-1 sm:gap-1.5" data-testid="app-header-utilities">
+          <Link to={APP_ROUTES.assistantChat} data-testid="header-customer-service" aria-label={ar?'خدمة العملاء':'Customer service'} title={ar?'خدمة العملاء':'Customer service'} className="flex h-9 w-9 xl:w-auto xl:px-3 shrink-0 items-center justify-center gap-1 rounded-full border border-ui-border bg-ui-primary-soft text-ui-primary text-xs font-semibold"><HelpCircle className="h-4 w-4"/><span className="hidden xl:inline">{ar?'خدمة العملاء':'Customer service'}</span></Link>
           <CommandPaletteTrigger />
           <div className="hidden shrink-0 2xl:flex"><OfflineStatusIndicator /></div>
           <ApprovalInbox ar={ar} />

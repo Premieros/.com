@@ -235,8 +235,8 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect(await call('context',null)).toMatchObject({success:false,error:'UNAUTHORIZED'});
     await identity(staff,false,sid2);expect(await manage('enable')).toMatchObject({success:true});
     await identity(staff,true,sid2);
-    expect(await call('context',null)).toMatchObject({success:true,advanced:false,tools:['get_product','list_products']});
-    expect(await call('branch_capabilities',branch)).toMatchObject({success:true,tools:[{tool:'get_product',write:false},{tool:'list_products',write:false}]});
+    expect(await call('context',null)).toMatchObject({success:true,advanced:false,tools:['get_product','list_products','search_company_knowledge']});
+    expect(await call('branch_capabilities',branch)).toMatchObject({success:true,tools:[{tool:'get_product',write:false},{tool:'list_products',write:false},{tool:'search_company_knowledge',write:false}]});
     expect(await call('branch_capabilities',other)).toMatchObject({error:'BRANCH_NOT_ALLOWED'});
     expect(await call('create_product',branch,productArgs,randomUUID())).toMatchObject({success:false,error:'NOT_ALLOWED'});
     expect(await call('create_customer',branch,{name:'Denied'},randomUUID())).toMatchObject({error:'NOT_ALLOWED'});
@@ -264,7 +264,7 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     await identity(admin,false);
     await q("insert into public.organization_feature_overrides(organization_id,feature_id,enabled) select $1,id,false from public.features where key='customers' on conflict(organization_id,feature_id) do update set enabled=false",[org]);
     await identity(staff,true,sid2);
-    expect(await call('branch_capabilities',branch)).toMatchObject({success:true,tools:[{tool:'get_product',write:false},{tool:'list_products',write:false}]});
+    expect(await call('branch_capabilities',branch)).toMatchObject({success:true,tools:[{tool:'get_product',write:false},{tool:'list_products',write:false},{tool:'search_company_knowledge',write:false}]});
     expect(await call('create_customer',branch,{name:'Module disabled'},randomUUID())).toMatchObject({error:'MODULE_UNAVAILABLE'});
     await identity(admin,false);
     await q("delete from public.organization_feature_overrides where organization_id=$1 and feature_id=(select id from public.features where key='customers')",[org]);

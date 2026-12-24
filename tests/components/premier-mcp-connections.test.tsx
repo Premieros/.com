@@ -6,6 +6,8 @@ const m=vi.hoisted(()=>({
 }));
 vi.mock('@/context/AuthContext',()=>({useAuth:()=>({user:{role:m.role}})}));
 vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'ar'})}));
+vi.mock('@/features/ai/AssistantProvidersPanel',()=>({AssistantProvidersPanel:()=> <div>Provider key vault</div>}));
+vi.mock('@/features/ai/CompanyKnowledgePanel',()=>({CompanyKnowledgePanel:()=> <div>Company knowledge manager</div>}));
 vi.mock('@/api',()=>({supabase:{rpc:m.rpc,auth:{oauth:{listGrants:m.list,revokeGrant:m.revoke}}}}));
 import { AiConnectionsPage } from '@/features/ai/AiConnectionsPage';
 const client='22222222-2222-4222-8222-222222222222';
@@ -25,12 +27,16 @@ it('exposes the same endpoint to an ordinary account without presenting advanced
   expect(await screen.findByText('Test MCP')).toBeInTheDocument();
   expect(screen.getByLabelText('MCP URL')).toHaveValue('https://premieros.pages.dev/api/mcp');
   expect(screen.queryByText(/ربط متقدم:/)).not.toBeInTheDocument();
+  expect(screen.queryByText('Company knowledge manager')).not.toBeInTheDocument();
+  expect(screen.queryByText('Provider key vault')).not.toBeInTheDocument();
 });
 it('disables Premier access before revoking the native OAuth grant',async()=>{
   m.role='super_admin';
   render(<MemoryRouter><AiConnectionsPage/></MemoryRouter>);
   expect(await screen.findByText('Test MCP')).toBeInTheDocument();
   expect(screen.getByText(/ربط متقدم:/)).toBeInTheDocument();
+  expect(screen.getByText('Company knowledge manager')).toBeInTheDocument();
+  expect(screen.getByText('Provider key vault')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'إلغاء الربط'}));
   await waitFor(()=>expect(m.revoke).toHaveBeenCalledWith({clientId:client}));
   expect(m.calls.indexOf('disable')).toBeLessThan(m.calls.indexOf('native-revoke'));
@@ -42,4 +48,10 @@ it('reports native revocation failure honestly while access remains disabled',as
   await screen.findByText('Test MCP');
   fireEvent.click(screen.getByRole('button',{name:'إلغاء الربط'}));
   expect(await screen.findByText(/تم إيقاف الوصول إلى MCP. تعذر/)).toBeInTheDocument();
+});
+it('explains source-grounded guidance without claiming private document search or embedded chat',async()=>{
+  render(<MemoryRouter><AiConnectionsPage/></MemoryRouter>);
+  await screen.findByText('Test MCP');
+  expect(screen.getByTestId('ai-grounded-guidance')).toHaveTextContent('مساعد بريمير المعتمد على المصادر');
+  expect(screen.getByTestId('ai-grounded-guidance')).toHaveTextContent('ليس بحثًا في مستندات شركتك الخاصة');
 });

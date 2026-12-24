@@ -5,6 +5,8 @@ import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/api';
 import { PageHeader, Card } from '@/components/PageHeader';
 import { Button } from '@/components/Button';
+import { CompanyKnowledgePanel } from './CompanyKnowledgePanel';
+import { AssistantProvidersPanel } from './AssistantProvidersPanel';
 
 const URL = 'https://premieros.pages.dev/api/mcp';
 type Connection = {client_id:string;enabled:boolean;created_at:string};
@@ -60,11 +62,17 @@ export function AiConnectionsPage() {
           <li>{ar?'أضف الرابط أعلاه، ثم سجّل الدخول بحساب بريمير واعتمد الاتصال.':'Add the link above, sign in to Premier and authorize the connection.'}</li>
           <li>{ar?'ابدأ باستخدام الأدوات المسموح بها لحسابك وفرعك.':'Use only the tools and branches authorized for your account.'}</li>
         </ol>
+        <div className="rounded-xl border border-ui-border p-3 text-sm text-ui-text" data-testid="ai-grounded-guidance">
+          <p className="font-bold">{ar?'مساعد بريمير المعتمد على المصادر':'Source-grounded Premier assistant'}</p>
+          <p className="mt-1">{ar?'اطلب منه شرح طريقة العمل من دليل بريمير، ثم تحديد الفرع المصرح به وقراءة البيانات الفعلية قبل التنفيذ. يعرض المصادر ولا يفترض الأرقام، ويتحقق من نتيجة العملية قبل تكرارها.':'Ask for workflow guidance from Premier, then select an authorized branch and read actual records before executing. The assistant cites sources, does not assume numbers, and checks an operation outcome before retrying.'}</p>
+          <p className="mt-1 text-ui-muted">{ar?'الدليل مراجع عام للنظام وليس بحثًا في مستندات شركتك الخاصة أو محادثة مدمجة داخل بريمير.':'The guide is reviewed system knowledge, not private company document search or an embedded Premier chat.'}</p>
+        </div>
         <div className="rounded-xl bg-ui-page-alt p-3 text-sm text-ui-text">
           {user?.role==='super_admin'?(ar?'ربط متقدم: حساب مدير النظام يستطيع فحص الفروع المصرح بها. اعتمد التطبيقات التي تثق بها فقط.':'Advanced access: this platform administrator account can diagnose authorized branches. Trust clients carefully.'):(ar?'يرث الربط صلاحيات حسابك الحقيقية؛ لا يمنح صلاحيات إضافية.':'The link inherits your actual account permissions; it grants no extra role privileges.')}
         </div>
       </div>
     </Card>
+    {user?.role==='super_admin'&&<><CompanyKnowledgePanel key={user?.id} ar={ar}/><AssistantProvidersPanel key={'providers:'+user?.id} ar={ar}/></>}
     {notice&&<p role="status" className="rounded-lg border border-ui-border p-3 text-sm">{notice}</p>}
     <Card className="min-w-0 p-4">
       <h2 className="mb-3 font-bold">{ar?'الاتصالات':'Connections'}</h2>
