@@ -8,7 +8,7 @@ import type { ChequeSession } from '../services/incomingChequeBrowser';
 import { IncomingChequeRegister } from './IncomingChequeRegister';
 import { IncomingChequeSetupPanel } from './IncomingChequeSetupPanel';
 
-export type IsolatedChequeRuntimeConfig = { projectUrl: string; publishableKey: string; enableSetup?: boolean };
+export type IsolatedChequeRuntimeConfig = { projectUrl: string; publishableKey: string; enableSetup?: boolean; branchId?: string };
 
 // Only an explicit, trusted pilot injection can mount this component.
 // Never infer project, credential or enablement from query strings/storage.
@@ -22,33 +22,36 @@ export function IncomingChequeRuntime({ config }: { config: IsolatedChequeRuntim
   const token = session?.access_token;
   const allowed = !loading && !scope.loading && !!actorId && !!branchId &&
     session?.user.id === actorId && !!token && scope.selectedBranchSet.has(branchId) &&
+    (!config.branchId || config.branchId===branchId) &&
     can('accounts.view') && can('sales.view') && can('customers.view') && can('accounting.reconciliation.manage');
-  const active = useRef<{session:ChequeSession;projectUrl:string;publishableKey:string}|null>(null);
-  // A layout-effect snapshot changes before interaction or passive fetches.
-  // Revoke access on unmount, logout, branch switch or permission loss.
+  const setupAllowed=config.enableSetup===true&&can('accounts.manage')&&can('accounting.journal.post');
+  const writeAllowed=can('accounting.journal.post')&&can('sales.payment.receive');
+  const binding=useMemo(()=>allowed&&actorId&&branchId?{actorId,branchId,projectUrl:config.projectUrl,publishableKey:config.publishableKey}:null,
+    [allowed,actorId,branchId,config.projectUrl,config.publishableKey,config.branchId,setupAllowed,writeAllowed]);
+  const active = useRef<{session:ChequeSession;binding:NonNullable<typeof binding>}|null>(null);
+  // Each authorization epoch has its own object identity. A stale transport
+  // stays revoked even if switching away and back produces the same IDs.
   useLayoutEffect(() => {
-    active.current = allowed && actorId && branchId && token ? {session:{actorId,branchId,accessToken:token},projectUrl:config.projectUrl,publishableKey:config.publishableKey} : null;
+    active.current = binding&&token ? {session:{actorId:binding.actorId,branchId:binding.branchId,accessToken:token},binding} : null;
     return () => { active.current = null };
-  }, [allowed, actorId, branchId, token, config.projectUrl, config.publishableKey]);
+  }, [binding,token]);
 
   const runtime = useMemo(() => {
-    if(!allowed || !actorId || !branchId) return null;
+    if(!binding) return null;
     try {
-      const projectUrl=config.projectUrl,publishableKey=config.publishableKey;
-      const current = () => active.current?.projectUrl===projectUrl && active.current.publishableKey===publishableKey ? active.current.session : null;
-      return createScopedChequeRpc({actorId,branchId},{
-        projectUrl, publishableKey,
+      const current = () => active.current?.binding===binding ? active.current.session : null;
+      return createScopedChequeRpc({actorId:binding.actorId,branchId:binding.branchId},{
+        projectUrl:binding.projectUrl, publishableKey:binding.publishableKey,
         currentScope: current,
         authenticatedSession: async signal => signal.aborted ? null : current(),
       });
     } catch { return null; }
-  }, [allowed, actorId, branchId, config.projectUrl, config.publishableKey]);
+  }, [binding]);
   if(!allowed) return null;
   if(!runtime) return <p role="alert">{lang==='ar'?'تعذر تهيئة اتصال الشيكات الآمن.':'Could not configure the secure cheque connection.'}</p>;
   // Fresh component scope on actor/branch/config switch; the old transport
   // independently rejects any delayed response across actor/branch changes.
-  const setupAllowed=config.enableSetup===true&&can('accounts.manage')&&can('accounting.journal.post');
-  return <ScopedRuntime key={JSON.stringify([actorId,branchId,config.projectUrl,setupAllowed])}
+  return <ScopedRuntime key={JSON.stringify([actorId,branchId,config.projectUrl,setupAllowed,writeAllowed])}
     branch={branchId!} ar={lang==='ar'} runtime={runtime} setupAllowed={setupAllowed}/>;
 }
 function ScopedRuntime({branch,ar,runtime,setupAllowed}:{branch:string;ar:boolean;runtime:ReturnType<typeof createScopedChequeRpc>;setupAllowed:boolean}){

@@ -32,7 +32,7 @@ import {createRoot} from 'react-dom/client';
 import {IncomingChequeRuntime} from '@/features/accounting/components/IncomingChequeRuntime';
 import {state} from 'cheque-pilot-hooks';
 const root=createRoot(document.getElementById('app'));
-function render(){root.render(<IncomingChequeRuntime config={{projectUrl:'${host}',publishableKey:'sb_publishable_fixture',enableSetup:true}}/>);}
+function render(){root.render(<IncomingChequeRuntime config={{projectUrl:'${host}',publishableKey:'sb_publishable_fixture',enableSetup:true,branchId:'${branch}'}}/>);}
 document.getElementById('switch').onclick=()=>{state.branch=state.branch==='${branch}'?'${other}':'${branch}';render();};
 document.getElementById('deny').onclick=()=>{state.allowed=false;render();};
 render();
@@ -57,7 +57,7 @@ render();
     const body=route.request().postDataJSON();
     expect(route.request().headers().authorization).toMatch(/^Bearer fixture\./);
     expect(route.request().headers().apikey).toBe('sb_publishable_fixture');
-    expect([branch,other]).toContain(body.p_branch);
+    expect(body.p_branch).toBe(branch); // explicit route pilot forbids foreign branch fetches
     const current=body.p_branch as string;
     const base={branch_id:current,has_more:false,rows:[]};
     if(path.endsWith('_setup')){
@@ -106,6 +106,7 @@ render();
   expect(attempts).toHaveLength(1);
   expect(attempts[0]).toMatchObject({p_actor:actor,p_branch:branch,p_mode:'submit',p_action:'receive',p_payload:{number:'0000123',customer_id:party,sale_id:sale,amount:'10.50'}});
   await page.getByRole('button',{name:'Switch synthetic branch'}).click();
+  await expect(page.getByTestId('incoming-cheque-register')).toHaveCount(0);
   await expect(page.getByTestId('incoming-cheque-recovery')).toHaveCount(0);
   await expect(page.getByLabel('Receipt customer')).toHaveCount(0);
   await expect(page.getByRole('option',{name:'Pilot customer'})).toHaveCount(0);
