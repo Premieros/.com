@@ -720,6 +720,11 @@ const proposals = [
       {...receiptInput,number:note+'-SEAL-CLEARED',amount:'5.00'})).toMatchObject({status:'posted'});
     expect(await attempt(randomUUID(),sealCleared,'clear','submit',{bank_id:bankId})).toMatchObject({status:'posted'});
     const sealEvidence=await makeLine(returnStatement,-5,'CI sealed bank return');
+    // The native resolver SELECT INTO requires a real branch_settings row.
+    // A missing row yields a NULL window; do not bypass the archive validator.
+    await q("insert into public.branch_settings(branch_id,business_day_mode,business_day_start,business_day_end) values($1,'fixed_time','00:00','00:00') on conflict(branch_id) do update set business_day_mode='fixed_time',business_day_start='00:00',business_day_end='00:00'",[branch]);
+    const closeWindow=await scalar('select public._resolve_business_day_window($1,current_date) result',[branch]);
+    expect(closeWindow).toMatchObject({mode:'fixed_time',start_at:expect.any(String),end_at:expect.any(String)});
     const close=await scalar('select public._finalize_day_close($1,current_date,$2) result',[branch,user]);
     expect(close).toMatchObject({success:true,already_closed:false});
     const sealSnapshot=()=>scalar("select jsonb_build_object('report',d.report_snapshot,'lines',(select jsonb_agg(to_jsonb(l) order by l.kind,l.source_id) from private.closed_day_detail_lines l where l.close_id=d.id)) result from public.daily_closes d where d.id=$1",[close.daily_close_id]);

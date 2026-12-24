@@ -76,6 +76,11 @@ const proposals = [
       if(label==='correction-after-receipt')await q("update public.sales set payment_method='cash' where id=$1",[sale]);
       fixtures.push({party,sale,cheque,receiptRequest,operation,returnRequest,label,item});
     }
+    // The native resolver SELECT INTO requires a real branch_settings row.
+    // A missing row yields a NULL window; do not bypass the archive validator.
+    await q("insert into public.branch_settings(branch_id,business_day_mode,business_day_start,business_day_end) values($1,'fixed_time','00:00','00:00') on conflict(branch_id) do update set business_day_mode='fixed_time',business_day_start='00:00',business_day_end='00:00'",[branch]);
+    const closeWindow=await scalar(admin,'select public._resolve_business_day_window($1,current_date) result',[branch]);
+    expect(closeWindow).toMatchObject({mode:'fixed_time',start_at:expect.any(String),end_at:expect.any(String)});
     await q('COMMIT');
     type Fixture = typeof fixtures[number];
     const begin = async (client:Client, internal=false) => {
