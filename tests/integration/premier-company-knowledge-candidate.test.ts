@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import { expect,it } from 'vitest';
 
@@ -13,7 +12,8 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
   try{
     expect((await q('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
     await q('BEGIN');
-    await q(readFileSync(new URL('../../scripts/db/candidates/premier_company_knowledge_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+    const installed=await q("select to_regclass('private.premier_company_documents') is not null and to_regclass('private.premier_assistant_provider_keys') is not null and to_regclass('private.premier_assistant_runtime_secret') is not null and to_regprocedure('public.premier_assistant_provider_runtime(text,uuid,text,jsonb)') is not null and to_regprocedure('public.premier_assistant_provider_probe(text,text,jsonb)') is not null as ok");
+    expect(installed.rows[0].ok).toBe(true);
     await q("insert into public.organizations(id,name,slug,business_type) values($1,'Knowledge CI',$1::uuid::text,'retail'),($2,'Other Knowledge',$2::uuid::text,'retail')",[org,otherOrg]);
     await q("insert into public.branches(id,name,organization_id,is_active) values($1,'Knowledge branch',$3,true),($2,'Other branch',$4,true)",[branch,other,org,otherOrg]);
     await q("insert into public.subscriptions(tenant_id,plan_id,status,trial_ends_at,auto_renew) select $1,id,'trialing',now()+interval '14 days',false from public.plans order by id limit 1",[org]);

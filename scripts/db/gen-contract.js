@@ -86,6 +86,17 @@ function extractRpcCalls() {
       if (paramBlock !== null) calls.set(fn, extractParamNames(paramBlock));
     }
   }
+  // Same-origin Pages assistant endpoints use explicit fetch RPC contracts,
+  // rather than src/api/domains clients. Include these authenticated functions
+  // so the release parity gate cannot publish a page ahead of its schema.
+  for (const [name, params] of Object.entries({
+    premier_company_knowledge_manage: ['action','args','branch_id'],
+    premier_assistant_provider_manage: ['action','args'],
+    premier_web_assistant_call: ['args','branch_id','operation_id','proof','tool'],
+    premier_web_assistant_query: ['args','branch_id','proof','tool'],
+    premier_assistant_provider_runtime: ['action','args','branch_id','proof'],
+    premier_assistant_provider_probe: ['action','args','proof'],
+  })) calls.set(name, params.sort());
   return calls;
 }
 

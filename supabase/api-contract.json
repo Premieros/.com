@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-21T16:09:50.729Z",
+  "generated_at": "2026-12-24T20:57:23.455Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -1203,6 +1203,57 @@
         "payment_method",
         "shift_id",
         "treasury_account_id"
+      ]
+    },
+    {
+      "name": "premier_assistant_provider_manage",
+      "params": [
+        "action",
+        "args"
+      ]
+    },
+    {
+      "name": "premier_assistant_provider_probe",
+      "params": [
+        "action",
+        "args",
+        "proof"
+      ]
+    },
+    {
+      "name": "premier_assistant_provider_runtime",
+      "params": [
+        "action",
+        "args",
+        "branch_id",
+        "proof"
+      ]
+    },
+    {
+      "name": "premier_company_knowledge_manage",
+      "params": [
+        "action",
+        "args",
+        "branch_id"
+      ]
+    },
+    {
+      "name": "premier_web_assistant_call",
+      "params": [
+        "args",
+        "branch_id",
+        "operation_id",
+        "proof",
+        "tool"
+      ]
+    },
+    {
+      "name": "premier_web_assistant_query",
+      "params": [
+        "args",
+        "branch_id",
+        "proof",
+        "tool"
       ]
     },
     {
