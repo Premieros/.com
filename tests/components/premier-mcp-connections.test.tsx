@@ -6,6 +6,7 @@ const m=vi.hoisted(()=>({
 }));
 vi.mock('@/context/AuthContext',()=>({useAuth:()=>({user:{role:m.role}})}));
 vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'ar'})}));
+vi.mock('@/lib/permissions',()=>({useCan:()=>()=>false}));
 vi.mock('@/api',()=>({supabase:{rpc:m.rpc,auth:{oauth:{listGrants:m.list,revokeGrant:m.revoke}}}}));
 import { AiConnectionsPage } from '@/features/ai/AiConnectionsPage';
 const client='22222222-2222-4222-8222-222222222222';

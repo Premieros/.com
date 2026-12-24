@@ -5,6 +5,8 @@ import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/api';
 import { PageHeader, Card } from '@/components/PageHeader';
 import { Button } from '@/components/Button';
+import { useCan } from '@/lib/permissions';
+import { CompanyKnowledgePanel } from './CompanyKnowledgePanel';
 
 const URL = 'https://premieros.pages.dev/api/mcp';
 type Connection = {client_id:string;enabled:boolean;created_at:string};
@@ -12,6 +14,7 @@ type Activity = {client_id:string;branch_id:string|null;tool:string;outcome:stri
 type Info = {success:boolean;connections?:Connection[];activity?:Activity[]};
 export function AiConnectionsPage() {
   const {user}=useAuth();
+  const can=useCan();
   const {lang}=useLanguage();
   const ar=lang==='ar';
   const [info,setInfo]=useState<Info|null>(null);
@@ -70,6 +73,7 @@ export function AiConnectionsPage() {
         </div>
       </div>
     </Card>
+    {can('settings.manage')&&<CompanyKnowledgePanel key={user?.id} ar={ar}/>}
     {notice&&<p role="status" className="rounded-lg border border-ui-border p-3 text-sm">{notice}</p>}
     <Card className="min-w-0 p-4">
       <h2 className="mb-3 font-bold">{ar?'الاتصالات':'Connections'}</h2>

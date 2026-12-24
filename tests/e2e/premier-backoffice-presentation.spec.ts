@@ -408,3 +408,36 @@ for (const lang of ['ar','en'] as const) {
     expect(writes).toEqual([]);
   });
 }
+
+test('company knowledge uses explicit branch and draft consent in the actual settings screen',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {writes}=await fixture(page,'en','light');
+  const requests:Record<string,unknown>[]=[];
+  const documents:Record<string,unknown>[]=[];
+  await page.route('**/rest/v1/rpc/premier_company_knowledge_manage',async route=>{
+    const req=route.request().postDataJSON();
+    requests.push(req);
+    if(req.p_branch_id!==branch)return route.fulfill({json:{success:false,error:'BRANCH_NOT_ALLOWED'}});
+    if(req.p_action==='list')return route.fulfill({json:{success:true,branch_id:branch,documents}});
+    if(req.p_action==='save'){
+      documents.push({id:req.p_args.id,title:req.p_args.title,version:1,published:req.p_args.publish});
+      return route.fulfill({json:{success:true,branch_id:branch,id:req.p_args.id,version:1,published:req.p_args.publish}});
+    }
+    return route.fulfill({status:403,json:{success:false}});
+  });
+  await page.goto('/#'+APP_ROUTES.aiConnections);
+  await expect(page.getByRole('heading',{name:'Company knowledge for AI'})).toBeVisible();
+  expect(requests).toEqual([]);
+  await page.getByLabel('Select branch').selectOption(branch);
+  await expect(page.getByText('No sources.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'New text source'}).click();
+  await page.getByLabel('Source title').fill('Fixture policy');
+  await page.getByLabel('Source text').fill('Synthetic company guidance');
+  await expect(page.getByRole('checkbox',{name:/I explicitly approve/})).not.toBeChecked();
+  await page.getByRole('button',{name:'Save source'}).click();
+  await expect(page.getByText('Change confirmed.')).toBeVisible();
+  await expect(page.getByText('Fixture policy',{exact:true})).toBeVisible();
+  expect(requests.filter(x=>x.p_action==='save')).toEqual([expect.objectContaining({p_branch_id:branch,p_args:expect.objectContaining({publish:false,body:'Synthetic company guidance'})})]);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  expect(writes).toEqual([]);
+});
