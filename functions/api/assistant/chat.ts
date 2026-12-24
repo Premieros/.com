@@ -93,7 +93,7 @@ export async function onRequest({request,env}:{request:Request;env:Env}):Promise
         return openProviderKey(master,{id:route.id,provider:route.provider,accountId:route.accountId},claim.envelope as ProviderEnvelope);
       }
     });
-    if(!result.ok)return reply({success:false,error:quotaError?'QUOTA_EXHAUSTED':result.reason,kind:'guide',guidance:searchGuidance(data.message,new Set(allowed.keys()))},503);
+    if(result.ok===false)return reply({success:false,error:quotaError?'QUOTA_EXHAUSTED':result.reason,kind:'guide',guidance:searchGuidance(data.message,new Set(allowed.keys()))},503);
     let suggested:unknown;try{suggested=JSON.parse(result.text);}catch{return reply({success:false,error:'MODEL_RESPONSE_INVALID'},422);}
     if(!isObj(suggested))return reply({success:false,error:'MODEL_RESPONSE_INVALID'},422);
     if(suggested.kind==='answer'&&only(suggested,['kind','text'])&&typeof suggested.text==='string'&&suggested.text.length<=2000)return reply({success:true,kind:'advice',text:suggested.text});

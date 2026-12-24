@@ -180,5 +180,28 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       }
     }
 
+    // Customer Service is available to every authenticated role; the server
+    // still makes the capability decision for each selected branch.
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.getByTestId('header-customer-service').click();
+    await expect(page).toHaveURL(/#\/customer-service$/);
+    await expect(page.getByTestId('assistant-chat-page')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await page.getByTestId('assistant-branch').selectOption(branch);
+    const submit=page.getByRole('button',{name:'إرسال الطلب'});
+    await expect(submit).toBeDisabled();
+    await page.getByLabel('طلبك').fill('استفسار تجريبي');
+    await expect(submit).toBeDisabled();
+    let requests=0;
+    await page.route('**/api/assistant/chat',async route=>{
+      requests++;
+      expect(route.request().postDataJSON()).toMatchObject({action:'ask',branch_id:branch,external_consent:true,message:'استفسار تجريبي'});
+      return route.fulfill({status:503,json:{success:false,error:'ASSISTANT_NOT_CONFIGURED'}});
+    });
+    await page.getByRole('checkbox').check();
+    await submit.click();
+    await expect(page.getByRole('status')).toContainText('المساعد لم يُفعّل بعد');
+    expect(requests).toBe(1);
+
   });
 }
