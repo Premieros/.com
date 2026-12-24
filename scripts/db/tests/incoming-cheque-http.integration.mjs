@@ -79,19 +79,27 @@ try {
   const list={p_branch:branch,p_after_due:null,p_after_id:null};
   const listName='finance_incoming_cheque_list';
   await deny(listName,list);
+  const stateName='finance_incoming_cheque_pilot_state',stateBody={p_branch:branch};
+  await deny(stateName,stateBody);
   const setupBody={p_branch:branch,p_after_id:null},configBody={p_branch:branch,p_holding:holding};
   // No default setup grant: separately staged for this disposable HTTP proof.
   await deny('finance_incoming_cheque_setup',setupBody);
   await deny('finance_incoming_cheque_configure',configBody);
   await proposal('finance_incoming_cheque_setup_grants_CI_ONLY');
+  await proposal('finance_incoming_cheque_api_grants_CI_ONLY');
   await query("NOTIFY pgrst, 'reload schema'");
   await delay(750);
+  assert.deepEqual(await allow(stateName,stateBody),{branch_id:branch,enabled:false,configured:false});
+  await deny(stateName,stateBody,cashier);
+  await deny(stateName,stateBody,null);
+  await deny(stateName,{p_branch:randomUUID()});
   await deny('finance_incoming_cheque_setup',setupBody,cashier);
   await deny('finance_incoming_cheque_configure',configBody,cashier);
   await deny('finance_incoming_cheque_configure',configBody,null);
   assert.equal((await deny('finance_incoming_cheque_configure',configBody)).data.message,'CHEQUE_PILOT_NOT_ENABLED');
   assert.equal(await scalar('select count(*)::int result from private.finance_instrument_posting_accounts where branch_id=$1',[branch]),0);
   await query('insert into private.finance_incoming_cheque_pilots(branch_id,enabled) values($1,true)',[branch]);
+  assert.deepEqual(await allow(stateName,stateBody),{branch_id:branch,enabled:true,configured:false});
   const beforeSetup=await allow('finance_incoming_cheque_setup',setupBody);
   assert.equal(beforeSetup.ready,false);
   assert.deepEqual(beforeSetup.rows.map(r=>r.id),[holding]);
@@ -101,9 +109,7 @@ try {
   assert.equal(afterSetup.ready,true);
   assert.equal(afterSetup.holding_account_id,holding);
   assert.deepEqual(await allow('finance_incoming_cheque_configure',configBody),configured);
-  await proposal('finance_incoming_cheque_api_grants_CI_ONLY');
-  await query("NOTIFY pgrst, 'reload schema'");
-  await delay(750);
+  assert.deepEqual(await allow(stateName,stateBody),{branch_id:branch,enabled:true,configured:true});
   assert.deepEqual((await allow(listName,list)).rows,[]);
   assert.equal((await allow('finance_incoming_cheque_customers',{p_branch:branch,p_after_id:null})).rows[0].id,customer);
   const invoice={p_branch:branch,p_party:customer,p_after_created_at:null,p_after_id:null};
@@ -163,6 +169,7 @@ try {
   assert.equal(await aging(),75);
   assert.equal(Number((await allow('get_aging_summary',{p_branch_id:branch,p_as_of:today})).ar_open),75);
   await query('update private.finance_incoming_cheque_pilots set enabled=false where branch_id=$1',[branch]);
+  assert.deepEqual(await allow(stateName,stateBody),{branch_id:branch,enabled:false,configured:true});
   assert.deepEqual(await allow('finance_incoming_cheque_attempt',submit),result);
   assert.deepEqual(await allow('finance_incoming_cheque_attempt',{...submit,p_mode:'resolve',p_payload:null}),result);
   assert.equal((await allow('finance_incoming_cheque_journal_evidence',evidence)).posted,true);
@@ -179,12 +186,13 @@ try {
   await delay(750);
   await deny('finance_incoming_cheque_attempt',submit);
   await deny(listName,list);
+  await deny(stateName,stateBody);
   await deny('finance_incoming_cheque_setup',setupBody);
   await deny('finance_incoming_cheque_configure',configBody);
   assert.equal(await aging(),75);
   assert.equal(Number((await allow('get_aging_summary',{p_branch_id:branch,p_as_of:today})).ar_open),75);
   assert.equal(await scalar("select count(*)::int result from public.journal_entries where reference_id=$1 and reference_type='finance_instrument_recognition'",[instrument]),1);
-  console.log('PASS signed HTTP: seven scoped RPCs, anonymous/cashier/spoofed actor and branch/tampered/MCP denial, one recognition after replay, fresh evidence and native AR survives API disablement.');
+  console.log('PASS signed HTTP: eight scoped RPCs + setup, anonymous/cashier/spoofed actor and branch/tampered/MCP denial, one recognition after replay, fresh evidence and native AR survives API disablement.');
 } finally {
   if(server)server.kill();
   await db.end();

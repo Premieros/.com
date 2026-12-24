@@ -16,6 +16,7 @@ type Ports = Pick<ChequeBrowserPorts, 'currentScope' | 'authenticatedSession'> &
   fetch?: typeof fetch;
 };
 type RpcName =
+  | 'finance_incoming_cheque_pilot_state'
   | 'finance_incoming_cheque_list'
   | 'finance_incoming_cheque_customers'
   | 'finance_incoming_cheque_collectible_invoices'
@@ -159,5 +160,6 @@ export function createScopedChequeRpc(scope: ChequeScope, ports: Ports, timeoutM
       return read(b,'finance_incoming_cheque_configure',{p_holding:holding});
     },
   };
-  return { load, receipt: { customers, invoices }, lifecycle, salePositions, recovery, setup };
+  const pilotState=(branch:string)=>read(branch,'finance_incoming_cheque_pilot_state',{});
+  return { load, receipt: { customers, invoices }, lifecycle, salePositions, recovery, setup, pilotState };
 }

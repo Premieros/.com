@@ -1,7 +1,7 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {IncomingChequeSetupPanel} from '@/features/accounting/components/IncomingChequeSetupPanel';
-import {parseChequeSetupPage} from '@/features/accounting/services/incomingChequeSetup';
+import {parseChequeSetupPage,parseChequePilotState} from '@/features/accounting/services/incomingChequeSetup';
 
 const branch='10000000-0000-4000-8000-000000000001',party='10000000-0000-4000-8000-000000000002',holding='10000000-0000-4000-8000-000000000003',other='10000000-0000-4000-8000-000000000004';
 const initial={branch_id:branch,party_account_id:party,holding_account_id:null,ready:false,locked:false,has_more:false,next_id:null,rows:[{id:holding,branch_id:branch,code:'1234',name:'Dedicated holding'}]};
@@ -45,4 +45,12 @@ it('does not allow automatic repeat on unknown result; fresh read can resolve sa
   expect(await screen.findByText('Cheque account configured')).toBeInTheDocument();
   expect(loaders.configure).toHaveBeenCalledTimes(1);
   expect(ready).toHaveBeenLastCalledWith(true);
+});
+
+it('pilot state accepts only booleans for the exact branch and no account details',()=>{
+  const state={branch_id:branch,enabled:false,configured:true};
+  expect(parseChequePilotState(state,branch)).toEqual(state);
+  expect(parseChequePilotState({...state,branch_id:other},branch)).toBeNull();
+  expect(parseChequePilotState({...state,enabled:'false'},branch)).toBeNull();
+  expect(parseChequePilotState({...state,holding_account_id:holding},branch)).toBeNull();
 });

@@ -27,3 +27,13 @@ export function validChequeSetupAck(value:unknown,branch:string,holding:string,p
   const x=record(value);
   return !!x&&uuid(branch)&&uuid(holding)&&uuid(party)&&holding!==party&&x.configured===true&&x.branch_id===branch&&x.holding_account_id===holding&&x.party_account_id===party;
 }
+
+
+// Status visible to register roles; no native account identifiers in this RPC.
+export type ChequePilotState={branch_id:string;enabled:boolean;configured:boolean};
+export function parseChequePilotState(value:unknown,branch:string):ChequePilotState|null{
+  const x=record(value);
+  if(!uuid(branch)||!x||x.branch_id!==branch||typeof x.enabled!=='boolean'||typeof x.configured!=='boolean'
+    ||Object.keys(x).length!==3)return null;
+  return {branch_id:branch,enabled:x.enabled,configured:x.configured};
+}

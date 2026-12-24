@@ -28,6 +28,7 @@ describe('scoped incoming cheque RPC candidate',()=>{
     const cursor={due_on:'2026-12-01',id:instrument};
     const invoiceCursor={created_at:'2026-12-01T00:00:00.123456Z',id:sale};
     const cases=[
+      [()=>api.pilotState(branchId),'finance_incoming_cheque_pilot_state',{p_branch:branchId}],
       [()=>api.load(branchId,cursor),'finance_incoming_cheque_list',{p_branch:branchId,p_after_due:cursor.due_on,p_after_id:instrument}],
       [()=>api.receipt.customers(branchId,null),'finance_incoming_cheque_customers',{p_branch:branchId,p_after_id:null}],
       [()=>api.receipt.invoices(branchId,instrument,invoiceCursor),'finance_incoming_cheque_collectible_invoices',{p_branch:branchId,p_party:instrument,p_after_created_at:invoiceCursor.created_at,p_after_id:sale}],
@@ -43,11 +44,12 @@ describe('scoped incoming cheque RPC candidate',()=>{
         headers:{Authorization:'Bearer '+accessToken,apikey:publishableKey}});
       expect(JSON.parse(config!.body as string)).toEqual(body);
     }
-    expect(f.fetch).toHaveBeenCalledTimes(5);
+    expect(f.fetch).toHaveBeenCalledTimes(6);
   });
   it('rejects branch mismatch, stale authentication and invalid batch before network',async()=>{
     const f=fixture(), api=createScopedChequeRpc(scope,f.ports);
     await expect(api.load(foreign,null)).rejects.toThrow('SCOPE_CHANGED');
+    await expect(api.pilotState(foreign)).rejects.toThrow('SCOPE_CHANGED');
     await expect(api.salePositions(branchId,[sale,sale])).rejects.toThrow('INVALID_SALE_POSITIONS');
     f.session.mockResolvedValueOnce({actorId:foreign,branchId,accessToken});
     await expect(api.load(branchId,null)).rejects.toThrow('SESSION_CHANGED');

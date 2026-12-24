@@ -279,6 +279,28 @@ begin
 end $$;
 revoke all on function private.finance_incoming_cheque_require_pilot(uuid) from public,anon,authenticated,service_role;
 
+-- Read only two booleans for scoped register users; no account or pilot
+-- operator details. The receipt transaction rechecks the gate atomically.
+create function public.finance_incoming_cheque_pilot_state(p_branch uuid)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare cfg private.finance_instrument_posting_accounts%rowtype;
+begin
+  if auth.uid() is null or p_branch is null
+    or public.user_may_access_branch(p_branch) is not true
+    or not exists(select 1 from public.branches b where b.id=p_branch)
+    or public.can_permission('accounts.view') is not true
+    or public.can_permission('sales.view') is not true
+    or public.can_permission('customers.view') is not true
+    or public.can_permission('accounting.reconciliation.manage') is not true
+  then raise exception 'NOT_ALLOWED'; end if;
+  select * into cfg from private.finance_instrument_posting_accounts where branch_id=p_branch and kind='incoming_cheque';
+  return jsonb_build_object('branch_id',p_branch,
+    'enabled',exists(select 1 from private.finance_incoming_cheque_pilots f join public.branches b on b.id=f.branch_id
+      where f.branch_id=p_branch and f.enabled and b.is_active),
+    'configured',private.finance_incoming_cheque_mapping_valid(p_branch,cfg.party_account_id,cfg.holding_account_id));
+end $$;
+revoke all on function public.finance_incoming_cheque_pilot_state(uuid) from public,anon,authenticated,service_role;
+
 -- Configuration proposal only; no default grant, no auto-create or arbitrary
 -- selection. Explicit account chosen by an authorized branch administrator.
 create function public.finance_incoming_cheque_configure(p_branch uuid,p_holding uuid)

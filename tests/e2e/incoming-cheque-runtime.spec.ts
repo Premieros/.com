@@ -48,7 +48,7 @@ render();
   const attempts:Record<string,unknown>[]=[];
   const journalReads:Record<string,unknown>[]=[];
   const configurations:Record<string,unknown>[]=[];
-  let configured=false;
+  let configured=false, enabled=false, stateUnavailable=false;
   await context.route(host+'/**',async route=>{
     const path=new URL(route.request().url()).pathname;
     if(path==='/')return route.fulfill({contentType:'text/html',body:html});
@@ -60,6 +60,7 @@ render();
     expect(body.p_branch).toBe(branch); // explicit route pilot forbids foreign branch fetches
     const current=body.p_branch as string;
     const base={branch_id:current,has_more:false,rows:[]};
+    if(path.endsWith('_pilot_state')) return stateUnavailable ? route.abort('failed') : route.fulfill({json:{branch_id:current,enabled,configured}});
     if(path.endsWith('_setup')){
       return route.fulfill({json:{...base,party_account_id:arAccount,holding_account_id:current===branch&&configured?holding:null,
         ready:current===branch&&configured,locked:false,next_id:null,rows:current===branch?[{id:holding,branch_id:branch,code:'1234',name:'Dedicated cheque holding'}]:[]}});
@@ -90,7 +91,12 @@ render();
   await page.goto(host+'/');
   await expect(page.getByRole('heading',{name:'Incoming cheques'})).toBeVisible();
   expect(await page.evaluate(()=>isSecureContext && !!navigator.locks && !!crypto.randomUUID)).toBe(true);
+  await expect(page.getByText('New cheque receipts are paused for this branch. Register and settlement remain available.')).toBeVisible();
   await expect(page.getByLabel('Receipt customer')).toHaveCount(0);
+  await expect(page.getByLabel('Dedicated cheque account')).toHaveCount(0);
+  enabled=true;
+  await page.getByRole('button',{name:'Refresh cheque availability'}).click();
+  await expect(page.getByText('Configure the cheque account before receiving.')).toBeVisible();
   await page.getByLabel('Dedicated cheque account').selectOption(holding);
   await page.getByRole('button',{name:'Save cheque account'}).click();
   await expect(page.getByText('Cheque account verified and saved')).toBeVisible();
@@ -105,6 +111,15 @@ render();
   await expect(page.getByText('Result not confirmed; the attempt is retained. Check it again only.')).toBeVisible();
   expect(attempts).toHaveLength(1);
   expect(attempts[0]).toMatchObject({p_actor:actor,p_branch:branch,p_mode:'submit',p_action:'receive',p_payload:{number:'0000123',customer_id:party,sale_id:sale,amount:'10.50'}});
+  stateUnavailable=true;
+  await page.getByRole('button',{name:'Refresh cheque availability'}).click();
+  await expect(page.getByText('Cheque availability unverified. New receipt unavailable.')).toBeVisible();
+  await expect(page.getByLabel('Receipt customer')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Check same attempt'})).toBeVisible();
+  stateUnavailable=false;enabled=false;
+  await page.getByRole('button',{name:'Refresh cheque availability'}).click();
+  await expect(page.getByText('New cheque receipts are paused for this branch. Register and settlement remain available.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Check same attempt'})).toBeVisible();
   await page.getByRole('button',{name:'Switch synthetic branch'}).click();
   await expect(page.getByTestId('incoming-cheque-register')).toHaveCount(0);
   await expect(page.getByTestId('incoming-cheque-recovery')).toHaveCount(0);
