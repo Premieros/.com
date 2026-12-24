@@ -74,11 +74,10 @@ transactional integration suite installs
 `scripts/db/candidates/premier_company_knowledge_NOT_FOR_PRODUCTION.sql` only on
 the CI auth stub/local disposable PostgreSQL and rolls it back.
 
-- Initial audience is branch-authorized users with the existing
-  `settings.manage` permission, including authorized platform administrators.
+- Only the platform super administrator can manage knowledge. Explicitly shared text is available to branch-authorized users.
   The signed-in human chooses a branch explicitly, enters reviewed plain text,
   and opts in to sharing each revision. A draft or withdrawn document cannot be
-  retrieved through MCP. Other staff and anonymous visitors cannot read it.
+  retrieved through MCP. Other branches and anonymous visitors cannot read it.
 - Each branch has at most 24 current documents, title 160 and body 12,000
   characters. Branch and organization are server-derived and rechecked;
   the table is private and has no browser/agent direct read or write grant.

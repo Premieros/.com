@@ -19,7 +19,7 @@ export function CompanyKnowledgePanel({ar}:{ar:boolean}){
   const branch=branches.find(b=>b.id===selected&&b.is_active);
   return <Card className="min-w-0 space-y-3 p-4">
     <h2 className="font-bold">{ar?'معرفة الشركة للمساعد':'Company knowledge for AI'}</h2>
-    <p className="text-sm text-ui-muted">{ar?'نصوص اختيارية خاصة بالفرع، للمستخدمين المخوّلين بإدارة الإعدادات فقط. لا تُرسل مسودة إلى المساعد. لا تضف كلمات مرور أو معلومات شخصية أو سرية.':'Optional branch text, for users authorized to manage settings only. Drafts never go to the assistant. Do not add passwords, personal or confidential information.'}</p>
+    <p className="text-sm text-ui-muted">{ar?'نصوص اختيارية خاصة بالفرع، يديرها السوبر أدمن فقط، والنص المنشور متاح لمستخدمي الفرع المصرّح لهم. لا تُرسل مسودة إلى المساعد. لا تضف كلمات مرور أو معلومات شخصية أو سرية.':'Optional branch text, managed only by the super admin; shared text is available to authorized branch users. Drafts never go to the assistant. Do not add passwords, personal or confidential information.'}</p>
     <label className="block text-sm">{ar?'حدد الفرع':'Select branch'}
       <select className={field} value={branch?.id??''} onChange={e=>setSelected(e.target.value)}>
         <option value="">{ar?'اختر الفرع':'Choose branch'}</option>
@@ -79,7 +79,7 @@ function KnowledgeWorkspace({branch,ar}:{branch:string;ar:boolean}){
     {editor&&<form className="space-y-2 rounded-lg border border-ui-border p-3" onSubmit={e=>{e.preventDefault();void execute('save',editor);}}>
       <label className="block text-sm">{ar?'عنوان المصدر':'Source title'}<input required maxLength={160} className={field} value={editor.title} disabled={busy} onChange={e=>setEditor({...editor,title:e.target.value})}/></label>
       <label className="block text-sm">{ar?'نص المصدر':'Source text'}<textarea required maxLength={12000} rows={7} className={field} value={editor.body} disabled={busy} onChange={e=>setEditor({...editor,body:e.target.value})}/></label>
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={editor.publish} disabled={busy} onChange={e=>setEditor({...editor,publish:e.target.checked})}/>{ar?'أوافق على مشاركة هذا النص مع أدوات الذكاء الاصطناعي للمخوّلين بإدارة الإعدادات في هذا الفرع.':'I explicitly approve sharing this text with authorized settings managers’ AI tools for this branch.'}</label>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={editor.publish} disabled={busy} onChange={e=>setEditor({...editor,publish:e.target.checked})}/>{ar?'أوافق على مشاركة هذا النص مع أدوات الذكاء الاصطناعي لكل المستخدمين المصرّح لهم في هذا الفرع.':'I explicitly approve sharing this text with all authorized users’ AI tools for this branch.'}</label>
       <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy||!editor.title.trim()||!editor.body.trim()}>{busy?(ar?'جاري الحفظ…':'Saving…'):(ar?'حفظ المصدر':'Save source')}</Button><Button variant="secondary" type="button" disabled={busy} onClick={()=>setEditor(null)}>{ar?'إلغاء':'Cancel'}</Button></div>
     </form>}
     {docs?.length===0&&<p className="text-sm text-ui-muted">{ar?'لا توجد مصادر.':'No sources.'}</p>}

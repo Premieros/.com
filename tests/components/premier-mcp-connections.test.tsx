@@ -6,7 +6,7 @@ const m=vi.hoisted(()=>({
 }));
 vi.mock('@/context/AuthContext',()=>({useAuth:()=>({user:{role:m.role}})}));
 vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'ar'})}));
-vi.mock('@/lib/permissions',()=>({useCan:()=>()=>false}));
+vi.mock('@/features/ai/CompanyKnowledgePanel',()=>({CompanyKnowledgePanel:()=> <div>Company knowledge manager</div>}));
 vi.mock('@/api',()=>({supabase:{rpc:m.rpc,auth:{oauth:{listGrants:m.list,revokeGrant:m.revoke}}}}));
 import { AiConnectionsPage } from '@/features/ai/AiConnectionsPage';
 const client='22222222-2222-4222-8222-222222222222';
@@ -26,12 +26,14 @@ it('exposes the same endpoint to an ordinary account without presenting advanced
   expect(await screen.findByText('Test MCP')).toBeInTheDocument();
   expect(screen.getByLabelText('MCP URL')).toHaveValue('https://premieros.pages.dev/api/mcp');
   expect(screen.queryByText(/ربط متقدم:/)).not.toBeInTheDocument();
+  expect(screen.queryByText('Company knowledge manager')).not.toBeInTheDocument();
 });
 it('disables Premier access before revoking the native OAuth grant',async()=>{
   m.role='super_admin';
   render(<MemoryRouter><AiConnectionsPage/></MemoryRouter>);
   expect(await screen.findByText('Test MCP')).toBeInTheDocument();
   expect(screen.getByText(/ربط متقدم:/)).toBeInTheDocument();
+  expect(screen.getByText('Company knowledge manager')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'إلغاء الربط'}));
   await waitFor(()=>expect(m.revoke).toHaveBeenCalledWith({clientId:client}));
   expect(m.calls.indexOf('disable')).toBeLessThan(m.calls.indexOf('native-revoke'));
