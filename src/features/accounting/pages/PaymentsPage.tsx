@@ -468,7 +468,7 @@ export function PaymentsPage({ isolatedCollectibleInvoiceLoader }: { isolatedCol
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <Input label={t('amount')} type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+              <Input label={t('amount')} type="number" step={isolatedCollectibleInvoiceLoader?'0.01':undefined} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
               <Select label={t('paymentMethod')} value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })}>
                 <option value="cash">{t('cash')}</option>
                 <option value="card">{t('card')}</option>

@@ -123,9 +123,15 @@ test('actual authenticated pilot routes: Finance, Sales and Collections use the 
     await ar.getByRole('button',{name:'Collect',exact:true}).click();
     const dialog=page.getByRole('dialog');
     await dialog.getByLabel('Invoice',{exact:true}).selectOption(sale);
-    await expect(dialog.getByLabel('Amount',{exact:true})).toHaveValue('74.88');
+    // RequiredFieldMarker adds a visual asterisk to the label; use the actual
+    // accessible spinbutton name rather than label textContent.
+    const amount=dialog.getByRole('spinbutton',{name:'Amount',exact:true});
+    await expect(amount).toBeVisible();
+    await expect(amount).toHaveAttribute('required','');
+    await expect(amount).toHaveValue('74.88');
+    expect(await amount.evaluate(input=>(input as HTMLInputElement).validity.stepMismatch)).toBe(false);
     await expect(dialog.getByLabel('Invoice',{exact:true}).locator('option:checked')).toContainText('74.88');
-    await dialog.getByLabel('Amount',{exact:true}).fill('100');
+    await amount.fill('100');
     await dialog.getByRole('button',{name:'Collect',exact:true}).click();
     await expect(page.getByText('The amount exceeds this invoice balance. No payment was sent.')).toBeVisible();
     await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
