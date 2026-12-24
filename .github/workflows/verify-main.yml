@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, master, 'develop/erp-remediation-*']
   pull_request:
-    branches: [main, master, 'work/premier-ai-grounding']
+    branches: [main, master, 'work/premier-ai-grounding', 'work/premier-company-knowledge']
   workflow_dispatch:
 
 permissions:
