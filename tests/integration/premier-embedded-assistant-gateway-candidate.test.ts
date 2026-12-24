@@ -14,7 +14,9 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect((await q('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
     await q('BEGIN');
     await q(readFileSync(new URL('../../scripts/db/candidates/premier_company_knowledge_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+    await q(readFileSync(new URL('../../scripts/db/candidates/premier_assistant_provider_vault_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
     await q(readFileSync(new URL('../../scripts/db/candidates/premier_embedded_assistant_gateway_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
+    await q(readFileSync(new URL('../../scripts/db/candidates/premier_embedded_assistant_runtime_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8'));
     await q("insert into public.organizations(id,name,slug,business_type) values($1,'Knowledge CI',$1::uuid::text,'retail'),($2,'Other Knowledge',$2::uuid::text,'retail')",[org,otherOrg]);
     await q("insert into public.branches(id,name,organization_id,is_active) values($1,'Knowledge branch',$3,true),($2,'Other branch',$4,true)",[branch,other,org,otherOrg]);
     await q("insert into public.subscriptions(tenant_id,plan_id,status,trial_ends_at,auto_renew) select $1,id,'trialing',now()+interval '14 days',false from public.plans order by id limit 1",[org]);
@@ -70,6 +72,26 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect(await mcp('context',null)).toMatchObject({success:true});
     expect(await mcp('operation_status',branch,{},op)).toMatchObject({success:true,shift_id:opened.shift_id});
     await identity(admin,false,webAdmin);
+    const key1=randomUUID(), key2=randomUUID(), reservation=randomUUID();
+    const runtime=(target:string,action:string,args:object={},p=proof)=>rpc('select public.premier_assistant_provider_runtime($1,$2,$3,$4) v',[p,target,action,JSON.stringify(args)]);
+    const synthetic={provider:'openrouter',account_id:'synthetic-account',label:'synthetic key',model:'openrouter/free',priority:100,envelope:{v:1,iv:'AAAAAAAAAAAAAAAA',ciphertext:'A'.repeat(40)},version:0};
+    for(const key_id of [key1,key2]) expect(await rpc('select public.premier_assistant_provider_manage($1,$2) v',['save',JSON.stringify({...synthetic,id:key_id})])).toMatchObject({success:true});
+    expect(await runtime(branch,'routes')).toMatchObject({success:true,routes:[]});
+    await q("insert into private.premier_assistant_provider_activation(key_id,verified_version,verified_at,enabled) values($1,1,now(),true),($2,1,now(),true)",[key1,key2]);
+    await identity(staff,false,webStaff);
+    expect(await runtime(branch,'routes',{},'invalid')).toMatchObject({error:'UNAUTHORIZED'});
+    const configured=await runtime(branch,'routes');
+    expect(configured).toMatchObject({success:true,routes:expect.arrayContaining([expect.objectContaining({id:key1}),expect.objectContaining({id:key2})])});
+    expect(JSON.stringify(configured)).not.toContain('ciphertext');
+    expect(await runtime(other,'routes')).toMatchObject({error:'BRANCH_NOT_ALLOWED'});
+    expect(await runtime(branch,'claim',{request_id:reservation,key_id:key1})).toMatchObject({success:true,key_id:key1,envelope:synthetic.envelope});
+    expect(await runtime(branch,'claim',{request_id:reservation,key_id:key1})).toMatchObject({error:'ALREADY_RESERVED'});
+    expect(await runtime(branch,'claim',{request_id:randomUUID(),key_id:key2})).toMatchObject({error:'QUOTA_EXHAUSTED'});
+    expect(await runtime(branch,'cooldown',{request_id:randomUUID(),until_ms:Date.now()+90000})).toMatchObject({error:'INVALID_ARGUMENTS'});
+    expect(await runtime(branch,'cooldown',{request_id:reservation,until_ms:Date.now()+90000})).toMatchObject({success:true});
+    await identity(admin,false,webAdmin);
+    expect(await rpc('select public.premier_assistant_provider_manage($1,$2) v',['save',JSON.stringify({...synthetic,id:key1,version:1})])).toMatchObject({success:true,version:2});
+    expect((await runtime(branch,'routes')).routes).toEqual([expect.objectContaining({id:key2})]);
     await q("update private.premier_assistant_runtime_secret set enabled=false");
     expect(await web('context',null)).toMatchObject({success:false,error:'UNAUTHORIZED'});
   } finally {await q('ROLLBACK');await db.end();}
