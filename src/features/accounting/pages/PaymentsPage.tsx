@@ -464,7 +464,7 @@ export function PaymentsPage({ isolatedCollectibleInvoiceLoader }: { isolatedCol
               </div>
               <div className="ms-auto text-end">
                 <p className="text-xs text-ui-subtle">{t('openBalance')}</p>
-                <p className="font-bold text-ui-danger">{formatCurrency(collecting.open_amount, currency, lang)}</p>
+                <p className="font-bold text-ui-danger">{isolatedCollectibleInvoiceLoader?formatFinancialCurrency(collecting.open_amount,currency,lang):formatCurrency(collecting.open_amount,currency,lang)}</p>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -484,7 +484,7 @@ export function PaymentsPage({ isolatedCollectibleInvoiceLoader }: { isolatedCol
                 setForm({...form,sale_id:id,amount:selected?String(selected.open):String(collecting.open_amount)});
               }}>
                 <option value="">{t('allInvoices')}</option>
-                {openInvoices.map((s) => <option key={s.id} value={s.id}>{s.invoice_number} - {formatCurrency(s.open, currency, lang)}</option>)}
+                {openInvoices.map((s) => <option key={s.id} value={s.id}>{s.invoice_number} - {formatFinancialCurrency(s.open, currency, lang)}</option>)}
               </Select>
             ) : (
               <Select label={t('invoice')} value={form.sale_id} onChange={(e) => setForm({ ...form, sale_id: e.target.value })}>

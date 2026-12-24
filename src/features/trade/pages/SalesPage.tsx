@@ -141,9 +141,9 @@ export function SalesPage({ isolatedChequePositions }: { isolatedChequePositions
     const position=positionFor(r);
     if(!position)return isAr?'الموقف الحالي غير مؤكد':'Current position unverified';
     const positionCurrency=effectiveSettings(r.branch_id)?.currency||currency;
-    return (isAr?'شيكات: ':'Cheques: ')+formatCurrency(position.instrument_paid,positionCurrency,lang)
-      +' · '+(isAr?'المسدّد شاملها: ':'Settled: ')+formatCurrency(position.effective_paid,positionCurrency,lang)
-      +' · '+(isAr?'المتبقي: ':'Due: ')+formatCurrency(position.open_amount,positionCurrency,lang);
+    return (isAr?'شيكات: ':'Cheques: ')+formatFinancialCurrency(position.instrument_paid,positionCurrency,lang)
+      +' · '+(isAr?'المسدّد شاملها: ':'Settled: ')+formatFinancialCurrency(position.effective_paid,positionCurrency,lang)
+      +' · '+(isAr?'المتبقي: ':'Due: ')+formatFinancialCurrency(position.open_amount,positionCurrency,lang);
   };
 
   const [customers, setCustomers] = useState<Customer[]>([]);

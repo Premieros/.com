@@ -68,9 +68,9 @@ test('actual authenticated pilot routes: Finance, Sales and Collections use the 
       }
       if(name==='users')return rows([{id:actor,email,full_name:'Pilot manager',role:'super_admin',is_active:true,branch_id:branch,username:'pilot-manager',created_at:now}]);
       if(name==='branches')return rows([{id:branch,name:'Pilot branch',name_en:'Pilot branch',is_active:true,created_at:now}]);
-      if(name==='customers')return rows([{id:customer,name:'Pilot customer',branch_id:branch,balance:75,customer_type:'customer',created_at:now}]);
+      if(name==='customers')return rows([{id:customer,name:'Pilot customer',branch_id:branch,balance:74.88,customer_type:'customer',created_at:now}]);
       if(name==='sales')return rows([saleRow]);
-      if(name==='get_ar_aging')return json([{customer_id:customer,name:'Pilot customer',open_amount:75,bucket_0_30:75,bucket_31_60:0,bucket_61_90:0,bucket_90_plus:0}]);
+      if(name==='get_ar_aging')return json([{customer_id:customer,name:'Pilot customer',open_amount:74.88,bucket_0_30:74.88,bucket_31_60:0,bucket_61_90:0,bucket_90_plus:0}]);
       if(name==='premier_mcp_connections')return json({success:true,connections:[],activity:[]});
       if(name.startsWith('finance_incoming_cheque_')){
         const body=route.request().postDataJSON() as Record<string,unknown>;
@@ -84,13 +84,13 @@ test('actual authenticated pilot routes: Finance, Sales and Collections use the 
         if(name.endsWith('_sale_positions')){
           expect(body.p_sales).toEqual([sale]);
           return json({branch_id:branch,position_date:now.slice(0,10),rows:[{id:sale,branch_id:branch,total:'100.00',native_paid:'0.00',refunded:'0.00',
-            instrument_paid:'25.00',effective_paid:'25.00',open_amount:'75.00'}]});
+            instrument_paid:'25.12',effective_paid:'25.12',open_amount:'74.88'}]});
         }
         if(name.endsWith('_collectible_invoices')){
           expect(body.p_party).toBe(customer);
           if(failChoices)return route.fulfill({status:503,json:{message:'synthetic unavailable'}});
           return json({branch_id:branch,party_id:customer,has_more:false,next_cursor:null,rows:[{id:sale,branch_id:branch,party_id:customer,invoice_number:'PILOT-101',
-            native_paid:'0.00',instrument_paid:'25.00',open_amount:'75.00',created_at:now.replace('Z','000Z')}]});
+            native_paid:'0.00',instrument_paid:'25.12',open_amount:'74.88',created_at:now.replace('Z','000Z')}]});
         }
         writes.push(name);return route.fulfill({status:403,json:{message:'unexpected cheque RPC'}});
       }
@@ -111,11 +111,11 @@ test('actual authenticated pilot routes: Finance, Sales and Collections use the 
     await page.goto(app+'/#/sales');
     const sales=page.getByTestId('sales-table-panel');
     await expect(sales.getByText('PILOT-101',{exact:true}).filter({visible:true}).first()).toBeVisible();
-    await expect(sales.getByText(/Cheques:.*25\.00.*Due:.*75\.00/).filter({visible:true}).first()).toBeVisible();
+    await expect(sales.getByText(/Cheques:.*25\.12.*Due:.*74\.88/).filter({visible:true}).first()).toBeVisible();
     const row=sales.getByTestId('premier-ant-table').locator('tbody tr[data-row-key]').first();
     await row.focus();await row.press('Enter');
     const detail=page.getByRole('dialog',{name:'Invoice Details'});
-    await expect(detail.getByText(/Cheques:.*25\.00.*Due:.*75\.00/)).toBeVisible();
+    await expect(detail.getByText(/Cheques:.*25\.12.*Due:.*74\.88/)).toBeVisible();
     await page.keyboard.press('Escape');
     await page.goto(app+'/#/payments');
     const ar=page.getByTestId('payments-ar-aging-panel').getByTestId('premier-ant-table');
@@ -123,7 +123,8 @@ test('actual authenticated pilot routes: Finance, Sales and Collections use the 
     await ar.getByRole('button',{name:'Collect',exact:true}).click();
     const dialog=page.getByRole('dialog');
     await dialog.getByLabel('Invoice',{exact:true}).selectOption(sale);
-    await expect(dialog.getByLabel('Amount',{exact:true})).toHaveValue('75');
+    await expect(dialog.getByLabel('Amount',{exact:true})).toHaveValue('74.88');
+    await expect(dialog.getByLabel('Invoice',{exact:true}).locator('option:checked')).toContainText('74.88');
     await dialog.getByLabel('Amount',{exact:true}).fill('100');
     await dialog.getByRole('button',{name:'Collect',exact:true}).click();
     await expect(page.getByText('The amount exceeds this invoice balance. No payment was sent.')).toBeVisible();
