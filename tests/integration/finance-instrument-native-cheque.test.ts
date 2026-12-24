@@ -96,7 +96,35 @@ const proposals = [
     await q("insert into public.sales(id,branch_id,customer_id,invoice_number,subtotal,total,paid_amount,refunded_amount,status,payment_method) values($1,$2,$3,$7,200,200,0,0,'completed','credit'),($4,$5,$6,$8,200,200,0,0,'completed','credit')",[sale,branch,customer,otherSale,otherBranch,otherCustomer,note+'-A',note+'-B']);
     await q('select public.seed_account_mappings($1)',[branch]);
     await q("insert into public.chart_of_accounts(id,branch_id,code,name,account_type) values($1,$2,'CI-CHEQUE','CI cheque holding','asset')",[holding,branch]);
-    await q("insert into private.finance_instrument_posting_accounts(branch_id,kind,party_account_id,holding_account_id) values($1,'incoming_cheque',public.resolve_account_key($1,'ar','1100'),$2)",[branch,holding]);
+    const [alternative,foreignHolding,inactiveHolding] = Array.from({length:3},()=>randomUUID());
+    await q("insert into public.chart_of_accounts(id,branch_id,code,name,account_type,is_active) values($1,$4,'CI-CHQ-ALT','CI alternative','asset',true),($2,$5,'CI-CHQ-OTHER','CI foreign','asset',true),($3,$4,'CI-CHQ-INACTIVE','CI inactive','asset',false)",[alternative,foreignHolding,inactiveHolding,branch,otherBranch]);
+    const configSignature='public.finance_incoming_cheque_configure(uuid,uuid)';
+    const configSql='select public.finance_incoming_cheque_configure($1,$2) result';
+    for(const role of ['anon','authenticated','service_role'])
+      expect(await scalar("select has_function_privilege($1,$2,'EXECUTE') result",[role,configSignature])).toBe(false);
+    await q('GRANT EXECUTE ON FUNCTION '+configSignature+' TO authenticated');
+    await useUser(viewer);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(configSql,[branch,holding],/NOT_ALLOWED/);
+    await q('RESET ROLE');
+    await useUser(user);
+    const canonicalAR=await scalar("select public.resolve_account_key($1,'ar','1100') result",[branch]);
+    const cashAccount=await scalar("select public.resolve_account_key($1,'cash') result",[branch]);
+    const mappingRow=()=>scalar("select to_jsonb(m) result from private.finance_instrument_posting_accounts m where branch_id=$1",[branch]);
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(configSql,[branch,foreignHolding],/ACCOUNT_MAPPING_REQUIRED/);
+    await rejects(configSql,[branch,inactiveHolding],/ACCOUNT_MAPPING_REQUIRED/);
+    await rejects(configSql,[branch,cashAccount],/ACCOUNT_MAPPING_REQUIRED/);
+    await rejects(configSql,[branch,canonicalAR],/ACCOUNT_MAPPING_REQUIRED/);
+    expect(await scalar(configSql,[branch,holding])).toEqual({branch_id:branch,party_account_id:canonicalAR,holding_account_id:holding,configured:true});
+    await q('RESET ROLE');
+    const configuredSnapshot=await mappingRow();
+    expect(configuredSnapshot).toMatchObject({configured_by:user,holding_account_id:holding,party_account_id:canonicalAR});
+    await q('SET LOCAL ROLE authenticated');
+    expect(await scalar(configSql,[branch,holding])).toMatchObject({configured:true});
+    await q('RESET ROLE');
+    expect(await mappingRow()).toEqual(configuredSnapshot);
+
 
     const ordinaryJournal = await scalar(`select public._post_journal_entry($1,'ci_unrelated_finance_proof',$2,$3,'CI ordinary journal',
       jsonb_build_array(jsonb_build_object('account_code','CI-CHEQUE','debit',5,'credit',0),
@@ -217,7 +245,20 @@ const proposals = [
     await rejects(receiveSql,[draft,receipt],/permission denied/);
     await q('RESET ROLE');
 
+    // Even a tampered private mapping must not be used for a new receipt.
+    await q('SAVEPOINT invalid_cheque_mapping');
+    await q("update private.finance_instrument_posting_accounts set party_account_id=$2 where branch_id=$1",[branch,alternative]);
+    await rejects(receiveSql,[draft,receipt],/ACCOUNT_MAPPING_REQUIRED/);
+    expect(await scalar("select count(*)::int result from public.journal_entries where reference_id=$1 and reference_type='finance_instrument_recognition'",[draft])).toBe(0);
+    await q('ROLLBACK TO SAVEPOINT invalid_cheque_mapping');
     const journal = await differentSessionDate(() => scalar(receiveSql,[draft,receipt]));
+    await q('SET LOCAL ROLE authenticated');
+    await rejects(configSql,[branch,alternative],/CHEQUE_ACCOUNT_MAPPING_LOCKED/);
+    expect(await scalar(configSql,[branch,holding])).toMatchObject({configured:true});
+    await q('RESET ROLE');
+    expect(await mappingRow()).toEqual(configuredSnapshot);
+    await q('REVOKE EXECUTE ON FUNCTION '+configSignature+' FROM authenticated');
+
     await assertCairoJournal(journal);
     expect(journal).toMatch(/^[a-f0-9-]{36}$/);
     expect(await scalar(receiveSql,[draft,receipt])).toBe(journal);

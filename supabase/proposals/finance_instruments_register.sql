@@ -235,11 +235,66 @@ create table private.finance_instrument_posting_accounts (
   kind text not null check(kind = 'incoming_cheque'),
   party_account_id uuid not null references public.chart_of_accounts(id),
   holding_account_id uuid not null references public.chart_of_accounts(id),
+  configured_by uuid,
+  configured_at timestamptz not null default now(),
   primary key(branch_id,kind),
   check(party_account_id<>holding_account_id)
 );
 alter table private.finance_instrument_posting_accounts enable row level security;
 revoke all on private.finance_instrument_posting_accounts from public,anon,authenticated,service_role;
+
+-- Same branch canonical AR and a dedicated active, custom asset; never use
+-- a native semantic account or cash/bank/treasury as cheque holding.
+create function private.finance_incoming_cheque_mapping_valid(p_branch uuid,p_party uuid,p_holding uuid)
+returns boolean language sql stable security invoker set search_path='' as $$
+  select coalesce(p_party=public.resolve_account_key(p_branch,'ar','1100')
+    and p_party<>p_holding
+    and exists(select 1 from public.chart_of_accounts a join public.chart_of_accounts h on h.id=p_holding
+      where a.id=p_party and a.branch_id=p_branch and h.branch_id=p_branch
+        and a.is_active and h.is_active and a.account_type='asset' and h.account_type='asset' and not h.is_system)
+    and not exists(select 1 from public.account_mappings m where m.account_id=p_holding)
+    and not exists(select 1 from public.treasury_accounts t where t.account_id in (p_party,p_holding)),false)
+$$;
+revoke all on function private.finance_incoming_cheque_mapping_valid(uuid,uuid,uuid) from public,anon,authenticated,service_role;
+
+-- Configuration proposal only; no default grant, no auto-create or arbitrary
+-- selection. Explicit account chosen by an authorized branch administrator.
+create function public.finance_incoming_cheque_configure(p_branch uuid,p_holding uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare cfg private.finance_instrument_posting_accounts%rowtype;
+  party uuid;
+begin
+  if auth.uid() is null or p_branch is null or p_holding is null
+    or public.user_may_access_branch(p_branch) is not true
+    or not exists(select 1 from public.branches b where b.id=p_branch and b.is_active)
+    or public.can_permission('accounts.manage') is not true
+    or public.can_permission('accounting.reconciliation.manage') is not true
+    or public.can_permission('accounting.journal.post') is not true
+  then raise exception 'NOT_ALLOWED'; end if;
+  -- Serialize competing first-time setups even when no row exists yet.
+  perform pg_advisory_xact_lock(hashtextextended('incoming-cheque-config:'||p_branch::text,0));
+  select * into cfg from private.finance_instrument_posting_accounts
+    where branch_id=p_branch and kind='incoming_cheque' for update;
+  party:=public.resolve_account_key(p_branch,'ar','1100');
+  if not private.finance_incoming_cheque_mapping_valid(p_branch,party,p_holding)
+    then raise exception 'ACCOUNT_MAPPING_REQUIRED'; end if;
+  if cfg.branch_id is not null and cfg.party_account_id=party and cfg.holding_account_id=p_holding then
+    return jsonb_build_object('branch_id',p_branch,'party_account_id',party,'holding_account_id',p_holding,'configured',true);
+  end if;
+  -- A branch's mapping cannot be replaced after any recognition took place.
+  -- Clearance/reversal use original journal evidence rather than reclassify.
+  if exists(select 1 from private.finance_instruments i where i.branch_id=p_branch and i.kind='incoming_cheque'
+    and i.recognition_journal_id is not null) then raise exception 'CHEQUE_ACCOUNT_MAPPING_LOCKED'; end if;
+  -- New mapping must use a genuinely dedicated, previously unused ledger account.
+  if exists(select 1 from public.journal_entry_lines l where l.account_id=p_holding)
+    then raise exception 'HOLDING_ACCOUNT_ALREADY_USED'; end if;
+  insert into private.finance_instrument_posting_accounts(branch_id,kind,party_account_id,holding_account_id,configured_by)
+    values(p_branch,'incoming_cheque',party,p_holding,auth.uid())
+    on conflict(branch_id,kind) do update set party_account_id=excluded.party_account_id,
+      holding_account_id=excluded.holding_account_id,configured_by=excluded.configured_by,configured_at=now();
+  return jsonb_build_object('branch_id',p_branch,'party_account_id',party,'holding_account_id',p_holding,'configured',true);
+end $$;
+revoke all on function public.finance_incoming_cheque_configure(uuid,uuid) from public,anon,authenticated,service_role;
 
 create function private.finance_instrument_allocation_preflight(p_instrument_id uuid)
 returns jsonb language plpgsql security invoker set search_path='' as $$
@@ -272,13 +327,9 @@ begin
       and i.state in ('pending','cleared','paid') and i.recognition_journal_id is not null and i.id<>v.id;
   if v.amount > greatest(open_amount-competing_allocated,0) then raise exception 'PAYMENT_EXCEEDS_AVAILABLE_INVOICE'; end if;
 
-  select * into cfg from private.finance_instrument_posting_accounts where branch_id=v.branch_id and kind=v.kind;
-  if not found or not exists(
-    select 1 from public.chart_of_accounts a join public.chart_of_accounts h on h.id=cfg.holding_account_id
-      where a.id=cfg.party_account_id and a.branch_id=v.branch_id and h.branch_id=v.branch_id
-        and a.is_active and h.is_active and a.account_type=case when v.kind='incoming_cheque' then 'asset' else 'liability' end
-        and h.account_type=a.account_type
-      ) or exists (select 1 from public.treasury_accounts t where t.account_id in (cfg.holding_account_id,cfg.party_account_id))
+  -- A concurrent configuration change waits until this recognition commits.
+  select * into cfg from private.finance_instrument_posting_accounts where branch_id=v.branch_id and kind=v.kind for share;
+  if not found or not private.finance_incoming_cheque_mapping_valid(v.branch_id,cfg.party_account_id,cfg.holding_account_id)
   then raise exception 'ACCOUNT_MAPPING_REQUIRED'; end if;
   return jsonb_build_object('document_id',v.document_id,'amount',v.amount,'open_before',open_amount,
     'competing_allocated',competing_allocated,'party_account_id',cfg.party_account_id,'holding_account_id',cfg.holding_account_id);
