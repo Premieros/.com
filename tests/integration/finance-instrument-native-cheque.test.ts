@@ -15,6 +15,7 @@ const proposals = [
   'finance_incoming_cheque_list.sql',
   'finance_incoming_cheque_allocations_as_of.sql',
   'finance_incoming_cheque_aging_candidate.sql',
+  'finance_incoming_cheque_aging_summary_candidate.sql',
   'finance_incoming_cheque_open_invoices_candidate.sql',
   'finance_incoming_cheque_collection_candidate.sql',
   'finance_incoming_cheque_employee_aging_candidate.sql',
@@ -134,6 +135,11 @@ const proposals = [
       await q('SET LOCAL ROLE authenticated');
       try {
         const rows = await scalar('select public.get_ar_aging($1,current_date) result',[branch]);
+        const summary = await scalar('select public.get_aging_summary($1,current_date) result',[branch]);
+        expect(Number(summary.ar_open)).toBe(rows.reduce((sum:number,row:{open_amount:number})=>sum+Number(row.open_amount),0));
+        for(const bucket of ['0_30','31_60','61_90','90_plus']){
+          expect(Number(summary.ar[bucket])).toBe(rows.reduce((sum:number,row:Record<string,number>)=>sum+Number(row['bucket_'+bucket]),0));
+        }
         return Number(rows.find((r:{customer_id:string})=>r.customer_id===customer)?.open_amount ?? 0);
       } finally { await q('RESET ROLE'); }
     };

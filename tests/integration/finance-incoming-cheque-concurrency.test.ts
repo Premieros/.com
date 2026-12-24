@@ -18,6 +18,7 @@ const proposals = [
   'finance_incoming_cheque_list.sql',
   'finance_incoming_cheque_allocations_as_of.sql',
   'finance_incoming_cheque_aging_candidate.sql',
+  'finance_incoming_cheque_aging_summary_candidate.sql',
   'finance_incoming_cheque_open_invoices_candidate.sql',
   'finance_incoming_cheque_collection_candidate.sql',
   'finance_incoming_cheque_employee_aging_candidate.sql',

@@ -133,6 +133,14 @@ jobs:
         run: |
           set -o pipefail
           npm run test:integration -- tests/integration/carton-production-native-posting.test.ts 2>&1 | tee -a integration-test.log
+      - name: Rehearse incoming cheque upgrade with preexisting financial records
+        if: matrix.schema == 'baseline'
+        shell: bash
+        env:
+          INCOMING_CHEQUE_UPGRADE_CI_ONLY: 'true'
+        run: |
+          set -o pipefail
+          node scripts/db/tests/incoming-cheque-upgrade.integration.mjs 2>&1 | tee -a integration-test.log
       - name: Prove native incoming cheque concurrency on disposable baseline
         if: matrix.schema == 'baseline'
         shell: bash

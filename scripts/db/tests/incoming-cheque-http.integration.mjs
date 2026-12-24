@@ -128,12 +128,14 @@ try {
   assert.equal(Number(await scalar('select paid_amount result from public.sales where id=$1',[sale])),0);
   const aging=async()=>{const rows=await allow('get_ar_aging',{p_branch_id:branch,p_as_of:today});return Number(rows.find(x=>x.customer_id===customer).open_amount);};
   assert.equal(await aging(),75);
+  assert.equal(Number((await allow('get_aging_summary',{p_branch_id:branch,p_as_of:today})).ar_open),75);
   await proposal('finance_incoming_cheque_api_disable_CI_ONLY');
   await query("NOTIFY pgrst, 'reload schema'");
   await delay(750);
   await deny('finance_incoming_cheque_attempt',submit);
   await deny(listName,list);
   assert.equal(await aging(),75);
+  assert.equal(Number((await allow('get_aging_summary',{p_branch_id:branch,p_as_of:today})).ar_open),75);
   assert.equal(await scalar("select count(*)::int result from public.journal_entries where reference_id=$1 and reference_type='finance_instrument_recognition'",[instrument]),1);
   console.log('PASS signed HTTP: seven scoped RPCs, anonymous/cashier/spoofed actor and branch/tampered/MCP denial, one recognition after replay, fresh evidence and native AR survives API disablement.');
 } finally {
