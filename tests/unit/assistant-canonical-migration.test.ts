@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect,it } from 'vitest';
 const root=new URL('../../',import.meta.url);
 const read=(file:string)=>readFileSync(new URL(file,root),'utf8');
-const migration=read('supabase/migrations/20261224205656_premier_embedded_assistant.sql');
+const migration=read('supabase/migrations/20261224211851_premier_embedded_assistant.sql');
 it('canonical release preserves reviewed candidate statements in dependency order',()=>{
  const names=['premier_company_knowledge','premier_assistant_provider_vault','premier_embedded_assistant_gateway','premier_embedded_assistant_runtime','premier_assistant_provider_probe'];
  let cursor=0;

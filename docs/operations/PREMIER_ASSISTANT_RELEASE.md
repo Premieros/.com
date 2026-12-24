@@ -5,7 +5,7 @@ Scope: the existing Premier Cloudflare Pages project and its current Premier Sup
 ## Before publication
 
 - Exact full Verify main (including disposable PostgreSQL and browser) must pass on the final release commit.
-- Review migration 20261224205656. Its preflight rejects any drift from the existing recorded MCP function bodies and rejects partial prior installation. The short lock timeout lets an active system fail safely instead of waiting for long locks.
+- Review migration 20261224211851. The hosted migration API recorded this version and its recorded SQL Git blob equals the tested SQL blob 417d26a62c9610ee185130db17458e75f7772313; the repository filename follows hosted history. Its preflight rejects any drift from the existing recorded MCP function bodies and rejects partial prior installation. The short lock timeout lets an active system fail safely instead of waiting for long locks.
 - Verify the existing production migration history and obtain the owner's approval for the exact migration. Apply only the reviewed migration to Premier, transactionally. Verify its migration history, public RPC signatures, RLS/table grants, and existing OAuth gateway. Do not modify operational records.
 - Only then publish the same existing site via the production parity workflow. The parity contract explicitly includes the six authenticated assistant RPCs.
 - Configure new production-only server secrets for the vault master and runtime capability; configure only the canonical project's publishable API key. Keep the runtime proof hash in the private table; never log the raw proof or master key. No service-role token is required.
