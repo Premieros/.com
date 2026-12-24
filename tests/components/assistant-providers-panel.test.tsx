@@ -1,0 +1,24 @@
+import {render,screen,fireEvent,waitFor} from '@testing-library/react';
+import {afterEach,expect,it,vi} from 'vitest';
+vi.mock('@/context/AuthContext',()=>({useAuth:()=>({session:{access_token:'synthetic.token.value'}})}));
+import {AssistantProvidersPanel} from '@/features/ai/AssistantProvidersPanel';
+afterEach(()=>vi.unstubAllGlobals());
+it('submits a password field only to the same-origin encrypted endpoint, clears it and never implies activation',async()=>{
+  const f=vi.fn().mockResolvedValueOnce(Response.json({success:true,rows:[]})).mockResolvedValueOnce(Response.json({success:true,version:1})).mockResolvedValueOnce(Response.json({success:true,rows:[{id:'a',provider:'openrouter',account_id:'acct',label:'Fixture key',model:'openrouter/free',priority:100,version:1}]}));
+  vi.stubGlobal('fetch',f);
+  render(<AssistantProvidersPanel ar={false}/>);
+  const newKey=screen.getByRole('button',{name:'New key'});
+  await waitFor(()=>expect(newKey).toBeEnabled());fireEvent.click(newKey);
+  fireEvent.change(screen.getByLabelText('Account label'),{target:{value:'acct'}});
+  fireEvent.change(screen.getByLabelText('Key label'),{target:{value:'Fixture key'}});
+  const input=screen.getByLabelText('API key');
+  expect(input).toHaveAttribute('type','password');
+  fireEvent.change(input,{target:{value:'synthetic-key-123'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save encrypted key'}));
+  await screen.findByText('Fixture key');
+  expect(screen.getByText('Awaiting verification')).toBeInTheDocument();
+  expect(screen.queryByLabelText('API key')).not.toBeInTheDocument();
+  expect(screen.queryByText('synthetic-key-123')).not.toBeInTheDocument();
+  expect(f.mock.calls[1][0]).toBe('/api/assistant/providers');
+  expect(JSON.parse(f.mock.calls[1][1].body)).toMatchObject({action:'save',args:{key:'synthetic-key-123',model:'openrouter/free'}});
+});

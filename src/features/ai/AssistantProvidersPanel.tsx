@@ -1,0 +1,55 @@
+import {useEffect,useRef,useState} from 'react';
+import {useAuth} from '@/context/AuthContext';
+import {Card} from '@/components/PageHeader';
+import {Button} from '@/components/Button';
+type Row={id:string;provider:string;account_id:string;label:string;model:string;priority:number;version:number};
+type Form=Row&{key:string};
+const field='w-full min-w-0 rounded-md border border-ui-border bg-ui-page-alt p-2 text-sm';
+const blank=():Form=>({id:crypto.randomUUID(),provider:'openrouter',account_id:'',label:'',model:'openrouter/free',priority:100,version:0,key:''});
+export function AssistantProvidersPanel({ar}:{ar:boolean}){
+  const {session}=useAuth();
+  const token=session?.access_token;
+  const [rows,setRows]=useState<Row[]|null>(null),[form,setForm]=useState<Form|null>(null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[rev,setRev]=useState(0);
+  const lock=useRef(false);
+  async function rpc(action:string,args:object={}){
+    if(!token)throw Error();
+    const res=await fetch('/api/assistant/providers',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,args}),cache:'no-store',redirect:'error'});
+    const data=await res.json();
+    if(!res.ok||data.success!==true)throw Error();
+    return data;
+  }
+  useEffect(()=>{
+    let alive=true;
+    if(!token)return;
+    void fetch('/api/assistant/providers',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'list',args:{}}),cache:'no-store',redirect:'error'})
+      .then(async r=>{const d=await r.json();if(!r.ok||d.success!==true||!Array.isArray(d.rows))throw Error();if(alive)setRows(d.rows);})
+      .catch(()=>{if(alive){setRows(null);setNotice(ar?'خزنة المفاتيح لم تُفعّل أو لا يمكن الوصول إليها.':'Provider vault is unavailable or not configured.');}});
+    return()=>{alive=false;};
+  },[token,ar,rev]);
+  async function execute(action:string,args:object){
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setNotice('');
+    try{await rpc(action,args);setForm(null);setRev(v=>v+1);setNotice(ar?'تم تأكيد الحفظ؛ المزوّد بانتظار التحقق قبل تشغيله.':'Change confirmed. Provider requires verification before use.');}
+    catch{setNotice(ar?'لم يتأكد التغيير. حدّث القائمة قبل المحاولة مجددًا.':'Change not confirmed. Refresh before retrying.');}
+    finally{lock.current=false;setBusy(false);setForm(f=>f?{...f,key:''}:null);}
+  }
+  return <Card className="min-w-0 space-y-3 p-4">
+    <h2 className="font-bold">{ar?'مزودو المساعد والمفاتيح':'Assistant providers and keys'}</h2>
+    <p className="text-sm text-ui-muted">{ar?'حفظ مشفّر فقط. لا يتم تشغيل المزوّد قبل التحقق من منع الفوترة. المفاتيح لا تظهر بعد الحفظ.':'Encrypted storage only. A provider cannot be used before billing protection is verified. Keys are never displayed after saving.'}</p>
+    <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{setForm(null);setNotice('');setRev(v=>v+1);}}>{ar?'تحديث':'Refresh providers'}</Button><Button disabled={busy||!rows||!!form||rows.length>=48} onClick={()=>setForm(blank())}>{ar?'مفتاح جديد':'New key'}</Button></div>
+    {notice&&<p role="status" className="text-sm">{notice}</p>}
+    {rows?.map(r=><div key={r.id} className="flex flex-wrap justify-between gap-2 rounded-md border border-ui-border p-3">
+      <div className="min-w-0 break-words"><p className="font-medium">{r.label}</p><p className="text-xs text-ui-muted" dir="ltr">{r.provider} · {r.model} · ••••••</p><p className="text-xs text-ui-muted">{ar?'بانتظار التحقق':'Awaiting verification'}</p></div>
+      <div className="flex gap-2"><Button variant="secondary" disabled={busy||!!form} onClick={()=>setForm({...r,key:''})}>{ar?'استبدال المفتاح':'Replace key'}</Button><Button variant="secondary" disabled={busy||!!form} onClick={()=>{if(window.confirm(ar?'حذف المفتاح من بريمير؟':'Remove this key from Premier?'))void execute('remove',{id:r.id,version:r.version});}}>{ar?'حذف':'Remove'}</Button></div>
+    </div>)}
+    {form&&<form className="space-y-2 rounded-lg border border-ui-border p-3" onSubmit={e=>{e.preventDefault();const {id,version,provider,account_id,label,model,priority,key}=form;void execute('save',{id,version,provider,account_id,label,model,priority,key});}}>
+      <label className="block text-sm">{ar?'المزوّد':'Provider'}<select className={field} value={form.provider} disabled={busy||form.version>0} onChange={e=>setForm({...form,provider:e.target.value,model:e.target.value==='openrouter'?'openrouter/free':''})}><option value="openrouter">OpenRouter</option><option value="gemini">Google Gemini</option><option value="groq">Groq</option></select></label>
+      <label className="block text-sm">{ar?'اسم الحساب':'Account label'}<input className={field} required maxLength={100} disabled={busy||form.version>0} value={form.account_id} onChange={e=>setForm({...form,account_id:e.target.value})}/></label>
+      <label className="block text-sm">{ar?'اسم المفتاح':'Key label'}<input className={field} required maxLength={100} disabled={busy} value={form.label} onChange={e=>setForm({...form,label:e.target.value})}/></label>
+      <label className="block text-sm">{ar?'النموذج':'Model'}<input className={field} required maxLength={160} dir="ltr" disabled={busy} value={form.model} onChange={e=>setForm({...form,model:e.target.value})}/></label>
+      <label className="block text-sm">{ar?'الأولوية':'Priority'}<input type="number" className={field} min={1} max={1000} required disabled={busy} value={form.priority} onChange={e=>setForm({...form,priority:Number(e.target.value)})}/></label>
+      <label className="block text-sm">API key<input type="password" className={field} autoComplete="off" spellCheck={false} dir="ltr" required minLength={8} maxLength={512} disabled={busy} value={form.key} onChange={e=>setForm({...form,key:e.target.value})}/></label>
+      <div className="flex flex-wrap gap-2"><Button type="submit" busy={busy} disabled={busy||!form.key||!form.model||!form.account_id||!form.label}>{ar?'حفظ مشفّر':'Save encrypted key'}</Button><Button variant="secondary" disabled={busy} onClick={()=>setForm(null)}>{ar?'إلغاء':'Cancel'}</Button></div>
+    </form>}
+  </Card>;
+}
