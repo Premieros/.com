@@ -93,6 +93,8 @@ describe('scoped incoming cheque RPC candidate',()=>{
     await expect(client.submit(instrument,'receive',payload)).rejects.toThrow('lost response');
     expect(client.pending()?.attempt.operationId).toBe(operation);
     expect(JSON.parse(f.fetch.mock.lastCall![1]!.body as string)).toEqual({...base,p_mode:'submit',p_payload:payload});
+    const otherProject=createScopedChequeRpc(scope,{...f.ports,projectUrl:'https://other-synthetic.invalid'}).recovery(scope);
+    expect(otherProject.pending()).toBeNull();
     const reopened=api.recovery(scope);
     await expect(reopened.submit(instrument,'receive',payload)).rejects.toThrow('RESOLVE_OR_REVIEW_EXISTING_ATTEMPT');
     const evidence={operation_id:operation,actor_id:actorId,branch_id:branchId,instrument_id:instrument,action:'receive',state:'pending',journal_id:journal};

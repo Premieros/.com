@@ -141,7 +141,7 @@ export function createScopedChequeRpc(scope: ChequeScope, ports: Ports, timeoutM
   const recovery = (requested: ChequeScope) => {
     if (!same(requested, fixed)) throw new Error('SCOPE_CHANGED');
     assertScope();
-    return createBrowserChequeAttempts(fixed, browserPorts, timeoutMs);
+    return createBrowserChequeAttempts(fixed, browserPorts, timeoutMs, origin.origin);
   };
 
   return { load, receipt: { customers, invoices }, lifecycle, salePositions, recovery };

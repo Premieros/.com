@@ -14,7 +14,7 @@ export type ChequeBrowserPorts = {
 const sameScope = (a: ChequeScope | null, b: ChequeScope) =>
   a?.actorId === b.actorId && a.branchId === b.branchId;
 
-export function createBrowserChequeAttempts(scope: ChequeScope, ports: ChequeBrowserPorts, timeoutMs = 15000) {
+export function createBrowserChequeAttempts(scope: ChequeScope, ports: ChequeBrowserPorts, timeoutMs = 15000, projectNamespace = '') {
   const fixedScope = { ...scope };
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 30000) throw new Error('INVALID_TIMEOUT');
   if (typeof window === 'undefined' || !window.isSecureContext ||
@@ -23,7 +23,16 @@ export function createBrowserChequeAttempts(scope: ChequeScope, ports: ChequeBro
   }
   // Do not fall back to an in-memory lock or storage: across tabs or reloads
   // that would silently permit a second financial operation.
-  const storage = window.localStorage;
+  const rawStorage = window.localStorage;
+  // The explicit RPC adapter uses a project-specific namespace so a staging
+  // and production project sharing an actor/branch UUID cannot resolve each
+  // other's pending operation. Legacy isolated callers keep their old keys.
+  const prefix = projectNamespace ? 'cheque-project:'+projectNamespace+':' : '';
+  const storage = {
+    getItem: (key:string) => rawStorage.getItem(prefix+key),
+    setItem: (key:string,value:string) => rawStorage.setItem(prefix+key,value),
+    removeItem: (key:string) => rawStorage.removeItem(prefix+key),
+  };
   const currentScope = () => ports.currentScope();
   const assertScope = () => {
     if (!sameScope(currentScope(), fixedScope)) throw new Error('SCOPE_CHANGED');
@@ -55,7 +64,7 @@ export function createBrowserChequeAttempts(scope: ChequeScope, ports: ChequeBro
     }
   }
   const coordinator = createChequeAttemptCoordinator(fixedScope, storage,
-    async (name, callback) => await navigator.locks.request(name, { mode: 'exclusive' }, callback),
+    async (name, callback) => await navigator.locks.request(prefix+name, { mode: 'exclusive' }, callback),
     (attempt, mode, payload) => authenticatedCall((session, signal) => ports.attempt(session, attempt, mode, payload, signal)),
     currentScope, () => window.crypto.randomUUID());
 
