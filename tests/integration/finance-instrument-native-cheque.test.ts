@@ -109,12 +109,12 @@ const proposals = [
     await q('RESET ROLE');
     await useUser(user);
     const canonicalAR=await scalar("select public.resolve_account_key($1,'ar','1100') result",[branch]);
-    const cashAccount=await scalar("select public.resolve_account_key($1,'cash') result",[branch]);
+    const configCashAccount=await scalar("select public.resolve_account_key($1,'cash') result",[branch]);
     const mappingRow=()=>scalar("select to_jsonb(m) result from private.finance_instrument_posting_accounts m where branch_id=$1",[branch]);
     await q('SET LOCAL ROLE authenticated');
     await rejects(configSql,[branch,foreignHolding],/ACCOUNT_MAPPING_REQUIRED/);
     await rejects(configSql,[branch,inactiveHolding],/ACCOUNT_MAPPING_REQUIRED/);
-    await rejects(configSql,[branch,cashAccount],/ACCOUNT_MAPPING_REQUIRED/);
+    await rejects(configSql,[branch,configCashAccount],/ACCOUNT_MAPPING_REQUIRED/);
     await rejects(configSql,[branch,canonicalAR],/ACCOUNT_MAPPING_REQUIRED/);
     expect(await scalar(configSql,[branch,holding])).toEqual({branch_id:branch,party_account_id:canonicalAR,holding_account_id:holding,configured:true});
     await q('RESET ROLE');
