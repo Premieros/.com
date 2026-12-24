@@ -34,8 +34,10 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
       await q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true),set_config('request.jwt.claims',$2,true)",[user,claims]);
     };
     const rpc=async(sql:string,args:unknown[]=[])=>{
+      await q('SAVEPOINT vault_rpc');
       await q(`SET LOCAL ROLE ${dbRole}`);
-      try{return (await q(sql,args)).rows[0].v;}finally{await q('RESET ROLE');}
+      try { const value=(await q(sql,args)).rows[0].v; await q('RESET ROLE'); await q('RELEASE SAVEPOINT vault_rpc'); return value; }
+      catch(error){await q('ROLLBACK TO SAVEPOINT vault_rpc');await q('RELEASE SAVEPOINT vault_rpc');throw error;}
     };
 
     const manage=(action:string,args:object={})=>rpc('select public.premier_assistant_provider_manage($1,$2) v',[action,JSON.stringify(args)]);
