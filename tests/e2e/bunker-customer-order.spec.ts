@@ -31,12 +31,17 @@ test('BUNKER mobile WebKit scroll layout: guest checkout and theme stay accessib
   await expect(menu).toBeVisible();
   await expect(page.getByRole('heading',{name:'Fixture item 1',exact:true})).toBeVisible();
   await expect(menu).toHaveAttribute('data-bunker-theme','dark');
+  for (const width of [390, 1024]) {
+    await page.setViewportSize({width,height:844});
+    await test.info().attach('synthetic-bunker-dark-'+width, {body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
+  }
   await page.getByRole('button',{name:'Switch to light mode'}).click();
   await expect(menu).toHaveAttribute('data-bunker-theme','light');
   for (const width of [320,390,768,1024]) {
     await page.setViewportSize({width,height:720});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth+1)).toBe(true);
     await expect(page.getByRole('navigation',{name:'Menu navigation'})).toBeVisible();
+    if (width === 390 || width === 1024) await test.info().attach('synthetic-bunker-light-'+width,{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
   }
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Drinks',exact:true}).click();
