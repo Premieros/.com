@@ -204,6 +204,7 @@ export function ImportExportCenterPage() {
   const masterRequest=useRef(0);
   const executionLock=useRef(false);
   const previewScope=useRef<{entity:ImportExportEntity;actorId:string;branchId:string}|null>(null);
+  const masterPreviewData=useRef<MasterDataScope|null>(null);
   const masterSelected=isMasterDataEntity(selectedEntity);
   const currentMasterSelection=useRef({entity:selectedEntity,actorId:user?.id||'',branchId:masterBranchId});
   currentMasterSelection.current={entity:selectedEntity,actorId:user?.id||'',branchId:masterBranchId};
@@ -236,14 +237,14 @@ export function ImportExportCenterPage() {
   useEffect(()=>{
     const prepared=previewScope.current;
     if(prepared&&(prepared.actorId!==user?.id||prepared.branchId!==masterBranchId||prepared.entity!==selectedEntity)){
-      previewScope.current=null;setParsedFile(null);setMappedRows([]);setValidationSummary(null);setWizardStep(1);
+      previewScope.current=null;masterPreviewData.current=null;setParsedFile(null);setMappedRows([]);setValidationSummary(null);setWizardStep(1);
     }
   },[user?.id,masterBranchId,selectedEntity]);
 
   const loadContextData=async()=>{
     if(activeTab==='import'&&masterSelected){
       const scope=await loadScopedContext();
-      if(scope&&mappedRows.length) setValidationSummary(validateScopedMasterData(scope,mappedRows));
+      if(scope&&mappedRows.length){masterPreviewData.current=scope;setValidationSummary(validateScopedMasterData(scope,mappedRows));}
     }else await loadLegacyContextData();
   };
 
@@ -370,7 +371,7 @@ export function ImportExportCenterPage() {
 
       // Run Validation
       const summary = masterSelected&&masterScope?validateScopedMasterData(masterScope,transformed):ValidationEngine.validate(selectedEntity, transformed, validationContext);
-      if(masterSelected)previewScope.current=initial;
+      if(masterSelected){previewScope.current=initial;masterPreviewData.current=masterScope;}
       setValidationSummary(summary);
 
       // Advance to validation step
@@ -415,7 +416,7 @@ export function ImportExportCenterPage() {
 
     // Run Validation
     const summary = masterSelected&&masterScope?validateScopedMasterData(masterScope,transformed):ValidationEngine.validate(selectedEntity, transformed, validationContext);
-    if(masterSelected)previewScope.current={...currentMasterSelection.current};
+    if(masterSelected){previewScope.current={...currentMasterSelection.current};masterPreviewData.current=masterScope;}
     setValidationSummary(summary);
 
     // Advance to validation step
@@ -430,7 +431,7 @@ export function ImportExportCenterPage() {
 
   // Re-run validation on column mapping change
   const handleColumnMappingChange = (canonicalKey: string, fileHeader: string) => {
-    if (!parsedFile) return;
+    if (!parsedFile || (masterSelected&&!masterReady)) return;
     const newMapping = { ...columnMapping, [canonicalKey]: fileHeader };
     setColumnMapping(newMapping);
 
@@ -438,13 +439,14 @@ export function ImportExportCenterPage() {
     setMappedRows(transformed);
 
     const summary = masterSelected&&masterScope?validateScopedMasterData(masterScope,transformed):ValidationEngine.validate(selectedEntity, transformed, validationContext);
+    if(masterSelected)masterPreviewData.current=masterScope;
     setValidationSummary(summary);
   };
 
   // Execute Import
   const handleExecuteImport = async () => {
     if (!validationSummary || mappedRows.length === 0 || executionLock.current) return;
-    if(masterSelected&&(!masterReady||!masterScopeMatchesPreview())){
+    if(masterSelected&&(!masterReady||!masterScopeMatchesPreview()||!masterPreviewData.current)){
       show(masterError||masterDataImportMessage(Error('MASTER_IMPORT_BRANCH_DENIED'),isAr),'error');return;
     }
     executionLock.current=true;
@@ -453,7 +455,7 @@ export function ImportExportCenterPage() {
 
     try {
       const result = isMasterDataEntity(selectedEntity)
-        ? await executeScopedMasterData(selectedEntity,masterBranchId,user?.id||'',mappedRows,collisionPolicy,masterScope!,validationSummary,setProgress)
+        ? await executeScopedMasterData(selectedEntity,masterBranchId,user?.id||'',mappedRows,collisionPolicy,masterPreviewData.current!,validationSummary,setProgress)
         : await ImportExecutor.execute(
         selectedEntity,
         mappedRows,
@@ -566,6 +568,7 @@ export function ImportExportCenterPage() {
 
   // Reset Wizard
   const resetWizard = () => {
+    previewScope.current=null;masterPreviewData.current=null;
     setWizardStep(1);
     setParsedFile(null);
     setColumnMapping({});
