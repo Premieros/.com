@@ -92,14 +92,14 @@ $function$;
 -- RPC. Central organization mutations/membership management stay platform-only.
 ALTER POLICY organizations_select ON public.organizations
 USING (public.is_pos_admin() OR (public.user_can_access_organization(id) AND EXISTS (
-  SELECT 1 FROM public.organization_members om WHERE om.organization_id=organizations.id AND om.user_id=auth.uid() AND om.is_active
+  SELECT 1 FROM public.organization_members om WHERE om.organization_id=organizations.id AND om.user_id=(SELECT auth.uid()) AND om.is_active
 )));
 ALTER POLICY organizations_update ON public.organizations
 USING (public.is_pos_admin()) WITH CHECK (public.is_pos_admin());
 ALTER POLICY organization_members_insert ON public.organization_members
 WITH CHECK (public.is_pos_admin());
 ALTER POLICY organization_members_select ON public.organization_members
-USING (public.is_pos_admin() OR (user_id=auth.uid() AND public.user_can_access_organization(organization_id)));
+USING (public.is_pos_admin() OR (user_id=(SELECT auth.uid()) AND public.user_can_access_organization(organization_id)));
 
 -- Remove the membership-only exception from branch settings/feature reads.
 ALTER POLICY branch_overrides_select ON public.branch_feature_overrides
