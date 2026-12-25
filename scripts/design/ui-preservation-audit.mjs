@@ -65,7 +65,13 @@ if(base){
        ? fingerprint.replace('value={formatCurrency(totalOpenBalance, currency, lang)}', 'value={formatOpenBalance(balancesReady ? totalOpenBalance : null, currency, lang)}') : fingerprint;
      const namedAction = /\/(AccountsPage|BranchesPage)\.tsx$/.test(baseline.file) && /^button onClick=\{\(\) => (openEdit\([ab]\)|setDeleteId\([ab]\.id\))\}$/.test(fingerprint)
        ? `button aria-label={t('${fingerprint.includes('openEdit')?'edit':'delete'}')} | ${fingerprint.slice(7)} | title={t('${fingerprint.includes('openEdit')?'edit':'delete'}')}` : fingerprint;
-     if(Math.max(current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
+     // Reviewed finance selector mapping: same visible control/test IDs, now
+     // available to every accounts.view actor and wired to the shared action/read
+     // branch scope. Verified in finance-branch-selector.spec.ts.
+     const financeScopeMapping = /\/(TreasuryPage|ReconciliationPage)\.tsx$/.test(baseline.file) &&
+       fingerprint === 'select onChange={(e) => setAdminBranchFilter(e.target.value)} | value={adminBranchFilter}'
+       ? "select aria-label={t('filterByBranch')} | onChange={(e) => branchScope.selectOnlyBranch(e.target.value)} | value={effectiveBranchFilter || ''}" : fingerprint;
+     if(Math.max(current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
  }
