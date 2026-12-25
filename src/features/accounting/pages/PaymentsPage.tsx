@@ -24,6 +24,7 @@ import { useAuth } from '@/context/AuthContext';
 import { clearPaymentAttempt, confirmedPaymentResult, paymentAttemptKey, readPaymentAttempt, savePaymentAttempt } from '../paymentAttempt';
 import { useSettings } from '@/context/SettingsContext';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import type { ArAgingRow, ApAgingRow, CustomerPayment, SupplierPayment, TreasurySource } from '@/lib/types';
 
 type Tab = 'ar' | 'ap';
@@ -56,6 +57,8 @@ export function PaymentsPage() {
   const [apRows, setApRows] = useState<ScopedApAgingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [receiptSearch, setReceiptSearch] = useState('');
+  const receiptSearchTerm = useDebouncedValue(receiptSearch, 250);
   const effectiveBranchFilter = branchFilter;
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const canUseMainTreasury = can('accounting.treasury.main_cash.pay') || can('accounting.treasury.transfer');
@@ -65,6 +68,7 @@ export function PaymentsPage() {
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     min: history.minIso ? { column: 'created_at', value: history.minIso } : undefined,
+    search: { term: receiptSearchTerm, columns: ['reference_number'] },
     pageSize: 100,
     enabled: branchScope.selectedBranchIds.length > 0 && tab === 'ar',
   });
@@ -74,6 +78,7 @@ export function PaymentsPage() {
     order: { column: 'created_at', ascending: false },
     branch_ids: branchScope.selectedBranchIds,
     min: history.minIso ? { column: 'created_at', value: history.minIso } : undefined,
+    search: { term: receiptSearchTerm, columns: ['reference_number'] },
     pageSize: 100,
     enabled: branchScope.selectedBranchIds.length > 0 && tab === 'ap',
   });
@@ -428,7 +433,8 @@ export function PaymentsPage() {
         </div>
       )}
 
-      <div data-testid="payments-search-panel" className="mb-4">
+      <div data-testid="payments-search-panel" className="mb-4 space-y-1">
+        <p className="text-xs font-bold text-ui-muted">{lang === 'ar' ? 'بحث الأرصدة المستحقة بالاسم أو الهاتف' : 'Search outstanding balances by name or phone'}</p>
         <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
           <DesignSearch value={search} onChange={setSearch} className="flex-1 w-full" label={t('search')} placeholder={t('search')} testId="payments-search" />
         </div>
@@ -441,6 +447,13 @@ export function PaymentsPage() {
           </DesignPanel>
 
           <DesignPanel title={t('customerPayments')} testId="payments-ar-table-panel">
+            <div className="mb-3 space-y-1">
+              <DesignSearch value={receiptSearch} onChange={setReceiptSearch}
+                label={lang === 'ar' ? 'بحث برقم السند' : 'Search by receipt number'}
+                placeholder={lang === 'ar' ? 'رقم السند في كل السجلات المسموح بها' : 'Receipt number across authorized records'}
+                testId="payments-receipt-search" />
+              <p className="text-xs text-ui-muted">{lang === 'ar' ? 'يبحث في سجل السندات للفروع والفترة المسموح بها، وليس الأرصدة أعلاه.' : 'Searches authorized receipt records within branch and history scope, not the balances above.'}</p>
+            </div>
             <DataTable renderDesktopTable={renderPremierDesktopTable} columns={paymentColumns} data={payments} loading={paymentsLoading} error={paymentsError} emptyMessage={t('noData')} />
             <DesignPagination loaded={payments.length} total={paymentsTotal} hasMore={paymentsHasMore} loadingMore={loadingMorePayments} onLoadMore={loadMorePayments} />
           </DesignPanel>
@@ -452,6 +465,13 @@ export function PaymentsPage() {
           </DesignPanel>
 
           <DesignPanel title={t('supplierPayments')} testId="payments-ap-table-panel">
+            <div className="mb-3 space-y-1">
+              <DesignSearch value={receiptSearch} onChange={setReceiptSearch}
+                label={lang === 'ar' ? 'بحث برقم السند' : 'Search by receipt number'}
+                placeholder={lang === 'ar' ? 'رقم السند في كل السجلات المسموح بها' : 'Receipt number across authorized records'}
+                testId="payments-receipt-search" />
+              <p className="text-xs text-ui-muted">{lang === 'ar' ? 'يبحث في سجل السندات للفروع والفترة المسموح بها، وليس الأرصدة أعلاه.' : 'Searches authorized receipt records within branch and history scope, not the balances above.'}</p>
+            </div>
             <DataTable renderDesktopTable={renderPremierDesktopTable} columns={supplierPaymentColumns} data={supplierPayments} loading={supplierPaymentsLoading} error={supplierPaymentsError} emptyMessage={t('noData')} />
             <DesignPagination loaded={supplierPayments.length} total={supplierPaymentsTotal} hasMore={supplierPaymentsHasMore} loadingMore={loadingMoreSupplierPayments} onLoadMore={loadMoreSupplierPayments} />
           </DesignPanel>
