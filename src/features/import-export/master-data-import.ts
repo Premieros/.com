@@ -170,6 +170,8 @@ const messages:Record<string,[string,string]> = {
   MASTER_IMPORT_CATALOG_READ_FAILED:['تعذر تحميل دليل الفرع. لم يبدأ الاستيراد','Could not load branch catalog; import did not start'],
   MASTER_IMPORT_CATALOG_LIMIT:['دليل الفرع كبير جداً للتحقق الآمن','Branch catalog exceeds safe verification limit'],
   MASTER_IMPORT_WRITE_UNCONFIRMED:['لم يتم تأكيد حفظ السجل في الفرع. راجع السجل قبل إعادة المحاولة','Write was not confirmed in this branch; review the record before retrying'],
+  MASTER_IMPORT_DUPLICATE_HEADER:['توجد أسماء أعمدة مكررة في الملف؛ استخدم عناوين فريدة','The file contains duplicate column headers; use unique names'],
+  MASTER_IMPORT_MISSING_HEADER:['يوجد عمود بيانات بدون عنوان صالح؛ أضف عنواناً قبل الاستيراد','A populated column has no valid header; add a header before importing'],
   MASTER_IMPORT_NAME_REQUIRED:['الاسم مطلوب','Name is required'],
   MASTER_IMPORT_INVALID_PRICE:['تحقق من سعر البيع والتكلفة؛ يجب أن يكونا رقمين غير سالبين','Sale price and cost must be finite non-negative numbers'],
   MASTER_IMPORT_SKU_REQUIRED:['كود المنتج مطلوب','Product SKU is required'],
