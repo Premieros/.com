@@ -1271,13 +1271,13 @@ export function ImportExportCenterPage() {
             {/* STEP 10: Final Outcome Result Screen */}
             {wizardStep === 10 && finalResult && (
               <DesignPanel className="p-8 border space-y-6 max-w-2xl mx-auto text-center">
-                <div className="p-4 rounded-full bg-emerald-500/10 text-emerald-600 w-16 h-16 mx-auto flex items-center justify-center">
-                  <CheckCircle2 className="w-8 h-8" />
+                <div className={`p-4 rounded-full w-16 h-16 mx-auto flex items-center justify-center ${masterSelected&&finalResult.errorCount?'bg-rose-500/10 text-rose-600':'bg-emerald-500/10 text-emerald-600'}`}>
+                  {masterSelected&&finalResult.errorCount?<AlertTriangle className="w-8 h-8" />:<CheckCircle2 className="w-8 h-8" />}
                 </div>
 
                 <div className="space-y-1">
                   <h3 className="text-2xl font-bold text-foreground">
-                    {isAr ? 'اكتملت عملية الاستيراد بنجاح!' : 'Bulk Import Completed!'}
+                    {masterSelected&&finalResult.errorCount?(isAr?'انتهت المعالجة مع أخطاء؛ راجع السجلات المؤكدة':'Import finished with errors; review confirmed records'):(isAr ? 'اكتملت عملية الاستيراد بنجاح!' : 'Bulk Import Completed!')}
                   </h3>
                   <p className="text-sm text-muted-foreground">
                     {isAr
@@ -1328,6 +1328,7 @@ export function ImportExportCenterPage() {
                         <span>{isAr ? 'تنزيل تقرير الأخطاء Excel' : 'Download Error Excel'}</span>
                       </Button>
                     </div>
+                    {masterSelected&&<ul className="text-sm space-y-1" role="alert">{finalResult.errors.slice(0,8).map((error,index)=><li key={index}>{isAr?error.message:error.messageEn} ({isAr?'صف':'Row'} {error.rowNumber})</li>)}</ul>}
                   </div>
                 )}
 
