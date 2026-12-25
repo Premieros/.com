@@ -352,7 +352,7 @@ export function ImportExportCenterPage() {
     if(masterSelected&&!masterReady){show(masterError||masterDataImportMessage(Error('MASTER_IMPORT_BRANCH_REQUIRED'),isAr),'error');return;}
     const initial={...currentMasterSelection.current};
     try {
-      const parsed = await ExcelService.readSpreadsheet(file);
+      const parsed = await ExcelService.readSpreadsheet(file,masterSelected);
       if(masterSelected&&(initial.actorId!==currentMasterSelection.current.actorId||initial.branchId!==currentMasterSelection.current.branchId||initial.entity!==currentMasterSelection.current.entity)){
         show(masterDataImportMessage(Error('MASTER_IMPORT_SESSION_CHANGED'),isAr),'error');return;
       }
@@ -363,7 +363,7 @@ export function ImportExportCenterPage() {
       setParsedFile(parsed);
 
       // Auto-detect columns
-      const detectedMapping = ExcelService.detectAndMapColumns(parsed.headers, selectedEntity);
+      const detectedMapping = ExcelService.detectAndMapColumns(parsed.headers, selectedEntity, masterSelected);
       setColumnMapping(detectedMapping);
 
       const transformed = ExcelService.transformMappedRows(parsed.rawRows, detectedMapping);
@@ -384,7 +384,7 @@ export function ImportExportCenterPage() {
       );
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      show(isAr ? `تعذر قراءة الملف: ${errMsg}` : `Failed to parse file: ${errMsg}`, 'error');
+      show(masterSelected&&/^MASTER_IMPORT_/.test(errMsg)?masterDataImportMessage(err,isAr):(isAr ? `تعذر قراءة الملف: ${errMsg}` : `Failed to parse file: ${errMsg}`), 'error');
     }
   };
 
@@ -408,7 +408,7 @@ export function ImportExportCenterPage() {
     setParsedFile(mockFile);
 
     // Auto-detect columns
-    const detectedMapping = ExcelService.detectAndMapColumns(headers, selectedEntity);
+    const detectedMapping = ExcelService.detectAndMapColumns(headers, selectedEntity, masterSelected);
     setColumnMapping(detectedMapping);
 
     const transformed = ExcelService.transformMappedRows(sampleRows, detectedMapping);
