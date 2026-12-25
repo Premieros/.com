@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const bunker = '3236a6be44494d89ba2b2a4e7c55fb140564f5a6ae5f4db7bcd7ace6eadeaf62';
+const supportBranch = '11111111-2222-4333-8444-555555555555';
 const fixture = {
   table_name: '', table_id: '', branch_name: 'BUNKER', currency: 'EGP',
   appearance: { brand_name:'BUNKER', subtitle:'Fixture cafe', banner_text:'Fixture announcement' },
@@ -22,7 +23,7 @@ test('BUNKER mobile WebKit scroll layout: guest checkout and theme stay accessib
     if (fn === 'qr_guest_entry') return route.fulfill({json:{enabled:true, branch_name:'BUNKER', currency:'EGP', tables:[]}});
     if (fn === 'qr_public_catalog') return route.fulfill({json:fixture});
     if (fn === 'branch_website_theme_public') return route.fulfill({json:'dark'});
-    if (fn === 'customer_support_qr_branch') return route.fulfill({json:'fixture-branch'});
+    if (fn === 'customer_support_qr_branch') return route.fulfill({json:supportBranch});
     if (/\/rpc\/(?:.*place.*|.*submit.*|.*begin.*|.*save.*)/.test(url.pathname)) liveMutations++;
     // No requests can reach an external network or production.
     return route.fulfill({json:null});
@@ -35,7 +36,7 @@ test('BUNKER mobile WebKit scroll layout: guest checkout and theme stay accessib
   const support = page.getByRole('link',{name:'Complaints',exact:true});
   await expect(support).toBeVisible();
   await expect(menu.locator('header').getByRole('link',{name:'Complaints',exact:true})).toHaveCount(1);
-  await expect(support).toHaveAttribute('href','#/customer-support/fixture-branch?lang=en');
+  await expect(support).toHaveAttribute('href',`/#/customer-support/${supportBranch}?lang=en`);
   expect(await support.evaluate(el=>getComputedStyle(el).position)).toBe('static');
   for (const width of [390, 1024]) {
     await page.setViewportSize({width,height:844});
@@ -66,5 +67,13 @@ test('BUNKER mobile WebKit scroll layout: guest checkout and theme stay accessib
   await expect(page.getByLabel('Phone number')).toBeVisible();
   await page.getByRole('button',{name:'Back to menu'}).click();
   await expect(page.getByRole('button',{name:/View cart/})).toBeVisible();
+  // Follow the deployed link in the browser instead of only checking text.
+  const supportHref=await page.locator('header').getByRole('link',{name:'Complaints',exact:true}).getAttribute('href');
+  expect(supportHref).not.toBeNull();
+  await page.goto(new URL(supportHref!,page.url()).href);
+  await expect(page.getByRole('heading',{name:'Complaints & inquiries'})).toBeVisible();
+  await expect(page.getByLabel('Your name')).toBeVisible();
+  await expect(page.getByLabel('Phone number')).toBeVisible();
+  expect(new URL(page.url()).searchParams.has('bunker_order')).toBe(false);
   expect(liveMutations).toBe(0);
 });
