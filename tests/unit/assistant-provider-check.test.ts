@@ -14,7 +14,11 @@ it('opens encrypted key on server, probes only synthetic restricted zero-price r
   .mockResolvedValueOnce(Response.json(freeMetadata))
   .mockResolvedValueOnce(Response.json({choices:[{message:{content:'OK'}}],usage:{cost:0}}))
   .mockResolvedValueOnce(Response.json({success:true,id,version:1,active:true,ciphertext:'unexpected'}));
- vi.stubGlobal('fetch',f);
+ vi.stubGlobal('fetch',function(this:unknown,...args:Parameters<typeof fetch>){
+  // Reproduce Workers' native fetch receiver check for GET and POST.
+  if(this!==undefined&&this!==globalThis)throw new TypeError('Illegal invocation');
+  return f(...args);
+ });
  const r=await onRequest({request:req({action:'verify',id,version:1}),env});expect(await r.json()).toEqual({success:true,id,version:1,active:true});
  const start=JSON.parse(f.mock.calls[0][1].body),model=JSON.parse(f.mock.calls[2][1].body),finish=JSON.parse(f.mock.calls[3][1].body);
  expect(start.p_action).toBe('start');expect(f.mock.calls[1][0]).toBe('https://openrouter.ai/api/v1/key');expect(f.mock.calls[2][0]).toBe('https://openrouter.ai/api/v1/chat/completions');

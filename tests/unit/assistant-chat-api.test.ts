@@ -23,7 +23,11 @@ async function fixtures(model:object,tools=[{tool:'open_shift',write:true},{tool
     }
     if(url==='https://openrouter.ai/api/v1/chat/completions')return Response.json({choices:[{message:{content:JSON.stringify(model)}}],usage:{cost:0}});
     throw Error('unexpected request');
-  });vi.stubGlobal('fetch',f);return f;
+  });vi.stubGlobal('fetch',function(this:unknown,...args:Parameters<typeof fetch>){
+    // Cloudflare Workers rejects a native fetch invoked with a foreign receiver.
+    if(this!==undefined&&this!==globalThis)throw new TypeError('Illegal invocation');
+    return f(...args);
+  });return f;
 }
 it('requires user consent and branch checks before model request',async()=>{
   const f=await fixtures({kind:'answer',text:'Public information'});

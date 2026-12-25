@@ -44,7 +44,7 @@ export async function onRequest({request,env}:{request:Request;env:Env}):Promise
         detail='VERIFICATION_UNAVAILABLE';
         // Only a fixed, synthetic message. No customer, user, organization,
         // branch or ERP record is ever supplied for provider verification.
-        const result=await routeFreeText({system:'Reply with the word OK only.',prompt:'Synthetic connection check.',classification:'restricted'},[route],{fetch,now:Date.now,requireOpenRouterZeroLimit:true,cooldownUntil:async()=>0,setCooldown:async(_provider,_account,until)=>{cooldownUntil=until;},getKey:async()=>key,onDiagnostic:value=>{detail=value;}});
+        const result=await routeFreeText({system:'Reply with the word OK only.',prompt:'Synthetic connection check.',classification:'restricted'},[route],{fetch:(input,init)=>globalThis.fetch(input,init),now:Date.now,requireOpenRouterZeroLimit:true,cooldownUntil:async()=>0,setCooldown:async(_provider,_account,until)=>{cooldownUntil=until;},getKey:async()=>key,onDiagnostic:value=>{detail=value;}});
         passed=result.ok;
       }catch{/* Never reveal key, envelope, provider response, or error body. */}
     }

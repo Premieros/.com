@@ -83,7 +83,7 @@ export async function onRequest({request,env}:{request:Request;env:Env}):Promise
     const reservations=new Map<string,string>();
     let quotaError=false;
     const result=await routeFreeText({system,prompt:data.message,classification:'restricted'},routes,{
-      fetch,now:Date.now,requireOpenRouterZeroLimit:true,cooldownUntil:async()=>Number(config.cooldown_until_ms)||0,
+      fetch:(input,init)=>globalThis.fetch(input,init),now:Date.now,requireOpenRouterZeroLimit:true,cooldownUntil:async()=>Number(config.cooldown_until_ms)||0,
       setCooldown:async(provider,accountId,until)=>{const rid=reservations.get(provider+':'+accountId);if(rid)await runtime('cooldown',{request_id:rid,until_ms:until});},
       getKey:async(route)=>{
         const rid=crypto.randomUUID(),claim=await runtime('claim',{request_id:rid,key_id:route.id});
