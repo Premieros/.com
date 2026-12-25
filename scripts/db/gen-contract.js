@@ -90,6 +90,7 @@ function extractRpcCalls() {
   // rather than src/api/domains clients. Include these authenticated functions
   // so the release parity gate cannot publish a page ahead of its schema.
   for (const [name, params] of Object.entries({
+    get_branch_business_runtime: ['branch_id'],
     premier_company_knowledge_manage: ['action','args','branch_id'],
     premier_assistant_provider_manage: ['action','args'],
     premier_web_assistant_call: ['args','branch_id','operation_id','proof','tool'],
