@@ -4,6 +4,9 @@ import { SupportMessages } from './SupportMessages';
 import { supportApi, type SupportMessage, type SupportThread } from './supportApi';
 
 export function CustomerSupportInbox({ branchId }: { branchId: string }) {
+  return <BranchSupportInbox key={branchId} branchId={branchId} />;
+}
+function BranchSupportInbox({ branchId }: { branchId: string }) {
   const [rows, setRows] = useState<SupportThread[]>([]);
   const [selected, setSelected] = useState<SupportThread | null>(null);
   const [messages, setMessages] = useState<SupportMessage[]>([]);
@@ -63,6 +66,8 @@ export function CustomerSupportInbox({ branchId }: { branchId: string }) {
               onClick={() => void open(row)} className="w-full rounded-xl border border-ui-border p-3 text-start aria-pressed:bg-ui-primary-soft">
               <strong>{row.kind === 'complaint' ? 'شكوى' : 'استفسار'}</strong>
               <span className="ms-2 text-xs text-ui-muted">{row.answered ? 'تم الرد' : 'بانتظار الرد'}</span>
+              <p className="text-sm font-semibold break-words" dir="auto">{row.customer_name || 'عميل غير مسجل الاسم'}</p>
+              {row.customer_phone && <p dir="ltr" className="text-start text-sm text-ui-muted">{row.customer_phone}</p>}
               <p className="truncate text-sm" dir="auto">{row.latest_message}</p>
             </button>
           </li>)}
@@ -70,6 +75,10 @@ export function CustomerSupportInbox({ branchId }: { branchId: string }) {
         {hasMore && <Button variant="outline" disabled={busy} onClick={() => void load(rows[rows.length - 1]?.id)}>تحميل المزيد</Button>}
       </div>
       {selected && <div className="space-y-3 rounded-xl border border-ui-border p-3">
+        <div className="rounded-lg bg-ui-page p-3">
+          <p className="font-semibold" dir="auto">{selected.customer_name || 'عميل غير مسجل الاسم'}</p>
+          {selected.customer_phone ? <a className="text-ui-primary" dir="ltr" href={'tel:' + selected.customer_phone}>{selected.customer_phone}</a> : <p className="text-sm text-ui-muted">رقم الهاتف غير مسجل</p>}
+        </div>
         <SupportMessages messages={messages} />
         <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (!busy && body.trim()) void open(selected, body.trim()); }}>
           <label className="block">رد الفرع
