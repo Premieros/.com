@@ -176,14 +176,16 @@ export function TreasuryPage() {
 
   const openModal = (m: Exclude<ModalType, null>) => {
     if (m === 'transfer' && !can('accounting.treasury.transfer')) return;
-    if ((m === 'deposit' || m === 'withdrawal') && !can('accounts.manage')) return;
+    if (m === 'deposit' && !can('accounting.treasury.deposit')) return;
+    if (m === 'withdrawal' && !can('accounting.treasury.withdraw')) return;
     setForm({ from_account_id: '', to_account_id: '', account_id: '', amount: '', notes: '' });
     setModal(m);
   };
 
   const submit = async () => {
     if (modal === 'transfer' && !can('accounting.treasury.transfer')) return;
-    if ((modal === 'deposit' || modal === 'withdrawal') && !can('accounts.manage')) return;
+    if (modal === 'deposit' && !can('accounting.treasury.deposit')) return;
+    if (modal === 'withdrawal' && !can('accounting.treasury.withdraw')) return;
     const amount = Number(form.amount);
     if (!amount || amount <= 0) { show(t('required'), 'error'); return; }
     if (!effectiveBranchFilter) { show(t('filterByBranch'), 'error'); return; }
@@ -306,12 +308,12 @@ export function TreasuryPage() {
       <DesignPageHeader
         title={t('treasury')}
         subtitle={t('treasuryTransactions')}
-        primaryAction={can('accounts.manage') ? (
+        primaryAction={can('accounting.treasury.deposit') ? (
           <Button size="sm" onClick={() => openModal('deposit')}><PiggyBank className="w-4 h-4" /> {t('deposit')}</Button>
         ) : undefined}
-        actions={(can('accounts.manage') || can('accounting.treasury.transfer')) ? (
+        actions={(can('accounting.treasury.withdraw') || can('accounting.treasury.transfer')) ? (
           <div className="flex flex-wrap gap-2">
-            {can('accounts.manage') && (
+            {can('accounting.treasury.withdraw') && (
               <Button size="sm" variant="warning" onClick={() => openModal('withdrawal')}><HandCoins className="w-4 h-4" /> {t('withdrawal')}</Button>
             )}
             {can('accounting.treasury.transfer') && (
