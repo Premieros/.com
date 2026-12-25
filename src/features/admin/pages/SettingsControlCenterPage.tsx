@@ -93,7 +93,7 @@ export function SettingsControlCenterPage() {
   const isAr = lang === 'ar';
 
   const isSuperAdmin = user?.role === 'super_admin';
-  const canViewBranchStaff = isSuperAdmin || can('users.view');
+  const canViewBranchStaff = can('users.view');
   const canOpenIntegrations = can('settings.manage') && canAccessPath(APP_ROUTES.integrations);
 
   const [active, setActive] = useState<SettingsTab>('branch_profile');
@@ -104,7 +104,8 @@ export function SettingsControlCenterPage() {
   const [themeMessage, setThemeMessage] = useState('');
 
 
-  const myBranchId = user?.branch_id || (branches[0]?.id ?? '');
+  // Branches are supplied by the explicit-assignment RLS policy. Never
+  // select a branch just because the locally signed-in role is owner.
   const { actionBranchId } = useBranchScope();
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [branchForm, setBranchForm] = useState<Partial<BranchSettings>>({});
@@ -112,23 +113,22 @@ export function SettingsControlCenterPage() {
   const [branchStaff, setBranchStaff] = useState<UserRow[]>([]);
   const [loadingStaff, setLoadingStaff] = useState(false);
 
-  const targetBranchId = isSuperAdmin
-    ? branches.find(branch => branch.id === selectedBranchId)?.id
-      || branches.find(branch => branch.id === actionBranchId)?.id
-      || ''
-    : myBranchId;
-  const websiteBranchId = isSuperAdmin ? targetBranchId : actionBranchId;
+  const targetBranchId = branches.find(branch => branch.id === selectedBranchId)?.id
+    || branches.find(branch => branch.id === actionBranchId)?.id
+    || branches.find(branch => branch.id === user?.branch_id)?.id
+    || '';
+  const websiteBranchId = targetBranchId;
   const { origin: websiteOrigin } = useBranchWebsitePublication(can('website.edit') ? websiteBranchId : null);
   const section = active === 'website_social' && !websiteOrigin ? 'branch_profile' : active;
   useEffect(() => {
     if (searchParams.get('section') !== 'website_social') return;
     const requestedBranch = searchParams.get('website_branch');
-    if (requestedBranch && !isSuperAdmin && requestedBranch !== websiteBranchId) return;
-    if (requestedBranch && isSuperAdmin && branches.some(branch => branch.id === requestedBranch)) {
+    if (requestedBranch) {
+      if (!branches.some(branch => branch.id === requestedBranch)) return;
       setSelectedBranchId(requestedBranch);
     }
     setActive('website_social');
-  }, [searchParams, branches, isSuperAdmin, websiteBranchId]);
+  }, [searchParams, branches]);
   useEffect(() => {
     let alive = true;
     setThemeMessage('');
@@ -189,7 +189,7 @@ export function SettingsControlCenterPage() {
   }, [targetBranchId, branchSettingsMap]);
 
   const loadBranchStaff = useCallback(async () => {
-    if (!targetBranchId) return;
+    if (!targetBranchId || !canViewBranchStaff) { setBranchStaff([]); return; }
     setLoadingStaff(true);
     const { data, error } = await supabase
       .from('users')
@@ -200,7 +200,7 @@ export function SettingsControlCenterPage() {
     if (!error && data) {
       setBranchStaff(data as UserRow[]);
     }
-  }, [targetBranchId]);
+  }, [targetBranchId, canViewBranchStaff]);
 
   useEffect(() => {
     if (active === 'branch_staff' && canViewBranchStaff) void loadBranchStaff();
@@ -230,7 +230,7 @@ export function SettingsControlCenterPage() {
   };
 
   const saveBranchSpecific = async () => {
-    if ((!isSuperAdmin && !can('settings.manage')) ||
+    if (!can('settings.manage') ||
         !targetBranchId || branchForm.branch_id !== targetBranchId || convertingLogo) return;
     setSaving(true);
     const patch: Partial<BranchSettings> = {
