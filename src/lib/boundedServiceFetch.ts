@@ -16,7 +16,7 @@ export function createBoundedServiceFetch(
     const maxMs = url.pathname.startsWith('/storage/v1/') ? storageMs : safeRead ? readMs : writeMs;
     for (let attempt = 0; ; attempt++) {
       if (caller?.aborted) throw caller.reason ?? new DOMException('Request cancelled', 'AbortError');
-      const deadline = AbortSignal.timeout(maxMs);
+      const deadline = serviceDeadline(maxMs);
       const signal = caller && typeof AbortSignal.any === 'function'
         ? AbortSignal.any([caller, deadline])
         : caller ? mergedLegacySignal(caller, deadline) : deadline;
@@ -31,6 +31,15 @@ export function createBoundedServiceFetch(
       await pause(delayMs, caller);
     }
   };
+}
+
+// Older Chromium/Safari versions can run fetch and AbortController but do not
+// implement AbortSignal.timeout. Keep the original bounded/no-replay policy.
+function serviceDeadline(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), ms);
+  return controller.signal;
 }
 
 function mergedLegacySignal(caller: AbortSignal, deadline: AbortSignal): AbortSignal {

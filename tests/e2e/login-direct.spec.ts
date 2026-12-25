@@ -88,3 +88,40 @@ test('customer QR opens its own entry without loading the staff login', async ({
   expect(requests.some(path => /LoginPage-/.test(path))).toBe(false);
   await context.close();
 });
+
+test('legacy browser without AbortSignal timeout can send PIN login once', async ({ page }) => {
+  let lookups = 0, authAttempts = 0;
+  await page.setViewportSize({width:1024,height:768});
+  await page.addInitScript(() => {
+    Object.defineProperty(AbortSignal,'timeout',{configurable:true,value:undefined});
+    Object.defineProperty(AbortSignal,'any',{configurable:true,value:undefined});
+    localStorage.setItem('pos_lang','en');
+    localStorage.setItem('pos_lang_preference_locked','1');
+  });
+  await page.route('**/*', async route => {
+    const {hostname,pathname} = new URL(route.request().url());
+    if(hostname==='127.0.0.1'||hostname==='localhost') return route.continue();
+    if(pathname.endsWith('/get_login_email')) {
+      lookups++;
+      return route.fulfill({json:{success:true,email:'fixture@example.test'}});
+    }
+    if(pathname.endsWith('/auth/v1/token')) {
+      authAttempts++;
+      return route.fulfill({status:400,json:{code:'invalid_credentials',msg:'Invalid login credentials'}});
+    }
+    if(pathname.endsWith('/record_login_failure')) return route.fulfill({json:{success:true}});
+    return route.abort();
+  });
+  await page.goto('/#/login');
+  await page.locator('#login-username').fill('fixture');
+  await page.locator('#login-pin').fill('1234');
+  await page.getByTestId('login-form').evaluate(form => {
+    form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+    form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+  });
+  await expect.poll(() => authAttempts).toBe(1);
+  await expect(page.getByTestId('login-submit')).toBeEnabled();
+  expect(lookups).toBe(1);
+  expect(authAttempts).toBe(1);
+  expect(await page.getByTestId('login-surface').evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(767);
+});

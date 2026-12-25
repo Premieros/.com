@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -21,11 +21,14 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const submitting = useRef(false);
   const isAr = lang === 'ar';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting.current) return;
     if (mode === 'pin' && !/^\d{4}$/.test(pin)) { show(t('pinInvalid'), 'error'); return; }
+    submitting.current = true;
     setLoading(true);
     try {
       const result = mode === 'pin' ? await signInWithUsername(username, pin) : await signIn(email, password);
@@ -42,15 +45,17 @@ export function LoginPage() {
         else msg = t('loginFailed') + ' ' + result.error.message;
         show(msg, 'error');
       }
-    } finally { setLoading(false); }
+    } catch {
+      show(isAr ? 'تعذر الاتصال لتسجيل الدخول. تحقق من الشبكة وحاول مرة أخرى.' : 'Could not connect to sign in. Check the network and try again.', 'error');
+    } finally { submitting.current = false; setLoading(false); }
   };
 
   const focusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffa77a]';
   const inputClass = '!border-white/20 !bg-white/10 !text-white !rounded-2xl !min-h-12 placeholder:!text-slate-400';
 
   return (
-    <DesignSurface testId="login-surface" className="min-h-[100dvh] !space-y-0">
-      <div className="grid min-h-[100dvh] bg-[#0f1412] text-[#ecf2ee] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]" dir={isAr ? 'rtl' : 'ltr'}>
+    <DesignSurface testId="login-surface" className="min-h-screen supports-[height:100dvh]:min-h-[100dvh] !space-y-0">
+      <div className="grid min-h-screen supports-[height:100dvh]:min-h-[100dvh] bg-[#0f1412] text-[#ecf2ee] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]" dir={isAr ? 'rtl' : 'ltr'}>
         <main className="flex min-w-0 flex-col px-4 py-4 sm:px-8 sm:py-6">
           <header className="flex items-center justify-between gap-4">
             <Logo variant="horizontal" size={44} tone="white" showTagline={false} />
