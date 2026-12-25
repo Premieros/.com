@@ -3,7 +3,10 @@
   "include": [
     "/api/desktop-print/*",
     "/api/health",
-    "/api/mcp"
+    "/api/mcp",
+    "/api/assistant/providers",
+    "/api/assistant/provider-check",
+    "/api/assistant/chat"
   ],
   "exclude": []
 }
