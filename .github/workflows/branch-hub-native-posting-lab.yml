@@ -1,0 +1,56 @@
+name: Branch Hub native PostgreSQL posting parity lab
+on:
+  push:
+    branches: [work/premier-local-hub]
+    paths:
+      - 'scripts/local-hub/posting-lab/**'
+      - '.github/workflows/branch-hub-native-posting-lab.yml'
+      - 'supabase/migrations/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-posting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # This service is ephemeral, isolated, and never connected to production.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: premier_local_posting_lab
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d premier_local_posting_lab"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SUPABASE_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/premier_local_posting_lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Validate isolated local posting boundary
+        run: node --test scripts/local-hub/posting-lab/engine.test.cjs
+      - name: Load canonical CI-only auth stub
+        run: node scripts/db/apply-migration.js --file supabase/ci/stub_auth.sql
+      - name: Replay actual Premier migrations
+        run: node scripts/db/apply-migration.js --dir supabase/migrations --ci-replay
+      - name: Match existing CI integration fixture settings
+        run: |
+          node scripts/db/apply-migration.js --file scripts/db/candidates/premier_ready_product_batch_cogs_NOT_FOR_PRODUCTION.sql
+          node scripts/db/apply-migration.js --file supabase/ci/disable_subscription_guard.sql
+          node scripts/db/apply-migration.js --file supabase/ci/seed_raw_material_branch.sql
+          node scripts/db/apply-migration.js --file supabase/ci/permission_first_role_fixture.sql
+      - name: Clone only the migrated disposable database for independent central simulation
+        run: |
+          node --input-type=module -e "import pg from 'pg'; const u=new URL(process.env.SUPABASE_DB_URL); if(u.hostname!=='127.0.0.1'||u.pathname!=='/premier_local_posting_lab')throw Error('CI_DATABASE_BOUNDARY'); u.pathname='/postgres'; const db=new pg.Client({connectionString:u.toString()}); await db.connect(); try { await db.query('CREATE DATABASE premier_central_posting_lab TEMPLATE premier_local_posting_lab'); } finally { await db.end(); }"
+      - name: Test native posting, atomic outbox and central comparison through real PostgreSQL
+        run: node --test scripts/local-hub/posting-lab/native.integration.cjs

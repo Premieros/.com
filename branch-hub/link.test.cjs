@@ -1,0 +1,73 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
+const {createPilotIssuer}=require('./control-plane/issuer.cjs');
+const {createPilotApi}=require('./control-plane/pilot-api.cjs');
+const {createProtectedHubStore}=require('./windows-identity.cjs');
+const {createDesktopRuntime}=require('./desktop-runtime.cjs');
+const {requestLink}=require('./desktop-link.cjs');
+const {signLink}=require('./link-proof.cjs');
+const {requestMaintenance,createMaintenanceLoop}=require('./desktop-maintenance.cjs');
+const origin='https://pilot.example.test',scope={organizationId:'org_001',branchId:'branch_001',userId:'manager_001'};
+test('first link uses manager-approved branch and one-use code; restart and durable stop receipt',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'first-link-')),userData=path.join(root,'profile');
+ const central=crypto.generateKeyPairSync('ed25519'),pin=crypto.createHash('sha256').update(central.publicKey.export({type:'spki',format:'der'})).digest('hex');
+ const key=crypto.randomBytes(32),protector={
+  encrypt(text){const nonce=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',key,nonce);const bytes=Buffer.concat([c.update(text,'utf8'),c.final()]);return Buffer.concat([nonce,c.getAuthTag(),bytes]);},
+  decrypt(buffer){const d=crypto.createDecipheriv('aes-256-gcm',key,buffer.subarray(0,12));d.setAuthTag(buffer.subarray(12,28));return Buffer.concat([d.update(buffer.subarray(28)),d.final()]).toString('utf8');}
+ };
+ let now=1797768000000,issuer;
+ const options={registryPath:path.join(root,'central.sqlite'),signingKey:central.privateKey,now:()=>now,
+  authorizeOnline:async(token,branchId)=>token==='lab.manager.jwt'&&branchId===scope.branchId?{...scope,pilotEnabled:true,canManage:true,permissions:['hub.integrity.read']}:null};
+ issuer=createPilotIssuer(options);
+ const open=()=>createProtectedHubStore({userData,protector,now:()=>now});
+ let store=open(),runtime;
+ t.after(async()=>{await runtime?.stop();issuer.close();fs.rmSync(root,{recursive:true,force:true});});
+ const api=()=>createPilotApi({enabled:true,linkEnabled:true,maintenanceEnabled:true,origin,issuer});
+ const fetchImpl=(url,opts)=>{assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');assert.equal(opts.headers.authorization,undefined);return api()(new Request(url,opts));};
+ const admin=(route,body)=>api()(new Request(origin+'/api/local-hub/v1/admin/'+route,{method:'POST',headers:{origin,'content-type':'application/json',authorization:'Bearer lab.manager.jwt'},body:JSON.stringify(body)}));
+ const pending=store.prepareOnlineLink(origin,pin);
+ assert.equal(store.describe(),null);
+ assert.equal(fs.readFileSync(path.join(userData,'online-link','pending.dpapi')).includes(Buffer.from(pending.code)),false);
+ const begin=store.onlineLinkProof('begin');
+ assert.equal((await requestLink(begin,{fetchImpl})).kind,'pending');
+ assert.equal((await requestLink(begin,{fetchImpl})).kind,'review');
+ store=open();assert.deepEqual(store.pendingOnlineLink(),pending);
+ assert.equal((await admin('link/inspect',{branchId:'branch_002',code:pending.code})).status,403);
+ const body={branchId:scope.branchId,code:pending.code};
+ const view=await (await admin('link/inspect',body)).json();
+ assert.equal(view.fingerprint,pending.fingerprint);assert.equal(view.branchId,scope.branchId);
+ assert.equal((await admin('link/approve',{...body,fingerprint:'0'.repeat(64)})).status,409);
+ const approvals=await Promise.all([admin('link/approve',{...body,fingerprint:view.fingerprint}),admin('link/approve',{...body,fingerprint:view.fingerprint})]);
+ assert.deepEqual(approvals.map(r=>r.status).sort(),[200,409]);
+ const wrong=signLink({operation:'poll',origin,code:pending.code,privateKey:crypto.generateKeyPairSync('ed25519').privateKey,issuedAt:now});
+ assert.equal((await requestLink(wrong,{fetchImpl})).kind,'review');
+ const proof=store.onlineLinkProof('poll'),result=await requestLink(proof,{fetchImpl});assert.equal(result.kind,'approved');
+ assert.equal((await requestLink(proof,{fetchImpl})).kind,'review');
+ now+=4000;const retry=await requestLink(store.onlineLinkProof('poll'),{fetchImpl});assert.deepEqual(retry,result);
+ assert.throws(()=>store.installOnlineLink({...result.value,centralPublicKey:wrong.publicKey}),/CENTRAL_KEY_PIN_MISMATCH/);
+ const identity=store.installOnlineLink(result.value);assert.equal(identity.branchId,scope.branchId);assert.equal(identity.hubFingerprint,pending.fingerprint);
+ assert.equal(store.pendingOnlineLink(),null);assert.throws(()=>store.prepareOnlineLink(origin,pin),/HUB_IDENTITY_ALREADY_PROVISIONED/);
+ store=open();runtime=createDesktopRuntime({store,userData,port:0,now:()=>now});
+ const started=await runtime.start();assert.equal(started.kind,'running');
+ const stop=await issuer.revoke('lab.manager.jwt',{branchId:scope.branchId,kind:'hub',targetId:identity.hubId});
+ assert.equal(stop.deliveryPending,true);assert.equal((await issuer.status('lab.manager.jwt',scope.branchId)).suspensionReceived,false);
+ assert.equal(await runtime.prepareSuspensionAck(),null);
+ const loop=createMaintenanceLoop({store,applyAuthority:v=>runtime.applyAuthority(v),prepareSuspensionAck:()=>runtime.prepareSuspensionAck(),
+  request:(proof,opts)=>proof.operation==='ack-stop'?Promise.resolve({kind:'unavailable'}):requestMaintenance(proof,{...opts,fetchImpl})});
+ assert.equal((await loop.run()).kind,'suspended-pending');
+ assert.equal((await issuer.status('lab.manager.jwt',scope.branchId)).suspensionReceived,false);
+ await assert.rejects(fetch('http://127.0.0.1:'+started.port+'/health'));
+ await runtime.stop();assert.ok(fs.existsSync(path.join(userData,'branch-data','branch-hub.sqlite')));
+ store=open();runtime=createDesktopRuntime({store,userData,port:0,now:()=>now});
+ assert.equal((await runtime.start()).code,'HUB_CENTRALLY_SUSPENDED');
+ const ack=await runtime.prepareSuspensionAck();
+ assert.equal((await requestMaintenance(ack,{fetchImpl})).value.acknowledged,true);
+ issuer.close();issuer=createPilotIssuer(options);
+ assert.equal((await issuer.status('lab.manager.jwt',scope.branchId)).suspensionReceived,true);
+ await assert.rejects(issuer.maintenance(ack),/HUB_MAINTENANCE_REPLAY/);
+ now+=4000;
+ assert.equal((await issuer.maintenance(await runtime.prepareSuspensionAck())).acknowledged,true);
+ assert.equal((await issuer.revoke('lab.manager.jwt',{branchId:scope.branchId,kind:'hub',targetId:identity.hubId})).deliveryPending,false);
+ assert.ok(fs.existsSync(path.join(userData,'branch-data','branch-hub.sqlite')));
+});

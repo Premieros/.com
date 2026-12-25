@@ -1,0 +1,47 @@
+name: Branch Hub private native PostgreSQL on Windows
+on:
+  push:
+    branches: [work/premier-local-hub]
+    paths:
+      - 'branch-hub/native-postgres*'
+      - 'branch-hub/desktop-runtime.cjs'
+      - 'branch-hub/windows-identity.cjs'
+      - 'scripts/local-hub/native-runtime/**'
+      - 'scripts/local-hub/posting-lab/**'
+      - '.github/workflows/branch-hub-native-windows.yml'
+      - 'supabase/migrations/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-windows:
+    # The documented hosted Windows 2025 image includes PostgreSQL 17. This
+    # test copies bin/lib/share only and never accesses the installed service
+    # data directory. It does not distribute those binaries or deploy.
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Native runtime boundary tests
+        run: node --test branch-hub/native-postgres-runtime.test.cjs branch-hub/desktop-lan.test.cjs branch-hub/windows-identity.test.cjs
+      - name: Prepare and verify a relocated CI-only PostgreSQL runtime
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:PGROOT/bin/postgres.exe")) { throw 'Hosted Windows PostgreSQL runtime not found' }
+          $target = Join-Path $env:RUNNER_TEMP 'premier-native-postgresql'
+          $pin = node scripts/local-hub/native-runtime/prepare-windows.cjs "$env:PGROOT" "$target"
+          if ($LASTEXITCODE -ne 0 -or $pin -notmatch '^[a-f0-9]{64}$') { throw 'Native manifest not confirmed' }
+          "PREMIER_CI_NATIVE_RUNTIME=$target" >> $env:GITHUB_ENV
+          "PREMIER_CI_NATIVE_PIN=$pin" >> $env:GITHUB_ENV
+          "PREMIER_CI_NODE=$((Get-Command node.exe).Source)" >> $env:GITHUB_ENV
+      - name: Install Electron for Windows DPAPI process test
+        working-directory: branch-hub
+        run: npm install --no-audit --no-fund
+      - name: Native cluster lifecycle with Premier schema, crash recovery and signed suspension
+        working-directory: branch-hub
+        run: node native-postgres-runner.cjs

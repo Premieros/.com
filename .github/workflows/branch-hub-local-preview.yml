@@ -1,0 +1,55 @@
+name: Branch Hub local Premier screen preview
+on:
+  push:
+    branches: [work/premier-local-hub]
+    paths:
+      - 'branch-hub/**'
+      - 'src/**'
+      - 'local-hub-preview.html'
+      - 'vite.local-hub.config.ts'
+      - '.github/workflows/branch-hub-local-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npx --no-install vite build --config vite.local-hub.config.ts
+      - run: node --test branch-hub/local-ui.test.cjs branch-hub/lan-preview.test.cjs branch-hub/local-lab.test.cjs
+      - run: npx --no-install playwright install --with-deps chromium webkit
+      - run: node branch-hub/local-ui.browser.mjs
+      - name: Browser tests with explicitly trusted isolated LAN TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d)"
+          cleanup() {
+            certutil -D -d sql:"$HOME/.pki/nssdb" -n Premier513-CI-LAN >/dev/null 2>&1 || true
+            sudo rm -f /usr/local/share/ca-certificates/premier513-ci-lan.crt
+            sudo update-ca-certificates --fresh >/dev/null
+            rm -rf "$fixture"
+          }
+          trap cleanup EXIT
+          node branch-hub/lan-browser-fixture.cjs "$fixture"
+          sudo apt-get install -y libnss3-tools
+          mkdir -p "$HOME/.pki/nssdb"
+          if [ ! -f "$HOME/.pki/nssdb/cert9.db" ]; then
+            certutil -N -d sql:"$HOME/.pki/nssdb" --empty-password
+          fi
+          certutil -A -d sql:"$HOME/.pki/nssdb" -n Premier513-CI-LAN -t "C,," -i "$fixture/ca.pem"
+          sudo install -m 644 "$fixture/ca.pem" /usr/local/share/ca-certificates/premier513-ci-lan.crt
+          sudo update-ca-certificates
+          PREMIER_CI_LAN_FIXTURE="$fixture" node branch-hub/local-ui.browser.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PremierOS-Local-Screen-Preview
+          path: branch-hub/local-ui/
+          if-no-files-found: error

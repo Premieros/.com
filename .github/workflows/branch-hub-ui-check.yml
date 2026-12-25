@@ -1,0 +1,28 @@
+name: Branch Hub device management UI checks
+on:
+  push:
+    paths:
+      - 'src/features/admin/components/LocalHubDevicesPanel.tsx'
+      - 'src/features/admin/pages/SettingsControlCenterPage.tsx'
+      - 'tests/components/LocalHubDevicesPanel.test.tsx'
+      - '.github/workflows/branch-hub-ui-check.yml'
+  pull_request:
+    paths:
+      - 'src/features/admin/components/LocalHubDevicesPanel.tsx'
+      - 'src/features/admin/pages/SettingsControlCenterPage.tsx'
+      - 'tests/components/LocalHubDevicesPanel.test.tsx'
+      - '.github/workflows/branch-hub-ui-check.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx vitest run tests/components/LocalHubDevicesPanel.test.tsx
+      - run: npm run typecheck

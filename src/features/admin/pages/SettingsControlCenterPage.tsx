@@ -43,8 +43,11 @@ import { APP_ROUTES } from '@/core/navigation/routes';
 import { MAX_THERMAL_LOGO_LENGTH, normalizeKitchenHeading, safeThermalLogoSrc } from '@/features/pos/services/localPrintAgent';
 import { ThermalPrintDesignPreview } from '@/features/pos/components/settings/ThermalPrintDesignPreview';
 import { PrinterSettingsLauncher } from '@/features/pos/components/settings/PrinterSettingsLauncher';
+import { LocalHubDevicesPanel } from '../components/LocalHubDevicesPanel';
 
-type SettingsTab = 'website_social' | 'customer_orders' | 'branch_profile' | 'tax' | 'business_day' | 'inventory' | 'payments' | 'branch_staff' | 'appearance' | 'language';
+const LOCAL_HUB_PILOT_ENABLED = import.meta.env.VITE_LOCAL_HUB_PILOT_ENABLED === 'true';
+
+type SettingsTab = 'local_hub' | 'website_social' | 'customer_orders' | 'branch_profile' | 'tax' | 'business_day' | 'inventory' | 'payments' | 'branch_staff' | 'appearance' | 'language';
 
 async function encodeReceiptLogo(file: File): Promise<string> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
@@ -81,7 +84,7 @@ interface UserRow {
 }
 
 export function SettingsControlCenterPage() {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const [searchParams] = useSearchParams();
   const { t, lang, setLang, languageLocked, lockLanguagePreference, unlockLanguagePreference } = useLanguage();
   const { theme, setTheme, uiTheme, setUiTheme, accent, setAccent } = useTheme();
@@ -95,6 +98,7 @@ export function SettingsControlCenterPage() {
   const isSuperAdmin = user?.role === 'super_admin';
   const canViewBranchStaff = isSuperAdmin || can('users.view');
   const canOpenIntegrations = can('settings.manage') && canAccessPath(APP_ROUTES.integrations);
+  const canManageLocalHub = LOCAL_HUB_PILOT_ENABLED && can('settings.manage');
 
   const [active, setActive] = useState<SettingsTab>('branch_profile');
   const [saving, setSaving] = useState(false);
@@ -119,7 +123,8 @@ export function SettingsControlCenterPage() {
     : myBranchId;
   const websiteBranchId = isSuperAdmin ? targetBranchId : actionBranchId;
   const { origin: websiteOrigin } = useBranchWebsitePublication(can('website.edit') ? websiteBranchId : null);
-  const section = active === 'website_social' && !websiteOrigin ? 'branch_profile' : active;
+  const section = (active === 'website_social' && !websiteOrigin) || (active === 'local_hub' && !canManageLocalHub) ? 'branch_profile' : active;
+  const hubBranch = branches.find(branch => branch.id === actionBranchId) ?? null;
   useEffect(() => {
     if (searchParams.get('section') !== 'website_social') return;
     const requestedBranch = searchParams.get('website_branch');
@@ -278,6 +283,7 @@ export function SettingsControlCenterPage() {
     { key: 'inventory', label: isAr ? 'المخزون والبيع بالسالب' : 'Inventory & Negative Stock', icon: <Boxes className="w-4 h-4" /> },
     { key: 'payments', label: isAr ? 'InstaPay والتحويل البنكي' : 'InstaPay & Bank Transfer', icon: <Landmark className="w-4 h-4" /> },
     ...(canViewBranchStaff ? [{ key: 'branch_staff' as const, label: isAr ? 'طاقم عمل الفرع' : 'Branch Staff', icon: <Users className="w-4 h-4" /> }] : []),
+    ...(canManageLocalHub ? [{ key: 'local_hub' as const, label: isAr ? 'أجهزة التشغيل المحلي' : 'Local operation devices', icon: <ShieldAlert className="w-4 h-4" /> }] : []),
     { key: 'appearance', label: isAr ? 'المظهر والثيم' : 'Appearance & Theme', icon: <Palette className="w-4 h-4" /> },
     { key: 'language', label: isAr ? 'اللغة والتوطين' : 'Language', icon: <Languages className="w-4 h-4" /> },
   ];
@@ -312,7 +318,7 @@ export function SettingsControlCenterPage() {
         title={t('settings')}
         subtitle={isAr ? 'إدارة وتخصيص إعدادات الفرع، الإيصالات، والمظهر' : 'Manage branch configurations, receipts, and appearance'}
         primaryAction={<PrinterSettingsLauncher inline />}
-        actions={branches.length > 1 ? (
+        actions={branches.length > 1 && section !== 'local_hub' ? (
           <div className="w-52 shrink-0">
             <Select
               value={targetBranchId}
@@ -367,6 +373,9 @@ export function SettingsControlCenterPage() {
 
         <div className="md:col-span-3 space-y-6">
           {section === 'website_social' && websiteOrigin && websiteBranchId && <><WebsiteTextSettings key={`text-${websiteBranchId}`} branchId={websiteBranchId} /><WebsitePhotosSettings key={`photos-${websiteBranchId}`} branchId={websiteBranchId} /><WebsiteSocialSettings key={websiteBranchId} branchId={websiteBranchId} /></>}
+          {section === 'local_hub' && canManageLocalHub && <LocalHubDevicesPanel
+            branchId={hubBranch?.id ?? null} branchName={hubBranch ? (isAr ? hubBranch.name : hubBranch.name_en || hubBranch.name) : ''}
+            userId={user?.id ?? null} accessToken={session?.user.id === user?.id ? session?.access_token ?? null : null} isAr={isAr} />}
           {section === 'customer_orders' && <CustomerOrderSettings key={targetBranchId} branchId={targetBranchId} />}
           {section === 'branch_profile' && (
             <Card className="space-y-6 p-4 sm:p-6">
@@ -1147,3 +1156,4 @@ export function SettingsControlCenterPage() {
     </div>
   );
 }
+
