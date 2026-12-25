@@ -1,5 +1,5 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Plus, Eye, Link2, CheckCircle2, CircleDashed } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -56,7 +56,9 @@ export function ReconciliationPage() {
   const [addLineOpen, setAddLineOpen] = useState(false);
   const [matchSelections, setMatchSelections] = useState<Record<string, string>>({});
 
+  const accountsRequest = useRef(0);
   const loadAccounts = useCallback(async () => {
+    const request = ++accountsRequest.current;
     if (!effectiveBranchFilter) { setAccountScope({ branchId: null, accounts: [] }); return; }
     const { data: acc } = await supabase
       .from('treasury_accounts')
@@ -64,6 +66,7 @@ export function ReconciliationPage() {
       .eq('branch_id', effectiveBranchFilter)
       .eq('is_active', true)
       .order('account_type');
+    if (request !== accountsRequest.current) return;
     setAccountScope({ branchId: effectiveBranchFilter, accounts: (acc as TreasuryAccount[]) || [] });
   }, [effectiveBranchFilter]);
 
