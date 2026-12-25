@@ -1,5 +1,4 @@
 import { supabase } from '@/api';
-import { logAudit } from '@/lib/audit';
 import type { Permission } from '@/lib/permissionDefs';
 import type { CollisionPolicy, ImportExportEntity, ImportProgress, ImportResult, ValidationError, ValidationSummary } from './types';
 import { ValidationEngine, type ValidationContext } from './validation-engine';
@@ -126,6 +125,7 @@ function planRow(scope: MasterDataScope, row: Record<string,unknown>): Plan {
   if (entity==='products') {
     if (present(row.tax_rate)) return {error:'MASTER_IMPORT_UNSUPPORTED_TAX_RATE'};
     if (!stringValue(row.sku)) return {error:'MASTER_IMPORT_SKU_REQUIRED'};
+    if(!Number.isFinite(Number(row.price))||Number(row.price)<0||(present(row.cost)&&(!Number.isFinite(Number(row.cost))||Number(row.cost)<0)))return {error:'MASTER_IMPORT_INVALID_PRICE'};
   } else {
     if (present(row.is_active) && !activeValue(row.is_active)) return {error:'MASTER_IMPORT_UNSUPPORTED_STATUS'};
     if (entity==='categories' && present(row.parent_code)) return {error:'MASTER_IMPORT_UNSUPPORTED_PARENT'};
@@ -171,6 +171,7 @@ const messages:Record<string,[string,string]> = {
   MASTER_IMPORT_CATALOG_LIMIT:['دليل الفرع كبير جداً للتحقق الآمن','Branch catalog exceeds safe verification limit'],
   MASTER_IMPORT_WRITE_UNCONFIRMED:['لم يتم تأكيد حفظ السجل في الفرع. راجع السجل قبل إعادة المحاولة','Write was not confirmed in this branch; review the record before retrying'],
   MASTER_IMPORT_NAME_REQUIRED:['الاسم مطلوب','Name is required'],
+  MASTER_IMPORT_INVALID_PRICE:['تحقق من سعر البيع والتكلفة؛ يجب أن يكونا رقمين غير سالبين','Sale price and cost must be finite non-negative numbers'],
   MASTER_IMPORT_SKU_REQUIRED:['كود المنتج مطلوب','Product SKU is required'],
   MASTER_IMPORT_SKU_BARCODE_CONFLICT:['الباركود يخص منتجاً بكود مختلف','Barcode belongs to a different SKU'],
   MASTER_IMPORT_IDENTIFIER_CONFLICT:['الاسم موجود لكن بيانات التعريف مختلفة؛ راجع الهوية قبل التعديل','Name exists with different identifiers; verify the record before updating'],
@@ -277,7 +278,7 @@ export async function executeScopedMasterData(entity:MasterDataEntity,branchId:s
     if(before.existing?.id!==after.existing?.id||before.categoryId!==after.categoryId){
       invalid.add(index);errors.push(rowError(index+2,'MASTER_IMPORT_STALE_PREVIEW',row.name));
     }
-  });let insertedCount=0,updatedCount=0,skippedCount=0,errorCount=0;
+  });let insertedCount=0,updatedCount=0,skippedCount=0,errorCount=0,auditWarnings=0;
   for(let index=0;index<rows.length;index++){
     const row=rows[index];
     if(invalid.has(index)){skippedCount++;errorCount++;continue;}
@@ -289,8 +290,15 @@ export async function executeScopedMasterData(entity:MasterDataEntity,branchId:s
       const result=await writeRow(scope,row,plan);
       if(plan.existing){scope.rows=scope.rows.map(current=>current.id===result.id?result:current);updatedCount++;}
       else{scope.rows.push(result);insertedCount++;}
-      // Existing audit path; explicit target included, not the user's primary branch.
-      await logAudit('import',entity,result.id,{branch_id:branchId,operation:plan.existing?'update':'create'});
+      // Record the actual selected branch, not an implied primary branch;
+      // a failed audit write must not convert a confirmed record into a retry.
+      try {
+        const {error:auditError}=await supabase.from('audit_log').insert({
+          user_id:actorId,branch_id:branchId,action:'import',entity,entity_id:result.id,
+          details:{branch_id:branchId,operation:plan.existing?'update':'create'},
+        });
+        if(auditError)auditWarnings++;
+      }catch{auditWarnings++;}
     }catch(error){
       errorCount++;errors.push(rowError(index+2,error instanceof Error?error.message:String(error),row.name));
       // An unconfirmed write, revoked permission or session change must stop the
@@ -303,5 +311,5 @@ export async function executeScopedMasterData(entity:MasterDataEntity,branchId:s
       onProgress?.({current:index+1,total:rows.length,percentage:rows.length?(index+1)/rows.length*100:100,currentStep:'Master data',insertedCount,updatedCount,skippedCount,errorCount});
     }
   }
-  return {totalRows:rows.length,successCount:insertedCount+updatedCount,errorCount,warningCount:summary.warningRows,insertedCount,updatedCount,skippedCount,errors,timeTakenMs:Date.now()-started,entity,fileName:'import_batch'};
+  return {totalRows:rows.length,successCount:insertedCount+updatedCount,errorCount,warningCount:summary.warningRows+auditWarnings,insertedCount,updatedCount,skippedCount,errors,timeTakenMs:Date.now()-started,entity,fileName:'import_batch'};
 }
