@@ -6,6 +6,7 @@ const runtimeMocks = vi.hoisted(() => {
   let activeBranchId = 'branch-restaurant';
   const signedIn = { id: 'super-admin-user', role: 'super_admin', branch_id: 'branch-restaurant' };
   let user: typeof signedIn | null = signedIn;
+  let denyRuntime = false;
 
   const branches = [
     { id: 'branch-restaurant', name: 'Restaurant', organization_id: 'org-restaurant' },
@@ -53,10 +54,14 @@ const runtimeMocks = vi.hoisted(() => {
   } as const;
 
   const supabase = {
-    rpc: vi.fn(async (_name: string, args: { p_organization_id: string }) => ({
-      data: moduleCatalog[args.p_organization_id] || [],
-      error: null,
-    })),
+    rpc: vi.fn(async (name: string, args: { p_organization_id?: string; p_branch_id?: string }) => {
+      if (name === 'get_branch_business_runtime') {
+        const org = branches.find(b => b.id === args.p_branch_id)?.organization_id;
+        return denyRuntime ? { data: null, error: { code: '42501', message: 'BRANCH_ACCESS_DENIED' } }
+          : { data: profiles[org as keyof typeof profiles] || null, error: null };
+      }
+      return { data: moduleCatalog[args.p_organization_id ?? ''] || [], error: null };
+    }),
     from: vi.fn(() => ({
       select: () => ({
         eq: (_column: string, organizationId: string) => ({
@@ -74,6 +79,8 @@ const runtimeMocks = vi.hoisted(() => {
     supabase,
     get user() { return user; },
     setSignedIn(value: boolean) { user = value ? signedIn : null; },
+    setOwner() { user = { id: 'branch-owner', role: 'owner', branch_id: 'branch-restaurant' }; },
+    setDenied(value: boolean) { denyRuntime = value; },
     get activeBranchId() {
       return activeBranchId;
     },
@@ -112,6 +119,7 @@ function Probe() {
       <span data-testid="org-name">{runtime.organizationName || ""}</span>
       <span data-testid="type">{runtime.businessType || ''}</span>
       <span data-testid="pos">{String(runtime.canAccessModule('pos'))}</span>
+      <span data-testid="tables">{String(runtime.hasCapability('tables'))}</span>
       <span data-testid="kds">{String(runtime.canAccessModule('kds'))}</span>
       <span data-testid="records">{String(runtime.businessProfile?.record_types?.[0]?.key || '')}</span>
     </div>
@@ -122,6 +130,7 @@ describe('organization runtime switching', () => {
   beforeEach(() => {
     localStorage.clear();
     runtimeMocks.setSignedIn(true);
+    runtimeMocks.setDenied(false);
     runtimeMocks.setActiveBranchId('branch-restaurant');
     runtimeMocks.supabase.rpc.mockClear();
     runtimeMocks.supabase.from.mockClear();
@@ -184,5 +193,30 @@ describe('organization runtime switching', () => {
       'get_organization_module_catalog',
       { p_organization_id: 'org-tourism' },
     );
+  });
+  it('resolves a branch-only owner to the same restaurant controls without an organization table read', async () => {
+    runtimeMocks.setOwner();
+    render(<OrganizationModulesProvider><Probe /></OrganizationModulesProvider>);
+    await waitFor(() => {
+      expect(screen.getByTestId('type')).toHaveTextContent('restaurant');
+      expect(screen.getByTestId('tables')).toHaveTextContent('true');
+      expect(screen.getByTestId('kds')).toHaveTextContent('true');
+    });
+    expect(runtimeMocks.supabase.rpc).toHaveBeenCalledWith('get_branch_business_runtime', { p_branch_id: 'branch-restaurant' });
+    expect(runtimeMocks.supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('does not reuse another user’s restaurant cache after explicit denial', async () => {
+    const app = () => <OrganizationModulesProvider><Probe /></OrganizationModulesProvider>;
+    const view = render(app());
+    await waitFor(() => expect(screen.getByTestId('type')).toHaveTextContent('restaurant'));
+    runtimeMocks.setOwner();
+    runtimeMocks.setDenied(true);
+    view.rerender(app());
+    await waitFor(() => {
+      expect(screen.getByTestId('type')).toBeEmptyDOMElement();
+      expect(screen.getByTestId('org-name')).toBeEmptyDOMElement();
+      expect(screen.getByTestId('pos')).toHaveTextContent('false');
+    });
   });
 });
