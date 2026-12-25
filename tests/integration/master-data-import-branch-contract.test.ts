@@ -9,7 +9,7 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
  beforeAll(async()=>{await db.connect();});
  afterAll(async()=>{await db.end();});
  it('matches same identifiers only in the selected branch, verifies native create/update and revocation without financial writes',async()=>{
-  const [orgA,orgB,home,target,foreign,manager,homeCategory,targetCategory,homeProduct,targetProduct,homeSupplier,targetSupplier,homeCustomer,targetCustomer]=Array.from({length:14},()=>randomUUID());
+  const [orgA,orgB,home,target,foreign,manager,homeCategory,targetCategory,homeProduct,targetProduct,homeSupplier,targetSupplier,homeCustomer,targetCustomer,admin]=Array.from({length:15},()=>randomUUID());
   const q=(sql:string,args:unknown[]=[])=>db.query(sql,args);
   expect((await q('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
   await q('begin');
@@ -20,6 +20,9 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
    const email=`ci-import-${manager}@example.invalid`;
    await q('insert into auth.users(id,email) values($1,$2)',[manager,email]);
    await q("insert into public.users(id,email,username,full_name,role,branch_id,is_active) values($1,$2,$1::uuid::text,'CI Manager','branch_manager',$3,true)",[manager,email,home]);
+   const adminEmail=`ci-import-admin-${admin}@example.invalid`;
+   await q('insert into auth.users(id,email) values($1,$2)',[admin,adminEmail]);
+   await q("insert into public.users(id,email,username,full_name,role,branch_id,is_active) values($1,$2,$1::uuid::text,'CI Admin','super_admin',$3,true)",[admin,adminEmail,home]);
    await q("select set_config('app.register_branch','off',true)");
    await q("update public.roles set permissions=permissions||'[\"settings.manage\",\"products.view\",\"products.import\",\"products.create\",\"products.edit\",\"categories.manage\",\"suppliers.manage\",\"customers.manage\"]'::jsonb where role='branch_manager'");
    await q("insert into public.user_branch_access(user_id,branch_id) values($1,$2)",[manager,target]);
@@ -29,9 +32,9 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
    await q("insert into public.customers(id,branch_id,name,phone,customer_type) values($1,$3,'Same Customer','2345','customer'),($2,$4,'Same Customer','2345','customer')",[homeCustomer,targetCustomer,home,target]);
    const counts=async()=>Object.fromEntries(await Promise.all(['purchases','expenses','inventory_movements','journal_entries'].map(async table=>[table,Number((await q(`select count(*) n from public.${table} where branch_id=$1`,[target])).rows[0].n)])));
    const before=await counts();
-   const signIn=async()=>{
+   const signIn=async(id=manager)=>{
     await q('reset role');
-    await q("select set_config('app.user_id',$1,true),set_config('request.jwt.claim.sub',$1,true),set_config('app.jwt',$2,true)",[manager,JSON.stringify({sub:manager,role:'authenticated'})]);
+    await q("select set_config('app.user_id',$1,true),set_config('request.jwt.claim.sub',$1,true),set_config('app.jwt',$2,true)",[id,JSON.stringify({sub:id,role:'authenticated'})]);
     await q('set local role authenticated');
    };
    await signIn();
@@ -61,6 +64,8 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
    expect((await q("select id from public.products where branch_id=$1",[target])).rows).toEqual([]);
    expect((await q("update public.products set name='Revoked' where id=$1 and branch_id=$2 returning id",[targetProduct,target])).rows).toEqual([]);
    await q('reset role');await q("insert into public.user_branch_access(user_id,branch_id) values($1,$2)",[manager,target]);
+   // Revoke through a distinct authenticated platform admin, not the manager's stale JWT.
+   await signIn(admin);
    await q("update public.roles set permissions=permissions-'products.edit'-'products.create' where role='branch_manager'");
    await signIn();
    expect((await q("select public.can_permission('products.edit') e,public.can_permission('products.create') c")).rows).toEqual([{e:false,c:false}]);
