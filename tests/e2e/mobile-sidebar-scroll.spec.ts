@@ -50,7 +50,7 @@ for (const lang of ['ar', 'en'] as const) {
       if (url.pathname.endsWith('/record_login_success')) return json({ success: true });
       if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Drawer Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'drawer-fixture' }]);
       if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Drawer Test Branch', is_active: true, organization_id: branch }]);
-      if (url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
+      if (url.pathname.endsWith('/rpc/get_branch_business_runtime')) return json({ business_type: 'restaurant', business_profile: null });
       if (url.pathname.endsWith('/dining_areas')) return json(areaRemoved ? [] : [{ id: areaId, branch_id: branch, name: 'Terrace', sort_order: 1, floor_drawing: drawing, floor_drawing_revision: drawingRevision, floor_background: background }]);
       if (url.pathname.endsWith('/dining_tables')) return json([...(table.is_active ? [table] : []), {
         ...table, id: occupiedId, name: 'Terrace 3', is_active: true, area_id: areaRemoved ? null : areaId,
