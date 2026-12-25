@@ -32,8 +32,9 @@ export function ReconciliationPage() {
   const branches = branchScope.organizationBranches;
   const isAr = lang === 'ar';
 
-  const [accounts, setAccounts] = useState<TreasuryAccount[]>([]);
+  const [accountScope, setAccountScope] = useState<{ branchId: string | null; accounts: TreasuryAccount[] }>({ branchId: null, accounts: [] });
   const effectiveBranchFilter = branchScope.actionBranchId;
+  const accounts = accountScope.branchId === effectiveBranchFilter ? accountScope.accounts : [];
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadRecon } = usePaginatedRows<BankReconciliation>({
     table: 'bank_reconciliations',
@@ -56,14 +57,14 @@ export function ReconciliationPage() {
   const [matchSelections, setMatchSelections] = useState<Record<string, string>>({});
 
   const loadAccounts = useCallback(async () => {
-    if (!effectiveBranchFilter) { setAccounts([]); return; }
+    if (!effectiveBranchFilter) { setAccountScope({ branchId: null, accounts: [] }); return; }
     const { data: acc } = await supabase
       .from('treasury_accounts')
       .select('*')
       .eq('branch_id', effectiveBranchFilter)
       .eq('is_active', true)
       .order('account_type');
-    setAccounts((acc as TreasuryAccount[]) || []);
+    setAccountScope({ branchId: effectiveBranchFilter, accounts: (acc as TreasuryAccount[]) || [] });
   }, [effectiveBranchFilter]);
 
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
@@ -81,7 +82,7 @@ export function ReconciliationPage() {
 
   const createRecon = async () => {
     if (!can('accounting.reconciliation.manage')) return;
-    if (!createForm.treasury_account_id || !createForm.statement_balance) { show(t('required'), 'error'); return; }
+    if (!effectiveBranchFilter || !accounts.some((account) => account.id === createForm.treasury_account_id) || !createForm.statement_balance) { show(t('required'), 'error'); return; }
     setSaving(true);
     const { data, error } = await api.accounting.createBankReconciliation( {
       p_branch_id: effectiveBranchFilter,
