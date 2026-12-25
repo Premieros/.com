@@ -11,7 +11,7 @@
   support.textContent = 'الشكاوى والاستفسارات';
   support.dir = 'rtl';
   support.style.cssText = 'position:fixed;bottom:22px;left:18px;z-index:900;padding:12px 18px;border-radius:24px;background:#231e19;color:#fff;text-decoration:none;font:bold 14px system-ui;box-shadow:0 3px 16px #0004';
-  document.body.append(support);
+  if (!document.querySelector('header [data-premier-support-link]')) document.body.append(support);
 
   const areas = document.querySelectorAll('[data-premier-social-links]');
   if (!areas.length) return;

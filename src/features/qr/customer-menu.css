@@ -945,9 +945,13 @@ body:has(.bunker-customer[data-bunker-theme="light"]){background:#eee6d9!importa
 }
 @media(prefers-reduced-motion:reduce){.bunker-customer *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
-/* The existing support action remains visible, but never covers the order CTA. */
+/* Support is part of the header; smaller views wrap it within the header. */
 .bunker-customer .customer-support-link {
-  position:static;display:inline-flex;align-items:center;gap:8px;margin:4px 0 12px;
+  position:static;display:inline-flex;align-items:center;gap:6px;margin:0;flex:0 0 auto;white-space:nowrap;
   min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--bunker-border);
   background:var(--bunker-surface);color:inherit!important;box-shadow:none
 }
+
+.bunker-customer .customer-header,.bunker-customer .customer-detail-header{flex-wrap:wrap}
+.bunker-customer .customer-detail-header h1{flex:1;min-width:0;text-align:center}
+@media(max-width:520px){.bunker-customer header .customer-support-link{margin-inline-start:auto;flex-basis:auto}.bunker-customer .customer-header>div:nth-child(2){flex-basis:calc(100% - 175px)} }
