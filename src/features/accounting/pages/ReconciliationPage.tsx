@@ -1,11 +1,10 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Plus, Eye, Link2, CheckCircle2, CircleDashed } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
-import { useAuth } from '@/context/AuthContext';
 import { DesignSurface, DesignPageHeader, DesignPanel, DesignPagination } from '@/components/design';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
@@ -13,13 +12,10 @@ import { Input, Select } from '@/components/Input';
 import { Modal } from '@/components/Modal';
 import { formatCurrency, formatDateTime, todayISO } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
-import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useCan } from '@/lib/permissions';
-import { isAdminRole } from '@/lib/permissions';
 import { useSettings } from '@/context/SettingsContext';
-import { useBranches } from '@/hooks/useBranches';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import type {
   BankReconciliation, ReconciliationDetail,
@@ -29,18 +25,16 @@ import type {
 export function ReconciliationPage() {
   const { t, lang } = useLanguage();
   const { show } = useToast();
-  const { user } = useAuth();
-  const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
   const history = useHistoryAccess();
   const can = useCan();
   const { effectiveSettings } = useSettings();
-  const { branches } = useBranches();
+  const branches = branchScope.organizationBranches;
   const isAr = lang === 'ar';
 
-  const [accounts, setAccounts] = useState<TreasuryAccount[]>([]);
-  const [adminBranchFilter, setAdminBranchFilter] = useState('');
-  const effectiveBranchFilter = isAdminRole(user?.role) ? (adminBranchFilter || null) : branchFilter;
+  const [accountScope, setAccountScope] = useState<{ branchId: string | null; accounts: TreasuryAccount[] }>({ branchId: null, accounts: [] });
+  const effectiveBranchFilter = branchScope.actionBranchId;
+  const accounts = accountScope.branchId === effectiveBranchFilter ? accountScope.accounts : [];
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadRecon } = usePaginatedRows<BankReconciliation>({
     table: 'bank_reconciliations',
@@ -62,15 +56,18 @@ export function ReconciliationPage() {
   const [addLineOpen, setAddLineOpen] = useState(false);
   const [matchSelections, setMatchSelections] = useState<Record<string, string>>({});
 
+  const accountsRequest = useRef(0);
   const loadAccounts = useCallback(async () => {
-    if (!effectiveBranchFilter) { setAccounts([]); return; }
+    const request = ++accountsRequest.current;
+    if (!effectiveBranchFilter) { setAccountScope({ branchId: null, accounts: [] }); return; }
     const { data: acc } = await supabase
       .from('treasury_accounts')
       .select('*')
       .eq('branch_id', effectiveBranchFilter)
       .eq('is_active', true)
       .order('account_type');
-    setAccounts((acc as TreasuryAccount[]) || []);
+    if (request !== accountsRequest.current) return;
+    setAccountScope({ branchId: effectiveBranchFilter, accounts: (acc as TreasuryAccount[]) || [] });
   }, [effectiveBranchFilter]);
 
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
@@ -88,7 +85,7 @@ export function ReconciliationPage() {
 
   const createRecon = async () => {
     if (!can('accounting.reconciliation.manage')) return;
-    if (!createForm.treasury_account_id || !createForm.statement_balance) { show(t('required'), 'error'); return; }
+    if (!effectiveBranchFilter || !accounts.some((account) => account.id === createForm.treasury_account_id) || !createForm.statement_balance) { show(t('required'), 'error'); return; }
     setSaving(true);
     const { data, error } = await api.accounting.createBankReconciliation( {
       p_branch_id: effectiveBranchFilter,
@@ -190,13 +187,13 @@ export function ReconciliationPage() {
         )}
       />
 
-      {isAdminRole(user?.role) && branches.length > 0 && (
+      {branches.length > 0 && (
         <DesignPanel testId="reconciliation-branch-panel">
           <div className="flex items-center gap-2">
             <label className="text-sm font-medium text-ui-muted">{t('filterByBranch')}</label>
-            <select value={adminBranchFilter} onChange={(e) => setAdminBranchFilter(e.target.value)}
+            <select aria-label={t('filterByBranch')} value={effectiveBranchFilter || ''} onChange={(e) => branchScope.selectOnlyBranch(e.target.value)}
               className="px-3 py-2 rounded-lg text-sm border border-ui-border bg-ui-surface text-ui-text">
-              <option value="">{t('allBranches')}</option>
+              <option value="" disabled>{t('filterByBranch')}</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{isAr ? b.name : (b.name_en || b.name)}</option>)}
             </select>
           </div>
