@@ -33,9 +33,9 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
     await q("select set_config('app.user_id',$1,true),set_config('request.jwt.claim.sub',$1,true),set_config('app.jwt',$2,true)",[id,JSON.stringify({sub:id,role:'authenticated'})]);
     await q('set local role authenticated');
    };
-   const denied=async(sql:string,args:unknown[])=>{
+   const denied=async(sql:string,args:unknown[],expected=/row-level security|permission denied/)=>{
     await q('savepoint deny');
-    await expect(q(sql,args)).rejects.toThrow(/row-level security|permission denied/);
+    await expect(q(sql,args)).rejects.toThrow(expected);
     await q('rollback to savepoint deny');
    };
    const insert='insert into public.raw_materials(code,name,unit_id,branch_id) values($1,$1,$2,$3) returning branch_id';
@@ -52,12 +52,12 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
    expect(added).toEqual([{branch_id:secondary}]);
    const rpc=(await q("select public.create_raw_material($1,'Authorized RPC',$2,$3) result",[randomUUID(),unit,secondary])).rows[0].result;
    expect(rpc).toMatchObject({success:true,branch_id:secondary});
-   await denied(insert,[randomUUID(),unit,foreign]);
+   await denied(insert,[randomUUID(),unit,foreign],/row-level security|permission denied|WORK_AUTHORIZATION_REQUIRED/);
    expect((await q("select public.create_raw_material($1,'Foreign RPC',$2,$3) result",[randomUUID(),unit,foreign])).rows[0].result).toMatchObject({success:false,error:'BRANCH_MISMATCH'});
    await q('reset role');
    await q("delete from public.user_branch_access where user_id=$1 and branch_id=$2",[manager,secondary]);
    await signIn(manager);
-   await denied(insert,[randomUUID(),unit,secondary]);
+   await denied(insert,[randomUUID(),unit,secondary],/row-level security|permission denied|WORK_AUTHORIZATION_REQUIRED/);
    expect((await q("update public.raw_materials set name='Revoked' where id=$1 returning id",[rpc.raw_material_id])).rows).toEqual([]);
    await q('reset role');
    expect((await q('select name from public.raw_materials where id=$1',[existing])).rows).toEqual([{name:'Allowed'}]);
