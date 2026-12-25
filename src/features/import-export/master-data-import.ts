@@ -278,7 +278,8 @@ export async function executeScopedMasterData(entity:MasterDataEntity,branchId:s
     if(before.existing?.id!==after.existing?.id||before.categoryId!==after.categoryId){
       invalid.add(index);errors.push(rowError(index+2,'MASTER_IMPORT_STALE_PREVIEW',row.name));
     }
-  });let insertedCount=0,updatedCount=0,skippedCount=0,errorCount=0,auditWarnings=0;
+  });
+  let insertedCount=0,updatedCount=0,skippedCount=0,errorCount=0,auditWarnings=0;
   for(let index=0;index<rows.length;index++){
     const row=rows[index];
     if(invalid.has(index)){skippedCount++;errorCount++;continue;}
@@ -303,10 +304,9 @@ export async function executeScopedMasterData(entity:MasterDataEntity,branchId:s
       errorCount++;errors.push(rowError(index+2,error instanceof Error?error.message:String(error),row.name));
       // An unconfirmed write, revoked permission or session change must stop the
       // remainder of the batch; do not blindly repeat or continue on uncertain state.
-      const code=error instanceof Error?error.message:String(error);
-      if(policy==='stop_on_error'||['MASTER_IMPORT_WRITE_UNCONFIRMED','MASTER_IMPORT_BRANCH_DENIED','MASTER_IMPORT_PERMISSION_DENIED','MASTER_IMPORT_SESSION_CHANGED','MASTER_IMPORT_PERMISSION_CHECK_FAILED'].includes(code)){
-        skippedCount+=rows.length-index-1;break;
-      }
+      // Unknown transport exceptions may have occurred after commit as well.
+      // Stop any unexpected execution failure rather than continue or replay.
+      skippedCount+=rows.length-index-1;break;
     }finally{
       onProgress?.({current:index+1,total:rows.length,percentage:rows.length?(index+1)/rows.length*100:100,currentStep:'Master data',insertedCount,updatedCount,skippedCount,errorCount});
     }
