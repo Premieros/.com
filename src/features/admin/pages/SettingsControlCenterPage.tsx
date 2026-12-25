@@ -148,10 +148,10 @@ export function SettingsControlCenterPage() {
     const { error } = await supabase.rpc('branch_website_theme_save', { p_branch: websiteBranchId, p_mode: mode });
     setThemeSaving(false);
     if (error) {
-      setThemeMessage(isAr ? 'تغير مظهر النظام على جهازك، لكن تعذر نشر المظهر لموقع الفرع: ' + error.message : 'App mode changed locally, but customer theme could not be published: ' + error.message);
+      setThemeMessage(isAr ? 'تعذر نشر المظهر لموقع الفرع: ' + error.message : 'Customer theme could not be published: ' + error.message);
     } else {
       setCustomerTheme(mode);
-      setThemeMessage(isAr ? 'تم تحديث مظهر النظام ونشر المظهر على موقع الفرع وصفحة الطلبات.' : 'App theme changed and branch customer theme published.');
+      setThemeMessage(isAr ? 'تم نشر المظهر على موقع الفرع وصفحة الطلبات.' : 'Branch customer theme published.');
     }
   };
 
@@ -367,7 +367,8 @@ export function SettingsControlCenterPage() {
 
         <div className="md:col-span-3 space-y-6">
           {section === 'website_social' && websiteOrigin && websiteBranchId && <><WebsiteTextSettings key={`text-${websiteBranchId}`} branchId={websiteBranchId} /><WebsitePhotosSettings key={`photos-${websiteBranchId}`} branchId={websiteBranchId} /><WebsiteSocialSettings key={websiteBranchId} branchId={websiteBranchId} /></>}
-          {section === 'customer_orders' && <CustomerOrderSettings key={targetBranchId} branchId={targetBranchId} />}
+          {section === 'customer_orders' && <CustomerOrderSettings key={targetBranchId} branchId={targetBranchId}
+            publishedTheme={websiteOrigin && websiteBranchId === targetBranchId && can('website.edit') ? { mode: customerTheme, saving: themeSaving, message: themeMessage, publish: publishBranchTheme } : undefined} />}
           {section === 'branch_profile' && (
             <Card className="space-y-6 p-4 sm:p-6">
               <div>
