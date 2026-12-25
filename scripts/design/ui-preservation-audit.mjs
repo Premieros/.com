@@ -83,6 +83,14 @@ if(base){
          fingerprint === "input data-testid=\"sales-global-invoice-search\" | onChange={(event) => { setSearchAllInvoices(event.target.checked); setSearch(''); }}") {
        reviewedActionMapping = 'input data-testid="sales-global-invoice-search" | onChange={(event) => setSearchAllInvoices(event.target.checked)}';
      }
+     // Both master-record dialogs retain their original title and close action;
+     // closing is now refused only while their exact mutation is in flight.
+     if ((baseline.file.endsWith('/WarehousesPage.tsx') &&
+          fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? t('edit') : t('add')}") ||
+         (baseline.file.endsWith('/CustomersPage.tsx') &&
+          fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? `${t('edit')} — ${customerLabel}` : `${t('add')} — ${customerLabel}`}")) {
+       reviewedActionMapping = fingerprint.replace('onClose={() => setModalOpen(false)}', 'onClose={() => { if (!mutationLock.current) setModalOpen(false); }}');
+     }
      if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
