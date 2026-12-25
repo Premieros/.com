@@ -2,9 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 export type KitchenBellMode = 'repeat' | 'once';
 
-/** A resonant double-stroke kitchen bell. Respects browser audio gesture rules.
+/** A clear kitchen bell. Respects browser audio gesture rules.
  * Repeat: POS/customer order alert until requests are handled.
- * Once: KDS chime once for each newly detected batch of kitchen orders.
+ * Once: three distinct KDS rings for each newly detected batch of kitchen orders.
  */
 export function useQrNotificationTone(count: number, enabled: boolean, mode: KitchenBellMode = 'repeat') {
   const context = useRef<AudioContext | null>(null);
@@ -14,17 +14,24 @@ export function useQrNotificationTone(count: number, enabled: boolean, mode: Kit
   const pulse = useCallback(() => {
     const audio = context.current;
     if (!audio || audio.state !== 'running' || pending.current < 1) return false;
-    [940, 1250].forEach((frequency, index) => {
+    const kitchen = mode === 'once';
+    // Leave a short silent gap between the three KDS rings so they stay
+    // distinguishable in a noisy kitchen. Keep the POS alert unchanged.
+    const frequencies = kitchen ? [1040, 1240, 1040] : [940, 1250];
+    const spacing = kitchen ? 0.48 : 0.32;
+    const decay = kitchen ? 0.32 : 0.55;
+    const firstStart = audio.currentTime;
+    frequencies.forEach((frequency, index) => {
       const oscillator = audio.createOscillator();
       const gain = audio.createGain();
-      const start = audio.currentTime + index * 0.32;
+      const start = firstStart + index * spacing;
       oscillator.type = 'triangle';
       oscillator.frequency.value = frequency;
       gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(mode === 'once' ? 0.38 : 0.2, start + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.55);
+      gain.gain.linearRampToValueAtTime(kitchen ? 0.5 : 0.2, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + decay);
       oscillator.connect(gain); gain.connect(audio.destination);
-      oscillator.start(start); oscillator.stop(start + 0.56);
+      oscillator.start(start); oscillator.stop(start + decay + 0.01);
       oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
     });
     return true;
