@@ -45,7 +45,7 @@ describe('central integration catalog registry (disposable database only)', () =
       definition.includes('jahez'))).toBe(true);
   });
 
-  it('limits platform admins to active users with explicit branch access in the single policies', async () => {
+  it('uses permission-first settings with explicit branch access and platform override', async () => {
     const { rows } = await db.query<{ policyname: string; expression: string }>(`
       select policyname,
         coalesce(qual, '') || ' ' || coalesce(with_check, '') as expression
@@ -56,12 +56,9 @@ describe('central integration catalog registry (disposable database only)', () =
     `);
     expect(rows).toHaveLength(3);
     for (const { expression } of rows) {
-      expect(expression).toContain('organization_members');
-      expect(expression).toContain('super_admin');
-      expect(expression).toContain('user_branch_access');
-      expect(expression).toContain('a.branch_id = integration_app_installations.branch_id');
-      expect(expression).toContain('u.is_active');
-      expect(expression).toContain('auth.uid()');
+      expect(expression).toContain('settings.manage');
+      expect(expression).toContain('user_may_access_branch(branch_id)');
+      expect(expression).not.toContain('organization_members');
       expect(expression).toContain('is_platform_admin()');
     }
     expect(rows.find((row) => row.policyname === 'integration_app_insert')?.expression)

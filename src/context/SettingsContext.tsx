@@ -282,7 +282,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const clean: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(patch)) {
-      if (key === 'allow_negative_stock') continue;
+      if (key === 'allow_negative_stock' || key === 'branch_id' || key === 'id' || key === 'created_at') continue;
       if (value !== undefined) clean[key] = value;
     }
     if (hasNegativeStockPatch) {
@@ -297,19 +297,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const query = existing
       ? supabase.from('branch_settings').update(payload).eq('branch_id', branchId)
       : supabase.from('branch_settings').insert({ branch_id: branchId, ...payload });
-    const verifyReceiptDesign = ['customer_receipt_width_mm', 'customer_receipt_layout', 'kitchen_receipt_width_mm', 'kitchen_receipt_heading']
-      .some((key) => Object.prototype.hasOwnProperty.call(patch, key));
-    const result = verifyReceiptDesign
-      ? await query.select('branch_id').maybeSingle()
-      : await query;
-    if (result.error || (verifyReceiptDesign && result.data?.branch_id !== branchId)) {
+    // Every scoped write must return the same branch row, including when RLS
+    // silently drops an update after a permission or assignment is revoked.
+    const result = await query.select('branch_id').maybeSingle();
+    if (result.error || result.data?.branch_id !== branchId) {
       console.warn('Supabase branch_settings update warning:', result.error || 'BRANCH_SETTINGS_ROW_NOT_CONFIRMED');
       return false;
     }
 
     const updatedBranch = {
       ...(existing || ({ branch_id: branchId } as BranchSettings)),
-      ...patch,
+      ...clean,
+      branch_id: branchId,
       allow_negative_stock: hasNegativeStockPatch
         ? (typeof requestedNegativeStock === 'boolean' ? requestedNegativeStock : null)
         : existing?.allow_negative_stock,

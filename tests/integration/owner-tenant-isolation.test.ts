@@ -10,7 +10,7 @@ describe('owner tenant branch isolation', () => {
   beforeAll(async () => { await db.connect(); });
   afterAll(async () => { await db.end(); });
 
-  it('owner can access every own branch, cannot view foreign branches or acquire cross-org grants', async () => {
+  it('owner can access primary and explicitly granted branches only, not implicit siblings or foreign grants', async () => {
     const [orgA, orgB, branchA, secondA, branchB, ownerId] = Array.from({ length: 6 }, () => randomUUID());
     const suffix = randomUUID().slice(0, 8);
     await db.query('BEGIN');
@@ -24,7 +24,11 @@ describe('owner tenant branch isolation', () => {
       const flags = await db.query<{ mine: boolean; ownSecond: boolean; foreign: boolean }>(
         'SELECT public.user_may_access_branch($1) mine,public.user_may_access_branch($2) "ownSecond",public.user_may_access_branch($3) foreign',
         [branchA,secondA,branchB]);
-      expect(flags.rows[0]).toEqual({ mine:true,ownSecond:true,foreign:false });
+      expect(flags.rows[0]).toEqual({ mine:true,ownSecond:false,foreign:false });
+      await db.query('INSERT INTO public.user_branch_access(user_id,branch_id) VALUES($1,$2)',[ownerId,secondA]);
+      expect((await db.query('SELECT public.user_may_access_branch($1) ok',[secondA])).rows[0].ok).toBe(true);
+      await db.query('DELETE FROM public.user_branch_access WHERE user_id=$1 AND branch_id=$2',[ownerId,secondA]);
+      expect((await db.query('SELECT public.user_may_access_branch($1) ok',[secondA])).rows[0].ok).toBe(false);
       await expect(db.query('INSERT INTO public.user_branch_access(user_id,branch_id) VALUES($1,$2)',[ownerId,branchB]))
         .rejects.toThrow(/OWNER_CROSS_ORGANIZATION_BRANCH_ACCESS_FORBIDDEN/);
     } finally {
