@@ -32,8 +32,10 @@ test('BUNKER mobile WebKit scroll layout: guest checkout and theme stay accessib
   await expect(menu).toBeVisible();
   await expect(page.getByRole('heading',{name:'Fixture item 1',exact:true})).toBeVisible();
   await expect(menu).toHaveAttribute('data-bunker-theme','dark');
-  const support = page.getByRole('link',{name:'Support & inquiries'});
+  const support = page.getByRole('link',{name:'Complaints',exact:true});
   await expect(support).toBeVisible();
+  await expect(menu.locator('header').getByRole('link',{name:'Complaints',exact:true})).toHaveCount(1);
+  await expect(support).toHaveAttribute('href','#/customer-support/fixture-branch?lang=en');
   expect(await support.evaluate(el=>getComputedStyle(el).position)).toBe('static');
   for (const width of [390, 1024]) {
     await page.setViewportSize({width,height:844});
@@ -51,6 +53,7 @@ test('BUNKER mobile WebKit scroll layout: guest checkout and theme stay accessib
   await page.getByRole('button',{name:'Drinks',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Fixture item 7',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Add Fixture item 7',exact:true}).click();
+  await expect(menu.locator('header').getByRole('link',{name:'Complaints',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Increase quantity'}).click();
   await page.getByLabel('Notes for our team').fill('Fixture note');
   await page.getByRole('button',{name:/Add to cart/}).click();
