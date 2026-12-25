@@ -37,7 +37,7 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(url.pathname.endsWith('/record_login_success'))return json({success:true});
     if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role:'super_admin',is_active:true,branch_id:branch}]);
     if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})}]);
-    if(restaurant&&url.pathname.endsWith('/organizations'))return json({name:'Synthetic Restaurant',business_type:'restaurant',business_profile:null});
+    if(restaurant&&url.pathname.endsWith('/rpc/get_branch_business_runtime'))return json({name:'Synthetic Restaurant',business_type:'restaurant',business_profile:null});
     if(url.pathname.endsWith('/warehouses'))return json([{id:warehouse,branch_id:branch,name:'Synthetic warehouse',is_active:true}]);
     if(url.pathname.endsWith('/get_trial_balance')){
       const args=route.request().postDataJSON() as Record<string,unknown>;
