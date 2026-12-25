@@ -187,7 +187,7 @@
       .hero-content{min-height:auto;padding:88px 0 56px}
       .hero-panel{justify-self:start}
       .gallery .tile.tall{grid-row:span 1;min-height:300px}
-      .nav-links a:not(.btn){display:none}
+      .nav-links a:not(.btn):not(.bunker-complaints){display:none}
     }
     @media (max-width: 640px) {
       .nav{min-height:72px}
@@ -203,6 +203,11 @@
 <style>
   .bunker-header-social{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;color:var(--text)}
   .bunker-header-social:empty{display:none}
+  .nav-links .bunker-complaints{display:inline-flex;align-items:center;justify-content:center;min-height:44px;white-space:nowrap;padding:8px 12px;border:1px solid currentColor;border-radius:999px;letter-spacing:.04em;font-size:12px}
+  .nav-links .bunker-complaints:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+  @media(max-width:640px){.nav-links{gap:6px}.nav-links .btn{padding:11px 12px;font-size:11px}.nav-links .bunker-complaints{padding:8px 9px;font-size:11px}}
+  @media(max-width:390px){.nav .brand{grid-column:1/-1;text-align:center;padding-top:8px}.nav-links{grid-column:1/-1;justify-content:center;padding:6px 0}}
+
   .bunker-header-social a{display:inline-grid;place-items:center;width:36px;height:36px;border:1px solid currentColor;border-radius:50%;color:inherit;transition:background .2s,color .2s}
   .bunker-header-social a:hover,.bunker-header-social a:focus-visible{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
   .bunker-header-social a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
@@ -295,6 +300,7 @@ html[data-bunker-theme="light"] .field textarea{background:#fffaf0;color:#35281d
         <a href="#experience" data-editable-text="navExperience">Experience</a>
         <a href="#gallery" data-editable-text="navGallery">Gallery</a>
         <a href="#order" data-editable-text="navOrder">Order</a>
+        <a class="bunker-complaints" data-premier-support-link href="https://premieros.pages.dev/#/customer-support/d56aae83-f1b3-4153-9224-87594500368d?lang=en" target="_blank" rel="noopener noreferrer">Complaints</a>
         <a class="btn" href="https://premieros.pages.dev/?bunker_order=1#/qr/3236a6be44494d89ba2b2a4e7c55fb140564f5a6ae5f4db7bcd7ace6eadeaf62" data-editable-text="orderButton">Order now</a>
       </div>
       <div class="bunker-header-social" data-premier-social-links data-social-variant="header" role="group" aria-label="Follow BUNKER"></div>
@@ -576,7 +582,7 @@ html[data-bunker-theme="light"] .field textarea{background:#fffaf0;color:#35281d
       } catch { /* Leave the public default content intact on network failure. */ }
     })();
   </script>
-  <script src="https://premieros.pages.dev/branch-contact.js" data-branch="d56aae83-f1b3-4153-9224-87594500368d"></script>
+  <script src="https://premieros.pages.dev/branch-contact.js?v=header-complaints" data-branch="d56aae83-f1b3-4153-9224-87594500368d"></script>
   <script src="/bunker/inline-editor.js"></script>
 </body>
 </html>
