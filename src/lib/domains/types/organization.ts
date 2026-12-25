@@ -24,6 +24,8 @@ export type CustomerReceiptLayout = 'standard' | 'compact' | 'a4_invoice';
 export interface BranchSettings {
   customer_receipt_width_mm?: ThermalMediaWidth | null;
   customer_receipt_layout?: CustomerReceiptLayout | null;
+  kitchen_receipt_print_enabled?: boolean;
+  remote_kitchen_print_enabled?: boolean;
   kitchen_receipt_width_mm?: ThermalMediaWidth | null;
   kitchen_receipt_heading?: string | null;
   branch_id: string;
