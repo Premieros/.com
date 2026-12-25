@@ -6,7 +6,6 @@ import { Landmark, ArrowLeftRight, PiggyBank, HandCoins, Wallet, FileText } from
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
-import { useAuth } from '@/context/AuthContext';
 import { DesignSurface, DesignPageHeader, DesignPanel, DesignPagination } from '@/components/design';
 import { StatCard } from '@/components/PageHeader';
 import { DataTable, type Column } from '@/components/DataTable';
@@ -15,13 +14,10 @@ import { Input, Select, Textarea } from '@/components/Input';
 import { Modal } from '@/components/Modal';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
-import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
 import { useCan } from '@/lib/permissions';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
-import { isAdminRole } from '@/lib/permissions';
 import { useSettings } from '@/context/SettingsContext';
-import { useBranches } from '@/hooks/useBranches';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import type { TreasurySource, TreasuryTransaction } from '@/lib/types';
 import { buildA4DayClosingReportHtml, fetchDayClosingReportServer } from '@/features/trade/services/dayClosingReport';
@@ -77,31 +73,20 @@ interface TreasuryDailyDisplayRow extends ScopedTreasuryDayCloseRow {
 export function TreasuryPage() {
   const { t, lang } = useLanguage();
   const { show } = useToast();
-  const { user } = useAuth();
-  const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
   const can = useCan();
   const history = useHistoryAccess();
   const { effectiveSettings } = useSettings();
-  const { branches } = useBranches();
+  const branches = branchScope.organizationBranches;
   const isAr = lang === 'ar';
 
   const [balances, setBalances] = useState<TreasurySource[]>([]);
   const [accounts, setAccounts] = useState<TreasurySource[]>([]);
   const [loading, setLoading] = useState(true);
-  const [adminBranchFilter, setAdminBranchFilter] = useState('');
   const [dayCloses, setDayCloses] = useState<ScopedTreasuryDayCloseRow[]>([]);
   const [treasuryView, setTreasuryView] = useState<TreasuryScopeView>('branch');
 
-  useEffect(() => {
-    if (!isAdminRole(user?.role) || adminBranchFilter || branches.length === 0) return;
-    const preferred = user?.branch_id && branches.some((b) => b.id === user.branch_id)
-      ? user.branch_id
-      : branches[0].id;
-    setAdminBranchFilter(preferred);
-  }, [user?.role, user?.branch_id, branches, adminBranchFilter]);
-
-  const effectiveBranchFilter = branchFilter || (isAdminRole(user?.role) ? (adminBranchFilter || null) : null);
+  const effectiveBranchFilter = branchScope.actionBranchId;
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const mainTreasury = balances.find((b) => b.scope === 'organization' && b.kind === 'main_cash');
   const mainTreasuryBalance = Number(mainTreasury?.balance || 0);
@@ -335,11 +320,11 @@ export function TreasuryPage() {
         <StatCard title={isAr ? 'الخزنة الرئيسية' : 'Main Treasury'} value={formatCurrency(mainTreasuryBalance, currency, lang)} icon={<PiggyBank className="w-5 h-5" />} color="purple" />
       </div>
 
-      {isAdminRole(user?.role) && branches.length > 0 && (
+      {branches.length > 0 && (
         <DesignPanel testId="treasury-branch-panel" className="ui-accent-finance">
           <div className="flex flex-wrap items-center gap-2">
             <label className="text-sm font-medium text-ui-muted">{t('filterByBranch')}</label>
-            <select value={adminBranchFilter} onChange={(e) => setAdminBranchFilter(e.target.value)}
+            <select aria-label={t('filterByBranch')} value={effectiveBranchFilter || ''} onChange={(e) => branchScope.selectOnlyBranch(e.target.value)}
               className="min-w-0 flex-1 sm:flex-none px-3 py-2 rounded-lg text-sm border border-ui-border bg-ui-surface text-ui-text">
               <option value="" disabled>{t('filterByBranch')}</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{isAr ? b.name : (b.name_en || b.name)}</option>)}
