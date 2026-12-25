@@ -87,7 +87,7 @@ async function fixture(page:Page,initialDeniedPermission?:string){
  reads.length=0;writes.length=0;
  return {reads,writes,revoke(){revoked=true},deny(permission:string){denied=permission},denyRow(){noRow=true},replaceMatch(){changedMatch=true}};
 }
-async function prepare(page:Page,entity:string,csv:string,branch=target){
+async function prepare(page:Page,entity:string,csv:string,branch=target,expectValid=true){
  if(entity!=='Products')await page.getByRole('heading',{name:entity,exact:true}).click();
  const selector=page.locator('#master-import-target');
  await expect(selector.locator('option')).toHaveCount(3);
@@ -99,6 +99,7 @@ async function prepare(page:Page,entity:string,csv:string,branch=target){
  await page.locator('input[type=file]').setInputFiles({name:'fixture.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
  const execute=page.getByRole('button',{name:/Import Matching Records/});
  await expect(execute).toBeVisible();
+ if(expectValid)await expect(execute).toBeEnabled({timeout:5000});
  return execute;
 }
 for(const scenario of [
@@ -181,5 +182,13 @@ test('wizard blocks a user without entity management permission before file sele
  await page.locator('#master-import-target').selectOption(target);
  await expect(page.getByText('You do not have permission to import this entity',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Continue to Template & Upload'})).toBeDisabled();
+ expect(writes).toHaveLength(0);
+});
+
+test('wizard flags unsupported product tax field and never silently drops it',async({page})=>{
+ const {writes}=await fixture(page);
+ const execute=await prepare(page,'Products','sku,name,price,tax_rate\nSAME-SKU,Target,12,15',target,false);
+ await expect(execute).toBeDisabled();
+ await expect(page.getByText(/Tax rate is controlled by system settings/).first()).toBeVisible();
  expect(writes).toHaveLength(0);
 });
