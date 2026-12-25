@@ -1,5 +1,5 @@
 import {openProviderKey,type ProviderEnvelope} from '../../_shared/assistant-provider-vault';
-import {routeFreeText,type ProviderRoute} from '../../_shared/assistant-free-router';
+import {routeFreeText,type ProviderRoute,type ProviderDiagnostic} from '../../_shared/assistant-free-router';
 
 const origin='https://premieros.pages.dev';
 const upstream='https://hvqlkapynjfjikqithvd.supabase.co/rest/v1/rpc/premier_assistant_provider_probe';
@@ -35,19 +35,22 @@ export async function onRequest({request,env}:{request:Request;env:Env}):Promise
     const request_id=crypto.randomUUID(),claim=await rpc('start',{...args,request_id});
     if(claim.success!==true)return fail(claim);
     let passed=false,cooldownUntil=0;
+    let detail:ProviderDiagnostic|'VAULT_KEY_UNAVAILABLE'|'VERIFICATION_UNAVAILABLE'='VERIFICATION_UNAVAILABLE';
     if(claim.id===id&&claim.version===version&&claim.provider==='openrouter'&&typeof claim.model==='string'&&typeof claim.account_id==='string'&&object(claim.envelope)){
       const route:ProviderRoute={id,provider:'openrouter',accountId:claim.account_id,model:claim.model,priority:1,enabled:true};
       try{
+        detail='VAULT_KEY_UNAVAILABLE';
         const key=await openProviderKey(master,{id,provider:'openrouter',accountId:route.accountId},claim.envelope as ProviderEnvelope);
+        detail='VERIFICATION_UNAVAILABLE';
         // Only a fixed, synthetic message. No customer, user, organization,
         // branch or ERP record is ever supplied for provider verification.
-        const result=await routeFreeText({system:'Reply with the word OK only.',prompt:'Synthetic connection check.',classification:'restricted'},[route],{fetch,now:Date.now,requireOpenRouterZeroLimit:true,cooldownUntil:async()=>0,setCooldown:async(_provider,_account,until)=>{cooldownUntil=until;},getKey:async()=>key});
+        const result=await routeFreeText({system:'Reply with the word OK only.',prompt:'Synthetic connection check.',classification:'restricted'},[route],{fetch,now:Date.now,requireOpenRouterZeroLimit:true,cooldownUntil:async()=>0,setCooldown:async(_provider,_account,until)=>{cooldownUntil=until;},getKey:async()=>key,onDiagnostic:value=>{detail=value;}});
         passed=result.ok;
       }catch{/* Never reveal key, envelope, provider response, or error body. */}
     }
     const finished=await rpc('finish',{...args,request_id,passed,...(cooldownUntil>0?{cooldown_until_ms:cooldownUntil}:{})});
     if(finished.success!==true)return fail(finished);
-    if(!passed||finished.active!==true)return reply({success:false,error:'FREE_ROUTE_UNAVAILABLE'},409);
+    if(!passed||finished.active!==true)return reply({success:false,error:'FREE_ROUTE_UNAVAILABLE',detail},409);
     return reply({success:true,id,version,active:true});
   }catch{return reply({success:false,error:'VERIFICATION_UNCONFIRMED'},503);}
 }

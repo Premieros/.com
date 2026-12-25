@@ -52,3 +52,24 @@ it('does not call a model for a paid/unlimited or exhausted API key',async()=>{
   expect(JSON.parse(f.mock.calls[2][1].body).p_args.passed).toBe(false);
  }
 });
+
+it('returns only a fixed diagnostic when the free key cannot be verified; no provider body or key is returned',async()=>{
+ const envelope=await sealProviderKey(env.PREMIER_ASSISTANT_VAULT_KEY,{id,provider:'openrouter',accountId:'test'},key);
+ for(const [metadata,detail] of [
+   [Response.json({error:'raw private error '+key},{status:401}),'KEY_REQUEST_REJECTED'],
+   [Response.json({data:{...freeMetadata.data,limit:null}}),'KEY_BUDGET_UNVERIFIED'],
+   [Response.json({data:{...freeMetadata.data,is_free_tier:false}}),'KEY_FREE_TIER_UNVERIFIED'],
+   [Response.json({data:{...freeMetadata.data,byok_usage:null}}),'KEY_BYOK_UNVERIFIED'],
+   [Response.json({data:{...freeMetadata.data,free_model_daily_requests:undefined}}),'FREE_QUOTA_UNVERIFIED'],
+   [Response.json({data:{...freeMetadata.data,free_model_daily_requests:{remaining:0}}}),'FREE_QUOTA_EXHAUSTED'],
+ ] as const){
+  const f=vi.fn().mockResolvedValueOnce(Response.json({success:true,id,version:1,provider:'openrouter',model:'openrouter/free',account_id:'test',envelope}))
+   .mockResolvedValueOnce(metadata).mockResolvedValueOnce(Response.json({success:true,id,version:1,active:false}));
+  vi.stubGlobal('fetch',f);
+  const r=await onRequest({request:req({action:'verify',id,version:1}),env});expect(r.status).toBe(409);
+  const body=await r.json();expect(body).toEqual({success:false,error:'FREE_ROUTE_UNAVAILABLE',detail});
+  expect(JSON.stringify(body)).not.toContain(key);
+  expect(f.mock.calls.every(c=>!String(c[0]).endsWith('/chat/completions'))).toBe(true);
+  expect(JSON.parse(f.mock.calls[2][1].body).p_args.passed).toBe(false);
+ }
+});
