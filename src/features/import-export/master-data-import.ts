@@ -103,6 +103,9 @@ export async function loadMasterDataScope(entity: MasterDataEntity, branchId: st
   const [rows,categories,warehouses]=await Promise.all([
     readRows(entity,branchId), entity==='products'?readRows('categories',branchId):Promise.resolve([]),readRows('warehouses',branchId),
   ]);
+  // Recheck access after the bounded catalog reads; do not treat a revoked scope
+  // returning no rows as an empty catalog.
+  await authorize(entity,branchId,actorId);
   const validation: ValidationContext = {
     existingProducts: entity==='products'?rows.map(row=>({id:row.id,sku:row.sku||'',name:row.name,barcode:row.barcode,category_id:row.category_id})):[],
     existingCategories: (entity==='categories'?rows:categories).map(row=>({id:row.id,name:row.name,code:categoryCode(row)})),
@@ -136,6 +139,12 @@ function planRow(scope: MasterDataScope, row: Record<string,unknown>): Plan {
   });
   if(matches.length>1)return {error:'MASTER_IMPORT_AMBIGUOUS_MATCH'};
   const existing=matches[0];
+  if((entity==='customers'||entity==='suppliers')&&existing&&
+    !same(row.phone,existing.phone)&&!same(row.tax_number,existing.tax_number)&&
+    ((present(row.phone)&&present(existing.phone))||(present(row.tax_number)&&present(existing.tax_number)))){
+    return {error:'MASTER_IMPORT_IDENTIFIER_CONFLICT'};
+  }
+  if(entity==='categories'&&existing&&code&&existing.description&&!categoryCode(existing))return {error:'MASTER_IMPORT_CATEGORY_DESCRIPTION_CONFLICT'};
   if(entity==='products' && existing && !same(row.sku,existing.sku))return {error:'MASTER_IMPORT_SKU_BARCODE_CONFLICT'};
   if(entity==='products' && existing && present(row.unit)){
     const units=existing.product_units?.filter(unit=>unit.is_base)||[];
@@ -164,6 +173,9 @@ const messages:Record<string,[string,string]> = {
   MASTER_IMPORT_NAME_REQUIRED:['الاسم مطلوب','Name is required'],
   MASTER_IMPORT_SKU_REQUIRED:['كود المنتج مطلوب','Product SKU is required'],
   MASTER_IMPORT_SKU_BARCODE_CONFLICT:['الباركود يخص منتجاً بكود مختلف','Barcode belongs to a different SKU'],
+  MASTER_IMPORT_IDENTIFIER_CONFLICT:['الاسم موجود لكن بيانات التعريف مختلفة؛ راجع الهوية قبل التعديل','Name exists with different identifiers; verify the record before updating'],
+  MASTER_IMPORT_CATEGORY_DESCRIPTION_CONFLICT:['للفئة وصف قائم؛ لا يتم استبداله بالكود من الاستيراد','The category already has a description; import will not overwrite it with a code'],
+  MASTER_IMPORT_STALE_PREVIEW:['تغيرت بيانات التطابق منذ المعاينة؛ أعد الفحص قبل الاستيراد','Matching data changed since preview; validate again before importing'],
   MASTER_IMPORT_AMBIGUOUS_MATCH:['توجد سجلات متشابهة داخل هذا الفرع. استخدم بيانات تمييز واضحة','Multiple records match in this branch; resolve the ambiguity'],
   MASTER_IMPORT_AMBIGUOUS_CATEGORY:['توجد أكثر من فئة مطابقة داخل الفرع','More than one category matches in the branch'],
   MASTER_IMPORT_CATEGORY_REQUIRED_FIRST:['استورد الفئة إلى نفس الفرع أولاً','Import the category into this branch first'],
@@ -186,7 +198,18 @@ function rowError(rowNumber:number,code:string,value:unknown):ValidationError {
 export function validateScopedMasterData(scope:MasterDataScope,rows:Record<string,unknown>[]):ValidationSummary {
   const summary=ValidationEngine.validate(scope.entity,rows,scope.validation);
   const errors=[...summary.errors];
-  rows.forEach((row,index)=>{const p=planRow(scope,row);if(p.error)errors.push(rowError(index+2,p.error,row.name));});
+  const seen=new Set<string>();
+  rows.forEach((row,index)=>{
+    const p=planRow(scope,row);if(p.error)errors.push(rowError(index+2,p.error,row.name));
+    const identifiers=scope.entity==='products'?[['sku',row.sku],['barcode',row.barcode]]:
+      scope.entity==='categories'?[['name',row.name],['code',row.code]]:[['name',row.name],['phone',row.phone],['tax',row.tax_number]];
+    for(const [kind,value] of identifiers){
+      if(!present(value))continue;
+      const identity=kind+':'+key(value);
+      if(seen.has(identity))errors.push(rowError(index+2,'MASTER_IMPORT_AMBIGUOUS_MATCH',row.name));
+      seen.add(identity);
+    }
+  });
   const invalid=new Set(errors.map(e=>e.rowNumber-2));
   const validRowIndices=rows.map((_,i)=>i).filter(i=>!invalid.has(i));
   const invalidRowIndices=rows.map((_,i)=>i).filter(i=>invalid.has(i));
@@ -202,7 +225,7 @@ async function writeRow(scope:MasterDataScope,row:Record<string,unknown>,plan:Pl
   if(entity==='products'){
     const cost=Number(row.cost||0), price=Number(row.price||0), unit=stringValue(row.unit)||'قطعة';
     patch={name,name_en:nullable(row.name_en)||undefined,barcode:nullable(row.barcode)||undefined,category_id:plan.categoryId,
-      cost_price:cost,sale_price:price,wholesale_price:price,is_active:present(row.is_active)?activeValue(row.is_active):true};
+      cost_price:present(row.cost)||!existing?cost:undefined,sale_price:price,wholesale_price:price,is_active:present(row.is_active)?activeValue(row.is_active):existing?undefined:true};
     if(!existing){
       const {data,error}=await supabase.rpc('create_product',{
         p_name:name,p_branch_id:branchId,p_name_en:nullable(row.name_en),p_barcode:nullable(row.barcode),p_sku:stringValue(row.sku),
@@ -218,7 +241,7 @@ async function writeRow(scope:MasterDataScope,row:Record<string,unknown>,plan:Pl
   } else if(entity==='categories'){
     patch={name,name_en:nullable(row.name_en),...(present(row.code)?{description:'كود: '+stringValue(row.code)}:{})};
   } else {
-    patch={name,phone:nullable(row.phone),email:nullable(row.email),tax_number:nullable(row.tax_number),...(entity==='suppliers'?{address:nullable(row.address)}:{})};
+    patch={name,...(present(row.phone)?{phone:nullable(row.phone)}:{}),...(present(row.email)?{email:nullable(row.email)}:{}),...(present(row.tax_number)?{tax_number:nullable(row.tax_number)}:{}),...(entity==='suppliers'&&present(row.address)?{address:nullable(row.address)}:{})};
   }
   let id:string;
   if(existing){
@@ -237,13 +260,24 @@ async function writeRow(scope:MasterDataScope,row:Record<string,unknown>,plan:Pl
 }
 
 /** Applies only safe master data. No purchases/stock/expenses/users are accepted. */
-export async function executeScopedMasterData(entity:MasterDataEntity,branchId:string,actorId:string,rows:Record<string,unknown>[],policy:CollisionPolicy,onProgress?:(progress:ImportProgress)=>void):Promise<ImportResult> {
+export async function executeScopedMasterData(entity:MasterDataEntity,branchId:string,actorId:string,rows:Record<string,unknown>[],policy:CollisionPolicy,preview:MasterDataScope,previewSummary:ValidationSummary,onProgress?:(progress:ImportProgress)=>void):Promise<ImportResult> {
   if(!isMasterDataEntity(entity))throw Error('MASTER_IMPORT_PERMISSION_DENIED');
   const started=Date.now();
+  if(preview.entity!==entity||preview.branchId!==branchId||preview.actorId!==actorId)throw Error('MASTER_IMPORT_STALE_PREVIEW');
   const scope=await loadMasterDataScope(entity,branchId,actorId);
   const summary=validateScopedMasterData(scope,rows);
-  const invalid=new Set(summary.invalidRowIndices);
-  const errors=[...summary.errors];let insertedCount=0,updatedCount=0,skippedCount=0,errorCount=0;
+  const invalid=new Set([...(summary.invalidRowIndices||[]),...(previewSummary.invalidRowIndices||[])]);
+  const errors=[...summary.errors];
+  rows.forEach((row,index)=>{
+    if(invalid.has(index)){
+      if(!summary.invalidRowIndices?.includes(index))errors.push(rowError(index+2,'MASTER_IMPORT_STALE_PREVIEW',row.name));
+      return;
+    }
+    const before=planRow(preview,row),after=planRow(scope,row);
+    if(before.existing?.id!==after.existing?.id||before.categoryId!==after.categoryId){
+      invalid.add(index);errors.push(rowError(index+2,'MASTER_IMPORT_STALE_PREVIEW',row.name));
+    }
+  });let insertedCount=0,updatedCount=0,skippedCount=0,errorCount=0;
   for(let index=0;index<rows.length;index++){
     const row=rows[index];
     if(invalid.has(index)){skippedCount++;errorCount++;continue;}
