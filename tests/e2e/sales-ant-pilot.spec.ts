@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS } from '../../src/lib/permissionDefs';
 
 const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
 const uid = '00000000-0000-4000-8000-000000009001';
@@ -13,7 +14,7 @@ const rows = Array.from({ length: 21 }, (_, i) => ({
   customer:{name:`Synthetic customer ${i+1}`}, source_order:null, sale_items:[],
 }));
 
-async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false) {
+async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false, role:'super_admin'|'owner'|'cashier'='super_admin') {
   const email='sales-ui-fixture@example.test';
   const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
   const base64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -35,9 +36,15 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(url.pathname.endsWith('/auth/v1/user'))return json(user);
     if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
     if(url.pathname.endsWith('/record_login_success'))return json({success:true});
-    if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role:'super_admin',is_active:true,branch_id:branch}]);
+    if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role,is_active:true,branch_id:branch}]);
+    if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,scope:'branch',permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
+    if(restaurant&&url.pathname.endsWith('/organizations'))return route.fulfill({status:403,json:{message:'Direct organization read is denied for this branch-only fixture'}});
+    if(restaurant&&url.pathname.endsWith('/get_active_shift'))return json({open:true,shift:{id:'00000000-0000-4000-8000-000000009099',opening_amount:0,expected:0,opened_at:new Date().toISOString()}});
     if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})}]);
-    if(restaurant&&url.pathname.endsWith('/organizations'))return json({name:'Synthetic Restaurant',business_type:'restaurant',business_profile:null});
+    if(restaurant&&url.pathname.endsWith('/rpc/get_branch_business_runtime')){
+      expect(route.request().postDataJSON()).toEqual({p_branch_id:branch});
+      return json({name:'Synthetic Restaurant',business_type:'restaurant',business_profile:{}});
+    }
     if(url.pathname.endsWith('/warehouses'))return json([{id:warehouse,branch_id:branch,name:'Synthetic warehouse',is_active:true}]);
     if(url.pathname.endsWith('/get_trial_balance')){
       const args=route.request().postDataJSON() as Record<string,unknown>;
@@ -390,4 +397,21 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     expect(writes).toEqual([]);
   });
+}
+
+for(const role of ['owner','cashier','super_admin'] as const){
+ test(`Branch restaurant POS restores service controls for ${role} with configured permissions`,async({page})=>{
+   await page.setViewportSize({width:1440,height:900});
+   await fixture(page,'en','light',true,role);
+   await page.goto('/#/pos');
+   await expect(page.getByTestId('pos-tables-landing-shell')).toBeVisible();
+   for(const id of ['pos-tables-active-orders','pos-start-quick-order','pos-tables-start-delivery','pos-tables-start-drive-thru'])await expect(page.getByTestId(id)).toBeVisible();
+   if(role==='cashier')await expect(page.getByTestId('pos-counter-kds')).toHaveCount(0);
+   else await expect(page.getByTestId('pos-counter-kds')).toBeVisible();
+   await page.getByTestId('pos-start-quick-order').click();
+   await expect(page.getByTestId('pos-top-action-bar')).toBeVisible();
+   await expect(page.getByTestId('pos-top-action-customer')).toBeVisible();
+   await expect(page.getByTestId('pos-business-sale-header')).toHaveCount(0);
+   // Do not perform a sale: hold/send/payment/receipt have cart and saved-order prerequisites.
+ });
 }

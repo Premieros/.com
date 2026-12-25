@@ -45,7 +45,7 @@ async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark',
     if (url.pathname.endsWith('/record_login_success')) return route.fulfill({ json: { success: true } });
     if (url.pathname.endsWith('/users')) return route.fulfill({ json: [{ id: uid, email, full_name: 'Catalog Fixture', role: 'super_admin', is_active: true, branch_id: branch }] });
     if (url.pathname.endsWith('/branches')) return route.fulfill({ json: [{ id: branch, name: 'Catalog Fixture', is_active: true, ...(manufacturing ? { organization_id: organization } : {}) }] });
-    if (manufacturing && url.pathname.endsWith('/organizations')) return route.fulfill({ json: {
+    if (manufacturing && url.pathname.endsWith('/rpc/get_branch_business_runtime')) return route.fulfill({ json: {
       name: 'Manufacturing Fixture', business_type: 'food_manufacturing',
       business_profile: { capabilities: ['inventory', 'raw_materials', 'stock_counts', 'low_stock'] },
     } });

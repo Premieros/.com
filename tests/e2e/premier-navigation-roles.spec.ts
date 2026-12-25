@@ -33,7 +33,7 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'مستخدم تجريبي', role, is_active: true, branch_id: branch, username: 'nav-fixture' }]);
       if (url.pathname.endsWith('/roles')) return json([{ role, name_ar: role, name_en: role, permissions: DEFAULT_ROLE_PERMISSIONS[role], is_active: true }]);
       if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'فرع تجريبي', is_active: true, organization_id: branch }]);
-      if (url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
+      if (url.pathname.endsWith('/rpc/get_branch_business_runtime')) return json({ business_type: 'restaurant', business_profile: null });
       return json([]);
     });
     await page.goto('/#/login');

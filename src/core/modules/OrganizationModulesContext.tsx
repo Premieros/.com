@@ -84,10 +84,10 @@ function isMissingModuleRpcError(error: { code?: string | null; message?: string
     || text.includes('could not find the function');
 }
 
-function readRuntimeCache(organizationId: string): RuntimeCache | null {
+function readRuntimeCache(scope: string): RuntimeCache | null {
   try {
     if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(`${CACHE_PREFIX}${organizationId}`);
+    const raw = localStorage.getItem(`${CACHE_PREFIX}${scope}`);
     if (!raw) return null;
     return JSON.parse(raw) as RuntimeCache;
   } catch {
@@ -95,10 +95,10 @@ function readRuntimeCache(organizationId: string): RuntimeCache | null {
   }
 }
 
-function writeRuntimeCache(organizationId: string, value: RuntimeCache): void {
+function writeRuntimeCache(scope: string, value: RuntimeCache): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(`${CACHE_PREFIX}${organizationId}`, JSON.stringify(value));
+    localStorage.setItem(`${CACHE_PREFIX}${scope}`, JSON.stringify(value));
   } catch {
     // Offline cache is best-effort only.
   }
@@ -166,7 +166,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
 
     setOrganizationId(nextOrganizationId);
 
-    if (!nextOrganizationId) {
+    if (!nextOrganizationId || !selectedBranchId || !scopeKey) {
       setTenantLabel(null);
       setBusinessType(null);
       setBusinessProfile(null);
@@ -180,7 +180,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
       return;
     }
 
-    const cached = readRuntimeCache(nextOrganizationId);
+    const cached = readRuntimeCache(scopeKey);
     setTenantLabel({ id: nextOrganizationId, name: cached?.organizationName ?? null });
     if (cached) {
       setAccess(cached.access);
@@ -201,11 +201,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
       supabase.rpc('get_organization_module_catalog', {
         p_organization_id: nextOrganizationId,
       }),
-      supabase
-        .from('organizations')
-        .select('business_type,business_profile,name')
-        .eq('id', nextOrganizationId)
-        .maybeSingle(),
+      supabase.rpc('get_branch_business_runtime', { p_branch_id: selectedBranchId }),
       selectedBranchId
         ? supabase.rpc('subscription_status', { p_branch_id: selectedBranchId })
         : Promise.resolve({ data: null, error: null }),
@@ -214,6 +210,23 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     if (requestId !== requestSequence.current) return;
 
     const runtimeRow = organizationResult.data as OrganizationRuntimeRow | null;
+    // Explicit denial (including a missing RPC or branch) is never a reason
+    // to enable a cached runtime. An actual network failure can use only this
+    // same user's previously authorized branch cache.
+    const networkFailure = !organizationResult.error?.code
+      && /fetch|network|offline|timeout/i.test(organizationResult.error?.message ?? '');
+    if ((!runtimeRow || organizationResult.error) && !(networkFailure && cached)) {
+      try { localStorage.removeItem(`${CACHE_PREFIX}${scopeKey}`); } catch { /* best effort */ }
+      setTenantLabel(null);
+      setBusinessType(null);
+      setBusinessProfile(null);
+      setAccess(ALL_DISABLED);
+      setCompatibilityFallback(false);
+      setSubscriptionExpired(false);
+      setResolvedScope(scopeKey);
+      setLoading(false);
+      return;
+    }
     const nextOrganizationName = organizationResult.error
       ? cached?.organizationName ?? null
       : runtimeRow?.name?.trim() || null;
@@ -261,7 +274,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     setResolvedScope(scopeKey);
     setLoading(false);
 
-    writeRuntimeCache(nextOrganizationId, {
+    writeRuntimeCache(scopeKey, {
       access: nextAccess,
       organizationName: nextOrganizationName,
       businessType: nextBusinessType,
@@ -283,9 +296,9 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onRuntimeChanged = () => {
-      if (organizationId) {
+      if (scopeKey) {
         try {
-          localStorage.removeItem(`${CACHE_PREFIX}${organizationId}`);
+          localStorage.removeItem(`${CACHE_PREFIX}${scopeKey}`);
         } catch {
           // Ignore cache cleanup failures.
         }
@@ -294,7 +307,7 @@ export function OrganizationModulesProvider({ children }: { children: ReactNode 
     };
     window.addEventListener(RUNTIME_CHANGED_EVENT, onRuntimeChanged);
     return () => window.removeEventListener(RUNTIME_CHANGED_EVENT, onRuntimeChanged);
-  }, [organizationId, refresh]);
+  }, [scopeKey, refresh]);
 
   const runtime = useMemo(
     () => resolveBusinessRuntime(businessType, businessProfile),

@@ -37,7 +37,7 @@ async function login(page: Page, financial = true, evidence: () => unknown = () 
     if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Period Close Fixture', role: financial ? 'super_admin' : 'fixture_directory', is_active: true, branch_id: branch, username: 'period-close-fixture' }]);
     if (url.pathname.endsWith('/roles')) return json([{ role: 'fixture_directory', name_ar: 'موظف', name_en: 'Directory Clerk', is_active: true, scope: 'global', permissions: ['dashboard.view', 'customers.view', 'reports.view'] }]);
     if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Period Close Test Branch', is_active: true, organization_id: '00000000-0000-0000-0000-000000000083' }]);
-    if (url.pathname.endsWith('/organizations')) return json({ business_type: 'restaurant', business_profile: null });
+    if (url.pathname.endsWith('/rpc/get_branch_business_runtime')) return json({ business_type: 'restaurant', business_profile: null });
     if (url.pathname.endsWith('/get_closed_day_detail')) {
       const request = route.request().postDataJSON();
       calls.push(request);
