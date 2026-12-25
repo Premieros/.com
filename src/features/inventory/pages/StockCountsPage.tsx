@@ -1,3 +1,4 @@
+import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
@@ -59,6 +60,7 @@ export function StockCountsPage() {
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [metaReady, setMetaReady] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [rawMaterials, setRawMaterials] = useState<RawMaterial[]>([]);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -105,6 +107,7 @@ export function StockCountsPage() {
       supabase.from('products').select('*').eq('is_active', true).order('name'),
       supabase.from('raw_materials').select('*, unit:measurement_units!raw_materials_unit_id_fkey(*)').eq('is_active', true).order('name'),
     ]);
+    setMetaReady(!br.error && !wh.error && !pr.error && !rm.error);
     setBranches((br.data as Branch[]) || []);
     setWarehouses((wh.data as Warehouse[]) || []);
     setProducts((pr.data as Product[]) || []);
@@ -144,6 +147,13 @@ export function StockCountsPage() {
     resetCreateLines();
     setCreateOpen(true);
   };
+
+  useQuickCreateIntent({
+    ready: metaReady && !!branchFilter && !branchScope.loading && branchScope.selectedBranchSet.has(branchFilter),
+    allowed: can('inventory.count.create'),
+    blocked: createOpen || !!viewTarget || !!editTarget || !!confirmTarget || mutationBusy || excelBusy,
+    open: openCreate,
+  });
 
   const addFormItem = () => setFormItems([...formItems, { item_id: '', counted_quantity: '', reason: '' }]);
   const updateFormItem = (idx: number, field: keyof CreateLine, value: string) => setFormItems(formItems.map((l, i) => i === idx ? { ...l, [field]: value } : l));

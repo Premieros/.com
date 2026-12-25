@@ -1,3 +1,4 @@
+import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
@@ -58,6 +59,7 @@ export function TransfersPage() {
     pageSize: 100,
   });
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [metaReady, setMetaReady] = useState(false);
   const [rawMaterials, setRawMaterials] = useState<RawMaterialChoice[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [search, setSearch] = useState('');
@@ -76,6 +78,7 @@ export function TransfersPage() {
       supabase.from('raw_materials').select('id,name,branch_id,unit_id').eq('is_active', true).order('name'),
       supabase.from('branches').select('*').eq('is_active', true).order('name'),
     ]);
+    setMetaReady(!w.error && !rm.error && !br.error);
     setWarehouses((w.data as Warehouse[]) || []);
     setRawMaterials((rm.data as RawMaterialChoice[]) || []);
     setBranches((br.data as Branch[]) || []);
@@ -127,6 +130,13 @@ export function TransfersPage() {
     setLines([{ ...EMPTY_LINE, item_id: item?.id || '' }]);
     setModalOpen(true);
   };
+
+  useQuickCreateIntent({
+    ready: metaReady && !!branchFilter && !branchScope.loading && branchScope.selectedBranchSet.has(branchFilter),
+    allowed: can('inventory.transfer.create'),
+    blocked: modalOpen || mutationBusy || !!rejectTarget,
+    open: openAdd,
+  });
 
   const setSourceBranch = (branchId: string) => {
     const firstWarehouse = warehouses.find((w) => w.branch_id === branchId)?.id || '';

@@ -750,7 +750,7 @@ export function SalesPage() {
           />
           <label className="inline-flex items-center gap-1.5 text-xs font-medium text-ui-muted">
             <input type="checkbox" data-testid="sales-global-invoice-search" checked={searchAllInvoices}
-              onChange={(event) => { setSearchAllInvoices(event.target.checked); setSearch(''); }}
+              onChange={(event) => setSearchAllInvoices(event.target.checked)}
               className="accent-brand-600" />
             {isAr ? 'كل أرقام الفواتير' : 'All invoice numbers'}
           </label>
