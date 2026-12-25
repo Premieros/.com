@@ -19,6 +19,8 @@ describe('sales global invoice lookup contract', () => {
     expect(source).toContain("i.customer?.name?.toLowerCase().includes(term)");
     expect(source).toContain('searchAllInvoices || !search.trim() ? items : items.filter');
     expect(source).toContain('data-testid="sales-global-invoice-search"');
-    expect(source).toContain("setSearchAllInvoices(event.target.checked); setSearch('');");
+    expect(source).toContain('onChange={(event) => setSearchAllInvoices(event.target.checked)}');
+    expect(source).not.toContain("setSearchAllInvoices(event.target.checked); setSearch('');");
+    expect(source).toContain('searchAllInvoices ? search :');
   });
 });
