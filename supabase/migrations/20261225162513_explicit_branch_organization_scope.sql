@@ -134,4 +134,38 @@ WITH CHECK (installed_by=auth.uid() AND (public.is_platform_admin() OR
 ALTER POLICY integration_app_delete ON public.integration_app_installations
 USING (public.is_platform_admin() OR (public.can_permission('settings.manage') AND public.user_may_access_branch(branch_id)));
 
+-- Central subscription records may still be read by an existing active member,
+-- but a stale membership alone must not authorize an unrelated organization.
+ALTER POLICY subscription_events_select ON public.subscription_events
+USING (public.is_super_admin() OR (public.user_can_access_organization(tenant_id) AND EXISTS (
+  SELECT 1 FROM public.organization_members om WHERE om.organization_id=subscription_events.tenant_id AND om.user_id=auth.uid() AND om.is_active
+)));
+ALTER POLICY subscriptions_select ON public.subscriptions
+USING (public.is_super_admin() OR (public.user_can_access_organization(tenant_id) AND (
+  EXISTS (SELECT 1 FROM public.organization_members om WHERE om.organization_id=subscriptions.tenant_id AND om.user_id=auth.uid() AND om.is_active)
+  OR EXISTS (SELECT 1 FROM public.branches b WHERE b.organization_id=subscriptions.tenant_id AND b.id=public.get_branch_id())
+)));
+
+-- Branch operating records must belong to an accessible branch of the supplied
+-- organization. Organization-only records remain platform-admin data.
+ALTER POLICY business_records_select ON public.business_records
+USING (public.is_super_admin() OR (public.user_may_access_branch(branch_id) AND EXISTS (
+  SELECT 1 FROM public.branches b WHERE b.id=business_records.branch_id AND b.organization_id=business_records.organization_id
+)));
+ALTER POLICY business_records_insert ON public.business_records
+WITH CHECK (public.is_super_admin() OR (COALESCE(created_by,auth.uid())=auth.uid() AND public.user_may_access_branch(branch_id) AND EXISTS (
+  SELECT 1 FROM public.branches b WHERE b.id=business_records.branch_id AND b.organization_id=business_records.organization_id
+)));
+ALTER POLICY business_records_update ON public.business_records
+USING (public.is_super_admin() OR (public.user_may_access_branch(branch_id) AND EXISTS (
+  SELECT 1 FROM public.branches b WHERE b.id=business_records.branch_id AND b.organization_id=business_records.organization_id
+)))
+WITH CHECK (public.is_super_admin() OR (public.user_may_access_branch(branch_id) AND EXISTS (
+  SELECT 1 FROM public.branches b WHERE b.id=business_records.branch_id AND b.organization_id=business_records.organization_id
+)));
+ALTER POLICY business_records_delete ON public.business_records
+USING (public.is_super_admin() OR (public.user_may_access_branch(branch_id) AND EXISTS (
+  SELECT 1 FROM public.branches b WHERE b.id=business_records.branch_id AND b.organization_id=business_records.organization_id
+)));
+
 COMMIT;
