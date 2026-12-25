@@ -53,5 +53,12 @@ test('quick create opens the requested form directly without a write', async ({ 
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp('#/'+path+'$'));
   }
+  await page.goto('/#/sales');
+  const search = page.getByTestId('sales-search');
+  await search.fill('POS-00123');
+  await page.getByTestId('sales-global-invoice-search').check();
+  await expect(search).toHaveValue('POS-00123');
+  await page.getByTestId('sales-global-invoice-search').uncheck();
+  await expect(search).toHaveValue('POS-00123');
   expect(mutations).toBe(0);
 });
