@@ -293,6 +293,46 @@
       ]
     },
     {
+      "name": "customer_support_follow",
+      "params": [
+        "body",
+        "branch",
+        "code"
+      ]
+    },
+    {
+      "name": "customer_support_qr_branch",
+      "params": [
+        "token"
+      ]
+    },
+    {
+      "name": "customer_support_staff_list_with_contact",
+      "params": [
+        "before",
+        "branch"
+      ]
+    },
+    {
+      "name": "customer_support_staff_thread",
+      "params": [
+        "body",
+        "branch",
+        "thread"
+      ]
+    },
+    {
+      "name": "customer_support_start_with_contact",
+      "params": [
+        "body",
+        "branch",
+        "code",
+        "kind",
+        "name",
+        "phone"
+      ]
+    },
+    {
       "name": "day_close",
       "params": [
         "branch_id",
