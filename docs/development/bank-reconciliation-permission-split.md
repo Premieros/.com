@@ -1,0 +1,9 @@
+# Permission separation — Bank reconciliation vertical slice
+
+Candidate only; no production migration or role change. The current `accounts.view` guard exposed this screen alongside unrelated accounting pages, and the existing broad management permission also controls journal reversal. Production metadata (read-only) confirmed branch-only read policies and directly granted INSERT/UPDATE on reconciliation tables. The detail UI exposed completion and matching controls to read-only accounts.
+
+New grants: view, create, edit (add and match), complete. Existing legacy `accounting.reconciliation.manage` remains for journal reversal. Candidate migration copies view to roles already having accounts.view, and action grants only to those also already having the legacy manage grant. It updates no financial records, preserves existing permission keys, keeps branch membership unchanged, and never re-expands the old grants during future role edits. Native RPCs enforce view + exact action and branch access before mutation; direct REST mutations revoked; read policies are restrictive on existing branch checks.
+
+Preflight existing function bodies are guarded against mismatch. Do not apply unless isolated CI validates exact migrations, role grant fingerprints and direct read/write rejection. Migration and frontend must travel together. Revert only via reviewed inverse grant/RPC/role migration, not by deleting business data.
+
+Local PGlite rehearsal on exact pre-change function bodies and synthetic tables passed legacy role compatibility, no-view denial, create/edit/complete independently, foreign branch denial, direct write revocation and matched-line completion. The full native repository integration test is required before approval.
