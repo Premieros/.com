@@ -33,6 +33,7 @@ import { useOrganizationModules } from '@/core/modules/OrganizationModulesContex
 import { businessMenuLabel } from '@/core/organizations/businessRuntime';
 import { moduleForPath } from '@/core/modules/module.config';
 import { useBranchScope } from '@/lib/branchScope';
+import { useEmployeePreviewLauncher } from '@/features/admin/employee-preview/EmployeePreviewBoundary';
 
 // Explicit back-office only. Dashboard contents, POS/KDS, printing and
 // untouched routes retain their existing visual presentation.
@@ -115,6 +116,8 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const { t, lang, setLang, lockLanguagePreference } = useLanguage();
   const { theme, toggleTheme, saveThemePreference } = useTheme();
   const { user, signOut } = useAuth();
+  const launchEmployeePreview = useEmployeePreviewLauncher();
+  const [employeePreviewStarting,setEmployeePreviewStarting]=useState(false);
   const can = useCan();
   const location = useLocation();
   const navigate = useNavigate();
@@ -816,6 +819,27 @@ function AccountLayout({ children }: { children: ReactNode }) {
               className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">
               <Globe className="h-4 w-4" />{ar ? 'تعديل موقع الفرع' : 'Edit branch website'}
             </Link>}
+          {launchEmployeePreview && user?.role==='super_admin' && location.pathname===APP_ROUTES.dashboard && (
+            <button data-testid="open-employee-preview" type="button"
+              disabled={employeePreviewStarting || branchScope.loading || branchScope.selectedBranchIds.length!==1}
+              onClick={async()=>{
+                const selected=branchScope.selectedBranchIds[0];
+                const branch=branchScope.organizationBranches.find(b=>b.id===selected);
+                if(!selected||!branch)return;
+                setEmployeePreviewStarting(true);
+                const err=await launchEmployeePreview(selected,ar?branch.name:(branch.name_en||branch.name));
+                if(err){
+                  setEmployeePreviewStarting(false);
+                  show(err==='PENDING_OFFLINE_WORK'
+                    ? (ar?'أنهِ العمليات المعلقة قبل معاينة الموظف.':'Finish pending offline work before previewing an employee.')
+                    : (ar?'تعذّر فتح المعاينة الآمنة.':'Could not open the safe employee preview.'),'error');
+                }
+              }}
+              title={branchScope.selectedBranchIds.length!==1?(ar?'اختر فرعًا واحدًا أولًا':'Select exactly one branch first'):undefined}
+              className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt disabled:opacity-50">
+              <Users className="h-4 w-4"/> {ar?'معاينة موظف (مختبر محدود)':'Employee preview (limited lab)'}
+            </button>
+          )}
           <button data-testid="language-toggle" type="button" onClick={() => setLang(ar ? 'en' : 'ar')}
             className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm hover:bg-ui-page-alt">
             <Globe className="h-4 w-4" />{ar ? 'اللغة: English' : 'Language: العربية'}

@@ -1,0 +1,76 @@
+name: Employee delegation preview (isolated PostgreSQL)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/db/candidates/premier_employee_delegation_preview_NOT_FOR_PRODUCTION.sql'
+      - 'scripts/db/employee-preview-lab.integration.mjs'
+      - 'scripts/db/employee-preview-action-lab.integration.mjs'
+      - 'scripts/db/candidates/premier_employee_delegation_action_NOT_FOR_PRODUCTION.sql'
+      - '.github/workflows/employee-preview-lab.yml'
+      - 'supabase/migrations/**'
+      - 'tests/e2e/employee-preview-lab.spec.ts'
+      - 'src/features/admin/employee-preview/**'
+      - 'src/lib/employeePreviewTransport.ts'
+      - 'src/lib/supabase.ts'
+      - 'src/core/offline/syncEngine.ts'
+      - 'src/app/providers.tsx'
+      - 'src/components/Layout.tsx'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-lab:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: 'true'
+      SUPABASE_PROJECT_REF: hvqlkapynjfjikqithvd
+      SUPABASE_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Replay canonical schema on disposable CI database
+        run: |
+          node scripts/db/apply-migration.js --file supabase/ci/stub_auth.sql
+          node scripts/db/apply-migration.js --dir supabase/migrations --ci-replay
+          node scripts/db/apply-migration.js --file supabase/ci/disable_subscription_guard.sql
+          node scripts/db/apply-migration.js --file supabase/ci/permission_first_role_fixture.sql
+      - name: Apply read-only delegation candidate in CI only
+        run: node scripts/db/apply-migration.js --file scripts/db/candidates/premier_employee_delegation_preview_NOT_FOR_PRODUCTION.sql
+      - name: Verify effective permission, scope, revocation, and original actor audit
+        run: node --test scripts/db/employee-preview-lab.integration.mjs
+      - name: Apply narrowly scoped image action candidate in CI only
+        run: node scripts/db/apply-migration.js --file scripts/db/candidates/premier_employee_delegation_action_NOT_FOR_PRODUCTION.sql
+      - name: Verify actual delegated image action and claim restoration
+        run: node --test scripts/db/employee-preview-action-lab.integration.mjs
+      - name: Build loopback-only browser lab
+        env:
+          VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+          VITE_SUPABASE_ANON_KEY: dummy_anon_key_for_ci_build
+          VITE_PREMIER_EMPLOYEE_PREVIEW_LAB: 'true'
+        run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Browser to disposable PostgreSQL (Auth adapter fixture)
+        env:
+          CI_EMPLOYEE_PREVIEW_BROWSER: 'true'
+          VITE_SUPABASE_URL: https://hvqlkapynjfjikqithvd.supabase.co
+        run: npx playwright test tests/e2e/employee-preview-lab.spec.ts --workers=1
