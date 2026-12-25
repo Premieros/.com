@@ -81,12 +81,13 @@ export function TreasuryPage() {
   const isAr = lang === 'ar';
 
   const [balances, setBalances] = useState<TreasurySource[]>([]);
-  const [accounts, setAccounts] = useState<TreasurySource[]>([]);
+  const [accountScope, setAccountScope] = useState<{ branchId: string | null; accounts: TreasurySource[] }>({ branchId: null, accounts: [] });
   const [loading, setLoading] = useState(true);
   const [dayCloses, setDayCloses] = useState<ScopedTreasuryDayCloseRow[]>([]);
   const [treasuryView, setTreasuryView] = useState<TreasuryScopeView>('branch');
 
   const effectiveBranchFilter = branchScope.actionBranchId;
+  const accounts = accountScope.branchId === effectiveBranchFilter ? accountScope.accounts : [];
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const mainTreasury = balances.find((b) => b.scope === 'organization' && b.kind === 'main_cash');
   const mainTreasuryBalance = Number(mainTreasury?.balance || 0);
@@ -115,7 +116,7 @@ export function TreasuryPage() {
     try {
       if (branchScope.selectedBranchIds.length === 0) {
         setBalances([]);
-        setAccounts([]);
+        setAccountScope({ branchId: null, accounts: [] });
         setDayCloses([]);
         return;
       }
@@ -145,7 +146,7 @@ export function TreasuryPage() {
       );
 
       const actionSources = overviewResults.find((result) => result.branchId === effectiveBranchFilter)?.sources || [];
-      setAccounts(actionSources);
+      setAccountScope({ branchId: effectiveBranchFilter, accounts: actionSources });
     } finally {
       setLoading(false);
     }
@@ -183,6 +184,10 @@ export function TreasuryPage() {
     const amount = Number(form.amount);
     if (!amount || amount <= 0) { show(t('required'), 'error'); return; }
     if (!effectiveBranchFilter) { show(t('filterByBranch'), 'error'); return; }
+    const targetIds = modal === 'transfer' ? [form.from_account_id, form.to_account_id] : [form.account_id];
+    if (!targetIds.every((id) => accounts.some((account) => account.id === id))) {
+      show(t('selectAccount'), 'error'); return;
+    }
     setSaving(true);
     let result: { data: unknown; error: { message: string } | null };
     if (modal === 'transfer') {
