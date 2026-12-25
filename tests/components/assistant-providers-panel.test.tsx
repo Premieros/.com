@@ -43,3 +43,18 @@ it('allows verified free connection and deactivation without displaying provider
  expect(screen.queryByText('Active - free')).not.toBeInTheDocument();
  expect(f.mock.calls.some(([path,options])=>path==='/api/assistant/provider-check'&&JSON.parse(String(options.body)).action==='deactivate')).toBe(true);
 });
+
+it('explains a fixed verification failure and leaves the provider inactive',async()=>{
+ const row={id:'11111111-1111-4111-8111-111111111111',provider:'openrouter',account_id:'acct',label:'Free key',model:'openrouter/free',priority:100,version:1};
+ const f=vi.fn(async (path:string,options:RequestInit)=>{
+   const body=JSON.parse(String(options.body));
+   if(path==='/api/assistant/providers')return Response.json({success:true,rows:[row]});
+   if(body.action==='states')return Response.json({success:true,states:[]});
+   return Response.json({success:false,error:'FREE_ROUTE_UNAVAILABLE',detail:'KEY_BUDGET_UNVERIFIED',privateBody:'must not show'},{status:409});
+ });
+ vi.stubGlobal('fetch',f);render(<AssistantProvidersPanel ar={false}/>);
+ await screen.findByText('Free key');fireEvent.click(screen.getByRole('button',{name:'Verify free connection'}));
+ await screen.findByText('Zero key spending limit and remaining balance could not be verified. No model was requested.');
+ expect(screen.getByText('Awaiting verification')).toBeInTheDocument();
+ expect(screen.queryByText('must not show')).not.toBeInTheDocument();
+});

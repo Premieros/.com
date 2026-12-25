@@ -5,6 +5,19 @@ import {Button} from '@/components/Button';
 type Row={id:string;provider:string;account_id:string;label:string;model:string;priority:number;version:number};
 type Form=Row&{key:string};
 const field='w-full min-w-0 rounded-md border border-ui-border bg-ui-page-alt p-2 text-sm';
+const diagnostics:Record<string,[string,string]>={
+  VAULT_KEY_UNAVAILABLE:['تعذر فك المفتاح المشفر؛ استبدل المفتاح أو راجع إعدادات الخادم.','Encrypted key could not be opened. Replace the key or check server configuration.'],
+  KEY_REQUEST_REJECTED:['رفض OpenRouter التحقق من المفتاح؛ تأكد أنه المفتاح الصحيح والفعّال.','OpenRouter rejected the key check. Check that the key is correct and active.'],
+  KEY_BUDGET_UNVERIFIED:['لم يثبت أن حد إنفاق المفتاح والمتبقي منه صفر؛ لم يُطلب أي نموذج.','Zero key spending limit and remaining balance could not be verified. No model was requested.'],
+  KEY_FREE_TIER_UNVERIFIED:['لم يؤكد OpenRouter أن الحساب من الفئة المجانية. لم يُطلب أي نموذج.','OpenRouter did not confirm free account tier. No model was requested.'],
+  KEY_BYOK_UNVERIFIED:['لم يؤكد OpenRouter أن استخدام BYOK يساوي صفرًا. لم يُطلب أي نموذج.','OpenRouter did not confirm zero BYOK usage. No model was requested.'],
+  FREE_QUOTA_UNVERIFIED:['لم يُرجع OpenRouter معلومات مؤكدة عن الحصة اليومية المجانية؛ لم يُطلب نموذج.','OpenRouter did not return verifiable free daily quota. No model was requested.'],
+  FREE_QUOTA_EXHAUSTED:['الحصة أو حد الإنفاق المجاني غير متاح. لا توجد محاولة مدفوعة.','Free quota or zero-cost budget is unavailable. No paid fallback was attempted.'],
+  MODEL_REQUEST_REJECTED:['النموذج المجاني رفض الطلب مع شروط الخصوصية ومنع الفوترة.','The free model rejected the request under the privacy and zero-cost restrictions.'],
+  MODEL_RESPONSE_INVALID:['رد النموذج لم يصلح للتحقق؛ المزوّد غير مفعّل.','Model response could not be verified; provider remains inactive.'],
+  PROVIDER_TRANSPORT_FAILED:['تعذر الاتصال بمزوّد الذكاء الاصطناعي؛ لم يتأكد التفعيل.','Provider connection failed; activation was not confirmed.'],
+  NONZERO_COST_REJECTED:['رُفض الرد بسبب تكلفة غير صفرية؛ أُوقف المسار.','The response reported nonzero cost; the route was stopped.'],
+};
 const blank=():Form=>({id:crypto.randomUUID(),provider:'openrouter',account_id:'',label:'',model:'openrouter/free',priority:100,version:0,key:''});
 export function AssistantProvidersPanel({ar}:{ar:boolean}){
   const {session}=useAuth();
@@ -43,7 +56,7 @@ export function AssistantProvidersPanel({ar}:{ar:boolean}){
     try{
       const res=await fetch('/api/assistant/provider-check',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,id:r.id,version:r.version}),cache:'no-store',redirect:'error'});
       const d=await res.json();
-      if(!res.ok||d.success!==true){setNotice(d.error==='QUOTA_EXHAUSTED'?(ar?'الحصة المجانية غير متاحة، حاول لاحقًا.':'Free quota unavailable. Try later.'):(ar?'لم يتأكد تفعيل المزوّد، راجع حالة المفتاح المجاني.':'Activation not confirmed. Check free provider availability.'));return;}
+      if(!res.ok||d.success!==true){const message=typeof d.detail==='string'&&Object.prototype.hasOwnProperty.call(diagnostics,d.detail)?diagnostics[d.detail]:null;setNotice(message?message[ar?0:1]:d.error==='QUOTA_EXHAUSTED'?(ar?'الحصة المجانية غير متاحة، حاول لاحقًا.':'Free quota unavailable. Try later.'):(ar?'لم يتأكد تفعيل المزوّد، راجع حالة المفتاح المجاني.':'Activation not confirmed. Check free provider availability.'));return;}
       setNotice(d.active?(ar?'نجحت التجربة المجانية؛ المزوّد نشط.':'Free connection verified; provider active.'):(ar?'تم إيقاف المزوّد.':'Provider deactivated.'));
     }catch{setNotice(ar?'لم تتأكد النتيجة؛ حدّث القائمة.':'Result not confirmed; refresh the list.');}
     finally{lock.current=false;setBusy(false);setRev(v=>v+1);}

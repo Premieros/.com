@@ -11,7 +11,10 @@ export type ProviderRoute={id:string;provider:ProviderId;accountId:string;model:
 // can create this proof; a checkbox, UI request or model output cannot.
 export type FreeAccountEvidence={accountId:string;provider:'gemini'|'groq';keyId:string;freeModel:string;billingImpossible:true;expiresAt:number};
 type ProviderResult={ok:true;text:string;provider:ProviderId;routeId:string}|{ok:false;reason:'NO_FREE_PROVIDER'|'QUOTA_EXHAUSTED'|'SERVICE_UNAVAILABLE'|'INVALID_REQUEST'};
+// Only fixed diagnostic categories; no key, provider body or request content.
+export type ProviderDiagnostic='KEY_REQUEST_REJECTED'|'KEY_BUDGET_UNVERIFIED'|'KEY_FREE_TIER_UNVERIFIED'|'KEY_BYOK_UNVERIFIED'|'FREE_QUOTA_UNVERIFIED'|'FREE_QUOTA_EXHAUSTED'|'MODEL_REQUEST_REJECTED'|'MODEL_RESPONSE_INVALID'|'PROVIDER_TRANSPORT_FAILED'|'NONZERO_COST_REJECTED';
 type Dependencies={
+  onDiagnostic?:(detail:ProviderDiagnostic)=>void;
   fetch:typeof fetch;
   getKey:(route:ProviderRoute)=>Promise<string|null>;
   // No verifier is installed by default. Until there is a provider-backed
@@ -81,13 +84,16 @@ export async function routeFreeText(input:{system:string;prompt:string;classific
       if(!key||/[\r\n]/.test(key))continue;
       if(route.provider==='openrouter'&&deps.requireOpenRouterZeroLimit){
         const status=await deps.fetch('https://openrouter.ai/api/v1/key',{method:'GET',headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(5000),redirect:'error'});
-        if(status.status===429||status.status===402){quota=true;exhausted.add(account);await deps.setCooldown(route.provider,route.accountId,retryAfter(status,deps.now()));continue;}
-        if(!status.ok){unavailable=true;continue;}
+        if(status.status===429||status.status===402){deps.onDiagnostic?.('FREE_QUOTA_EXHAUSTED');quota=true;exhausted.add(account);await deps.setCooldown(route.provider,route.accountId,retryAfter(status,deps.now()));continue;}
+        if(!status.ok){deps.onDiagnostic?.('KEY_REQUEST_REJECTED');unavailable=true;continue;}
         const proof=await status.json() as {data?:{limit?:unknown;limit_remaining?:unknown;is_free_tier?:unknown;byok_usage?:unknown;free_model_daily_requests?:{remaining?:unknown}}};
         const d=proof?.data;
-        if(d?.limit!==0||d.limit_remaining!==0||d.is_free_tier!==true||d.byok_usage!==0){unavailable=true;continue;}
+        if(d?.limit!==0||d.limit_remaining!==0){deps.onDiagnostic?.('KEY_BUDGET_UNVERIFIED');unavailable=true;continue;}
+        if(d.is_free_tier!==true){deps.onDiagnostic?.('KEY_FREE_TIER_UNVERIFIED');unavailable=true;continue;}
+        if(d.byok_usage!==0){deps.onDiagnostic?.('KEY_BYOK_UNVERIFIED');unavailable=true;continue;}
         const remaining=d.free_model_daily_requests?.remaining;
-        if(typeof remaining!=='number'||!Number.isInteger(remaining)||remaining<=0){quota=true;exhausted.add(account);continue;}
+        if(typeof remaining!=='number'||!Number.isInteger(remaining)){deps.onDiagnostic?.('FREE_QUOTA_UNVERIFIED');quota=true;exhausted.add(account);continue;}
+        if(remaining<=0){deps.onDiagnostic?.('FREE_QUOTA_EXHAUSTED');quota=true;exhausted.add(account);continue;}
       }
       const req=request(route,key,input.system,input.prompt,input.classification==='restricted');
       tried++;
@@ -96,23 +102,24 @@ export async function routeFreeText(input:{system:string;prompt:string;classific
       try{
         response=await deps.fetch(req.url,{method:'POST',headers:req.headers,body:JSON.stringify(req.body),signal:abort.signal,redirect:'error'});
         if(response.status===429||response.status===402){
-          quota=true;exhausted.add(account);await deps.setCooldown(route.provider,route.accountId,retryAfter(response,deps.now()));continue;
+          deps.onDiagnostic?.('FREE_QUOTA_EXHAUSTED');quota=true;exhausted.add(account);await deps.setCooldown(route.provider,route.accountId,retryAfter(response,deps.now()));continue;
         }
-        if(!response.ok){unavailable=true;continue;}
+        if(!response.ok){deps.onDiagnostic?.('MODEL_REQUEST_REJECTED');unavailable=true;continue;}
         const data:unknown=await response.json();
         if(route.provider==='openrouter'&&data&&typeof data==='object'){
           const cost=(data as {usage?:{cost?:unknown}}).usage?.cost;
           if(cost!==undefined&&Number(cost)!==0){
             // A violated zero-price contract must not cause another request.
+            deps.onDiagnostic?.('NONZERO_COST_REJECTED');
             await deps.setCooldown(route.provider,route.accountId,deps.now()+86400000);
             return {ok:false,reason:'SERVICE_UNAVAILABLE'};
           }
         }
         const text=extract(route,data);
         if(text)return {ok:true,text,provider:route.provider,routeId:route.id};
-        unavailable=true;
+        deps.onDiagnostic?.('MODEL_RESPONSE_INVALID');unavailable=true;
       } finally {clearTimeout(timeout);}
-    }catch{unavailable=true;}
+    }catch{deps.onDiagnostic?.('PROVIDER_TRANSPORT_FAILED');unavailable=true;}
   }
   return {ok:false,reason:quota?'QUOTA_EXHAUSTED':unavailable?'SERVICE_UNAVAILABLE':'NO_FREE_PROVIDER'};
 }
