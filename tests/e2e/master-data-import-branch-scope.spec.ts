@@ -59,7 +59,7 @@ async function fixture(page:Page,initialDeniedPermission?:string){
     writes.push({entity:name,id:null,branch:body.p_branch_id,body,method});
     return json({success:true,product_id:'p-created',branch_id:body.p_branch_id});
   }
-  if(Object.hasOwn(rows,name)&&['GET','HEAD'].includes(method)){
+  if(Object.prototype.hasOwnProperty.call(rows,name)&&['GET','HEAD'].includes(method)){
     const entity=name as Entity;
     const branch=url.searchParams.get('branch_id');
     if(url.searchParams.get('select')?.startsWith('id,branch_id,name'))reads.push({entity,branch});
