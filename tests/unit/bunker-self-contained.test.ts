@@ -18,7 +18,7 @@ it('ships editing tools inside the website document despite host-wide HTML rewri
 
 it('places the English complaints link in the BUNKER header without changing its branch',()=>{
  const html=readFileSync('public/bunker/index.html','utf8');
- const header=html.match(/<header>[\\s\\S]*?<\\/header>/)?.[0]??'';
+ const header=html.slice(html.indexOf('<header>'),html.indexOf('</header>')+9);
  expect(header).toContain('data-premier-support-link');
  expect(header).toContain('d56aae83-f1b3-4153-9224-87594500368d?lang=en');
  expect(header).toContain('>Complaints</a>');
