@@ -1,7 +1,7 @@
 import type { KitchenSendItem, KitchenStationDispatchSummary } from '../types';
 import { enqueueCloudKitchenPrintJobs } from './cloudPrint';
 import { isCloudPrintConfiguredForBranch } from './printMode';
-import { isPortableDesktop, printPortableDocument } from './portablePrint';
+import { portableBridge, printPortableDocument } from './portablePrint';
 import { resolveNativeStationForTest, snapshotTicketId } from './desktopPrint';
 import {
   groupKitchenItemsByStation,
@@ -26,7 +26,7 @@ export async function dispatchKitchenStations(params: {
     return { status: 'not_needed', stations: [], failed_stations: [], missing_station_items: 0 };
   }
 
-  if (isPortableDesktop()) {
+  if (portableBridge()) {
     const branchId=String(params.branchId||'');
     const results=await Promise.all(allStations.map(async station=>{
       const items=stationGroups[station]||[];
