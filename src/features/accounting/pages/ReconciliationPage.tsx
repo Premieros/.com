@@ -84,7 +84,7 @@ export function ReconciliationPage() {
   };
 
   const createRecon = async () => {
-    if (!can('accounting.reconciliation.manage')) return;
+    if (!can('accounting.reconciliation.create')) return;
     if (!effectiveBranchFilter || !accounts.some((account) => account.id === createForm.treasury_account_id) || !createForm.statement_balance) { show(t('required'), 'error'); return; }
     setSaving(true);
     const { data, error } = await api.accounting.createBankReconciliation( {
@@ -105,7 +105,7 @@ export function ReconciliationPage() {
   };
 
   const addLine = async () => {
-    if (!can('accounting.reconciliation.manage')) return;
+    if (!can('accounting.reconciliation.edit')) return;
     if (!detail?.header || !lineForm.amount) { show(t('required'), 'error'); return; }
     setSaving(true);
     const { data, error } = await api.accounting.addStatementLine( {
@@ -125,7 +125,7 @@ export function ReconciliationPage() {
   };
 
   const matchLine = async (lineId: string) => {
-    if (!can('accounting.reconciliation.manage')) return;
+    if (!can('accounting.reconciliation.edit')) return;
     const candidateId = matchSelections[lineId];
     if (!candidateId) { show(t('required'), 'error'); return; }
     setSaving(true);
@@ -142,7 +142,7 @@ export function ReconciliationPage() {
   };
 
   const complete = async () => {
-    if (!detail?.header) return;
+    if (!can('accounting.reconciliation.complete') || !detail?.header) return;
     setSaving(true);
     const { data, error } = await api.accounting.completeBankReconciliation( { p_reconciliation_id: detail.header.id });
     setSaving(false);
@@ -182,7 +182,7 @@ export function ReconciliationPage() {
       <DesignPageHeader
         title={t('bankReconciliation')}
         subtitle={t('reconciliation')}
-        actions={can('accounting.reconciliation.manage') && (
+        actions={can('accounting.reconciliation.create') && (
           <Button size="sm" onClick={() => { setCreateForm({ treasury_account_id: '', statement_date: todayISO(), statement_balance: '' }); setCreateOpen(true); }}><Plus className="w-4 h-4" /> {t('reconciliation')}</Button>
         )}
       />
@@ -246,8 +246,8 @@ export function ReconciliationPage() {
 
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-ui-text">{t('statementLines')}</h3>
-              {detail.header.status === 'open' && (
-                <Button size="sm" variant="outline" onClick={() => { if (!can('accounting.reconciliation.manage')) return; setLineForm({ statement_date: todayISO(), description: '', amount: '', reference: '' }); setAddLineOpen(true); }}><Plus className="w-4 h-4" /> {t('addStatementLine')}</Button>
+              {detail.header.status === 'open' && can('accounting.reconciliation.edit') && (
+                <Button size="sm" variant="outline" onClick={() => { if (!can('accounting.reconciliation.edit')) return; setLineForm({ statement_date: todayISO(), description: '', amount: '', reference: '' }); setAddLineOpen(true); }}><Plus className="w-4 h-4" /> {t('addStatementLine')}</Button>
               )}
             </div>
 
@@ -279,7 +279,7 @@ export function ReconciliationPage() {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {detail?.header?.status === 'open' && !l.matched_journal_entry_id && (
+                        {can('accounting.reconciliation.edit') && detail?.header?.status === 'open' && !l.matched_journal_entry_id && (
                           <div className="flex items-center gap-2">
                             <select
                               value={matchSelections[l.id] || ''}
@@ -328,7 +328,7 @@ export function ReconciliationPage() {
 
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="secondary" onClick={() => setDetail(null)}>{t('close')}</Button>
-              {detail.header.status === 'open' && (
+              {detail.header.status === 'open' && can('accounting.reconciliation.complete') && (
                 <Button onClick={complete} disabled={saving}><CheckCircle2 className="w-4 h-4" /> {saving ? t('loading') : t('complete')}</Button>
               )}
             </div>

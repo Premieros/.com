@@ -1,12 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS } from '../../src/lib/permissionDefs';
+import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS, type Permission } from '../../src/lib/permissionDefs';
 
 const project=process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
 const uid='00000000-0000-4000-8000-000000008101';
 const primary='00000000-0000-4000-8000-000000008102';
 const assigned='00000000-0000-4000-8000-000000008103';
 const org='00000000-0000-4000-8000-000000008104';
-async function fixture(page:Page, role:'owner'|'cashier') {
+const reconciliationId='00000000-0000-4000-8000-000000008105';
+const mockHeader={id:reconciliationId,branch_id:primary,status:'open',statement_date:'2026-12-01',statement_balance:100,book_balance:90,difference:10,account_name:'Fixture bank',treasury_account:{account_name:'Fixture bank',account_type:'bank'}};
+async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permission[]) {
  const email='branch-settings-fixture@example.test';
  const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
  const base64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -30,7 +32,7 @@ async function fixture(page:Page, role:'owner'|'cashier') {
   if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
   if(url.pathname.endsWith('/record_login_success'))return json({success:true});
   if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Scope fixture',role,is_active:true,branch_id:primary,username:'scope-fixture'}]);
-  if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
+  if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,permissions:permissions??(role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role])}]);
   if(url.pathname.endsWith('/branches'))return json([{id:primary,name:'Primary Branch',is_active:true,organization_id:org},{id:assigned,name:'Explicitly Assigned Branch',is_active:true,organization_id:org}]);
   if(url.pathname.endsWith('/organizations')||url.pathname.endsWith('/rpc/get_branch_business_runtime'))return json({name:'Synthetic restaurant',business_type:'restaurant',business_profile:{}});
   if(url.pathname.endsWith('/subscription_status'))return json({expired:false});
@@ -47,8 +49,9 @@ async function fixture(page:Page, role:'owner'|'cashier') {
   }
   if(url.pathname.endsWith('/bank_reconciliations')){
    reconciliationReads.push(url.searchParams.get('branch_id')||'');
-   return json([]);
+   return json(permissions?[mockHeader]:[]);
   }
+  if(url.pathname.endsWith('/get_bank_reconciliation')) return json({success:true,header:mockHeader,statement_lines:[{id:'line-1',statement_date:'2026-12-01',description:'Fixture line',reference:'CI',amount:10,matched_journal_entry_id:null}],book_candidates:[]});
   return json([]);
  });
  await page.goto('/#/login');
@@ -82,4 +85,26 @@ test('ordinary permission holder sees treasury and reconciliation branch selecto
  await expect(recon).toHaveValue(primary);
  await expect.poll(()=>accountReads.includes('eq.'+primary)).toBeTruthy();
  expect(accountReads.every(id=>id==='eq.'+primary)).toBeTruthy();
+});
+
+
+test('reconciliation view is independent of accounts view and shows no mutation controls',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ const {reconciliationReads}=await fixture(page,'owner',['dashboard.view','accounting.reconciliation.view']);
+ await page.goto('/#/reconciliation');
+ await expect(page.getByTestId('reconciliation-page')).toBeVisible();
+ await expect.poll(()=>reconciliationReads.length).toBeGreaterThan(0);
+ await expect(page.getByTestId('reconciliation-page').getByRole('button',{name:'Reconciliation',exact:true})).toHaveCount(0);
+ await page.getByTestId('reconciliation-table-panel').getByRole('button',{name:'View',exact:true}).click();
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByText('Fixture line')).toBeVisible();
+ await expect(dialog.getByRole('button',{name:/add statement line|complete/i})).toHaveCount(0);
+ await expect(dialog.locator('select')).toHaveCount(0);
+});
+
+test('accounts view alone cannot load bank reconciliation data',async({page})=>{
+ const {reconciliationReads}=await fixture(page,'owner',['dashboard.view','accounts.view']);
+ await page.goto('/#/reconciliation');
+ await expect(page.getByTestId('reconciliation-page')).toHaveCount(0);
+ expect(reconciliationReads).toHaveLength(0);
 });
