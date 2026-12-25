@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T20:57:23.455Z",
+  "generated_at": "2026-12-25T15:54:07.588Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -569,6 +569,12 @@
       "name": "get_bank_reconciliation",
       "params": [
         "reconciliation_id"
+      ]
+    },
+    {
+      "name": "get_branch_business_runtime",
+      "params": [
+        "branch_id"
       ]
     },
     {
