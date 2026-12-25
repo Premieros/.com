@@ -10,6 +10,7 @@ import {
   ValidationSummary,
 } from './types';
 import { ValidationContext } from './validation-engine';
+import { isMasterDataEntity } from './master-data-import';
 
 export class ImportExecutor {
   public static async execute(
@@ -20,6 +21,9 @@ export class ImportExecutor {
     onProgress?: (progress: ImportProgress) => void,
     validationSummary?: ValidationSummary | null
   ): Promise<ImportResult> {
+    // Master data now requires the authoritative branch-bound wizard contract.
+    // Do not fall back to the legacy primary-branch and unscoped match path.
+    if (isMasterDataEntity(entity)) throw new Error('MASTER_IMPORT_SCOPED_EXECUTOR_REQUIRED');
     const startTime = Date.now();
     const totalRows = mappedRows.length;
     let insertedCount = 0;
