@@ -23,6 +23,7 @@ import { useCan } from '@/lib/permissions';
 import { useAuth } from '@/context/AuthContext';
 import { clearPaymentAttempt, confirmedPaymentResult, paymentAttemptKey, readPaymentAttempt, savePaymentAttempt } from '../paymentAttempt';
 import { useSettings } from '@/context/SettingsContext';
+import { parseCollectibleInvoicePage, type CollectibleInvoiceLoader, type CollectibleInvoicePage, type CollectibleInvoiceCursor } from '../services/collectibleInvoiceChoices';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import type { ArAgingRow, ApAgingRow, CustomerPayment, SupplierPayment, TreasurySource } from '@/lib/types';
 
@@ -30,7 +31,7 @@ type Tab = 'ar' | 'ap';
 type ScopedArAgingRow = ArAgingRow & { branch_id: string };
 type ScopedApAgingRow = ApAgingRow & { branch_id: string };
 
-export function PaymentsPage() {
+export function PaymentsPage({ isolatedCollectibleInvoiceLoader }: { isolatedCollectibleInvoiceLoader?: CollectibleInvoiceLoader } = {}) {
   const { t, lang } = useLanguage();
   const { show } = useToast();
   const branchFilter = useBranchFilter();
@@ -80,6 +81,13 @@ export function PaymentsPage() {
 
   const [collecting, setCollecting] = useState<ScopedArAgingRow | null>(null);
   const [openInvoices, setOpenInvoices] = useState<{ id: string; invoice_number: string; open: number }[]>([]);
+  const [choicePage,setChoicePage]=useState<CollectibleInvoicePage|null>(null);
+  const [choiceTrail,setChoiceTrail]=useState<(CollectibleInvoiceCursor|null)[]>([null]);
+  const [choiceBusy,setChoiceBusy]=useState(false);
+  const [choiceFailed,setChoiceFailed]=useState(false);
+  const [choiceScope,setChoiceScope]=useState('');
+  const choiceContext=actorId && collecting && collecting.branch_id===effectiveBranchFilter ? JSON.stringify([actorId,collecting.branch_id,collecting.customer_id]) : '';
+  const verifiedChoice=!isolatedCollectibleInvoiceLoader || (!!choicePage && !choiceBusy && !choiceFailed && choiceScope===choiceContext && !!choiceContext);
   const [saving, setSaving] = useState(false);
   const [, refreshAttempt] = useState(0);
   const attemptKey = actorId && effectiveBranchFilter ? paymentAttemptKey(actorId, effectiveBranchFilter, tab) : null;
@@ -171,6 +179,49 @@ export function PaymentsPage() {
   const filtered = rows.filter((r) => !search || r.name.toLowerCase().includes(search.toLowerCase()) || (r.phone || '').includes(search));
   const filteredAp = apRows.filter((r) => !search || r.name.toLowerCase().includes(search.toLowerCase()) || (r.phone || '').includes(search));
 
+  // No production RPC binding yet: the explicit injected loader exercises
+  // the approved candidate contract on the isolated route only.
+  async function loadChoicePage(row:ScopedArAgingRow, trail:(CollectibleInvoiceCursor|null)[]) {
+    if(!isolatedCollectibleInvoiceLoader || !actorId || !can('sales.payment.receive') ||
+        row.branch_id!==effectiveBranchFilter || tab!=='ar' || paymentLock.current) return;
+    const request=++invoiceRequest.current;
+    const context=JSON.stringify([actorId,row.branch_id,row.customer_id]);
+    const cursor=trail[trail.length-1]??null;
+    setChoiceTrail(trail);setChoiceBusy(true);setChoiceFailed(false);
+    setChoicePage(null);setChoiceScope('');setInvoiceScope('');setOpenInvoices([]);
+    setForm(previous=>({...previous,sale_id:'',amount:previous.sale_id?'':previous.amount}));
+    try {
+      const page=parseCollectibleInvoicePage(await isolatedCollectibleInvoiceLoader(row.branch_id,row.customer_id,cursor),row.branch_id,row.customer_id,cursor);
+      if(request!==invoiceRequest.current) return;
+      if(!page) {setChoiceFailed(true);return;}
+      setChoicePage(page);setChoiceScope(context);
+      setOpenInvoices(page.rows.map(r=>({id:r.id,invoice_number:r.invoice_number,open:Number(r.open_amount)})));
+      setInvoiceScope('ar:'+row.branch_id+':'+row.customer_id);
+    } catch {
+      if(request===invoiceRequest.current) setChoiceFailed(true);
+    } finally {
+      if(request===invoiceRequest.current) setChoiceBusy(false);
+    }
+  }
+
+  useEffect(()=>{
+    if(!isolatedCollectibleInvoiceLoader) return;
+    // Changing actor/branch or leaving AR closes the isolated selector and
+    // invalidates all in-flight replies. Normal production path unchanged.
+    invoiceRequest.current++;
+    setCollecting(null);setChoicePage(null);setChoiceScope('');setInvoiceScope('');
+    setOpenInvoices([]);setChoiceBusy(false);setChoiceFailed(false);setChoiceTrail([null]);
+  },[isolatedCollectibleInvoiceLoader,actorId,effectiveBranchFilter,tab]);
+
+  function closeCollect() {
+    if(isolatedCollectibleInvoiceLoader) {
+      invoiceRequest.current++;
+      setChoicePage(null);setChoiceScope('');setInvoiceScope('');
+      setOpenInvoices([]);setChoiceBusy(false);setChoiceFailed(false);setChoiceTrail([null]);
+    }
+    setCollecting(null);
+  }
+
   async function openCollect(row: ScopedArAgingRow) {
     if (!can('sales.payment.receive')) return;
     if (row.branch_id !== effectiveBranchFilter) {
@@ -183,6 +234,7 @@ export function PaymentsPage() {
     setOpenInvoices([]);
     setCollecting(row);
     setForm({ sale_id: '', amount: String(row.open_amount), payment_method: 'cash', notes: '' });
+    if(isolatedCollectibleInvoiceLoader) { await loadChoicePage(row,[null]); return; }
     const { data, error } = await supabase
       .from('sales')
       .select('id, invoice_number, total, paid_amount, refunded_amount')
@@ -319,9 +371,15 @@ export function PaymentsPage() {
   }
 
   const collect = async () => {
-    if (!collecting || tab !== 'ar' || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id) return;
+    if (!collecting || tab !== 'ar' || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id || !verifiedChoice) return;
+    if (isolatedCollectibleInvoiceLoader && form.sale_id && !openInvoices.some(row=>row.id===form.sale_id)) return;
     const amount = Number(form.amount);
     if (!Number.isFinite(amount) || amount <= 0) { show(t('required'), 'error'); return; }
+    const selected=openInvoices.find(row=>row.id===form.sale_id);
+    if(isolatedCollectibleInvoiceLoader && selected && Math.round(amount*100)>Math.round(selected.open*100)) {
+      show(lang==='ar'?'المبلغ أكبر من المتبقي في الفاتورة. لم يتم التحصيل.':'The amount exceeds this invoice balance. No payment was sent.','warning');
+      return;
+    }
     await runPayment('ar', collecting.customer_id, { amount, method: form.payment_method, invoice_id: form.sale_id || null, notes: form.notes || null });
   };
 
@@ -393,6 +451,64 @@ export function PaymentsPage() {
     { key: 'amount', header: t('amount'), render: (p) => <span className="font-semibold text-ui-success dark:text-ui-success">{formatCurrency(p.amount, currency, lang)}</span> },
   ];
 
+  // Preserve the existing production handlers exactly; the candidate
+  // uses its stronger cancellation and amount selection only when injected.
+  const collectContent = collecting && (
+          <div className="space-y-4">
+            {recoveryBanner}
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-ui-page-alt dark:bg-navy-800/60">
+              <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center"><User className="w-5 h-5" /></div>
+              <div>
+                <p className="font-semibold text-ui-text">{collecting.name}</p>
+                <p className="text-xs text-ui-subtle flex items-center gap-1"><Phone className="w-3 h-3" /> {collecting.phone || '-'}</p>
+              </div>
+              <div className="ms-auto text-end">
+                <p className="text-xs text-ui-subtle">{t('openBalance')}</p>
+                <p className="font-bold text-ui-danger">{isolatedCollectibleInvoiceLoader?formatFinancialCurrency(collecting.open_amount,currency,lang):formatCurrency(collecting.open_amount,currency,lang)}</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Input label={t('amount')} type="number" step={isolatedCollectibleInvoiceLoader?'0.01':undefined} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+              <Select label={t('paymentMethod')} value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })}>
+                <option value="cash">{t('cash')}</option>
+                <option value="card">{t('card')}</option>
+                <option value="transfer">{t('transfer')}</option>
+              </Select>
+            </div>
+            {isolatedCollectibleInvoiceLoader && choiceBusy && <p role="status">{lang==='ar'?'جاري التحقق من الفواتير المستحقة…':'Checking outstanding invoices…'}</p>}
+            {isolatedCollectibleInvoiceLoader && choiceFailed && <div role="alert" className="text-ui-danger">{lang==='ar'?'تعذر التحقق من الفواتير. لم يتم إرسال أي تحصيل.':'Invoice verification failed. No payment was sent.'} <Button size="sm" variant="outline" onClick={()=>void loadChoicePage(collecting,choiceTrail)}>{lang==='ar'?'إعادة المحاولة':'Retry'}</Button></div>}
+            {openInvoices.length > 0 && verifiedChoice && (isolatedCollectibleInvoiceLoader ? (
+              <Select label={t('invoice')} value={form.sale_id} onChange={(e) => {
+                const id=e.target.value;
+                const selected=openInvoices.find(row=>row.id===id);
+                setForm({...form,sale_id:id,amount:selected?String(selected.open):String(collecting.open_amount)});
+              }}>
+                <option value="">{t('allInvoices')}</option>
+                {openInvoices.map((s) => <option key={s.id} value={s.id}>{s.invoice_number} - {formatFinancialCurrency(s.open, currency, lang)}</option>)}
+              </Select>
+            ) : (
+              <Select label={t('invoice')} value={form.sale_id} onChange={(e) => setForm({ ...form, sale_id: e.target.value })}>
+                <option value="">{t('allInvoices')}</option>
+                {openInvoices.map((s) => <option key={s.id} value={s.id}>{s.invoice_number} - {formatCurrency(s.open, currency, lang)}</option>)}
+              </Select>
+            ))}
+            {isolatedCollectibleInvoiceLoader && (choicePage || choiceTrail.length>1) && <div className="flex flex-wrap gap-2" data-testid="collectible-invoice-pages">
+              <Button size="sm" variant="outline" disabled={choiceBusy || choiceTrail.length===1 || saving} onClick={()=>void loadChoicePage(collecting,choiceTrail.slice(0,-1))}>{lang==='ar'?'السابق':'Previous'}</Button>
+              <Button size="sm" variant="outline" disabled={choiceBusy || !choicePage?.next_cursor || saving} onClick={()=>{
+                const next=choicePage?.next_cursor;
+                if(next) void loadChoicePage(collecting,[...choiceTrail,next]);
+              }}>{lang==='ar'?'التالي':'Next'}</Button>
+            </div>}
+            <Textarea label={t('paymentNotes')} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} />
+            <div className="flex justify-end gap-2">
+              {isolatedCollectibleInvoiceLoader
+                ? <Button variant="secondary" onClick={closeCollect}>{t('cancel')}</Button>
+                : <Button variant="secondary" onClick={() => setCollecting(null)}>{t('cancel')}</Button>}
+              <Button onClick={collect} busy={saving} busyLabel={t('loading')} disabled={saving || !!pendingAttempt || recoveryUnavailable || !attemptKey || !collecting || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id || !verifiedChoice}><HandCoins className="w-4 h-4" /> {t('collect')}</Button>
+            </div>
+          </div>
+  );
+
   return (
     <DesignSurface testId="payments-page">
       <DesignPageHeader title={t('receivePayment')} subtitle={t(tab === 'ap' ? 'supplierPayments' : 'customerPayments')} />
@@ -458,43 +574,15 @@ export function PaymentsPage() {
         </>
       )}
 
-      <Modal open={!!collecting} onClose={() => setCollecting(null)} title={collecting ? `${t('collect')} - ${collecting.name}` : ''}>
-        {collecting && (
-          <div className="space-y-4">
-            {recoveryBanner}
-            <div className="flex items-center gap-3 p-3 rounded-xl bg-ui-page-alt dark:bg-navy-800/60">
-              <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center"><User className="w-5 h-5" /></div>
-              <div>
-                <p className="font-semibold text-ui-text">{collecting.name}</p>
-                <p className="text-xs text-ui-subtle flex items-center gap-1"><Phone className="w-3 h-3" /> {collecting.phone || '-'}</p>
-              </div>
-              <div className="ms-auto text-end">
-                <p className="text-xs text-ui-subtle">{t('openBalance')}</p>
-                <p className="font-bold text-ui-danger">{formatCurrency(collecting.open_amount, currency, lang)}</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <Input label={t('amount')} type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
-              <Select label={t('paymentMethod')} value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })}>
-                <option value="cash">{t('cash')}</option>
-                <option value="card">{t('card')}</option>
-                <option value="transfer">{t('transfer')}</option>
-              </Select>
-            </div>
-            {openInvoices.length > 0 && (
-              <Select label={t('invoice')} value={form.sale_id} onChange={(e) => setForm({ ...form, sale_id: e.target.value })}>
-                <option value="">{t('allInvoices')}</option>
-                {openInvoices.map((s) => <option key={s.id} value={s.id}>{s.invoice_number} - {formatCurrency(s.open, currency, lang)}</option>)}
-              </Select>
-            )}
-            <Textarea label={t('paymentNotes')} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} />
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setCollecting(null)}>{t('cancel')}</Button>
-              <Button onClick={collect} busy={saving} busyLabel={t('loading')} disabled={saving || !!pendingAttempt || recoveryUnavailable || !attemptKey || !collecting || collecting.branch_id !== effectiveBranchFilter || invoiceScope !== 'ar:' + collecting.branch_id + ':' + collecting.customer_id}><HandCoins className="w-4 h-4" /> {t('collect')}</Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      {isolatedCollectibleInvoiceLoader ? (
+        <Modal open={!!collecting} onClose={closeCollect} title={collecting ? `${t('collect')} - ${collecting.name}` : ''}>
+          {collectContent}
+        </Modal>
+      ) : (
+        <Modal open={!!collecting} onClose={() => setCollecting(null)} title={collecting ? `${t('collect')} - ${collecting.name}` : ''}>
+          {collectContent}
+        </Modal>
+      )}
 
       <Modal open={!!paying} onClose={() => setPaying(null)} title={paying ? `${t('paySupplier')} - ${paying.name}` : ''}>
         {paying && (

@@ -48,6 +48,8 @@ export interface ReceiptData {
   isOpenOrder?: boolean;
   documentTitle?: string;
   hidePaymentSummary?: boolean;
+  // Only for an explicit current-position reprint, never part of the native tender.
+  chequePosition?: {date:string;allocated:number;effectivePaid:number;open:number;refunded:number};
 }
 
 type PrintAuthorizationResult = {
@@ -343,9 +345,13 @@ export function buildA4InvoiceHtml(receipt: ReceiptData, settings: Settings, isA
     [tr('إجمالي الفاتورة', 'Invoice total'), receipt.total],
   ];
   if (!receipt.hidePaymentSummary) {
-    totals.push([tr('المدفوع', 'Paid'), receipt.paid]);
+    totals.push([receipt.chequePosition ? tr('المدفوع دون الشيكات','Paid excluding cheques') : tr('المدفوع', 'Paid'), receipt.paid]);
     if (receipt.change > 0) totals.push([tr('الباقي للعميل', 'Change'), receipt.change]);
-    totals.push([tr('المتبقي', 'Balance due'), Math.max(0, receipt.total - receipt.paid)]);
+    if (receipt.chequePosition) {
+      const p=receipt.chequePosition;
+      totals.push([tr('شيكات مخصصة','Allocated cheques'),p.allocated],[tr('المسدّد شامل الشيكات','Settled incl. cheques'),p.effectivePaid],
+        [tr('المرتجعات','Refunded'),p.refunded],[tr('المتبقي الحالي','Current balance due')+' '+p.date,p.open]);
+    } else totals.push([tr('المتبقي', 'Balance due'), Math.max(0, receipt.total - receipt.paid)]);
   }
   return `<!doctype html><html lang="${isAr ? 'ar' : 'en'}" dir="${isAr ? 'rtl' : 'ltr'}"><head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -404,7 +410,14 @@ export function buildReceiptFixedTemplate(
     for (const payment of (receipt.payments || []).filter((entry) => safeThermalText(entry.method))) {
       totals.push({ label: thermalPaymentLabel(payment.method, isAr), value: thermalMoney(payment.amount, currency) });
     }
-    totals.push({ label: isAr ? 'المدفوع' : 'Paid', value: thermalMoney(receipt.paid, currency) });
+    totals.push({ label: receipt.chequePosition ? (isAr?'المدفوع دون الشيكات':'Paid excluding cheques') : (isAr ? 'المدفوع' : 'Paid'), value: thermalMoney(receipt.paid, currency) });
+    if(receipt.chequePosition){
+      const p=receipt.chequePosition;
+      totals.push({label:isAr?'شيكات مخصصة':'Allocated cheques',value:thermalMoney(p.allocated,currency)},
+        {label:isAr?'المسدّد شامل الشيكات':'Settled incl. cheques',value:thermalMoney(p.effectivePaid,currency)},
+        {label:isAr?'المرتجعات':'Refunded',value:thermalMoney(p.refunded,currency)},
+        {label:(isAr?'المتبقي الحالي':'Current balance due')+' '+p.date,value:thermalMoney(p.open,currency)});
+    }
     if (receipt.change > 0) totals.push({ label: isAr ? 'الباقي' : 'Change', value: thermalMoney(receipt.change, currency) });
   }
 
@@ -503,7 +516,14 @@ export function buildReceiptThermalText(receipt: ReceiptData, s: Settings, _lang
         moneyRow(thermalPaymentLabel(payment.method, isAr), thermalMoney(payment.amount, currency));
       }
     }
-    moneyRow(isAr ? 'المدفوع' : 'PAID', thermalMoney(receipt.paid, currency));
+    moneyRow(receipt.chequePosition?(isAr?'المدفوع دون الشيكات':'PAID EXCLUDING CHEQUES'):(isAr ? 'المدفوع' : 'PAID'), thermalMoney(receipt.paid, currency));
+    if(receipt.chequePosition){
+      const p=receipt.chequePosition;
+      moneyRow(isAr?'شيكات مخصصة':'ALLOCATED CHEQUES',thermalMoney(p.allocated,currency));
+      moneyRow(isAr?'المسدّد شامل الشيكات':'SETTLED INCL CHEQUES',thermalMoney(p.effectivePaid,currency));
+      moneyRow(isAr?'المرتجعات':'REFUNDED',thermalMoney(p.refunded,currency));
+      moneyRow((isAr?'المتبقي الحالي':'CURRENT BALANCE DUE')+' '+p.date,thermalMoney(p.open,currency));
+    }
     if (receipt.change > 0) moneyRow(isAr ? 'الباقي' : 'CHANGE', thermalMoney(receipt.change, currency));
   }
 

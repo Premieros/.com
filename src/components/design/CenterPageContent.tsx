@@ -1,4 +1,5 @@
-import { lazy, Suspense, type ComponentType } from 'react';
+import { OrganizationAddonsEnabledContext } from '@/core/modules/organizationAddons';
+import { lazy, Suspense, useContext, type ComponentType } from 'react';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { PageLoadFallback } from '@/components/PageProgressLoader';
 
@@ -58,9 +59,14 @@ const screens: Record<string, ComponentType> = {
   [APP_ROUTES.importExport]: lazy(() => import('@/features/import-export/pages/ImportExportCenterPage').then(m => ({ default: m.ImportExportCenterPage }))),
 };
 
+const AddonPage = lazy(() => import('@/features/accounting/components/OrganizationAddonPage').then(m=>({default:m.OrganizationAddonPage})));
+
 export function canEmbedCenterPage(route: string) { return Object.prototype.hasOwnProperty.call(screens, route); }
 
 export function CenterPageContent({ route }: { route: string }) {
+  const enabled=useContext(OrganizationAddonsEnabledContext);
+  if(enabled&&(route===APP_ROUTES.sales||route===APP_ROUTES.payments))
+    return <Suspense fallback={<PageLoadFallback/>}><AddonPage kind={route===APP_ROUTES.sales?'sales':'payments'}/></Suspense>;
   const Page = screens[route];
   if (!Page) return null;
   return <Suspense fallback={<PageLoadFallback />}><Page /></Suspense>;

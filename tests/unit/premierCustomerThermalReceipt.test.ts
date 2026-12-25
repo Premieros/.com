@@ -220,6 +220,22 @@ describe('branch A4 sales invoice', () => {
     expect(en).toContain('dir="ltr"');
   });
 
+  it('labels a current cheque position separately without adding to native tender for A4 and thermal reprints', async ()=>{
+    const current:ReceiptData={...issued,paid:20,total:200,change:0,payments:[{method:'cash',amount:20}],
+      chequePosition:{date:'2026-12-23',allocated:100,effectivePaid:120,open:70,refunded:10}};
+    for(const layout of [a4Settings(),settings(80)]){
+      const html=await buildReceiptHtml(current,layout,'en',false,{authorize:false});
+      expect(html).toContain('Paid excluding cheques');
+      expect(html).toContain('Allocated cheques');
+      expect(html).toContain('Settled incl. cheques');
+      expect(html).toContain('Current balance due');
+      expect(html).toContain('2026-12-23');
+      expect(html).not.toContain('180.00 EGP');
+    }
+    expect(current.paid).toBe(20);
+    expect(current.payments).toEqual([{method:'cash',amount:20}]);
+  });
+
   it('never authorizes, queues, or opens A4 print automatically on payment', async () => {
     saveCloudPrintAgentConfig({enabled:true,branchId:'branch-1'});
     const open = vi.spyOn(window,'open').mockReturnValue(null);

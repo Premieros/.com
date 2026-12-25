@@ -1,3 +1,4 @@
+import { OrganizationAddonSettings } from '../components/OrganizationAddonSettings';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -101,9 +102,10 @@ type SuperTab =
 
 interface SuperAdminConsoleProps {
   defaultTab?: SuperTab;
+  organizationAddons?: boolean;
 }
 
-export function SuperAdminConsolePage({ defaultTab }: SuperAdminConsoleProps = {}) {
+export function SuperAdminConsolePage({ defaultTab, organizationAddons=false }: SuperAdminConsoleProps = {}) {
   const [searchParams] = useSearchParams();
   const { lang } = useLanguage();
   const { show } = useToast();
@@ -1331,6 +1333,7 @@ export function SuperAdminConsolePage({ defaultTab }: SuperAdminConsoleProps = {
                 )}
               </div>
             )}
+            {organizationAddons && <OrganizationAddonSettings key={moduleOrg.organization_id} organizationId={moduleOrg.organization_id} ar={ar}/>}
           </div>
         </Modal>
       )}

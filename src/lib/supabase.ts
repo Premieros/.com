@@ -10,6 +10,9 @@ const supabaseAnonKey =
   (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||
   'placeholder-anon-key-for-build';
 
+// Same public project identity for explicitly injected pilot read adapters.
+export const nativeSupabaseConnection = Object.freeze({ projectUrl: supabaseUrl, publishableKey: supabaseAnonKey });
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
