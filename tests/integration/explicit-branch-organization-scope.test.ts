@@ -69,7 +69,12 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
    expect(await branchSettings()).toEqual([home]);
    expect((await q('update public.branch_settings set tax_rate=2 where branch_id=$1 returning branch_id',[home])).rows).toEqual([]);
    await denied('insert into public.integration_app_installations(organization_id,branch_id,app_id,installed_by) values($1,$2,\'jahez\',$3)',[orgA,home,cashier]);
-   await q('reset role');
+   // A cashier cannot reassign their own account. Reassign through a
+   // distinct authenticated platform admin, preserving the existing guard.
+   await q('savepoint self_reassignment');
+   await expect(q('update public.users set branch_id=$2 where id=$1',[cashier,foreign])).rejects.toThrow(/PERMISSION_DENIED/);
+   await q('rollback to savepoint self_reassignment');
+   await signIn(admin);
    await q('update public.users set branch_id=$2 where id=$1',[cashier,foreign]);
    await signIn(cashier);
    expect(await organizations()).toEqual([orgB]);
