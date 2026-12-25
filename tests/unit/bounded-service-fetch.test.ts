@@ -40,3 +40,27 @@ it('propagates a deadline for writes without replaying the action', async () => 
   await expect(createBoundedServiceFetch(fetcher, { writeMs: 5 })(url, { method: 'POST' })).rejects.toMatchObject({ name: 'TimeoutError' });
   expect(fetcher).toHaveBeenCalledOnce();
 });
+
+it('supports older browsers without AbortSignal.timeout or any, without replaying auth POST', async () => {
+  const originalTimeout = Object.getOwnPropertyDescriptor(AbortSignal,'timeout');
+  const originalAny = Object.getOwnPropertyDescriptor(AbortSignal,'any');
+  Object.defineProperty(AbortSignal,'timeout',{configurable:true,value:undefined});
+  Object.defineProperty(AbortSignal,'any',{configurable:true,value:undefined});
+  try {
+    const caller = new AbortController();
+    const auth = vi.fn().mockResolvedValue(new Response('ok'));
+    const wrapped = createBoundedServiceFetch(auth, {writeMs:5});
+    expect((await wrapped('https://example.test/auth/v1/token',{method:'POST',signal:caller.signal})).status).toBe(200);
+    expect(auth).toHaveBeenCalledOnce();
+    const stalled = vi.fn((_input, init) => new Promise<Response>((_, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason), {once:true});
+    }));
+    await expect(createBoundedServiceFetch(stalled,{writeMs:5})(url,{method:'POST'})).rejects.toMatchObject({name:'TimeoutError'});
+    expect(stalled).toHaveBeenCalledOnce();
+  } finally {
+    if(originalTimeout) Object.defineProperty(AbortSignal,'timeout',originalTimeout);
+    else Reflect.deleteProperty(AbortSignal,'timeout');
+    if(originalAny) Object.defineProperty(AbortSignal,'any',originalAny);
+    else Reflect.deleteProperty(AbortSignal,'any');
+  }
+});
