@@ -108,3 +108,25 @@ test('accounts view alone cannot load bank reconciliation data',async({page})=>{
  await expect(page.getByTestId('reconciliation-page')).toHaveCount(0);
  expect(reconciliationReads).toHaveLength(0);
 });
+
+test('treasury deposit and withdrawal are independent actions for an ordinary role', async ({page}) => {
+ await page.setViewportSize({width:1440,height:900});
+ await fixture(page,'owner',['dashboard.view','accounts.view','accounting.treasury.deposit']);
+ await page.goto('/#/treasury');
+ const surface=page.getByTestId('treasury-page');
+ await expect(surface).toBeVisible();
+ await expect(surface.getByRole('button',{name:'Deposit',exact:true})).toBeVisible();
+ await expect(surface.getByRole('button',{name:/^(withdrawal|withdraw|transfer)$/i})).toHaveCount(0);
+ await surface.getByRole('button',{name:'Deposit',exact:true}).click();
+ await expect(page.getByRole('dialog')).toBeVisible();
+ await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('old chart management does not expose treasury deposit or withdrawal', async ({page}) => {
+ await fixture(page,'owner',['dashboard.view','accounts.view','accounts.manage']);
+ await page.goto('/#/treasury');
+ const surface=page.getByTestId('treasury-page');
+ await expect(surface).toBeVisible();
+ await expect(surface.getByRole('button',{name:/^(deposit|withdrawal|withdraw|transfer)$/i})).toHaveCount(0);
+});
