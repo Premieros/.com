@@ -453,7 +453,7 @@ export function ImportExportCenterPage() {
 
     try {
       const result = isMasterDataEntity(selectedEntity)
-        ? await executeScopedMasterData(selectedEntity,masterBranchId,user?.id||'',mappedRows,collisionPolicy,setProgress)
+        ? await executeScopedMasterData(selectedEntity,masterBranchId,user?.id||'',mappedRows,collisionPolicy,masterScope!,validationSummary,setProgress)
         : await ImportExecutor.execute(
         selectedEntity,
         mappedRows,
