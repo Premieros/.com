@@ -144,7 +144,8 @@ BEGIN
   LEFT JOIN public.users u ON u.id=s.cashier_id
   WHERE s.branch_id=p_branch_id
     AND (s.opened_at<v_end OR (v_end_inclusive AND s.opened_at=v_end))
-    AND (s.closed_at IS NULL OR s.closed_at>v_start OR (v_mode='shift_span' AND s.closed_at=v_start));
+    AND (COALESCE(s.closed_at,now())>v_start
+      OR (COALESCE(s.closed_at,now())=v_start AND (v_mode='shift_span' OR s.closed_at IS NULL)));
 
   WITH sale_rows AS (
     SELECT s.id
