@@ -19,6 +19,7 @@ import { Card } from '@/components/PageHeader';
 import { Button } from '@/components/Button';
 import { Input, Select } from '@/components/Input';
 import { Modal } from '@/components/Modal';
+import { RolePermissionsMatrix } from '../components/RolePermissionsMatrix';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { logAudit } from '@/lib/audit';
 import {
@@ -117,6 +118,8 @@ export function RolesTab() {
   const [selectedRole, setSelectedRole] = useState('');
   const [permissionSearch, setPermissionSearch] = useState('');
   const [showAdvancedDetails, setShowAdvancedDetails] = useState(false);
+  const [permissionsView, setPermissionsView] = useState<'matrix' | 'details'>('matrix');
+  const [rolePickerView, setRolePickerView] = useState<'select' | 'cards'>('select');
 
   useEffect(() => {
     if (loading || Object.keys(rolePermissionsMap).length === 0) return;
@@ -499,8 +502,24 @@ export function RolesTab() {
         </div>
       </div>
 
-      <div>
-        <div
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-end gap-2 rounded-xl border border-ui-border bg-ui-surface p-3">
+          <div className="min-w-0 flex-1">
+            <label htmlFor="permissions-role-picker" className="mb-1 block text-xs font-bold text-ui-muted">{isAr ? 'اختر الدور' : 'Choose role'}</label>
+            <select id="permissions-role-picker" value={currentRole} onChange={(event) => { setSelectedRole(event.target.value); setPermissionSearch(''); }}
+              className="min-h-11 w-full min-w-0 rounded-lg border border-ui-border bg-ui-surface px-3 text-sm font-semibold text-ui-text">
+              {roles.map(role => {
+                const def = rolesList.find(candidate => candidate.role === role);
+                const branchName = def?.scope === 'branch' ? branches.find(branch => branch.id === def.branch_id)?.name : null;
+                return <option key={role} value={role}>{roleMeta[role]?.[lang] || role}{branchName ? ` · ${branchName}` : ''}</option>;
+              })}
+            </select>
+          </div>
+          <Button size="sm" variant="outline" aria-pressed={rolePickerView === 'cards'} onClick={() => setRolePickerView(view => view === 'cards' ? 'select' : 'cards')}>
+            {rolePickerView === 'cards' ? (isAr ? 'إخفاء البطاقات' : 'Hide cards') : (isAr ? 'عرض بطاقات الأدوار' : 'Show role cards')}
+          </Button>
+        </div>
+        {rolePickerView === 'cards' && <div
           className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
           role="tablist"
           aria-label={isAr ? 'الأدوار' : 'Roles'}
@@ -542,7 +561,7 @@ export function RolesTab() {
               </button>
             );
           })}
-        </div>
+        </div>}
       </div>
 
       {currentRole && (
@@ -745,7 +764,7 @@ export function RolesTab() {
                   className="w-full rounded-xl border border-ui-border bg-ui-surface py-2.5 ps-9 pe-3 text-sm text-ui-text outline-none focus:border-brand-500"
                 />
                 </div>
-                {isPlatformAdmin && (
+                {isPlatformAdmin && permissionsView === 'details' && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -758,7 +777,18 @@ export function RolesTab() {
                 )}
               </div>
 
-              <div className="grid gap-3 xl:grid-cols-2">
+              <div className="mb-3 flex flex-wrap items-center gap-1" role="group" aria-label={isAr ? 'طريقة عرض الصلاحيات' : 'Permissions view'}>
+                <Button size="sm" variant={permissionsView === 'matrix' ? 'primary' : 'outline'} aria-pressed={permissionsView === 'matrix'} onClick={() => setPermissionsView('matrix')}>
+                  {isAr ? 'مصفوفة الصلاحيات' : 'Permission matrix'}
+                </Button>
+                <Button size="sm" variant={permissionsView === 'details' ? 'primary' : 'outline'} aria-pressed={permissionsView === 'details'} onClick={() => setPermissionsView('details')}>
+                  {isAr ? 'عرض التفاصيل' : 'Detailed view'}
+                </Button>
+              </div>
+              {permissionsView === 'matrix' ? (
+                <RolePermissionsMatrix key={currentRole} groups={visibleGroups} permissions={currentPermissions} lang={isAr ? 'ar' : 'en'}
+                  editable={canEditCurrent} onToggle={(permission) => toggle(currentRole, permission)} />
+              ) : <div className="grid gap-3 xl:grid-cols-2">
                 {visibleGroups.map((group) => {
                   const selectedCount = group.permissions.filter((permission) =>
                     currentPermissions.includes(permission),
@@ -876,9 +906,9 @@ export function RolesTab() {
                     </section>
                   );
                 })}
-              </div>
+              </div>}
 
-              {visibleGroups.length === 0 && (
+              {permissionsView === 'details' && visibleGroups.length === 0 && (
                 <div className="py-10 text-center text-sm text-ui-subtle">
                   {isAr
                     ? 'لا توجد صلاحيات مطابقة للبحث.'
