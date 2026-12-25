@@ -40,7 +40,7 @@ test('an aggregated branch edit preserves the record branch and customer balance
    if(request.method()==='PATCH'){
     patches.push({table,branch:url.searchParams.get('branch_id'),id:url.searchParams.get('id'),payload:request.postDataJSON()});
     if(table==='warehouses' && ++warehouseAttempts===1)return json([]);
-    return json([{id:row.id,branch_id:row.branch_id}]);
+    return json({id:row.id,branch_id:row.branch_id});
    }
    if(request.method()==='GET')return route.fulfill({status:200,contentType:'application/json',headers:{'content-range':'0-0/1'},body:JSON.stringify([row])});
    return route.abort();
