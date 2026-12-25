@@ -71,7 +71,19 @@ if(base){
      const financeScopeMapping = /\/(TreasuryPage|ReconciliationPage)\.tsx$/.test(baseline.file) &&
        fingerprint === 'select onChange={(e) => setAdminBranchFilter(e.target.value)} | value={adminBranchFilter}'
        ? "select aria-label={t('filterByBranch')} | onChange={(e) => branchScope.selectOnlyBranch(e.target.value)} | value={effectiveBranchFilter || ''}" : fingerprint;
-     if(Math.max(current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
+     // Exact reviewed callback migrations: bank reconciliation adds a stricter
+     // operation-specific permission; invoice scope toggle retains its input.
+     // Both controls and every other fingerprint remain required.
+     let reviewedActionMapping = fingerprint;
+     if (baseline.file.endsWith('/ReconciliationPage.tsx') &&
+         fingerprint === "Button onClick={() => { if (!can('accounting.reconciliation.manage')) return; setLineForm({ statement_date: todayISO(), description: '', amount: '', reference: '' }); setAddLineOpen(true); }}") {
+       reviewedActionMapping = fingerprint.replace('accounting.reconciliation.manage', 'accounting.reconciliation.edit');
+     }
+     if (baseline.file.endsWith('/SalesPage.tsx') &&
+         fingerprint === "input data-testid=\"sales-global-invoice-search\" | onChange={(event) => { setSearchAllInvoices(event.target.checked); setSearch(''); }}") {
+       reviewedActionMapping = 'input data-testid="sales-global-invoice-search" | onChange={(event) => setSearchAllInvoices(event.target.checked)}';
+     }
+     if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
  }
