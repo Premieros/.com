@@ -109,11 +109,11 @@ export function IntegrationsHubPage() {
   const [section, setSection] = useState<IntegrationSection | 'all' | 'installed'>('all');
   const [search, setSearch] = useState('');
   const [requestedBranchId, setRequestedBranchId] = useState('');
-  const eligibleBranches = user?.branch_id && user.role !== 'super_admin'
-    ? branches.filter((branch) => branch.id === user.branch_id)
-    : branches;
+  // The branch directory already enforces explicit assignments; all users
+  // with the settings permission may choose an assigned branch.
+  const eligibleBranches = branches;
   const selectedBranchId = eligibleBranches.some((branch) => branch.id === requestedBranchId)
-    ? requestedBranchId : eligibleBranches[0]?.id ?? '';
+    ? requestedBranchId : eligibleBranches.find(branch => branch.id === user?.branch_id)?.id ?? eligibleBranches[0]?.id ?? '';
   const selectedBranch = eligibleBranches.find((branch) => branch.id === selectedBranchId);
   const [installedApps, setInstalledApps] = useState<InstalledAppMap>({});
   const [openedAppId, setOpenedAppId] = useState<IntegrationAppId | null>(null);
