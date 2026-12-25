@@ -1,7 +1,7 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import { useMovementActors } from '@/hooks/useMovementActors';
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Landmark, ArrowLeftRight, PiggyBank, HandCoins, Wallet, FileText } from 'lucide-react';
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -111,7 +111,9 @@ export function TreasuryPage() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ from_account_id: '', to_account_id: '', account_id: '', amount: '', notes: '' });
 
+  const overviewRequest = useRef(0);
   const loadOverview = useCallback(async () => {
+    const request = ++overviewRequest.current;
     setLoading(true);
     try {
       if (branchScope.selectedBranchIds.length === 0) {
@@ -134,6 +136,7 @@ export function TreasuryPage() {
         };
       }));
 
+      if (request !== overviewRequest.current) return;
       const sourceMap = new Map<string, TreasurySource>();
       for (const result of overviewResults) {
         for (const source of result.sources) sourceMap.set(source.id, source);
@@ -148,7 +151,7 @@ export function TreasuryPage() {
       const actionSources = overviewResults.find((result) => result.branchId === effectiveBranchFilter)?.sources || [];
       setAccountScope({ branchId: effectiveBranchFilter, accounts: actionSources });
     } finally {
-      setLoading(false);
+      if (request === overviewRequest.current) setLoading(false);
     }
   }, [branchScope.scopeKey, branchScope.selectedBranchIds, effectiveBranchFilter]);
 
