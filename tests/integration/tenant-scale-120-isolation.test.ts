@@ -14,7 +14,7 @@ describe('120 organization branch access isolation', () => {
   beforeAll(async () => db.connect());
   afterAll(async () => db.end());
 
-  it('keeps separate owners isolated across 120 organizations and permits the second branch of their own organization', async () => {
+  it('keeps separate owners isolated across 120 organizations and permits the second branch only after explicit grant', async () => {
     const orgIds = Array.from({ length: 120 }, () => randomUUID());
     const branchIds = Array.from({ length: 120 }, () => randomUUID());
     const secondBranchA = randomUUID();
@@ -67,8 +67,10 @@ describe('120 organization branch access isolation', () => {
       );
       expect(first.rows).toHaveLength(121);
       expect(first.rows.filter(r => r.can_access).map(r => r.branch_id).sort())
-        .toEqual([branchIds[0], secondBranchA].sort());
-      expect(first.rows.filter(r => !r.can_access)).toHaveLength(119);
+        .toEqual([branchIds[0]]);
+      expect(first.rows.filter(r => !r.can_access)).toHaveLength(120);
+      await db.query('INSERT INTO public.user_branch_access(user_id,branch_id) VALUES($1,$2)',[ownerA,secondBranchA]);
+      expect((await db.query('SELECT public.user_may_access_branch($1) allowed',[secondBranchA])).rows[0].allowed).toBe(true);
 
       await db.query('SAVEPOINT forbidden_grant');
       await expect(
