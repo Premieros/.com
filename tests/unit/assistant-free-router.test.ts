@@ -11,7 +11,7 @@ it('routes only explicitly free OpenRouter models with hard zero price and no ca
   const r=await routeFreeText(input,[route('paid','openrouter','openai/gpt-5'),route('free','openrouter','openrouter/free')],d);
   expect(r).toMatchObject({ok:true,routeId:'free'});
   expect(d.fetch).toHaveBeenCalledTimes(1);
-  const [url,init]=d.fetch.mock.calls[0];expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');expect(init?.redirect).toBe('error');
+  const [url,init]=d.fetch.mock.calls[0];expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');expect(init?.redirect).toBe('manual');
   expect(JSON.parse(String(init?.body))).toMatchObject({model:'openrouter/free',provider:{max_price:{prompt:0,completion:0,request:0,image:0},data_collection:'deny'},stream:false});
   expect(JSON.parse(String(init?.body))).not.toHaveProperty('models');
   expect(d.getKey).not.toHaveBeenCalledWith(expect.objectContaining({id:'paid'}));
@@ -60,4 +60,15 @@ it('stops all failover on unexpected nonzero billing metadata',async()=>{
   expect(await routeFreeText(input,[route('a','openrouter','openrouter/free'),route('b','openrouter','openrouter/free')],d)).toMatchObject({ok:false,reason:'SERVICE_UNAVAILABLE'});
   expect(d.fetch).toHaveBeenCalledTimes(1);
   expect(d.setCooldown).toHaveBeenCalledWith('openrouter','a',87400000);
+});
+
+it('never follows a redirect on the metadata or model request',async()=>{
+  for(const duringMetadata of [true,false]){
+    const d=deps();
+    if(!duringMetadata)d.fetch.mockResolvedValueOnce(Response.json({data:{limit:0,limit_remaining:0,is_free_tier:true,byok_usage:0,free_model_daily_requests:{remaining:40}}}));
+    d.fetch.mockResolvedValueOnce(new Response(null,{status:302,headers:{location:'https://unexpected.invalid'}}));
+    expect(await routeFreeText(input,[route('a','openrouter','openrouter/free')],{...d,requireOpenRouterZeroLimit:true})).toMatchObject({ok:false,reason:'SERVICE_UNAVAILABLE'});
+    expect(d.fetch).toHaveBeenCalledTimes(duringMetadata?1:2);
+    expect(d.fetch.mock.calls.every(([,init])=>init?.redirect==='manual')).toBe(true);
+  }
 });

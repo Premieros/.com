@@ -82,8 +82,10 @@ export async function routeFreeText(input:{system:string;prompt:string;classific
       }
       const key=await deps.getKey(route);
       if(!key||/[\r\n]/.test(key))continue;
+      // Never follow redirects: the provider headers carry a confidential key.
+      // Manual 3xx responses fail the existing !ok checks on every runtime.
       if(route.provider==='openrouter'&&deps.requireOpenRouterZeroLimit){
-        const status=await deps.fetch('https://openrouter.ai/api/v1/key',{method:'GET',headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(5000),redirect:'error'});
+        const status=await deps.fetch('https://openrouter.ai/api/v1/key',{method:'GET',headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(5000),redirect:'manual'});
         if(status.status===429||status.status===402){deps.onDiagnostic?.('FREE_QUOTA_EXHAUSTED');quota=true;exhausted.add(account);await deps.setCooldown(route.provider,route.accountId,retryAfter(status,deps.now()));continue;}
         if(!status.ok){deps.onDiagnostic?.('KEY_REQUEST_REJECTED');unavailable=true;continue;}
         const proof=await status.json() as {data?:{limit?:unknown;limit_remaining?:unknown;is_free_tier?:unknown;byok_usage?:unknown;free_model_daily_requests?:{remaining?:unknown}}};
@@ -100,7 +102,7 @@ export async function routeFreeText(input:{system:string;prompt:string;classific
       const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),8000);
       let response:Response;
       try{
-        response=await deps.fetch(req.url,{method:'POST',headers:req.headers,body:JSON.stringify(req.body),signal:abort.signal,redirect:'error'});
+        response=await deps.fetch(req.url,{method:'POST',headers:req.headers,body:JSON.stringify(req.body),signal:abort.signal,redirect:'manual'});
         if(response.status===429||response.status===402){
           deps.onDiagnostic?.('FREE_QUOTA_EXHAUSTED');quota=true;exhausted.add(account);await deps.setCooldown(route.provider,route.accountId,retryAfter(response,deps.now()));continue;
         }
