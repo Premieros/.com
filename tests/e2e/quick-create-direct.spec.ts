@@ -29,6 +29,7 @@ test('quick create opens the requested form directly without a write', async ({ 
     if (url.pathname.endsWith('/get_login_email')) return json({ success: true, email });
     if (url.pathname.endsWith('/record_login_success')) return json({ success: true });
     if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'مدير تجريبي', role: 'owner', is_active: true, branch_id: branch, username: 'permissions-fixture' }]);
+    if (/\/(customers|warehouses)$/.test(url.pathname) && !['GET','HEAD'].includes(request.method())) { mutations++; return route.abort(); }
     if (url.pathname.endsWith('/warehouses')) return json([{ id: '00000000-0000-4000-8000-000000000093', name: 'CI warehouse', branch_id: branch, is_active: true }, { id: '00000000-0000-4000-8000-000000000098', name: 'CI destination warehouse', branch_id: branch, is_active: true }]);
     if (url.pathname.endsWith('/suppliers')) return json([{ id: '00000000-0000-4000-8000-000000000094', name: 'CI supplier', branch_id: branch }]);
     if (url.pathname.endsWith('/products')) return json([{ id: '00000000-0000-4000-8000-000000000095', name: 'CI product', branch_id: branch, is_active: true }]);
@@ -51,7 +52,7 @@ test('quick create opens the requested form directly without a write', async ({ 
   await page.locator('#login-pin').fill('1234');
   await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
   await expect(page).toHaveURL(/#\/dashboard$/);
-  for (const path of ['purchases','transfers','stock-counts']) {
+  for (const path of ['purchases','transfers','stock-counts','customers','warehouses']) {
     await test.step('Open and cancel '+path, async () => {
       await page.goto('/#/'+path+'?new=1');
       const dialog = page.getByRole('dialog');
