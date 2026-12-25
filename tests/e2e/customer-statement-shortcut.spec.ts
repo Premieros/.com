@@ -41,7 +41,7 @@ async function login(page: Page, financial = true, restaurant = false, withInvoi
     if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Statement Fixture', role: financial ? 'super_admin' : 'fixture_directory', is_active: true, branch_id: branch, username: 'statement-fixture' }]);
     if (url.pathname.endsWith('/roles')) return json([{ role: 'fixture_directory', name_ar: 'موظف', name_en: 'Directory Clerk', is_active: true, scope: 'global', permissions: ['dashboard.view', 'customers.view', 'reports.view'] }]);
     if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Statement Test Branch', is_active: true, organization_id: restaurant ? branch : undefined }]);
-    if (restaurant && url.pathname.endsWith('/organizations')) return json([{ business_type: 'restaurant', business_profile: null }]);
+    if (restaurant && url.pathname.endsWith('/rpc/get_branch_business_runtime')) return json({ business_type: 'restaurant', business_profile: null });
     if (url.pathname.endsWith('/customers')) {
       const id = url.searchParams.get('id');
       if (id) scopedReads.push(url);
