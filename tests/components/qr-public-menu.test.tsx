@@ -101,4 +101,41 @@ describe('public QR mobile order intake', () => {
     expect(mocks.rpc.mock.calls.filter(([name]) => name === 'qr_place')[1][1]).toEqual(first);
     expect(screen.getByLabelText('كمية Tea')).toBeDisabled();
   });
+
+  it('BUNKER uses its published theme, lets the guest switch locally, and keeps cart checkout intact', async () => {
+    const bunker = '3236a6be44494d89ba2b2a4e7c55fb140564f5a6ae5f4db7bcd7ace6eadeaf62';
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'branch_website_theme_public') return { data: 'dark', error: null };
+      if (name === 'qr_public_catalog') return { data: { ...menu, currency: 'EGP', appearance: { brand_name:'BUNKER', banner_text:'Branch announcement' }, products: [
+        { ...menu.products[0], category_id:'drinks', category_name:'Drinks' },
+        { id:'p2', name:'Cake', price:40, category_id:'dessert', category_name:'Desserts' },
+      ] }, error: null };
+      return { data: null, error: null };
+    });
+    const checkout = vi.fn();
+    const view = render(<PublicQrMenu token={bunker} onGuestCheckout={checkout} />);
+    expect(await screen.findByText('Branch announcement')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('data-bunker-theme','dark');
+    fireEvent.click(screen.getByRole('button',{name:'Switch to light mode'}));
+    expect(screen.getByRole('main')).toHaveAttribute('data-bunker-theme','light');
+    fireEvent.change(screen.getByRole('textbox',{name:'Search menu'}),{target:{value:'missing'}});
+    expect(screen.getByText('No items match these filters.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Clear filters'}));
+    fireEvent.click(screen.getByRole('button',{name:'Desserts'}));
+    expect(screen.getByRole('heading',{name:'Cake'})).toBeInTheDocument();
+    expect(screen.queryByRole('heading',{name:'Tea'})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Add Cake'}));
+    fireEvent.click(screen.getByRole('button',{name:'Increase quantity'}));
+    fireEvent.change(screen.getByLabelText('Notes for our team'),{target:{value:'No topping'}});
+    fireEvent.click(screen.getByRole('button',{name:/Add to cart/}));
+    fireEvent.click(screen.getByRole('button',{name:/View cart/}));
+    expect(screen.getByRole('spinbutton',{name:'Quantity of Cake'})).toHaveValue(2);
+    fireEvent.click(screen.getByRole('button',{name:'Choose how to receive your order'}));
+    expect(checkout).toHaveBeenCalledWith([{ product_id:'p2', quantity:2, price:40, notes:'No topping', name:'Cake' }]);
+    expect(mocks.rpc.mock.calls.some(([name]) => /theme_save|place|submit|begin/.test(String(name)))).toBe(false);
+    view.unmount();
+    render(<PublicQrMenu token={bunker} onGuestCheckout={checkout} />);
+    expect(await screen.findByRole('heading',{name:'Cake'})).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('data-bunker-theme','light');
+  });
 });
