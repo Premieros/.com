@@ -42,7 +42,7 @@ async function fixture(page: Page, lang: 'ar' | 'en', theme: 'dark' | 'light', p
     }
     if (name==='users') return rows([{id:uid,email,full_name:'Fixture Manager',role:'super_admin',is_active:true,branch_id:branch,username:'fixture-manager',created_at:now}]);
     if (name==='branches') return rows([{id:branch,name:'Fixture Branch',name_en:'Fixture Branch',is_active:true,created_at:now,...(profile!=='default'?{organization_id:branch}:{})}]);
-    if (profile!=='default' && name==='organizations') return json({name:'Fixture Organization',business_type:profile,business_profile:null});
+    if (profile!=='default' && name==='get_branch_business_runtime') return json({name:'Fixture Organization',business_type:profile,business_profile:null});
     if (profile==='tourism' && name==='business_records') return rows([{id:'fixture-record',organization_id:branch,branch_id:branch,record_type:'booking',title:'Fixture Booking',status:'open',amount:600,currency:'EGP',created_at:now}]);
     if (name==='customers') return rows([{id:customer,name:arParty.name,phone:arParty.phone,branch_id:branch,balance:275,customer_type:'customer',created_at:now}]);
     if (name==='suppliers') return rows([{id:supplier,name:apParty.name,phone:apParty.phone,branch_id:branch,balance:180,created_at:now}]);
