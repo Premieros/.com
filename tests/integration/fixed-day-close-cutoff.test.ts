@@ -79,7 +79,7 @@ const local = !!connectionString && ['localhost','127.0.0.1','[::1]'].includes(n
       expect((await seal(legacy)).report).toEqual(sentinel);
       // Live report endpoint remains inclusive: an operation at transaction now()
       // is visible immediately, without waiting for the next query/transaction.
-      const liveDay=(await query("select (now() at time zone 'Africa/Cairo')::date::text day")).rows[0].day;
+      const liveDay=(await query("select (now() at time zone 'Africa/Cairo')::date::text AS business_date")).rows[0].business_date;
       const liveSale=randomUUID();
       await query("insert into public.sales(id,branch_id,warehouse_id,invoice_number,subtotal,total,paid_amount,payment_method,created_at) values($1,$2,$3,'CI-LIVE-EXACT',42,42,42,'cash',now())",[liveSale,branch,warehouse]);
       const live=(await query(`select private.normalize_day_close_cash(
