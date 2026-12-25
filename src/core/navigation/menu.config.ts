@@ -91,7 +91,7 @@ export const MENU_ITEMS: MenuItemConfig[] = [
   workspaceLink('accounts', APP_ROUTES.accounts, 'finance', 'accounts', 'accounts.view', 'دليل الحسابات', 'Chart of accounts'),
   workspaceLink('journal', APP_ROUTES.journal, 'finance', 'journal', 'accounts.view', 'القيود اليومية', 'Journal'),
   workspaceLink('payments', APP_ROUTES.payments, 'finance', 'payments', 'accounts.view', 'التحصيل والسداد', 'Collections and payments'),
-  workspaceLink('reconciliation', APP_ROUTES.reconciliation, 'finance', 'reconciliation', 'accounts.view', 'التسويات البنكية', 'Bank reconciliation'),
+  workspaceLink('reconciliation', APP_ROUTES.reconciliation, 'finance', 'reconciliation', 'accounting.reconciliation.view', 'التسويات البنكية', 'Bank reconciliation'),
   workspaceLink('employee-receivables', APP_ROUTES.employeeReceivables, 'finance', 'accounts', 'accounts.view', 'ذمم الموظفين', 'Employee receivables'),
   workspaceLink('expenses', APP_ROUTES.expenses, 'finance', 'expenses', 'expenses.view', 'المصروفات', 'Expenses'),
   workspaceLink('shifts', APP_ROUTES.shifts, 'finance', 'shifts', 'shifts.view', 'الورديات', 'Shifts'),
