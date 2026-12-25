@@ -1,5 +1,5 @@
 import { CustomerSupportLink } from '@/features/support/CustomerSupportLink';
-import { useBunkerPublicTheme } from './useBunkerPublicTheme';
+import { useBunkerCustomerTheme } from './useBunkerPublicTheme';
 import { useEffect, useRef, useState } from 'react';
 import { qrPublic } from '@/api/domains/qrPublic';
 import { GuestPreviousOrders, GuestVisitPanel } from './GuestVisitPanel';
@@ -9,7 +9,7 @@ import { createVisitSecret, readVisit, rememberVisit, resetVisit, useGuestVisit 
 import { useGuestOrderHistory } from './guestOrderHistory';
 import { qrError, qrErrorEnglish } from './errors';
 import { normalizeRecoveryPin } from './normalizeRecoveryPin';
-import { Bike, Store, Utensils } from 'lucide-react';
+import { Bike, Store, Utensils, Sun, Moon } from 'lucide-react';
 import type { GuestIdentity, GuestOrderType, QrItem, QrTable } from './service';
 import './customer-menu.css';
 
@@ -31,7 +31,7 @@ function readDeviceVisits(token: string): DeviceVisit[] {
 interface Entry { enabled: boolean; branch_name?: string; branch_address?: string; currency?: string; tables?: QrTable[]; visit?: GuestIdentity; closed?: boolean }
 export function GuestEntryGate({ token }: { token: string }) {
   const isBunker = token === '3236a6be44494d89ba2b2a4e7c55fb140564f5a6ae5f4db7bcd7ace6eadeaf62';
-  const bunkerMode = useBunkerPublicTheme(isBunker);
+  const { mode: bunkerMode, toggle: toggleBunkerTheme } = useBunkerCustomerTheme(isBunker);
   const customerError = isBunker ? qrErrorEnglish : qrError;
   const [session, setSession] = useState(() => readVisit(token));
   const [deviceVisits, setDeviceVisits] = useState(() => readDeviceVisits(token));
@@ -139,10 +139,15 @@ export function GuestEntryGate({ token }: { token: string }) {
     orderSwitcher={<><button type="button" className="customer-primary" onClick={() => { setStep('type'); setCheckingOut(true); }}>
       {isBunker ? 'Find my order' : 'استرجاع طلبي'}
     </button><GuestPreviousOrders token={token} english={isBunker} /></>} />;
-  return <main dir={isBunker ? "ltr" : "rtl"} data-bunker-theme={isBunker ? bunkerMode : undefined} className={`customer-app customer-entry${isBunker ? " bunker-customer" : ""}`}><header><span className="customer-eyebrow">{entry?.branch_name || (isBunker ? 'BUNKER' : 'Premier')}</span><h1>{closed ? (isBunker ? 'Visit complete' : 'انتهت زيارتك') : (isBunker ? 'Welcome to BUNKER' : 'أهلًا بك')}</h1><p>{closed ? (isBunker ? 'Your visit is complete. Start a new order any time.' : 'أُغلق الدخول لهذه الزيارة. يمكنك بدء طلب جديد.') : (isBunker ? 'Your orders, all in one place.' : 'طلبك وحسابك في مكان واحد')}</p></header>
+  return <main dir={isBunker ? "ltr" : "rtl"} data-bunker-theme={isBunker ? bunkerMode : undefined} className={`customer-app customer-entry${isBunker ? " bunker-customer" : ""}`}><header>{isBunker && <button type="button" className="bunker-theme-toggle bunker-entry-theme" aria-label={bunkerMode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleBunkerTheme}>{bunkerMode === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button>}<span className="customer-eyebrow">{entry?.branch_name || (isBunker ? 'BUNKER' : 'Premier')}</span><h1>{closed ? (isBunker ? 'Visit complete' : 'انتهت زيارتك') : (isBunker ? 'Welcome to BUNKER' : 'أهلًا بك')}</h1><p>{closed ? (isBunker ? 'Your visit is complete. Start a new order any time.' : 'أُغلق الدخول لهذه الزيارة. يمكنك بدء طلب جديد.') : (isBunker ? 'Your orders, all in one place.' : 'طلبك وحسابك في مكان واحد')}</p></header>
     <CustomerSupportLink token={token} />
     {error && <p role="alert" className="customer-alert">{error}</p>}
     {!entry ? <><p role="status">{isBunker ? 'Checking branch link…' : 'جارٍ التحقق من رابط الفرع…'}</p>{error && <button className="customer-primary" onClick={() => window.location.reload()}>{isBunker ? 'Try again' : 'إعادة المحاولة'}</button>}</> : closed ? <>{orderSwitcher}<ClosedOrder token={token} session={session} currency={entry.currency || ''} restart={restart} /><button className="customer-primary" onClick={restart}>{isBunker ? 'Start a new order' : 'بدء طلب جديد'}</button></> : <form onSubmit={e => { e.preventDefault(); void run(step === 'phone' ? lookup : step === 'pin' ? resume : step === 'table' ? () => begin('dine_in') : step === 'pickup' ? () => begin(step) : continueOrder); }}>
+      {isBunker && <ol className="bunker-checkout-steps" aria-label="Checkout progress">
+        <li className={step === 'type' ? 'is-current' : ''} aria-current={step === 'type' ? 'step' : undefined}>1 · Order type</li>
+        <li className={['phone','name','pin'].includes(step) ? 'is-current' : ''} aria-current={['phone','name','pin'].includes(step) ? 'step' : undefined}>2 · Your details</li>
+        <li className={['table','pickup'].includes(step) ? 'is-current' : ''} aria-current={['table','pickup'].includes(step) ? 'step' : undefined}>3 · Confirm</li>
+      </ol>}
       <button type="button" className="customer-refresh" disabled={busy} onClick={() => setCheckingOut(false)}>{isBunker ? 'Back to menu' : 'العودة للمنيو'}</button>
       {step === 'phone' && <><label>{isBunker ? 'Phone number' : 'رقم الهاتف'}<input type="tel" autoComplete="tel" inputMode="tel" required maxLength={24} value={phone} disabled={busy} onChange={e => setPhone(e.target.value)} /></label><p>{isBunker ? 'If you have an active order, you can reopen it with your recovery code.' : 'إذا كان لديك طلب نشط سنفتح طلبك بعد التحقق من رمز الاسترجاع.'}</p></>}
       {step === 'name' && <label>{isBunker ? 'Your name' : 'اسمك'}<input required autoComplete="name" minLength={2} maxLength={100} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label>}
