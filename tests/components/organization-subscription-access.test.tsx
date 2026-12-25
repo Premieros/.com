@@ -9,7 +9,9 @@ const mocks = vi.hoisted(() => {
     state, branches,
     rpc: vi.fn(async (name: string) => name === 'subscription_status'
       ? { data: state.subscriptionError ? null : { expired: state.expired }, error: state.subscriptionError ? { message: 'offline' } : null }
-      : { data: [{ feature_key: 'catalog', enabled: false }], error: null }),
+      : name === 'get_branch_business_runtime'
+        ? { data: { business_type: 'restaurant', business_profile: null, name: 'Test org' }, error: null }
+        : { data: [{ feature_key: 'catalog', enabled: false }], error: null }),
   };
 });
 
@@ -59,7 +61,7 @@ describe('subscription navigation policy', () => {
     expect(screen.getByTestId('admin')).toHaveTextContent('true');
     expect(screen.getByTestId('inventory')).toHaveTextContent('true');
     expect(screen.getByTestId('catalog')).toHaveTextContent('false');
-    expect(JSON.parse(localStorage.getItem('premier:organization-runtime:org')!).posOnlyMode).toBe(true);
+    expect(JSON.parse(localStorage.getItem(`premier:organization-runtime:${JSON.stringify(['user','branch','org'])}`)!).posOnlyMode).toBe(true);
   });
 
   it.each(['owner', 'branch_manager', 'cashier'])('keeps expired %s accounts in POS only', async (role) => {
@@ -73,7 +75,7 @@ describe('subscription navigation policy', () => {
   });
 
   it('uses cached expiry during a subscription outage without restricting super admin', async () => {
-    localStorage.setItem('premier:organization-runtime:org', JSON.stringify({
+    localStorage.setItem(`premier:organization-runtime:${JSON.stringify(['user','branch','org'])}`, JSON.stringify({
       access: Object.fromEntries(ORGANIZATION_MODULE_KEYS.map(key => [key, true])),
       businessType: 'restaurant', businessProfile: null, posOnlyMode: true,
     }));
