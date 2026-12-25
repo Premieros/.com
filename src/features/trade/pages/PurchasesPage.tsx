@@ -1,3 +1,4 @@
+import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
@@ -99,6 +100,8 @@ export function PurchasesPage() {
   const [products, setProducts] = useState<ProductOption[]>([]);
   const [rawMaterials, setRawMaterials] = useState<RawMaterialOption[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
+  const metaRequest = useRef(0);
+  const [metaReadyBranch, setMetaReadyBranch] = useState<string | null>(null);
   const [rawUnits, setRawUnits] = useState<InlineRawUnit[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
@@ -163,6 +166,8 @@ export function PurchasesPage() {
   );
 
   async function loadMeta() {
+    const request = ++metaRequest.current;
+    const scope = branchFilter || '';
     let supplierQuery = supabase.from('suppliers').select('id,branch_id,name').order('name');
     let productQuery = supabase.from('products').select('id,name').eq('is_active', true).order('name');
     let rawMaterialQuery = supabase.from('raw_materials').select('id,branch_id,name,code,unit_id,unit:measurement_units!raw_materials_unit_id_fkey(name,symbol)').eq('is_active', true).order('name');
@@ -180,6 +185,8 @@ export function PurchasesPage() {
       warehouseQuery,
       supabase.from('measurement_units').select('id,name,symbol').eq('is_active', true).order('name'),
     ]);
+    if (request !== metaRequest.current) return;
+    setMetaReadyBranch(s.error || pr.error || rm.error || w.error || u.error ? null : scope);
     setSuppliers((s.data as SupplierOption[]) || []);
     setProducts((pr.data as ProductOption[]) || []);
     setRawMaterials((rm.data as unknown as RawMaterialOption[]) || []);
@@ -242,6 +249,13 @@ export function PurchasesPage() {
     setLineItems(draftLines);
     setModalOpen(true);
   };
+
+  useQuickCreateIntent({
+    ready: !!branchFilter && !branchScope.loading && branchScope.selectedBranchSet.has(branchFilter) && metaReadyBranch === branchFilter,
+    allowed: can('purchases.manage'),
+    blocked: modalOpen || !!viewModal || rawModalOpen || purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable,
+    open: openAdd,
+  });
 
   const openEdit = async (purchase: Purchase) => {
     if (!can('purchases.manage') || purchase.status !== 'completed') return;
