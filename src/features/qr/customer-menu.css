@@ -944,3 +944,10 @@ body:has(.bunker-customer[data-bunker-theme="light"]){background:#eee6d9!importa
  .bunker-customer .customer-detail-action{width:min(calc(100% - 48px),680px);border-radius:12px 12px 0 0}
 }
 @media(prefers-reduced-motion:reduce){.bunker-customer *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* The existing support action remains visible, but never covers the order CTA. */
+.bunker-customer .customer-support-link {
+  position:static;display:inline-flex;align-items:center;gap:8px;margin:4px 0 12px;
+  min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--bunker-border);
+  background:var(--bunker-surface);color:inherit!important;box-shadow:none
+}
