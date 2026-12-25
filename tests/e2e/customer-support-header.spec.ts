@@ -26,7 +26,7 @@ test('BUNKER public website keeps a single visible English Complaints link in th
 });
 
 test('English customer complaint collects required name and phone and gets a tracking code after confirmed save', async ({page})=>{
-  let captured:Record<string,unknown>[]=[];
+  const captured:Record<string,unknown>[]=[];
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if (['localhost','127.0.0.1'].includes(url.hostname)) return route.continue();
