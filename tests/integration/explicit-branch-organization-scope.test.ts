@@ -77,6 +77,14 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
    await signIn(admin);
    await q('update public.users set branch_id=$2 where id=$1',[cashier,foreign]);
    await signIn(cashier);
+   // Existing user creation seeds the initial branch as an explicit access
+   // row. Changing primary alone must preserve any explicit grant; removing
+   // it requires a separate admin revocation, not an implicit deletion.
+   expect(await organizations()).toEqual([orgA,orgB].sort());
+   expect(await branchSettings()).toEqual([home,foreign].sort());
+   await signIn(admin);
+   await q('delete from public.user_branch_access where user_id=$1 and branch_id=$2',[cashier,home]);
+   await signIn(cashier);
    expect(await organizations()).toEqual([orgB]);
    expect(await branchSettings()).toEqual([foreign]);
    expect(await branches(orgA)).toEqual([]);
