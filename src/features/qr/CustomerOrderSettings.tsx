@@ -6,7 +6,8 @@ import type { QrSettings } from './service';
 import { qrError } from './errors';
 import { QrManagement } from './QrManagement';
 
-export function CustomerOrderSettings({ branchId }: { branchId: string }) {
+interface PublishedThemeControl { mode: 'light' | 'dark'; saving: boolean; message: string; publish: (mode: 'light' | 'dark') => Promise<void> }
+export function CustomerOrderSettings({ branchId, publishedTheme }: { branchId: string; publishedTheme?: PublishedThemeControl }) {
   const { rolesList } = useRoles();
   const [settings, setSettings] = useState<QrSettings | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,6 +84,17 @@ export function CustomerOrderSettings({ branchId }: { branchId: string }) {
         <p className="text-xs text-ui-muted">المسار: العميل يرسل الطلب ← صندوق طلبات العملاء ← قبول الموظف ← الكاشير ← المطبخ.</p>
         <button type="button" className="rounded-lg border border-ui-border px-3 py-2 font-semibold" disabled={readinessLoading || busy} onClick={() => void loadReadiness()}>{readinessLoading ? 'جارٍ التحقق…' : 'تحديث حالة الجاهزية'}</button>
       </div>}
+      {readiness?.bunker && publishedTheme && <fieldset className="space-y-3 rounded-xl border border-ui-border p-4">
+        <legend className="px-2 font-bold">مظهر صفحة طلبات بانكر</legend>
+        <p className="text-sm text-ui-subtle">اختر الوضع الافتراضي المنشور لعملاء الفرع والموقع. يستطيع الزائر تبديله مؤقتًا على جهازه فقط، دون تغيير إعدادات الفرع أو واجهة الموظف.</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="مظهر صفحة الطلبات">
+          {(['light', 'dark'] as const).map(mode => <button type="button" key={mode} disabled={publishedTheme.saving || busy}
+            aria-pressed={publishedTheme.mode === mode} className={`rounded-lg border px-5 py-3 font-semibold ${publishedTheme.mode === mode ? 'border-ui-primary bg-ui-primary text-white' : 'border-ui-border'}`}
+            onClick={() => void publishedTheme.publish(mode)}>{mode === 'light' ? 'فاتح' : 'ليلي'}</button>)}
+        </div>
+        {publishedTheme.saving && <p role="status" className="text-sm">جارٍ النشر…</p>}
+        {publishedTheme.message && <p role="status" className="text-sm">{publishedTheme.message}</p>}
+      </fieldset>}
       <label className="flex gap-2"><input type="checkbox" disabled={busy || (!!readiness?.bunker && !readiness.ready && !settings.enabled)} checked={settings.enabled} onChange={e => setSettings(s => s && ({ ...s, enabled: e.target.checked }))} />تفعيل استقبال طلبات العملاء</label>
       <label className="flex gap-2"><input type="checkbox" disabled={busy || !settings.checkin_enabled} checked={!!settings.recovery_pin_enabled} onChange={e => setSettings(s => s && ({ ...s, recovery_pin_enabled: e.target.checked }))} />طلب رمز استرداد عند فتح طلب من جهاز آخر</label>
       <p className="text-sm text-ui-subtle">معطل افتراضيًا. عند تعطيله لا نطلب الرمز، لكن لا يمكن نقل طلب نشط لجهاز آخر برقم الهاتف فقط. يستمر الطلب على الجهاز الأصلي أو بمساعدة الموظف. عند تعطيل الدخول بالهاتف يبقى اختيار الاسترداد محفوظًا، وسيعود عند إعادة تفعيل الدخول.</p>

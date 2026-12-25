@@ -848,3 +848,106 @@ body:has(.bunker-customer[data-bunker-theme="light"]){background:#eee6d9!importa
 .cafe-cart-copy { flex:1 1 155px; min-width:0; display:grid; gap:4px; }
 .cafe-cart-actions { display:flex; gap:8px; align-items:center; margin-inline-start:auto; }
 .cafe-cart-actions .customer-stepper input { width:3rem; text-align:center; }
+
+/* BUNKER customer ordering — dedicated responsive storefront. No ERP or other
+   branch styles are modified. Rich food photography, quiet warm neutrals. */
+.bunker-customer.customer-app {
+  --bunker-surface:#1d1a17; --bunker-border:#433b32; --bunker-muted:#c5b7a4;
+  --bunker-accent:#ead4ae; --bunker-accent-ink:#20160e; --bunker-bg:#100e0c;
+  width:100%; max-width:600px; padding:16px 16px calc(108px + env(safe-area-inset-bottom));
+  border-radius:0; margin:0 auto; min-width:0; box-shadow:none;
+  font-variant-numeric:lining-nums tabular-nums;
+}
+.bunker-customer.customer-app[data-bunker-theme="light"] {
+  --bunker-surface:#fffdf8; --bunker-border:#d8cabb; --bunker-muted:#66594c;
+  --bunker-accent:#573a25; --bunker-accent-ink:#fff8eb; --bunker-bg:#faf4eb;
+}
+.bunker-customer.customer-app.customer-has-cart-dock {padding-bottom:calc(176px + env(safe-area-inset-bottom))}
+.bunker-customer .customer-header {margin:0 0 12px; padding:8px 0 12px; gap:10px; align-items:center}
+.bunker-customer .customer-header>div:nth-child(2){min-width:0; flex:1}
+.bunker-customer .customer-header h1{font-size:clamp(20px, 5vw, 30px);letter-spacing:.02em;line-height:1.2;overflow-wrap:anywhere}
+.bunker-customer .customer-header p{font-size:12px;line-height:1.4;align-items:flex-start}
+.bunker-customer .customer-favorite,.bunker-customer .bunker-theme-toggle{
+  width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;
+  background:var(--bunker-surface);border:1px solid var(--bunker-border);border-radius:12px;color:inherit;padding:0
+}
+.bunker-customer .bunker-entry-theme {float:inline-end;margin-inline-start:8px}
+.bunker-customer .bunker-order-context {
+  display:flex;align-items:center;gap:12px;margin:16px 0;padding:12px;
+  background:var(--bunker-surface);border:1px solid var(--bunker-border);border-radius:14px
+}
+.bunker-customer .bunker-order-context div{flex:1;min-width:0;display:grid;gap:2px}
+.bunker-customer .bunker-order-context small,.bunker-menu-count{color:var(--bunker-muted);font-size:13px;line-height:1.4}
+.bunker-customer .bunker-order-context strong{overflow-wrap:anywhere}
+.bunker-customer .bunker-order-context button{min-height:44px;border:1px solid var(--bunker-border);border-radius:10px;padding:0 12px}
+.bunker-customer .bunker-menu-banner {
+  overflow:hidden;position:relative;isolation:isolate;margin:0 0 20px;border-radius:16px;
+  border:1px solid var(--bunker-border);background:var(--bunker-surface)
+}
+.bunker-customer .bunker-menu-banner img{display:block;width:100%;aspect-ratio:2.8;object-fit:cover}
+.bunker-customer .bunker-menu-banner p{padding:16px;margin:0;font-size:16px;font-weight:700}
+.bunker-customer .cafe-menu-heading{margin-block:20px 12px;align-items:flex-end}
+.bunker-customer .cafe-menu-heading h2{font-size:clamp(24px, 6vw, 38px);letter-spacing:-.025em}
+.bunker-customer .cafe-menu-controls{gap:8px;margin:0 0 12px}
+.bunker-customer .cafe-menu-controls .customer-search{min-width:0;min-height:48px;border-radius:12px;flex:1 1 170px;margin:0}
+.bunker-customer .cafe-menu-controls select{min-height:48px;max-width:100%;border-radius:12px;font-size:13px}
+.bunker-customer .cafe-menu-controls .customer-search button{border:0;padding:0;display:grid;place-items:center;width:32px;flex-shrink:0}
+.bunker-customer .cafe-category-tabs {
+  flex-wrap:nowrap;justify-content:flex-start;gap:8px;overflow-x:auto;overflow-y:hidden;
+  overscroll-behavior-inline:contain;max-width:100%;padding-block:4px 8px;margin-bottom:16px;scrollbar-width:thin
+}
+.bunker-customer .cafe-category-tabs button{
+  flex:0 0 auto;min-height:44px;min-width:56px;padding:8px 16px;
+  border:1px solid var(--bunker-border);border-radius:12px;font-size:14px;font-weight:650
+}
+.bunker-customer .cafe-category-tabs button[aria-pressed=true] {background:var(--bunker-accent);color:var(--bunker-accent-ink);border-color:transparent}
+.bunker-customer .cafe-food-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.bunker-customer .cafe-food-grid .cafe-food-card{padding:0;border-radius:16px;min-width:0;max-width:none;box-shadow:none;transform:none}
+.bunker-customer .cafe-food-card .customer-product-image{margin:0!important;padding:0!important;min-height:0;aspect-ratio:4/3;overflow:hidden;border-radius:0!important;background:var(--bunker-surface)!important}
+.bunker-customer .cafe-food-card .customer-image-content{width:100%;height:100%;max-width:none;max-height:none}
+.bunker-customer .cafe-food-card .customer-full-image,.bunker-customer .customer-detail-image .customer-full-image{
+  -webkit-mask-image:none;mask-image:none;filter:none!important;object-fit:contain!important
+}
+.bunker-customer .cafe-category-badge{inset:auto auto 8px 8px;max-width:calc(100% - 16px);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#191612;color:white;border-radius:6px}
+.bunker-customer .cafe-food-copy{padding:12px 12px 0;min-width:0}
+.bunker-customer .cafe-food-card h3{margin:0;min-height:0;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.bunker-customer .cafe-food-card .customer-product-description{font-size:12px;line-height:1.45;min-height:0;margin:5px 0 0}
+.bunker-customer .cafe-food-footer{gap:6px;padding:12px}
+.bunker-customer .cafe-food-footer .customer-product-price{font-size:clamp(14px,3.6vw,18px);padding:0;overflow-wrap:anywhere;line-height:1.3}
+.bunker-customer .cafe-food-card .customer-add{width:auto;min-width:44px;min-height:44px;margin:0;padding:6px 10px;border-radius:10px}
+.bunker-customer .bunker-checkout-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 20px;padding:0;list-style:none}
+.bunker-customer .bunker-checkout-steps li{color:var(--bunker-muted);font-size:12px;line-height:1.4;border-top:3px solid var(--bunker-border);padding:8px 0;overflow-wrap:anywhere}
+.bunker-customer .bunker-checkout-steps .is-current{border-color:var(--bunker-accent);color:inherit;font-weight:750}
+.bunker-customer .customer-cart-item,.bunker-customer .customer-cart .customer-total{border-radius:14px}
+.bunker-customer .customer-stepper button{width:44px;height:44px;border-radius:10px;color:#25201b}
+.bunker-customer .customer-primary{min-height:48px;border-radius:12px}
+.bunker-customer .customer-detail-action{width:min(100%,600px);max-width:none;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.bunker-customer .customer-bottom.customer-glass-nav {
+  background:var(--bunker-bg)!important;box-shadow:none!important;backdrop-filter:none;isolation:auto;position:fixed;
+  bottom:0;left:50%;transform:translateX(-50%);width:min(100%,600px);max-width:none;
+  border:0;border-top:1px solid var(--bunker-border)!important;border-radius:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom));margin:0
+}
+.bunker-customer .customer-glass-track{display:none}
+.bunker-customer .customer-glass-nav>button{min-height:54px;border-radius:12px;justify-content:center;gap:4px}
+.bunker-customer .customer-glass-nav [aria-current] .customer-glass-icon{transform:none;background:transparent;box-shadow:none}
+.bunker-customer .customer-glass-nav [aria-current]{background:var(--bunker-surface)!important;border:1px solid var(--bunker-border)}
+.bunker-customer .customer-cart-dock{bottom:calc(72px + env(safe-area-inset-bottom));min-height:52px;width:min(calc(100% - 24px),576px);border-radius:12px;background:var(--bunker-accent);color:var(--bunker-accent-ink);box-shadow:none}
+.bunker-customer .customer-entry-types{display:grid;gap:12px}
+.bunker-customer .customer-order-type{min-height:80px;border-color:var(--bunker-border);border-radius:12px;background:var(--bunker-surface)}
+.bunker-customer .customer-entry input,.bunker-customer .customer-entry select,.bunker-customer .customer-delivery-checkout input,.bunker-customer .customer-delivery-checkout textarea{font-size:16px;min-height:48px}
+@media(max-width:359px){.bunker-customer.customer-app{padding-inline:12px}.bunker-customer .cafe-food-grid{grid-template-columns:1fr}.bunker-customer .cafe-menu-controls select{width:100%}}
+@media(min-width:760px){
+ .bunker-customer.customer-order-menu{width:min(calc(100% - 48px),1120px);max-width:1120px;padding:24px 24px calc(112px + env(safe-area-inset-bottom));border-radius:16px;margin:24px auto}
+ .bunker-customer.customer-order-menu.customer-has-cart-dock{padding-bottom:calc(176px + env(safe-area-inset-bottom))}
+ .bunker-customer .cafe-food-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+ .bunker-customer .customer-bottom.customer-glass-nav{width:min(calc(100% - 48px),600px);border:1px solid var(--bunker-border)!important;border-radius:16px 16px 0 0}
+ .bunker-customer .customer-detail-action{width:min(calc(100% - 48px),680px);border-radius:12px 12px 0 0}
+}
+@media(prefers-reduced-motion:reduce){.bunker-customer *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* The existing support action remains visible, but never covers the order CTA. */
+.bunker-customer .customer-support-link {
+  position:static;display:inline-flex;align-items:center;gap:8px;margin:4px 0 12px;
+  min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--bunker-border);
+  background:var(--bunker-surface);color:inherit!important;box-shadow:none
+}
