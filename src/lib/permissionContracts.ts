@@ -96,6 +96,9 @@ const REQUIREMENTS: Partial<Record<Permission, Permission[]>> = {
   'accounting.treasury.transfer': ['accounts.view'],
   'accounting.treasury.main_cash.pay': ['procurement.payment.create'],
   'accounting.reconciliation.manage': ['accounts.view'],
+  'accounting.reconciliation.create': ['accounting.reconciliation.view'],
+  'accounting.reconciliation.edit': ['accounting.reconciliation.view'],
+  'accounting.reconciliation.complete': ['accounting.reconciliation.view'],
 
   'shifts.open': ['shifts.view'],
   'shifts.close': ['shifts.view'],
@@ -132,6 +135,7 @@ const APPROVAL = new Set<Permission>([
   'approvals.override',
   'work.authorization.approve',
   'work.authorization.bypass',
+  'accounting.reconciliation.complete',
 ]);
 
 const ADMIN = new Set<Permission>([
@@ -183,6 +187,9 @@ const SENSITIVE = new Set<Permission>([
   'accounting.treasury.transfer',
   'accounting.treasury.main_cash.pay',
   'accounting.reconciliation.manage',
+  'accounting.reconciliation.create',
+  'accounting.reconciliation.edit',
+  'accounting.reconciliation.complete',
   'shifts.close',
   'approvals.review',
   'approvals.policy.manage',
