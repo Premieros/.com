@@ -46,7 +46,10 @@ describe('bounded-pool tenant onboarding and branch access smoke', () => {
             'SELECT public.user_may_access_branch($1) primary,public.user_may_access_branch($2) sibling,public.user_may_access_branch($3) outside',
             [branch, sibling, outside],
           );
-          expect(result.rows[0]).toEqual({ primary: true, sibling: true, outside: false });
+          expect(result.rows[0]).toEqual({ primary: true, sibling: false, outside: false });
+          await db.query('INSERT INTO public.user_branch_access(user_id,branch_id) VALUES($1,$2)',[owner,sibling]);
+          const granted=await db.query('SELECT public.user_may_access_branch($1) allowed',[sibling]);
+          expect(granted.rows[0].allowed).toBe(true);
           latencies.push(Date.now() - start);
         } finally {
           await db.query('ROLLBACK').catch(() => undefined);
