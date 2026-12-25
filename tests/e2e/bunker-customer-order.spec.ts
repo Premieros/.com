@@ -22,6 +22,7 @@ test('BUNKER mobile WebKit scroll layout: guest checkout and theme stay accessib
     if (fn === 'qr_guest_entry') return route.fulfill({json:{enabled:true, branch_name:'BUNKER', currency:'EGP', tables:[]}});
     if (fn === 'qr_public_catalog') return route.fulfill({json:fixture});
     if (fn === 'branch_website_theme_public') return route.fulfill({json:'dark'});
+    if (fn === 'customer_support_qr_branch') return route.fulfill({json:'fixture-branch'});
     if (/\/rpc\/(?:.*place.*|.*submit.*|.*begin.*|.*save.*)/.test(url.pathname)) liveMutations++;
     // No requests can reach an external network or production.
     return route.fulfill({json:null});
@@ -31,6 +32,9 @@ test('BUNKER mobile WebKit scroll layout: guest checkout and theme stay accessib
   await expect(menu).toBeVisible();
   await expect(page.getByRole('heading',{name:'Fixture item 1',exact:true})).toBeVisible();
   await expect(menu).toHaveAttribute('data-bunker-theme','dark');
+  const support = page.getByRole('link',{name:'Support & inquiries'});
+  await expect(support).toBeVisible();
+  expect(await support.evaluate(el=>getComputedStyle(el).position)).toBe('static');
   for (const width of [390, 1024]) {
     await page.setViewportSize({width,height:844});
     await test.info().attach('synthetic-bunker-dark-'+width, {body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
