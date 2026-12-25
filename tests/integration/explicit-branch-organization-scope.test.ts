@@ -37,7 +37,7 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
    const organizations=async()=>(await q('select public.user_organization_ids() id order by 1')).rows.map(row=>row.id);
    const denied=async(sql:string,args:unknown[])=>{
     await q('savepoint deny');
-    await expect(q(sql,args)).rejects.toThrow(/row-level security|permission denied|BRANCH_SETTINGS_SCOPE_IMMUTABLE/);
+    await expect(q(sql,args)).rejects.toThrow(/row-level security|permission denied|BRANCH_SETTINGS_SCOPE_IMMUTABLE|INTEGRATION_BRANCH_ORGANIZATION_MISMATCH/);
     await q('rollback to savepoint deny');
    };
    const branchSettings=async()=>(await q('select branch_id from public.branch_settings order by branch_id')).rows.map(row=>row.branch_id);
