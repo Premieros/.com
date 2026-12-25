@@ -62,7 +62,7 @@ async function fixture(page:Page,initialDeniedPermission?:string){
   if(Object.hasOwn(rows,name)&&['GET','HEAD'].includes(method)){
     const entity=name as Entity;
     const branch=url.searchParams.get('branch_id');
-    reads.push({entity,branch});
+    if(url.searchParams.get('select')?.startsWith('id,branch_id,name'))reads.push({entity,branch});
     const matching=rows[entity].filter(row=>!branch||branch==='eq.'+row.branch_id);
     return json(changedMatch&&entity==='products'?matching.map(row=>row.branch_id===target?{...row,id:'p-replaced'}:row):matching);
   }
@@ -154,8 +154,32 @@ test('wizard refuses a stale catalog match and an injected unauthorized branch',
  await selector.selectOption(foreign);
  await expect(page.getByText('Branch inaccessible or access was revoked',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Continue to Template & Upload'})).toBeDisabled();
+ await selector.evaluate((element,id)=>{element.querySelector(`option[value="${id}"]`)?.remove();},foreign);
  const execute=await prepare(page,'Products','sku,name,price\nSAME-SKU,Updated target,12');
  replaceMatch();await execute.click();
  await expect(page.getByText(/Matching data changed since preview/).first()).toBeVisible();
+ expect(writes).toHaveLength(0);
+});
+
+test('wizard new master records carry the explicit branch and never write financial tables',async({page})=>{
+ const {writes}=await fixture(page);
+ const execute=await prepare(page,'Suppliers','name,phone\nNew Supplier,7890');
+ await execute.click();
+ await expect(page.getByText('Successfully imported 1 records!',{exact:true})).toBeVisible();
+ expect(writes.filter(w=>w.entity!=='audit_log')).toEqual([expect.objectContaining({entity:'suppliers',branch:target,method:'POST',body:expect.objectContaining({name:'New Supplier',branch_id:target})})]);
+});
+test('wizard product creation uses the native branch-aware RPC',async({page})=>{
+ const {writes}=await fixture(page);
+ const execute=await prepare(page,'Products','sku,name,price,category\nNEW-SKU,New Product,10,Same category');
+ await execute.click();
+ await expect(page.getByText('Successfully imported 1 records!',{exact:true})).toBeVisible();
+ expect(writes.filter(w=>w.entity!=='audit_log')).toEqual([expect.objectContaining({entity:'create_product',branch:target,body:expect.objectContaining({p_sku:'NEW-SKU',p_branch_id:target,p_category_id:'c-target'})})]);
+});
+test('wizard blocks a user without entity management permission before file selection',async({page})=>{
+ const {writes}=await fixture(page,'suppliers.manage');
+ await page.getByRole('heading',{name:'Suppliers',exact:true}).click();
+ await page.locator('#master-import-target').selectOption(target);
+ await expect(page.getByText('You do not have permission to import this entity',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Continue to Template & Upload'})).toBeDisabled();
  expect(writes).toHaveLength(0);
 });
