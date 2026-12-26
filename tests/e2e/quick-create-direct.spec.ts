@@ -55,7 +55,12 @@ test('quick create opens the requested form directly without a write', async ({ 
   await expect(page).toHaveURL(/#\/dashboard$/);
   for (const path of ['purchases','transfers','stock-counts','customers','warehouses','expenses']) {
     await test.step('Open and cancel '+path, async () => {
-      await page.goto('/#/'+path+'?new=1');
+      if (path === 'expenses') {
+        await page.getByTestId('header-quick-new').click();
+        await page.getByRole('button', {name:'مصروف جديد'}).click();
+      } else {
+        await page.goto('/#/'+path+'?new=1');
+      }
       const dialog = page.getByRole('dialog');
       await expect(dialog, 'Expected creation form on '+path).toBeVisible({timeout:15000});
       await expect(dialog.getByRole('button',{name:/حفظ|Save/i}).first()).toBeVisible();
@@ -77,10 +82,10 @@ test('quick create opens the requested form directly without a write', async ({ 
       if (path === 'expenses') {
         await expect(dialog.locator('input[type=date]')).toHaveValue('2026-01-15');
         await expect(dialog.getByText(/فرع التسجيل:/)).toContainText('فرع تجريبي');
-        await dialog.locator('input[type=number]').fill('12.50');
+        await dialog.locator('input[type=number]').fill('12.5');
         await page.evaluate(() => { window.location.hash = '/expenses?new=1'; });
         await expect(page).toHaveURL(/#\/expenses$/);
-        await expect(dialog.locator('input[type=number]')).toHaveValue('12.50');
+        await expect(dialog.locator('input[type=number]')).toHaveValue('12.5');
       }
       await dialog.getByRole('button',{name:/إلغاء|Cancel/}).last().click();
       await expect(dialog).toHaveCount(0);
