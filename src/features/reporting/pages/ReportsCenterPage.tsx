@@ -1,7 +1,7 @@
 import { PageHeader } from '@/components/PageHeader';
 import { Modal } from '@/components/Modal';
 import { useCallback, useMemo, useState } from 'react';
-import { Search, Star, LayoutGrid, SlidersHorizontal, ChevronDown } from 'lucide-react';
+import { Search, Star, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ReportsExecutiveKpis, type IncomeKpiVerified } from '../components/ReportsExecutiveKpis';
 import { ReportsShowcase } from '../components/ReportsShowcase';
@@ -12,7 +12,6 @@ import { addIsoDays, businessDateISO } from '@/lib/businessTime';
 import { useLanguage } from '@/context/LanguageContext';
 import { REPORT_REGISTRY, REPORT_CATEGORIES, type ReportCategory } from '../reportRegistry';
 import type { ReportType } from '../reportFilters';
-import { ReportTypeSelect } from '../components/ReportTypeSelect';
 import { FINANCIAL_REPORTS, type FinancialView } from '../reportSelection';
 import '../components/odooReportWorkspace.css';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
@@ -262,17 +261,14 @@ export function ReportsCenterPage() {
     <section className="space-y-3" dir={isAr ? 'rtl' : 'ltr'} data-testid="unified-reports-center">
       <PageHeader title={isAr ? 'التقارير' : 'Reports'}
         subtitle={isAr ? 'ملخص مجمع مباشر' : 'Live summary'}
-        primaryAction={<ReportTypeSelect isAr={isAr} value="overview" operational={permittedOperational}
-          financial={canFinancial ? FINANCIAL_REPORTS.filter(report => businessFinancialViewAllowed(runtime, report.key)) : []}
-          onPick={report => { if (report) openReport(report); }} />}
+        primaryAction={<button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory} aria-haspopup="dialog"
+          aria-controls="reports-type-directory" onClick={() => setShowDirectory(true)}
+          aria-label={isAr ? 'اختر التقرير: ملخص التقارير' : 'Select report: Reports overview'}
+          className="report-type-picker inline-flex h-10 shrink-0 min-w-0 items-center justify-between gap-2 rounded-lg border border-ui-border-strong bg-ui-surface px-2.5 text-sm font-bold text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring">
+          <span className="truncate">{isAr ? 'ملخص التقارير' : 'Reports overview'}</span>
+          <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+        </button>}
         actions={<div className="flex min-w-0 flex-nowrap items-center gap-1.5" data-testid="reports-header-actions" data-report-page-tools="true">
-          <button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory} aria-haspopup="dialog"
-            aria-controls="reports-type-directory" onClick={() => setShowDirectory(true)}
-            className="inline-flex min-h-10 min-w-0 items-center gap-1.5 rounded-full bg-ui-primary px-2.5 text-xs font-bold text-ui-primary-fg sm:px-3">
-            <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="sr-only">{isAr ? 'بحث ومفضلة التقارير' : 'Search and favorite reports'}</span>
-            <ChevronDown className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
-          </button>
           {!hasReportsSidebar && permittedOperational.some(report => report.key === 'component_consumption' || report.key === 'raw_material_consumption' || report.key === 'top_consumed_components') && (
             <button type="button" data-testid="open-consumption-workspace"
               onClick={() => navigate('/reports/consumption')}

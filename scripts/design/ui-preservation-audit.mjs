@@ -109,6 +109,13 @@ if(base){
          reviewedActionMapping = "select aria-label={`${t('product')} ${i + 1}`} | onChange={(e) => updateLine(i, 'product_id', e.target.value)} | value={l.product_id}";
        }
      }
+     // Reviewed overview picker consolidation: unchanged directory action and
+     // test ID; the former duplicate dropdown is replaced by this clearly
+     // named, keyboard-accessible primary chooser (sales-ant-pilot.spec.ts).
+     if (baseline.file.endsWith('/ReportsCenterPage.tsx') &&
+         fingerprint === 'button data-testid="toggle-reports-directory" | onClick={() => setShowDirectory(true)}') {
+       reviewedActionMapping = "button aria-label={isAr ? 'اختر التقرير: ملخص التقارير' : 'Select report: Reports overview'} | data-testid=\"toggle-reports-directory\" | onClick={() => setShowDirectory(true)}";
+     }
      if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
