@@ -36,6 +36,21 @@ describe('branch kitchen print from an authenticated staff phone', () => {
     expect(mocks.rpc).toHaveBeenCalledWith('send_to_kitchen_with_branch_print', expect.objectContaining({ p_order_id: 'order' }));
   });
 
+  it('sends from regular Windows Chrome through the same branch queue as a phone', async () => {
+    const ua=vi.spyOn(window.navigator,'userAgent','get').mockReturnValue('Mozilla/5.0 Windows NT 10.0 Chrome/131');
+    try {
+      const stations=[{station_code:'prep',item_count:1,state:'queued'}];
+      mocks.rpc.mockResolvedValueOnce({error:null,data:{...reply,branch_print_handled:true,branch_print_stations:stations}});
+      expect(await sendOrderToKitchen({p_order_id:'order',p_branch_id:'b1'})).toMatchObject({success:true,dispatch:{status:'complete',stations}});
+      expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('send_to_kitchen_with_branch_print',expect.objectContaining({p_order_id:'order'}));
+      expect(mocks.dispatch).not.toHaveBeenCalled();
+    } finally {ua.mockRestore();}
+  });
+  it('honors disabled printing without local fallback', async () => {
+    mocks.rpc.mockResolvedValueOnce({error:null,data:{...reply,branch_print_handled:true,branch_print_stations:[]}});
+    expect(await sendOrderToKitchen({p_order_id:'order',p_branch_id:'b1'})).toMatchObject({success:true,dispatch:{status:'not_needed',stations:[]}});
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
   it('keeps the existing local dispatch only for branches that have not opted in', async () => {
     mocks.rpc.mockResolvedValueOnce({ error: null, data: reply });
     await sendOrderToKitchen({ p_order_id: 'order', p_branch_id: 'b2' });

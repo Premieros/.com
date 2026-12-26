@@ -170,6 +170,7 @@ export function SettingsControlCenterPage() {
         logo_url: row?.logo_url ?? '',
         customer_receipt_width_mm: row?.customer_receipt_width_mm ?? null,
         customer_receipt_layout: row?.customer_receipt_layout ?? null,
+        kitchen_receipt_print_enabled: row?.kitchen_receipt_print_enabled ?? true,
         kitchen_receipt_width_mm: row?.kitchen_receipt_width_mm ?? null,
         kitchen_receipt_heading: row?.kitchen_receipt_heading ?? null,
         tax_rate: row?.tax_rate ?? null,
@@ -237,6 +238,7 @@ export function SettingsControlCenterPage() {
       ...(section === 'branch_profile' ? {
         customer_receipt_width_mm: branchForm.customer_receipt_width_mm ?? null,
         customer_receipt_layout: branchForm.customer_receipt_layout || null,
+        kitchen_receipt_print_enabled: branchForm.kitchen_receipt_print_enabled ?? true,
         kitchen_receipt_width_mm: branchForm.kitchen_receipt_width_mm ?? null,
         kitchen_receipt_heading: normalizeKitchenHeading(branchForm.kitchen_receipt_heading) || null,
       } : {}),
@@ -460,6 +462,17 @@ export function SettingsControlCenterPage() {
                 </section>
                 <section className="space-y-4 rounded-xl border border-ui-border p-3">
                   <h3 className="font-bold text-ui-text">{isAr ? 'تذكرة المطبخ' : 'Kitchen Ticket'}</h3>
+                  <label className="flex items-center gap-3 rounded-xl border border-ui-border p-3">
+                    <input type="checkbox" role="switch" checked={branchForm.kitchen_receipt_print_enabled !== false}
+                      disabled={saving || !can('settings.manage')} onChange={(e) => setBranchForm(previous => ({...previous,kitchen_receipt_print_enabled:e.target.checked}))} />
+                    <span className="font-semibold">{isAr ? 'طباعة إيصال المطبخ تلقائيًا' : 'Automatically print kitchen tickets'}</span>
+                  </label>
+                  <p className="text-xs text-ui-subtle">{isAr
+                    ? 'عند الإيقاف تستمر شاشة المطبخ والمخزون بدون طباعة تذاكر جديدة. لا يغير إعداد الطابعات أو التذاكر السابقة.'
+                    : 'When off, kitchen display and stock recording continue without creating new print tickets. Saved printer routes and prior jobs are unchanged.'}</p>
+                  {branchForm.kitchen_receipt_print_enabled !== false && <p className="text-xs text-ui-subtle">{branchSettingsMap[targetBranchId]?.remote_kitchen_print_enabled
+                    ? (isAr ? 'طباعة أجهزة الفرع مفعّلة. تأكد من اتصال برنامج ويندوز والطابعة المحددة.' : 'Branch device printing is enabled. Check the Windows app and mapped printer.')
+                    : (isAr ? 'طباعة الهاتف والتابلت غير مفعّلة بعد: احفظ الطابعة لكل محطة من برنامج Premier Print على ويندوز أولًا.' : 'Phone and tablet printing is not yet enabled: save each station printer in Premier Print on Windows first.')}</p>}
                   <Select
                     label={isAr ? 'عرض ورق المطبخ' : 'Kitchen Paper Width'}
                     value={branchForm.kitchen_receipt_width_mm ?? ''}

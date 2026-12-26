@@ -43,7 +43,7 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       await q("insert into public.categories(id,name,branch_id,kitchen_station_id) values($1,'CI brewed',$2,$3)",[category,branch,station.id]);
       for (const [id,name,group] of [[coffee,'قهوة',category],[water,'CI Retail water',null]]) {
         await q("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id,category_id) values($1,$2,$3,5,20,20,true,'ready',$4,$5)",[id,name,'SKU-'+id,branch,group]);
-        const purchase=(await q("select public.process_purchase($1,null,$2,$3,25,0,0,25,25,'cash','completed','CI stock',jsonb_build_array(jsonb_build_object('product_id',$4::text,'quantity',5,'unit_cost',5,'unit_name','piece','batch_number',$5::text))) result",['PUR-'+id,branch,warehouse,id,'LOT-'+id])).rows[0].result;
+        const purchase=(await q("select public.process_purchase($1,null,$2,$3,40,0,0,40,40,'cash','completed','CI stock',jsonb_build_array(jsonb_build_object('product_id',$4::text,'quantity',8,'unit_cost',5,'unit_name','piece','batch_number',$5::text))) result",['PUR-'+id,branch,warehouse,id,'LOT-'+id])).rows[0].result;
         expect(purchase,JSON.stringify(purchase)).toMatchObject({success:true});
       }
       const create = async (suffix:string) => {
@@ -83,6 +83,21 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       expect(jobs[0].idempotency_key).toMatch(/^kitchen:[a-f0-9]{64}$/);
       expect((await q("select count(*)::int n from public.order_kitchen_inventory_events where order_id=$1",[order])).rows[0].n).toBe(2);
       expect((await q("select has_function_privilege('anon','public.send_to_kitchen_with_branch_print(uuid,uuid,boolean)','EXECUTE') ok")).rows[0].ok).toBe(false);
+
+      // Master switch stops local and remote sends without touching stock or old jobs.
+      await authenticate(admin);
+      const offMobile=await create('master-off-mobile');
+      const offDesktop=await create('master-off-desktop');
+      await q('update public.branch_settings set kitchen_receipt_print_enabled=false where branch_id=$1',[branch]);
+      await authenticate(staff);
+      await q('set local role authenticated');
+      expect(await send(offMobile)).toMatchObject({success:true,items_sent_count:2,branch_print_handled:true,branch_print_stations:[]});
+      expect((await q("select public.send_to_kitchen_portable($1,$2,null) r",[offDesktop,branch])).rows[0].r).toMatchObject({success:true,items_sent_count:2,branch_print_handled:true,branch_print_stations:[]});
+      await q('reset role');
+      expect((await q('select count(*)::int n from public.cloud_print_jobs where branch_id=$1',[branch])).rows[0].n).toBe(1);
+      expect((await q('select count(*)::int n from public.order_kitchen_inventory_events where order_id=any($1::uuid[])',[[offMobile,offDesktop]])).rows[0].n).toBe(4);
+      expect((await q('select kitchen_receipt_print_enabled from public.branch_settings where branch_id=$1',[second])).rows[0].kitchen_receipt_print_enabled).toBe(true);
+      await q('update public.branch_settings set kitchen_receipt_print_enabled=true where branch_id=$1',[branch]);
 
       // Real enrolled-native protocol uses the same canonical send/print queue.
       const device=randomUUID(), wrongDevice=randomUUID(), alternateDevice=randomUUID();
@@ -178,6 +193,21 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       expect(drinkJob).toMatchObject({stationId:station.id,template:{items:[{name:'قهوة'}]}});
       expect(prepJob).toMatchObject({stationId:otherStation,template:{items:[{name:'CI Retail water'}]}});
       await q('reset role');
+      // Exact station mode must also honor the master switch; saving a route
+      // must never override an explicit off state.
+      await authenticate(admin);
+      const offExact=await create('master-off-exact');
+      await q('update public.branch_settings set kitchen_receipt_print_enabled=false where branch_id=$1',[branch]);
+      await authenticate(manager);
+      await q('set local role authenticated');
+      expect((await q("select public.desktop_portable_enable_exact_station($1,$2) r",[branch,station.id])).rows[0].r).toEqual({success:true});
+      await q('reset role');
+      expect((await q('select kitchen_receipt_print_enabled from public.branch_settings where branch_id=$1',[branch])).rows[0].kitchen_receipt_print_enabled).toBe(false);
+      await authenticate(staff);
+      await q('set local role authenticated');
+      expect((await q("select public.send_to_kitchen_portable($1,$2,null) r",[offExact,branch])).rows[0].r).toMatchObject({success:true,items_sent_count:2,branch_print_handled:true,branch_print_stations:[]});
+      await q('reset role');
+      expect((await q('select count(*)::int n from premier_native_print.exact_station_jobs where branch_id=$1',[branch])).rows[0].n).toBe(4);
 
     } finally { await q('rollback'); }
   }, 60_000);

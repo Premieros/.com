@@ -6,7 +6,7 @@ import { supabase } from '@/api';
 import { enqueueCloudReceiptPrint } from '../services/cloudPrint';
 import { printAuthorizedDesktopReceipt, printDesktopReceipt, reserveDirectManualReceipt, snapshotTicketId, startDirectManualReceipt, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
-import { isPortableDesktop, printPortableDocument, withPortableInvoiceBarcode } from '../services/portablePrint';
+import { isPortableDesktop, portableBridge, printPortableDocument, withPortableInvoiceBarcode } from '../services/portablePrint';
 import { openBrowserPrintDocument } from '../services/browserPrint';
 import {
   buildFixedThermalTemplateHtml,
@@ -704,12 +704,13 @@ export async function enqueueAutomaticReceiptPrint(params: {
   // A4 invoices are deliberately printed only on explicit user action.
   if (isA4SaleInvoice(params.receipt, params.settings)) return { accepted: false, error: EXPLICIT_PRINT_REQUIRED };
   const cloudConfigured = isCloudPrintConfiguredForBranch(params.branchId);
-  const desktop = isPortableDesktop() || isRunningInElectron();
+  const portable = Boolean(portableBridge());
+  const desktop = portable || isRunningInElectron();
   // Without a silent route, keep the original receipt available for an
   // explicit print. Do not authorize or open a browser dialog during payment.
   if (!desktop && !cloudConfigured) return { accepted: false, error: EXPLICIT_PRINT_REQUIRED };
 
-  if (isPortableDesktop() || supportsDesktopQueue() || !cloudConfigured) {
+  if (portable || supportsDesktopQueue() || !cloudConfigured) {
     const html = await buildReceiptHtml(params.receipt, params.settings, params.lang, params.isAr);
     const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(params.settings), { allowBrowserPreview: false });
     return { accepted: result.success, error: result.error };

@@ -2,7 +2,7 @@ import type { KitchenSendItem, KitchenSendResult, KitchenStationDispatchSummary 
 import { rpc } from '@/api/rpc';
 import type { KitchenPrintDesign } from './localPrintAgent';
 import { dispatchKitchenStations } from './kitchenDispatch';
-import { isPortableDesktop } from './portablePrint';
+import { portableBridge } from './portablePrint';
 import { getActiveBranchId } from '@/lib/activeBranch';
 
 const activeSendLocks = new Set<string>();
@@ -26,7 +26,8 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
   activeSendLocks.add(orderId);
   try {
     const isAr = typeof document === 'undefined' || document.documentElement.dir === 'rtl' || document.documentElement.lang.startsWith('ar');
-    const portable = isPortableDesktop();
+    // Windows Chrome is not the portable print application.
+    const portable = Boolean(portableBridge());
     const activeBranch = portable ? getActiveBranchId() : null;
     if (portable && (!activeBranch || (p.p_branch_id && p.p_branch_id !== activeBranch))) {
       return { success: false, error: 'PRINT_BRANCH_MISMATCH', detail: 'Select the active branch in Premier' };
