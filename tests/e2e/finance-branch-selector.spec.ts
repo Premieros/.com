@@ -17,6 +17,8 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
  const accountReads:string[]=[];
  const overviewReads:string[]=[];
  const reconciliationReads:string[]=[];
+ const purchaseOptionReads:{table:string;filter:string|null}[]=[];
+ let purchaseWrites=0;
  await page.addInitScript(()=>{
   localStorage.setItem('pos_lang','en');localStorage.setItem('pos_lang_preference_locked','1');
   localStorage.setItem('pos_theme','light');localStorage.setItem('pos_theme_preference_locked','1');
@@ -38,6 +40,17 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
   if(url.pathname.endsWith('/subscription_status'))return json({expired:false});
   if(url.pathname.endsWith('/settings'))return json({id:1,tax_rate:14,tax_enabled:true,currency:'EGP',language:'en',theme:'light'});
   if(url.pathname.endsWith('/branch_settings')) return json([]);
+  if (/\/(suppliers|warehouses|products|raw_materials)$/.test(url.pathname)) {
+   const table=url.pathname.split('/').at(-1)!;
+   const filter=url.searchParams.get('branch_id');
+   if (!['GET','HEAD'].includes(route.request().method())) { purchaseWrites++; return route.abort(); }
+   purchaseOptionReads.push({table,filter});
+   const target=filter==='eq.'+assigned?assigned:primary;
+   const prefix=target===assigned?'Assigned':'Primary';
+   return json([{id:target+'-'+table,branch_id:target,name:prefix+' '+table,is_active:true,unit_id:'fixture-unit',unit:{name:'KG',symbol:'kg'}}]);
+  }
+  if(url.pathname.endsWith('/measurement_units'))return json([{id:'fixture-unit',name:'KG',symbol:'kg',is_active:true}]);
+  if(/\/(?:purchases|rpc\/.*(?:purchase|document_number))$/.test(url.pathname)&&!['GET','HEAD'].includes(route.request().method())){purchaseWrites++;return route.abort();}
   if(url.pathname.endsWith('/get_accessible_treasury_accounts')){
    const body=route.request().postDataJSON() as {p_branch_id:string}; overviewReads.push(body.p_branch_id);
    return json([]);
@@ -59,7 +72,7 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
  await page.locator('#login-pin').fill('1234');
  await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();
  await expect(page).toHaveURL(/#\/dashboard$/);
- return {accountReads,overviewReads,reconciliationReads};
+ return {accountReads,overviewReads,reconciliationReads,purchaseOptionReads,purchaseWrites:()=>purchaseWrites};
 }
 test('ordinary permission holder uses shared single-branch treasury selector and aggregate narrowing, then reconciliation',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
@@ -160,4 +173,40 @@ test('withdraw-only treasury role cannot deposit or transfer', async ({page})=>{
  await expect(page.getByRole('dialog')).toBeVisible();
  await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('purchase creation uses one selected branch and reloads exact metadata for an aggregate branch choice',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ const {purchaseOptionReads,purchaseWrites}=await fixture(page,'owner');
+ await page.goto('/#/purchases?new=1');
+ const dialog=page.getByRole('dialog');
+ await expect(dialog).toBeVisible();
+ await expect(dialog.getByTestId('purchase-active-branch')).toContainText('Primary Branch');
+ await expect(dialog.getByLabel('Supplier',{exact:true})).toHaveValue(primary+'-suppliers');
+ await expect(dialog.getByLabel('Product 1',{exact:true}).locator('option').last()).toHaveText('Primary products');
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await page.getByTestId('branch-scope-indicator').click();
+ await page.getByTestId('all-branches-option').click();
+ await page.getByTestId('branch-scope-indicator').click();
+ await page.goto('/#/purchases?new=1');
+ await expect(dialog).toBeVisible();
+ const branch=dialog.getByLabel('Branch',{exact:true});
+ await expect(branch).toHaveValue(primary);
+ await expect(branch.locator('option')).toHaveCount(3);
+ purchaseOptionReads.length=0;
+ await branch.selectOption(assigned);
+ await expect(dialog.getByLabel('Supplier',{exact:true}).locator('option').last()).toHaveText('Assigned suppliers');
+ await expect(dialog.getByLabel('Warehouse',{exact:true}).locator('option').last()).toHaveText('Assigned warehouses');
+ const product=dialog.getByLabel('Product 1',{exact:true});
+ await expect(product.locator('option').last()).toHaveText('Assigned products');
+ await expect(product.locator('option')).toHaveCount(2);
+ expect(purchaseOptionReads.filter(r=>['suppliers','warehouses','products','raw_materials'].includes(r.table)).every(r=>r.filter==='eq.'+assigned)).toBeTruthy();
+ expect(new Set(purchaseOptionReads.map(r=>r.table)).size).toBe(4);
+ await product.selectOption(assigned+'-products');
+ await expect(branch).toBeDisabled();
+ await dialog.getByLabel('Quantity 1',{exact:true}).fill('8');
+ await expect(product).toHaveValue(assigned+'-products');
+ await expect(dialog.getByLabel('Quantity 1',{exact:true})).toHaveValue('8');
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(purchaseWrites()).toBe(0);
 });
