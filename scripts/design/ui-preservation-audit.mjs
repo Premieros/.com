@@ -91,6 +91,11 @@ if(base){
           fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? `${t('edit')} — ${customerLabel}` : `${t('add')} — ${customerLabel}`}")) {
        reviewedActionMapping = fingerprint.replace('onClose={() => setModalOpen(false)}', 'onClose={() => { if (!mutationLock.current) setModalOpen(false); }}');
      }
+     // Same guarded close behavior for supplier saves, with the title and callback intact.
+     if (baseline.file.endsWith('/SuppliersPage.tsx') &&
+         fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? `${t('edit')} — ${supplierLabel}` : `${t('add')} — ${supplierLabel}`}") {
+       reviewedActionMapping = fingerprint.replace('onClose={() => setModalOpen(false)}', 'onClose={() => { if (!mutationLock.current) setModalOpen(false); }}');
+     }
      if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);

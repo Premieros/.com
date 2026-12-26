@@ -3,8 +3,9 @@ import { businessDateISO } from '@/lib/businessTime';
 import { sumOpenBalances } from '../openBalances';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
+import { resolveMasterRecordBranch } from '@/lib/masterRecordScope';
 import { Plus, Edit2, Trash2, Trophy, FileText, Building2, Wallet, MapPin, LayoutGrid, List, ArrowUpDown, Mail, Phone, X } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -63,9 +64,10 @@ export function SuppliersPage() {
   const [supplierView, setSupplierView] = useState<'all' | 'outstanding'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'name' | 'balance'>('recent');
   const [viewMode, setViewMode] = useState<'cards' | 'list'>('cards');
-  const [searchParams, setSearchParams] = useSearchParams();
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const mutationLock = useRef(false);
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [statementSupplier, setStatementSupplier] = useState<Supplier | null>(null);
@@ -121,20 +123,6 @@ export function SuppliersPage() {
   }, [items, record.id, supplierView, search, sortBy, balanceFor]);
 
   useEffect(() => {
-    if (searchParams.get('new') !== '1') return;
-    if (can('suppliers.manage')) {
-      setEditing(null);
-      setBusinessAttributes({});
-      setForm({ name: '', name_en: '', phone: '', email: '', address: '', tax_number: '', balance: 0, notes: '', branch_id: branchFilter || '' });
-      setModalOpen(true);
-    }
-    const next = new URLSearchParams(searchParams);
-    next.delete('new');
-    setSearchParams(next, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
-
-  useEffect(() => {
     if (!selectedSupplier) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setSelectedSupplier(null); };
     document.addEventListener('keydown', onKey);
@@ -142,44 +130,79 @@ export function SuppliersPage() {
   }, [selectedSupplier]);
 
   const openAdd = () => { setEditing(null); setBusinessAttributes({}); setForm({ name: '', name_en: '', phone: '', email: '', address: '', tax_number: '', balance: 0, notes: '', branch_id: branchFilter || '' }); setModalOpen(true); };
+  useQuickCreateIntent({
+    ready: !!branchFilter && !branchScope.loading && branchScope.selectedBranchSet.has(branchFilter),
+    allowed: can('suppliers.manage'),
+    blocked: modalOpen || !!deleteId || saving || !!selectedSupplier || !!statementSupplier || showEvaluation || !!record.id,
+    open: openAdd,
+  });
   const openEdit = (s: Supplier) => { setEditing(s); setBusinessAttributes(((s as Supplier & { business_attributes?: Record<string, unknown> }).business_attributes) || {}); setForm({ name: s.name, name_en: s.name_en || '', phone: s.phone || '', email: s.email || '', address: s.address || '', tax_number: s.tax_number || '', balance: s.balance, notes: s.notes || '', branch_id: s.branch_id || branchFilter || '' }); setModalOpen(true); };
 
   const save = async () => {
-    if (!form.name) { show(t('required'), 'error'); return; }
-    const payload = { ...form, branch_id: branchFilter || form.branch_id || null, business_attributes: businessAttributes };
-    if (editing) {
-      const { error } = await supabase.from('suppliers').update(payload).eq('id', editing.id);
-      if (error) { show(error.message, 'error'); return; }
-      await logAudit('update', 'suppliers', editing.id);
-      if (selectedSupplier?.id === editing.id) {
-        setSelectedSupplier((prev) => (prev ? { ...prev, ...payload } : null));
-      }
-    } else {
-      const { error } = await supabase.from('suppliers').insert(payload);
-      if (error) { show(error.message, 'error'); return; }
-      await logAudit('create', 'suppliers');
+    if (mutationLock.current || !can('suppliers.manage')) return;
+    if (!form.name.trim()) { show(t('required'), 'error'); return; }
+    const targetBranch = resolveMasterRecordBranch(branchScope.selectedBranchSet, form.branch_id, editing);
+    if (!targetBranch || branchScope.loading) {
+      show(lang === 'ar' ? 'الفرع المحدد غير متاح. راجع اختيار الفروع قبل الحفظ.' : 'The record branch is unavailable. Review the selected branches before saving.', 'error');
+      return;
     }
-    show(t('saveSuccess'), 'success');
-    setModalOpen(false);
-    reloadSuppliers();
-
-    if (!editing && guidedContext?.missingStep.key.includes('supplier')) {
-      setTimeout(() => { completePrerequisiteAndReturn(); }, 500);
+    mutationLock.current = true;
+    setSaving(true);
+    try {
+      const details = { name: form.name, name_en: form.name_en, phone: form.phone, email: form.email, address: form.address, tax_number: form.tax_number, notes: form.notes, business_attributes: businessAttributes };
+      const result = editing
+        ? await supabase.from('suppliers').update(details).eq('id', editing.id).eq('branch_id', targetBranch).select('id,branch_id').maybeSingle()
+        : await supabase.from('suppliers').insert({ ...details, branch_id: targetBranch, balance: 0 }).select('id,branch_id').maybeSingle();
+      if (result.error || !result.data?.id || result.data.branch_id !== targetBranch) {
+        show(result.error?.message || (lang === 'ar' ? 'لم يتم تأكيد الحفظ. راجع السجل قبل إعادة المحاولة.' : 'Save was not confirmed. Review the record before retrying.'), 'error');
+        reloadSuppliers();
+        return;
+      }
+      await logAudit(editing ? 'update' : 'create', 'suppliers', result.data.id);
+      if (editing && selectedSupplier?.id === editing.id) setSelectedSupplier(prev => prev ? { ...prev, ...details } : null);
+      show(t('saveSuccess'), 'success');
+      setModalOpen(false);
+      reloadSuppliers();
+      if (!editing && guidedContext?.missingStep.key.includes('supplier')) {
+        setTimeout(() => { completePrerequisiteAndReturn(); }, 500);
+      }
+    } catch {
+      show(lang === 'ar' ? 'تعذر تأكيد الحفظ. راجع السجل قبل إعادة المحاولة.' : 'The save outcome is uncertain. Review the record before retrying.', 'error');
+      reloadSuppliers();
+    } finally {
+      setSaving(false);
+      mutationLock.current = false;
     }
   };
 
   const remove = async () => {
-    if (!deleteId) return;
+    if (!deleteId || !can('suppliers.manage') || mutationLock.current) return;
     const removedId = deleteId;
-    const { error } = await supabase.from('suppliers').delete().eq('id', removedId);
-    if (error) show(error.message, 'error');
-    else {
+    const existing = items.find(item => item.id === removedId);
+    const targetBranch = existing && resolveMasterRecordBranch(branchScope.selectedBranchSet, null, existing);
+    if (!targetBranch || branchScope.loading) {
+      show(lang === 'ar' ? 'لم يتم حذف السجل؛ راجع الفرع وأعد تحميل القائمة.' : 'No deletion was confirmed; review branch scope and refresh.', 'error');
+      return;
+    }
+    mutationLock.current = true;
+    try {
+      const { data, error } = await supabase.from('suppliers').delete().eq('id', removedId).eq('branch_id', targetBranch).select('id').maybeSingle();
+      if (error || data?.id !== removedId) {
+        show(error?.message || (lang === 'ar' ? 'لم يتم تأكيد الحذف. راجع القائمة أولاً.' : 'Deletion was not confirmed. Review the list first.'), 'error');
+        reloadSuppliers();
+        return;
+      }
       show(t('deleteSuccess'), 'success');
       await logAudit('delete', 'suppliers', removedId);
       if (selectedSupplier?.id === removedId) setSelectedSupplier(null);
+      setDeleteId(null);
+      reloadSuppliers();
+    } catch {
+      show(lang === 'ar' ? 'تعذر تأكيد الحذف. راجع القائمة أولاً.' : 'The deletion outcome is uncertain. Review the list first.', 'error');
+      reloadSuppliers();
+    } finally {
+      mutationLock.current = false;
     }
-    setDeleteId(null);
-    reloadSuppliers();
   };
 
   const loadEvaluation = async () => {
@@ -492,7 +515,7 @@ export function SuppliersPage() {
           </aside>
         </div>
       )}
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? `${t('edit')} — ${supplierLabel}` : `${t('add')} — ${supplierLabel}`}>
+      <Modal open={modalOpen} onClose={() => { if (!mutationLock.current) setModalOpen(false); }} closeDisabled={saving} title={editing ? `${t('edit')} — ${supplierLabel}` : `${t('add')} — ${supplierLabel}`}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <Input label={t('name')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
@@ -502,17 +525,19 @@ export function SuppliersPage() {
             <Input label={t('address')} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             <Input label="Tax Number" value={form.tax_number} onChange={(e) => setForm({ ...form, tax_number: e.target.value })} />
           </div>
-          {!branchFilter && (
+          {editing || branchFilter ? (
+            <Input label={t('branch')} value={branches.find(b => b.id === form.branch_id)?.name || '—'} readOnly />
+          ) : (
             <Select label={t('branch')} value={form.branch_id} onChange={(e) => setForm({ ...form, branch_id: e.target.value })}>
               <option value="">--</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {branches.filter(b => branchScope.selectedBranchSet.has(b.id)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
           )}
           <Textarea label={t('notes')} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} />
           <BusinessAttributesFields entity="supplier" value={businessAttributes} onChange={setBusinessAttributes} />
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setModalOpen(false)}>{t('cancel')}</Button>
-            <Button onClick={save}>{t('save')}</Button>
+            <Button variant="secondary" disabled={saving} onClick={() => setModalOpen(false)}>{t('cancel')}</Button>
+            <Button onClick={save} busy={saving} disabled={saving}>{t('save')}</Button>
           </div>
         </div>
       </Modal>
