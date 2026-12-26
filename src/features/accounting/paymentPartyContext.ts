@@ -3,7 +3,7 @@ export function paymentPartyContext(kind: 'ar' | 'ap', branchId: string, partyId
   return { paymentParty: { kind, branchId, partyId } };
 }
 
-type OutstandingParty = { id: string; branch_id: string; open_amount: number | string | null };
+type OutstandingParty = { id?: string; branch_id: string; open_amount: number | string | null };
 
 export function resolvePaymentPartyContext(
   state: unknown,
@@ -19,5 +19,5 @@ export function resolvePaymentPartyContext(
       !('partyId' in intent) || typeof intent.partyId !== 'string' || !intent.partyId) return '';
   const matches = verifiedRows.filter(row => row.id === intent.partyId &&
     row.branch_id === branchId && Number.isFinite(Number(row.open_amount)) && Number(row.open_amount) > 0);
-  return matches.length === 1 ? matches[0].id : '';
+  return matches.length === 1 ? intent.partyId : '';
 }
