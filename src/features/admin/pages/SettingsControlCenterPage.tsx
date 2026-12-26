@@ -4,7 +4,7 @@ import { WebsitePhotosSettings } from '@/features/qr/WebsitePhotosSettings';
 import { WebsiteTextSettings } from '@/features/qr/WebsiteTextSettings';
 import { WebsiteSocialSettings } from '@/features/qr/WebsiteSocialSettings';
 import { CustomerOrderSettings } from '@/features/qr/CustomerOrderSettings';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Palette,
   Languages,
@@ -72,6 +72,9 @@ async function encodeReceiptLogo(file: File): Promise<string> {
   }
 }
 
+type StaffScope = { userId: string; branchId: string };
+type StaffState = { scope: StaffScope; status: 'loading' | 'ready' | 'error'; rows: UserRow[] };
+
 interface UserRow {
   id: string;
   full_name: string;
@@ -111,8 +114,8 @@ export function SettingsControlCenterPage() {
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [branchForm, setBranchForm] = useState<Partial<BranchSettings>>({});
 
-  const [branchStaff, setBranchStaff] = useState<UserRow[]>([]);
-  const [loadingStaff, setLoadingStaff] = useState(false);
+  const [staffState, setStaffState] = useState<StaffState | null>(null);
+  const [staffReload, setStaffReload] = useState(0);
 
   const targetBranchId = branches.find(branch => branch.id === selectedBranchId)?.id
     || branches.find(branch => branch.id === actionBranchId)?.id
@@ -120,7 +123,15 @@ export function SettingsControlCenterPage() {
     || '';
   const websiteBranchId = targetBranchId;
   const { origin: websiteOrigin } = useBranchWebsitePublication(can('website.edit') ? websiteBranchId : null);
-  const section = active === 'website_social' && !websiteOrigin ? 'branch_profile' : active;
+  // Staff data is scoped to the selected authorized branch, current actor,
+  // and explicit view permission; an obsolete request cannot reopen the tab.
+  const staffScope = useMemo<StaffScope | null>(() => active === 'branch_staff' && canViewBranchStaff && user?.id && targetBranchId
+    ? { userId: user.id, branchId: targetBranchId } : null,
+  [active, canViewBranchStaff, user?.id, targetBranchId]);
+  const section = (active === 'website_social' && !websiteOrigin) || (active === 'branch_staff' && !staffScope) ? 'branch_profile' : active;
+  const currentStaff = staffScope && staffState?.scope === staffScope ? staffState : null;
+  const branchStaff = currentStaff?.status === 'ready' ? currentStaff.rows : [];
+  const loadingStaff = !!staffScope && (!currentStaff || currentStaff.status === 'loading');
   useEffect(() => {
     if (searchParams.get('section') !== 'website_social') return;
     const requestedBranch = searchParams.get('website_branch');
@@ -189,23 +200,31 @@ export function SettingsControlCenterPage() {
     }
   }, [targetBranchId, branchSettingsMap]);
 
-  const loadBranchStaff = useCallback(async () => {
-    if (!targetBranchId || !canViewBranchStaff) { setBranchStaff([]); return; }
-    setLoadingStaff(true);
-    const { data, error } = await supabase
-      .from('users')
-      .select('id, full_name, email, role, is_active')
-      .eq('branch_id', targetBranchId)
-      .order('full_name');
-    setLoadingStaff(false);
-    if (!error && data) {
-      setBranchStaff(data as UserRow[]);
-    }
-  }, [targetBranchId, canViewBranchStaff]);
-
   useEffect(() => {
-    if (active === 'branch_staff' && canViewBranchStaff) void loadBranchStaff();
-  }, [active, canViewBranchStaff, loadBranchStaff]);
+    if (!staffScope) {
+      setStaffState(null);
+      return;
+    }
+    let alive = true;
+    const scope = staffScope;
+    setStaffState({ scope, status: 'loading', rows: [] });
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('users')
+          .select('id, full_name, email, role, is_active')
+          .eq('branch_id', scope.branchId)
+          .order('full_name');
+        if (!alive) return;
+        setStaffState(error || !Array.isArray(data)
+          ? { scope, status: 'error', rows: [] }
+          : { scope, status: 'ready', rows: data as UserRow[] });
+      } catch {
+        if (alive) setStaffState({ scope, status: 'error', rows: [] });
+      }
+    })();
+    return () => { alive = false; };
+  }, [staffScope, staffReload]);
 
   const pickTheme = (key: string) => {
     const p = findUiTheme(key);
@@ -952,7 +971,7 @@ export function SettingsControlCenterPage() {
             </Card>
           )}
 
-          {section === 'branch_staff' && (
+          {section === 'branch_staff' && staffScope && (
             <Card className="space-y-4 p-4 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">{isAr ? 'طاقم عمل الفرع' : 'Branch Staff'}</h2>
@@ -962,6 +981,11 @@ export function SettingsControlCenterPage() {
               {loadingStaff ? (
                 <div className="flex justify-center p-8">
                   <Loader2 className="w-6 h-6 animate-spin text-brand-500" />
+                </div>
+              ) : currentStaff?.status === 'error' ? (
+                <div role="alert" className="space-y-2 p-4 text-sm text-ui-danger">
+                  <p>{isAr ? 'تعذر تحميل طاقم الفرع. راجع صلاحياتك أو الاتصال ثم حاول مرة أخرى.' : 'Could not load branch staff. Check access or connection and retry.'}</p>
+                  <Button size="sm" variant="secondary" onClick={() => setStaffReload(value => value + 1)}>{isAr ? 'إعادة المحاولة' : 'Retry'}</Button>
                 </div>
               ) : branchStaff.length === 0 ? (
                 <p className="text-sm text-ui-subtle italic py-4">{isAr ? 'لا يوجد موظفون مسجلون على هذا الفرع حالياً' : 'No staff assigned'}</p>
