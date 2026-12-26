@@ -102,6 +102,7 @@ export function PurchasesPage() {
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
   const metaRequest = useRef(0);
   const [metaReadyBranch, setMetaReadyBranch] = useState<string | null>(null);
+  const [metaFailed, setMetaFailed] = useState<string | null>(null);
   const [rawUnits, setRawUnits] = useState<InlineRawUnit[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
@@ -141,6 +142,16 @@ export function PurchasesPage() {
     notes: '',
   });
   const [lineItems, setLineItems] = useState<PurchaseFormItem[]>([{ ...EMPTY_LINE }]);
+  // Load only the authoritative action branch, or the explicitly selected
+  // invoice branch when an aggregate view opens a form or edits a row.
+  const desiredMetaBranch = modalOpen ? form.branch_id : branchScope.actionBranchId;
+  const metaBranch = !branchScope.loading && desiredMetaBranch && branchScope.selectedBranchSet.has(desiredMetaBranch)
+    ? desiredMetaBranch : null;
+  const metaKey = user?.id && metaBranch ? JSON.stringify([user.id, metaBranch]) : null;
+  const metaReady = !!metaKey && metaReadyBranch === metaKey;
+  const formMetaReady = modalOpen && !!form.branch_id && metaReady;
+  const hasSelectedLines = lineItems.some(line => !!line.product_id || !!line.raw_material_id);
+  const formCurrency = effectiveSettings(form.branch_id)?.currency || currency;
   const lineGrid = useRef<HTMLDivElement>(null);
   const priceSequence = useRef(0);
   const [lookupPurchasePrice] = useState(() => createPurchasePriceLookup());
@@ -157,8 +168,8 @@ export function PurchasesPage() {
       : line));
   }, [currentPriceScope]);
   const formRawMaterials = useMemo(
-    () => rawMaterials.filter((material) => !!form.branch_id && material.branch_id === form.branch_id),
-    [rawMaterials, form.branch_id],
+    () => formMetaReady ? rawMaterials.filter((material) => material.branch_id === form.branch_id) : [],
+    [rawMaterials, form.branch_id, formMetaReady],
   );
   const selectedRawIds = useMemo(
     () => new Set(lineItems.filter((line) => line.line_type === 'raw' && line.raw_material_id).map((line) => line.raw_material_id)),
@@ -167,17 +178,15 @@ export function PurchasesPage() {
 
   async function loadMeta() {
     const request = ++metaRequest.current;
-    const scope = branchFilter || '';
-    let supplierQuery = supabase.from('suppliers').select('id,branch_id,name').order('name');
-    let productQuery = supabase.from('products').select('id,name').eq('is_active', true).order('name');
-    let rawMaterialQuery = supabase.from('raw_materials').select('id,branch_id,name,code,unit_id,unit:measurement_units!raw_materials_unit_id_fkey(name,symbol)').eq('is_active', true).order('name');
-    let warehouseQuery = supabase.from('warehouses').select('id,branch_id,name').order('name');
-    if (branchFilter) {
-      supplierQuery = supplierQuery.eq('branch_id', branchFilter);
-      productQuery = productQuery.eq('branch_id', branchFilter);
-      rawMaterialQuery = rawMaterialQuery.eq('branch_id', branchFilter);
-      warehouseQuery = warehouseQuery.eq('branch_id', branchFilter);
-    }
+    setMetaReadyBranch(null);
+    setMetaFailed(null);
+    if (!metaBranch || !metaKey) return;
+    const scope = metaKey;
+    const supplierQuery = supabase.from('suppliers').select('id,branch_id,name').order('name').eq('branch_id', metaBranch);
+    const productQuery = supabase.from('products').select('id,name').eq('is_active', true).order('name').eq('branch_id', metaBranch);
+    const rawMaterialQuery = supabase.from('raw_materials').select('id,branch_id,name,code,unit_id,unit:measurement_units!raw_materials_unit_id_fkey(name,symbol)').eq('is_active', true).order('name').eq('branch_id', metaBranch);
+    const warehouseQuery = supabase.from('warehouses').select('id,branch_id,name').order('name').eq('branch_id', metaBranch);
+    try {
     const [s, pr, rm, w, u] = await Promise.all([
       supplierQuery,
       productQuery,
@@ -186,20 +195,31 @@ export function PurchasesPage() {
       supabase.from('measurement_units').select('id,name,symbol').eq('is_active', true).order('name'),
     ]);
     if (request !== metaRequest.current) return;
-    setMetaReadyBranch(s.error || pr.error || rm.error || w.error || u.error ? null : scope);
+    if (s.error || pr.error || rm.error || w.error || u.error) {
+      setMetaFailed(scope);
+      return;
+    }
+    setMetaReadyBranch(scope);
     setSuppliers((s.data as SupplierOption[]) || []);
     setProducts((pr.data as ProductOption[]) || []);
     setRawMaterials((rm.data as unknown as RawMaterialOption[]) || []);
     setWarehouses((w.data as WarehouseOption[]) || []);
     setRawUnits((u.data as InlineRawUnit[]) || []);
+    } catch {
+      if (request === metaRequest.current) setMetaFailed(scope);
+    }
   }
-  useEffect(() => { void loadMeta(); }, [branchFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void loadMeta(); return () => { ++metaRequest.current; }; }, [metaKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Restore draft if returning from guided prerequisite setup
   useEffect(() => {
     const state = location.state as { restoredDraft?: { form?: typeof form; lineItems?: PurchaseFormItem[] }; fromGuidance?: boolean } | null;
     if (state?.fromGuidance && state?.restoredDraft) {
-      if (state.restoredDraft.form) setForm((prev) => ({ ...prev, ...state.restoredDraft?.form }));
+      if (state.restoredDraft.form) setForm((prev) => ({
+        ...prev,
+        ...state.restoredDraft?.form,
+        branch_id: state.restoredDraft?.form?.branch_id || branchScope.actionBranchId || '',
+      }));
       if (state.restoredDraft.lineItems) setLineItems(state.restoredDraft.lineItems.map((line) => ({
         ...line,
         priceTicket: undefined,
@@ -212,19 +232,20 @@ export function PurchasesPage() {
 
   const filtered = items.filter((p) => !search || p.invoice_number.toLowerCase().includes(search.toLowerCase()) || (p as Purchase & { supplier?: Supplier }).supplier?.name.toLowerCase().includes(search.toLowerCase()));
   const formWarehouses = useMemo(
-    () => warehouses.filter((warehouse) => !form.branch_id || warehouse.branch_id === form.branch_id),
-    [warehouses, form.branch_id],
+    () => formMetaReady ? warehouses.filter((warehouse) => warehouse.branch_id === form.branch_id) : [],
+    [warehouses, form.branch_id, formMetaReady],
   );
   const formSuppliers = useMemo(
-    () => suppliers.filter((supplier) => !form.branch_id || supplier.branch_id === form.branch_id),
-    [suppliers, form.branch_id],
+    () => formMetaReady ? suppliers.filter((supplier) => supplier.branch_id === form.branch_id) : [],
+    [suppliers, form.branch_id, formMetaReady],
   );
 
   const subtotal = useMemo(() => lineItems.reduce((s, i) => s + i.quantity * i.unit_cost, 0), [lineItems]);
 
   const openAdd = () => {
+    const targetBranchId = branchScope.actionBranchId;
+    if (!can('purchases.manage') || !targetBranchId || !metaReady || modalOpen || purchaseSaving || unresolvedPurchase || pendingCreate || purchaseStorageUnavailable) return;
     currentCreateOperation.current = null;
-    const targetBranchId = branchFilter || user?.branch_id || branches[0]?.id || '';
     const targetSupplier = suppliers.find((supplier) => supplier.branch_id === targetBranchId);
     const targetWarehouse = warehouses.find((warehouse) => warehouse.branch_id === targetBranchId);
     const draft = {
@@ -251,7 +272,7 @@ export function PurchasesPage() {
   };
 
   useQuickCreateIntent({
-    ready: !!branchFilter && !branchScope.loading && branchScope.selectedBranchSet.has(branchFilter) && metaReadyBranch === branchFilter,
+    ready: !!branchScope.actionBranchId && metaReady,
     allowed: can('purchases.manage'),
     blocked: modalOpen || !!viewModal || rawModalOpen || purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable,
     open: openAdd,
@@ -422,8 +443,8 @@ export function PurchasesPage() {
       show(lang === 'ar' ? 'الكود واسم الخامة ووحدة القياس مطلوبة' : 'Code, raw-material name, and measurement unit are required', 'error');
       return;
     }
-    if (!form.branch_id) {
-      show(lang === 'ar' ? 'حدد الفرع أولًا' : 'Select the branch first', 'error');
+    if (!formMetaReady) {
+      show(lang === 'ar' ? 'انتظر تحميل بيانات فرع الفاتورة أولًا' : 'Wait for the invoice branch data first', 'error');
       return;
     }
 
@@ -462,7 +483,7 @@ export function PurchasesPage() {
   };
 
   const save = async () => {
-    if (purchaseSaveLock.current || unresolvedPurchaseRef.current || !recoveryKey || purchaseStorageUnavailable) return;
+    if (purchaseSaveLock.current || unresolvedPurchaseRef.current || !recoveryKey || purchaseStorageUnavailable || !formMetaReady) return;
     try { if (readPurchaseSave(recoveryKey)) return; }
     catch { show(storageError, 'error'); return; }
     let dispatchedReference: string | null = null;
@@ -887,7 +908,7 @@ export function PurchasesPage() {
       <DesignPageHeader
         title={t('purchases')}
         primaryAction={can('purchases.manage') && (
-          <Button size="sm" onClick={openAdd} title={t('add')}>
+          <Button size="sm" onClick={openAdd} disabled={!metaReady || !!pendingCreate || !!unresolvedPurchase || purchaseStorageUnavailable} title={t('add')}>
             <Plus className="h-4 w-4" aria-hidden="true" /> <span className="sr-only sm:not-sr-only">{t('add')}</span>
           </Button>
         )}
@@ -896,6 +917,12 @@ export function PurchasesPage() {
 
       {!modalOpen && purchaseRecovery}
       {!modalOpen && purchaseStorageUnavailable && <p role="alert">{storageError}</p>}
+      {!modalOpen && !metaReady && <div className="flex flex-wrap gap-2 items-center text-sm text-ui-muted" role="status">
+        {metaKey && metaFailed === metaKey ? <>
+          {lang === 'ar' ? 'تعذر تحميل بيانات الفرع اللازمة للفاتورة.' : 'Could not load the branch invoice options.'}
+          <Button size="sm" variant="outline" onClick={() => void loadMeta()}>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}</Button>
+        </> : (lang === 'ar' ? 'جارٍ تجهيز بيانات الفرع…' : 'Preparing branch data…')}
+      </div>}
       {!history.unlimited && (
         <div className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-4 py-3 text-sm text-ui-warning">
           {lang === 'ar'
@@ -904,7 +931,7 @@ export function PurchasesPage() {
         </div>
       )}
 
-      {warehouses.length === 0 && !loading && (
+      {metaReady && !modalOpen && warehouses.length === 0 && !loading && (
         <PrerequisiteAlertBanner
           step={PREREQUISITE_STEPS.create_warehouse}
           actionLabel={lang === 'ar' ? 'إعداد مخزن للمشتريات' : 'Set up a warehouse for purchases'}
@@ -921,7 +948,7 @@ export function PurchasesPage() {
         />
       )}
 
-      {suppliers.length === 0 && !loading && (
+      {metaReady && !modalOpen && suppliers.length === 0 && !loading && (
         <PrerequisiteAlertBanner
           step={PREREQUISITE_STEPS.create_supplier}
           actionLabel={lang === 'ar' ? 'إعداد مورد للمشتريات' : 'Set up a supplier for purchases'}
@@ -977,44 +1004,50 @@ export function PurchasesPage() {
             </div>
           )}
           <div className="grid grid-cols-2 gap-4">
-            <Select label={t('supplier')} value={form.supplier_id} onChange={(e) => setForm({ ...form, supplier_id: e.target.value })} required>
+            <Select disabled={!formMetaReady} label={t('supplier')} value={form.supplier_id} onChange={(e) => setForm({ ...form, supplier_id: e.target.value })} required>
               <option value="">--</option>
               {formSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </Select>
-            <Select label={t('warehouse')} value={form.warehouse_id} onChange={(e) => setForm({ ...form, warehouse_id: e.target.value })}>
+            <Select disabled={!formMetaReady} label={t('warehouse')} value={form.warehouse_id} onChange={(e) => setForm({ ...form, warehouse_id: e.target.value })}>
               <option value="">--</option>
               {formWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </Select>
-            <Select
+            {branchScope.isAggregate && !editingPurchase ? <Select
               label={t('branch')}
               value={form.branch_id}
               onChange={(e) => {
                 const nextBranchId = e.target.value;
-                setForm({
-                  ...form,
-                  branch_id: nextBranchId,
-                  supplier_id: suppliers.find((supplier) => supplier.branch_id === nextBranchId)?.id || '',
-                  warehouse_id: warehouses.find((warehouse) => warehouse.branch_id === nextBranchId)?.id || '',
-                });
+                if (!branchScope.selectedBranchSet.has(nextBranchId) || hasSelectedLines || purchaseSaving) return;
+                setForm(prev => ({ ...prev, branch_id: nextBranchId, supplier_id: '', warehouse_id: '' }));
               }}
-              disabled={!!editingPurchase || selectedRawIds.size > 0}
+              disabled={hasSelectedLines || purchaseSaving}
             >
               <option value="">--</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </Select>
+              {branches.filter(b => branchScope.selectedBranchSet.has(b.id)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </Select> : <div className="text-sm" data-testid="purchase-active-branch">
+              <span className="block text-ui-muted">{t('branch')}</span>
+              <span className="font-semibold">{branches.find(b => b.id === form.branch_id)?.name || form.branch_id || '--'}</span>
+            </div>}
             <Select label={t('paymentMethod')} value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })}>
               <option value="cash">{t('cash')}</option>
               <option value="credit">{purchasePaymentLabel('credit', lang as 'ar' | 'en')}</option>
             </Select>
           </div>
 
-          <div>
+          {!formMetaReady && <div role="status" className="flex flex-wrap gap-2 items-center text-sm text-ui-muted">
+            {!metaBranch ? (lang === 'ar' ? 'أعد اختيار فرع الفاتورة من محدد الفروع؛ مسودتك محفوظة في هذه النافذة.' : 'Select the invoice branch in the shared scope; this draft is retained here.') :
+              metaFailed === metaKey ? <>
+                {lang === 'ar' ? 'تعذر تحميل بيانات فرع الفاتورة.' : 'Could not load invoice branch data.'}
+                <Button size="sm" variant="outline" onClick={() => void loadMeta()}>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}</Button>
+              </> : (lang === 'ar' ? 'جارٍ تحميل بيانات فرع الفاتورة…' : 'Loading invoice branch data…')}
+          </div>}
+          <fieldset disabled={!formMetaReady || purchaseSaving} className="min-w-0">
             <div className="flex items-center justify-between mb-2">
               <h3 className="font-semibold text-ui-muted">{t('addProduct')}</h3>
               <Button size="sm" variant="outline" onClick={addLine}><Plus className="w-4 h-4" /> {t('add')}</Button>
             </div>
-            {!editingPurchase && selectedRawIds.size > 0 && <p className="mb-2 text-xs text-ui-muted">
-              {lang === 'ar' ? 'لتغيير فرع الفاتورة، احذف بنود الخامات المختارة أولًا.' : 'To change the invoice branch, remove the selected raw materials first.'}
+            {!editingPurchase && branchScope.isAggregate && hasSelectedLines && <p className="mb-2 text-xs text-ui-muted">
+              {lang === 'ar' ? 'لتغيير فرع الفاتورة، احذف البنود المختارة أولًا.' : 'To change the invoice branch, remove the selected items first.'}
             </p>}
             <PurchaseRawQuickPicker
               materials={formRawMaterials}
@@ -1032,9 +1065,9 @@ export function PurchasesPage() {
                   </select>
                   <div className="col-span-3">
                     {l.line_type === 'product' ? (
-                      <select value={l.product_id} onChange={(e) => updateLine(i, 'product_id', e.target.value)} className="w-full rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">
+                      <select aria-label={`${t('product')} ${i + 1}`} value={l.product_id} onChange={(e) => updateLine(i, 'product_id', e.target.value)} className="w-full rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">
                         <option value="">--</option>
-                        {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        {formMetaReady && products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                       </select>
                     ) : (
                       <div className="flex gap-1">
@@ -1073,12 +1106,12 @@ export function PurchasesPage() {
                       setLineItems((current) => current.map((line, index) => index === i ? { ...line, unit_cost: 0, priceTicket: undefined, priceStatus: 'manual' } : line));
                     } else updateLine(i, 'unit_cost', parseFloat(e.target.value) || 0);
                   }} className="col-span-2 rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm" />
-                  <span className="col-span-1 text-sm text-ui-muted text-end">{formatCurrency(l.quantity * l.unit_cost, currency, lang)}</span>
+                  <span className="col-span-1 text-sm text-ui-muted text-end">{formatCurrency(l.quantity * l.unit_cost, formCurrency, lang)}</span>
                   <button type="button" aria-label={`${lang === 'ar' ? 'حذف البند' : 'Remove line'} ${i + 1}`} onClick={() => removeLine(i)} className="col-span-1 p-1.5 text-ui-danger hover:bg-ui-danger-soft rounded-md"><Trash2 className="w-4 h-4" /></button>
                 </div>
               ))}
             </div>
-          </div>
+          </fieldset>
 
           {lineItems.some((line) => line.priceStatus) && <p role="status" className="text-xs text-ui-muted">
             {lang === 'ar' ? 'يمكنك تعديل سعر الفاتورة. لو السعر المعتمد غير متاح، أدخل السعر يدويًا.' : 'Invoice prices are editable. Enter a price manually if the approved price is unavailable.'}
@@ -1094,10 +1127,10 @@ export function PurchasesPage() {
             {lang === 'ar' ? `حفظ ${unresolvedPurchase} غير مؤكد. راجع سجل المشتريات قبل التكرار.` : `Saving ${unresolvedPurchase} is unconfirmed. Check the purchase register before retrying.`}
           </p>}
           <div className="flex justify-between items-center pt-2 border-t border-ui-border">
-            <span className="text-lg font-bold">{t('total')}: {formatCurrency(subtotal, currency, lang)}</span>
+            <span className="text-lg font-bold">{t('total')}: {formatCurrency(subtotal, formCurrency, lang)}</span>
             <div className="flex gap-2">
               <Button variant="secondary" disabled={purchaseSaving} onClick={() => { setModalOpen(false); setEditingPurchase(null); }}>{t('cancel')}</Button>
-              <Button keepAccessibleLabel busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…'} disabled={purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
+              <Button keepAccessibleLabel busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…'} disabled={!formMetaReady || purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
             </div>
           </div>
         </div>

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   detail: vi.fn(), price: vi.fn(), process: vi.fn(), resolve: vi.fn(), show: vi.fn(), allowPrice: true,
-  nextNumber: vi.fn(), filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), includePurchase: false, includeSecondPurchase: false,
+  nextNumber: vi.fn(), filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), includePurchase: false, includeSecondPurchase: false, aggregate: false,
 }));
 vi.mock('@/api', () => {
   const fixtures = {
@@ -32,7 +32,7 @@ vi.mock('@/api', () => {
       maybeSingle: () => mocks.price(filters.branch_id, filters.raw_material_id),
       then: (resolve: (value: unknown) => unknown) => (table === 'purchase_items'
         ? mocks.detail(filters.purchase_id)
-        : Promise.resolve({ data: fixtures[table as keyof typeof fixtures] ?? [], error: null })).then(resolve),
+        : Promise.resolve({ data: (fixtures[table as keyof typeof fixtures] ?? []).filter(row => !filters.branch_id || ('branch_id' in row && row.branch_id === filters.branch_id)), error: null })).then(resolve),
     };
     return builder;
   }
@@ -48,7 +48,7 @@ vi.mock('@/api', () => {
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'ar', t: (key: string) => key }) }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'operator', branch_id: 'branch-a' } }) }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => null }));
-vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [], selectedBranchIds: ['branch-a'], selectedBranchSet: new Set(['branch-a']) }) }));
+vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [], actionBranchId: 'branch-a', loading: false, isAggregate: mocks.aggregate, selectedBranchIds: mocks.aggregate ? ['branch-a', 'branch-b'] : ['branch-a'], selectedBranchSet: new Set(mocks.aggregate ? ['branch-a', 'branch-b'] : ['branch-a']) }) }));
 vi.mock('@/lib/useHistoryAccess', () => ({ useHistoryAccess: () => ({ minIso: null }) }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mocks.show }) }));
 vi.mock('@/lib/audit', () => ({ logAudit: async () => {} }));
@@ -70,7 +70,9 @@ import { PurchasesPage } from '@/features/trade/pages/PurchasesPage';
 async function openInvoice() {
   const mounted = render(<MemoryRouter><PurchasesPage /></MemoryRouter>);
   await screen.findByTestId('purchases-page');
-  fireEvent.click(screen.getByRole('button', { name: /^add$/ }));
+  const open = screen.getByRole('button', { name: /^add$/ });
+  await waitFor(() => expect(open).toBeEnabled());
+  fireEvent.click(open);
   const invoice = within(await screen.findByRole('dialog'));
   const search = invoice.getByRole('searchbox', { name: 'ابحث عن خامة بالاسم أو الكود' });
   const find = (value: string) => fireEvent.change(search, { target: { value } });
@@ -85,6 +87,7 @@ beforeEach(() => {
   mocks.allowPrice = true;
   mocks.includePurchase = false;
   mocks.includeSecondPurchase = false;
+  mocks.aggregate = false;
   mocks.price.mockReset().mockImplementation(async (_branch: string, raw: string) => ({
     data: raw === 'sugar' ? null : { unit_cost: raw === 'rice' ? '12.5' : '0' }, error: null,
   }));
@@ -110,7 +113,7 @@ describe('Premier purchase quick entry', () => {
     add('s-300');
     await waitFor(() => expect(invoice.getByLabelText('cost 3')).toHaveValue(0));
     expect(invoice.getByLabelText('cost 2')).toHaveValue(0);
-    expect(invoice.getByLabelText('branch')).toBeDisabled();
+    expect(invoice.getByTestId('purchase-active-branch')).toHaveTextContent('A');
     expect(mocks.price.mock.calls).toEqual([['branch-a', 'rice'], ['branch-a', 'salt'], ['branch-a', 'sugar']]);
     expect(mocks.select).toHaveBeenCalledWith('unit_cost');
     expect(mocks.limit).toHaveBeenCalledWith(1);
@@ -169,6 +172,7 @@ describe('Premier purchase quick entry', () => {
   });
 
   it('never carries a pending price into a different invoice branch', async () => {
+    mocks.aggregate = true;
     let finishOld!: (value: unknown) => void;
     mocks.price.mockImplementation((branch: string) => branch === 'branch-a'
       ? new Promise((resolve) => { finishOld = resolve; })
@@ -176,10 +180,12 @@ describe('Premier purchase quick entry', () => {
     const { invoice, add } = await openInvoice();
     add('r-100');
     await waitFor(() => expect(mocks.price).toHaveBeenCalledWith('branch-a', 'rice'));
+    expect(invoice.getByLabelText('branch')).toBeDisabled();
     fireEvent.click(invoice.getByRole('button', { name: 'حذف البند 1' }));
     const branch = invoice.getByLabelText('branch');
     expect(branch).toBeEnabled();
     fireEvent.change(branch, { target: { value: 'branch-b' } });
+    await waitFor(() => expect(invoice.getByRole('searchbox', { name: 'ابحث عن خامة بالاسم أو الكود' })).toBeEnabled());
     add('r-900');
     await waitFor(() => expect(invoice.getByLabelText('cost 1')).toHaveValue(18));
     finishOld({ data: { unit_cost: 99 }, error: null });
