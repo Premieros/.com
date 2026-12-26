@@ -20,7 +20,7 @@ function EnabledControlCenterTelemetry(){
    if(stopped||busy.current||document.visibilityState!=='visible'||navigator.onLine===false)return;
    busy.current=true;
    // No retry, no blocking UI: a heartbeat is never part of a sale/payment.
-   void Promise.resolve(supabase.rpc('record_control_center_presence',{p_branch_id:branch,p_page:page})).catch(()=>{}).finally(()=>{busy.current=false;});
+   void Promise.resolve().then(()=>stopped?undefined:supabase.rpc('record_control_center_presence',{p_branch_id:branch,p_page:page})).catch(()=>{}).finally(()=>{busy.current=false;});
   };
   const initial=window.setTimeout(send,4000);
   const interval=window.setInterval(send,60000);
@@ -38,7 +38,7 @@ function EnabledControlCenterTelemetry(){
    if(now-issueWindow.current.start>=60000)issueWindow.current={start:now,count:0};
    if(issueWindow.current.count>=5)return;
    issueWindow.current.count++;
-   void Promise.resolve(supabase.rpc('record_control_center_issue',{p_branch_id:branch,p_page:page,p_action:detail.action,p_code:safeTelemetryCode(detail.code)})).catch(()=>{});
+   void Promise.resolve().then(()=>supabase.rpc('record_control_center_issue',{p_branch_id:branch,p_page:page,p_action:detail.action,p_code:safeTelemetryCode(detail.code)})).catch(()=>{});
   };
   window.addEventListener(CONTROL_CENTER_EVENT,listener);
   return()=>window.removeEventListener(CONTROL_CENTER_EVENT,listener);
