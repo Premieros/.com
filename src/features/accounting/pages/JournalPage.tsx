@@ -1,6 +1,6 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
 import { Eye, Scale, Plus, Trash2, RotateCcw, Maximize2, Minimize2 } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -16,12 +16,10 @@ import { Modal } from '@/components/Modal';
 import { Button } from '@/components/Button';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
-import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
 import { useCan } from '@/lib/permissions';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useSettings } from '@/context/SettingsContext';
-import { useBranches } from '@/hooks/useBranches';
 import type { JournalDto, ChartOfAccount } from '@/lib/types';
 
 type ScopedJournalDto = JournalDto & { branch_id: string };
@@ -52,18 +50,71 @@ const REF_TYPE_KEYS: Record<string, string> = {
   general: 'journal',
 };
 
+type DraftStatus = 'draft' | 'pending' | null;
+
+// A journal screen is a scoped workspace: changing actor, selected branches,
+// action branch or an enabling permission retires its reads and forms. The
+// outer owner reports any explicitly invalidated unsaved/pending draft.
 export function JournalPage() {
-  const { t, lang } = useLanguage();
   const { user } = useAuth();
+  const { lang, t } = useLanguage();
   const { show } = useToast();
-  const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
   const can = useCan();
   const history = useHistoryAccess();
+  const canView = can('accounts.view');
+  const actionBranch = !branchScope.loading && branchScope.actionBranchId &&
+    branchScope.selectedBranchIds.includes(branchScope.actionBranchId) ? branchScope.actionBranchId : null;
+  const scopeKey = JSON.stringify([user?.id ?? null, canView, branchScope.loading, branchScope.scopeKey,
+    actionBranch, can('accounting.journal.post'), can('accounting.reconciliation.manage'), history.unlimited]);
+  const draftStatuses = useRef(new Map<string, DraftStatus>());
+  const previousScope = useRef(scopeKey);
+  const reportDraft = useCallback((key: string, status: DraftStatus) => {
+    draftStatuses.current.set(key, status);
+  }, []);
+  useLayoutEffect(() => {
+    if (previousScope.current === scopeKey) return;
+    const retired = previousScope.current;
+    const status = draftStatuses.current.get(retired);
+    draftStatuses.current.delete(retired);
+    previousScope.current = scopeKey;
+    if (status === 'draft') show(lang === 'ar'
+      ? 'تغير الفرع أو الصلاحيات. تم إغلاق مسودة القيد دون ترحيل؛ افتح قيدًا جديدًا في الفرع المطلوب.'
+      : 'Branch or access changed. The journal draft was closed without posting; open a new draft in the required branch.', 'warning');
+    if (status === 'pending') show(lang === 'ar'
+      ? 'تغير الفرع أو الصلاحيات أثناء تنفيذ قيد. تحقق من نتيجة العملية في الفرع الأصلي قبل تكرارها.'
+      : 'Branch or access changed during a journal operation. Verify the result in the original branch before retrying.', 'warning');
+  }, [scopeKey, lang, show]);
+  if (!user?.id || !canView || branchScope.loading) return <DesignSurface testId="journal-page">
+    <p role="status">{branchScope.loading ? t('loading') : (lang === 'ar' ? 'لا تتوفر صلاحية عرض القيود.' : 'Journal viewing is not permitted.')}</p>
+  </DesignSurface>;
+  return <ScopedJournalPage key={scopeKey} scopeKey={scopeKey} branchScope={branchScope}
+    effectiveBranchFilter={actionBranch} can={can} history={history} reportDraft={reportDraft}
+    actorLabel={user.full_name || user.username || user.id} />;
+}
+
+function ScopedJournalPage({ scopeKey, branchScope, effectiveBranchFilter, can, history, reportDraft, actorLabel }: {
+  scopeKey: string;
+  branchScope: ReturnType<typeof useBranchScope>;
+  effectiveBranchFilter: string | null;
+  can: ReturnType<typeof useCan>;
+  history: ReturnType<typeof useHistoryAccess>;
+  reportDraft: (key: string, status: DraftStatus) => void;
+  actorLabel: string;
+}) {
+  const { t, lang } = useLanguage();
+  const { show } = useToast();
   const { effectiveSettings } = useSettings();
-  const { branches } = useBranches();
+  const mounted = useRef(false);
+  const listRequest = useRef(0);
+  const viewRequest = useRef(0);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; ++listRequest.current; ++viewRequest.current; };
+  }, []);
   const [items, setItems] = useState<ScopedJournalDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   // Keep the application shell visible on entry; fullscreen is opt-in.
   const [tableExpanded, setTableExpanded] = useState(false);
   const [search, setSearch] = useState('');
@@ -71,7 +122,6 @@ export function JournalPage() {
   const [viewing, setViewing] = useState<ScopedJournalDto | null>(null);
   const [viewStatus, setViewStatus] = useState<'POSTED' | 'REVERSED' | 'OTHER' | null>(null);
   const [viewStatusLoading, setViewStatusLoading] = useState(false);
-  const viewRequest = useRef(0);
   const reversalTarget = useRef<string | null>(null);
   const reversalInFlight = useRef(false);
   const [reverseOpen, setReverseOpen] = useState(false);
@@ -79,58 +129,70 @@ export function JournalPage() {
   const [reversing, setReversing] = useState(false);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const primaryBranchId = user?.branch_id && branches.some((branch) => branch.id === user.branch_id)
-    ? user.branch_id
-    : null;
-  const effectiveBranchFilter = branchFilter
-    || primaryBranchId
-    || (branches.length === 1 ? branches[0].id : null);
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const isAr = lang === 'ar';
 
   const [manualOpen, setManualOpen] = useState(false);
   const [accounts, setAccounts] = useState<ChartOfAccount[]>([]);
+  const [accountsReady, setAccountsReady] = useState(false);
+  const canPost = can('accounting.journal.post');
+  const manualInFlight = useRef(false);
   const [manualDesc, setManualDesc] = useState('');
   const [manualLines, setManualLines] = useState<ManualLine[]>([]);
   const [saving, setSaving] = useState(false);
+  useLayoutEffect(() => {
+    const hasDraft = manualOpen && (manualDesc.trim() !== '' || manualLines.some(line => !!(line.account_id || line.debit || line.credit || line.note)));
+    reportDraft(scopeKey, saving || reversing ? 'pending' : hasDraft || (reverseOpen && reverseReason.trim()) ? 'draft' : null);
+  }, [manualOpen, manualDesc, manualLines, saving, reversing, reverseOpen, reverseReason, reportDraft, scopeKey]);
+  const branchName = (id: string | null) => branchScope.branches?.find(branch => branch.id === id)?.name || id || '—';
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!mounted.current) return;
+    const request = ++listRequest.current;
+    setLoading(true); setLoadError(false);
     try {
       if (branchScope.selectedBranchIds.length > 0) {
         const allowed = history.clampRange(from, to);
         if (allowed.from !== from) setFrom(allowed.from);
         if (allowed.to !== to) setTo(allowed.to);
         const results = await Promise.all(branchScope.selectedBranchIds.map(async (branchId) => {
-          const { data } = await api.accounting.getJournals({
+          const { data, error } = await api.accounting.getJournals({
             p_branch_id: branchId,
             p_from_date: allowed.from || null,
             p_to_date: allowed.to || null,
             p_reference_type: refType || null,
             p_search: search || null,
           });
-          return ((data as JournalDto[]) || []).map((row) => ({ ...row, branch_id: branchId }));
+          if (error || !Array.isArray(data)) throw error || new Error('JOURNAL_READ_FAILED');
+          return (data as JournalDto[]).map((row) => ({ ...row, branch_id: branchId }));
         }));
-        setItems(results.flat().sort((a, b) => String(b.entry_date).localeCompare(String(a.entry_date))));
-      } else {
+        if (mounted.current && request === listRequest.current) setItems(results.flat().sort((a, b) => String(b.entry_date).localeCompare(String(a.entry_date))));
+      } else if (mounted.current && request === listRequest.current) {
         setItems([]);
       }
+    } catch {
+      if (mounted.current && request === listRequest.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (mounted.current && request === listRequest.current) setLoading(false);
     }
   }, [branchScope.scopeKey, branchScope.selectedBranchIds, from, to, refType, search, history.unlimited]);
 
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    if (effectiveBranchFilter) {
-      supabase.from('chart_of_accounts').select('id, code, name, name_en').eq('branch_id', effectiveBranchFilter).eq('is_active', true).order('code').then(({ data }) => {
-        setAccounts((data as ChartOfAccount[]) || []);
-      });
-    } else {
-      setAccounts([]);
-    }
-  }, [effectiveBranchFilter]);
+    if (!effectiveBranchFilter || !canPost) return;
+    let alive = true;
+    setAccountsReady(false);
+    void (async () => {
+      try {
+        const { data, error } = await supabase.from('chart_of_accounts').select('id, code, name, name_en').eq('branch_id', effectiveBranchFilter).eq('is_active', true).order('code');
+        if (!alive || !mounted.current) return;
+        setAccounts(error || !Array.isArray(data) ? [] : data as ChartOfAccount[]);
+        setAccountsReady(!error && Array.isArray(data));
+      } catch { if (alive && mounted.current) setAccountsReady(false); }
+    })();
+    return () => { alive = false; };
+  }, [effectiveBranchFilter, canPost]);
 
   useEffect(() => {
     if (manualOpen && manualLines.length === 0) {
@@ -149,33 +211,37 @@ export function JournalPage() {
   };
 
   const openJournal = async (entry: ScopedJournalDto) => {
-    if (reversalInFlight.current) return;
+    if (!mounted.current || reversalInFlight.current || !branchScope.selectedBranchIds.includes(entry.branch_id)) return;
     const request = ++viewRequest.current;
     reversalTarget.current = null;
     setReverseOpen(false);
     setViewing(entry);
     setViewStatus(null);
     setViewStatusLoading(true);
-    const { data, error } = await supabase.from('journal_entries')
-      .select('posting_status, reversal_of')
-      .eq('id', entry.id)
-      .eq('branch_id', entry.branch_id)
-      .maybeSingle();
-    if (request !== viewRequest.current) return;
-    // Never offer a reversal when the status cannot be verified.
-    if (error || !data) {
-      setViewStatus(null);
-    } else {
-      const status = data.posting_status === 'POSTED' && !data.reversal_of
-        ? 'POSTED' : data.posting_status === 'REVERSED' || data.reversal_of
-          ? 'REVERSED' : 'OTHER';
-      setViewStatus(status);
+    try {
+      const { data, error } = await supabase.from('journal_entries')
+        .select('posting_status, reversal_of')
+        .eq('id', entry.id)
+        .eq('branch_id', entry.branch_id)
+        .maybeSingle();
+      if (!mounted.current || request !== viewRequest.current) return;
+      // Never offer a reversal when the status cannot be verified.
+      if (error || !data) {
+        setViewStatus(null);
+      } else {
+        const status = data.posting_status === 'POSTED' && !data.reversal_of
+          ? 'POSTED' : data.posting_status === 'REVERSED' || data.reversal_of
+            ? 'REVERSED' : 'OTHER';
+        setViewStatus(status);
+      }
+      setViewStatusLoading(false);
+    } catch {
+      if (mounted.current && request === viewRequest.current) { setViewStatus(null); setViewStatusLoading(false); }
     }
-    setViewStatusLoading(false);
   };
 
   const submitReversal = async () => {
-    if (!viewing || !can('accounting.reconciliation.manage') || viewStatus !== 'POSTED' || reversing || reversalInFlight.current || reversalTarget.current !== viewing.id || viewing.reference_type === 'journal_reversal') return;
+    if (!mounted.current || !viewing || !branchScope.selectedBranchIds.includes(viewing.branch_id) || !can('accounting.reconciliation.manage') || viewStatus !== 'POSTED' || reversing || reversalInFlight.current || reversalTarget.current !== viewing.id || viewing.reference_type === 'journal_reversal') return;
     const reason = reverseReason.trim();
     if (reason.length < 3) {
       show(isAr ? 'يجب كتابة سبب للعكس (3 أحرف على الأقل)' : 'Enter a reversal reason (at least 3 characters)', 'error');
@@ -188,6 +254,7 @@ export function JournalPage() {
         p_entry_id: viewing.id,
         p_reason: reason,
       });
+      if (!mounted.current) return;
       if (error) { show(error.message, 'error'); return; }
       if (!data?.success) { show(data?.detail || data?.error || t('error'), 'error'); return; }
       show(data.already_reversed
@@ -201,10 +268,10 @@ export function JournalPage() {
       setViewStatus(null);
       await load();
     } catch (failure) {
-      show(failure instanceof Error ? failure.message : t('error'), 'error');
+      if (mounted.current) show(failure instanceof Error ? failure.message : t('error'), 'error');
     } finally {
       reversalInFlight.current = false;
-      setReversing(false);
+      if (mounted.current) setReversing(false);
     }
   };
 
@@ -240,7 +307,7 @@ export function JournalPage() {
   const addManualLine = () => setManualLines((ls) => [...ls, { account_id: '', debit: '', credit: '', note: '' }]);
 
   const submitManual = async () => {
-    if (!can('accounting.journal.post')) return;
+    if (!mounted.current || !manualOpen || !effectiveBranchFilter || !accountsReady || !can('accounting.journal.post') || manualInFlight.current) return;
     if (!manualDesc.trim()) { show(t('required'), 'error'); return; }
     const lines = manualLines
       .map((l) => ({
@@ -255,26 +322,39 @@ export function JournalPage() {
     const cr = lines.reduce((s, l) => s + l.credit, 0);
     if (Math.abs(db - cr) > 0.001) { show(t('journalUnbalanced'), 'error'); return; }
 
+    manualInFlight.current = true;
     setSaving(true);
-    const { data, error } = await api.accounting.postManualJournal({
-      p_branch_id: effectiveBranchFilter,
-      p_description: manualDesc.trim(),
-      p_lines: lines,
-    });
-    setSaving(false);
-    if (error) { show(error.message, 'error'); return; }
-    const r = data as { success: boolean; error?: string; detail?: string; entry_id?: string; entry_number?: string } | null;
-    if (!r?.success) { show(r?.detail || r?.error || t('error'), 'error'); return; }
-    show(`${t('manualJournal')} ${r.entry_number || ''}`, 'success');
-    await logAudit('create', 'journal_entries', r.entry_id, { entry_number: r.entry_number, amount: db });
-    setManualOpen(false);
-    setManualDesc('');
-    setManualLines([]);
-    load();
+    try {
+      const { data, error } = await api.accounting.postManualJournal({
+        p_branch_id: effectiveBranchFilter,
+        p_description: manualDesc.trim(),
+        p_lines: lines,
+      });
+      if (!mounted.current) return;
+      if (error) { show(error.message, 'error'); return; }
+      const r = data as { success: boolean; error?: string; detail?: string; entry_id?: string; entry_number?: string } | null;
+      if (!r?.success) { show(r?.detail || r?.error || t('error'), 'error'); return; }
+      show(`${t('manualJournal')} ${r.entry_number || ''}`, 'success');
+      await logAudit('create', 'journal_entries', r.entry_id, { entry_number: r.entry_number, amount: db });
+      if (!mounted.current) return;
+      setManualOpen(false);
+      setManualDesc('');
+      setManualLines([]);
+      void load();
+    } catch (failure) {
+      if (mounted.current) show(failure instanceof Error ? failure.message : t('error'), 'error');
+    } finally {
+      manualInFlight.current = false;
+      if (mounted.current) setSaving(false);
+    }
   };
 
   return (
     <DesignSurface testId="journal-page">
+      {loadError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-ui-danger p-3 text-sm text-ui-danger">
+        <span>{isAr ? 'تعذر تحميل القيود. تحقق من الاتصال أو صلاحيات الفرع.' : 'Could not load journals. Check the branch access or connection.'}</span>
+        <Button size="sm" variant="outline" onClick={() => void load()}>{isAr ? 'إعادة المحاولة' : 'Retry'}</Button>
+      </div>}
       {tableExpanded ? (
         <div data-testid="journal-expanded-workspace"
           className="fixed inset-0 z-[65] flex min-h-0 flex-col gap-2 overflow-hidden bg-ui-page p-2 sm:p-3">
@@ -286,7 +366,7 @@ export function JournalPage() {
               </span>
             </div>
             <div className="flex items-center gap-2">
-              {can('accounting.journal.post') && (
+              {effectiveBranchFilter && can('accounting.journal.post') && (
                 <Button size="sm" onClick={() => setManualOpen(true)}>
                   <Plus className="w-4 h-4" /> {t('postManualJournal')}
                 </Button>
@@ -330,7 +410,7 @@ export function JournalPage() {
                   <Maximize2 className="w-4 h-4" />
                   {isAr ? 'تكبير الجدول' : 'Expand table'}
                 </Button>
-                {can('accounting.journal.post') && (
+                {effectiveBranchFilter && can('accounting.journal.post') && (
                   <Button size="sm" onClick={() => setManualOpen(true)}>
                     <Plus className="w-4 h-4" /> {t('postManualJournal')}
                   </Button>
@@ -363,6 +443,7 @@ export function JournalPage() {
       <Modal open={!!viewing} onClose={closeJournal} title={viewing ? `${viewing.entry_number} - ${viewing.description || ''}` : ''} size="lg">
         {viewing && (
           <div className="space-y-4">
+            <p className="text-sm text-ui-muted">{isAr ? 'فرع القيد:' : 'Journal branch:'} {branchName(viewing.branch_id)}</p>
             <div className="flex flex-wrap gap-4 text-sm">
               <div><span className="text-ui-subtle">{t('date')}: </span><span className="font-medium text-ui-text">{formatDateTime(viewing.entry_date, lang)}</span></div>
               <div><span className="text-ui-subtle">{t('referenceType')}: </span><span className="font-medium text-ui-text">{refLabel(viewing.reference_type)} {viewing.reference_number || ''}</span></div>
@@ -414,10 +495,11 @@ export function JournalPage() {
         )}
       </Modal>
 
-      <Modal open={reverseOpen && !!viewing}
+      <Modal open={reverseOpen && !!viewing && can('accounting.reconciliation.manage')}
         onClose={() => { if (!reversing) setReverseOpen(false); }}
         title={isAr ? 'تأكيد عكس القيد' : 'Confirm journal reversal'}>
         <div className="space-y-4">
+          <p className="text-sm text-ui-muted">{isAr ? 'فرع القيد:' : 'Journal branch:'} {branchName(viewing?.branch_id ?? null)} · {isAr ? 'المستخدم:' : 'Operator:'} {actorLabel}</p>
           <p className="text-sm text-ui-muted">
             {isAr
               ? `سيتم إنشاء قيد عكسي مستقل للقيد ${viewing?.entry_number || ''}، مع الاحتفاظ بالقيد الأصلي وسجل التدقيق. لا يمكن التراجع عن هذه العملية بحذف القيد.`
@@ -439,6 +521,8 @@ export function JournalPage() {
 
       <Modal open={manualOpen} onClose={() => { setManualOpen(false); setManualDesc(''); setManualLines([]); }} title={t('postManualJournal')} size="lg">
         <div className="space-y-4">
+          <p className="text-sm text-ui-muted">{isAr ? 'فرع الترحيل:' : 'Posting branch:'} {branchName(effectiveBranchFilter)} · {isAr ? 'المستخدم:' : 'Operator:'} {actorLabel}</p>
+          {!accountsReady && <p role="status" className="text-sm text-ui-muted">{isAr ? 'الحسابات غير جاهزة للترحيل بعد.' : 'Accounts are not ready for posting yet.'}</p>}
           <Input label={t('description')} value={manualDesc} onChange={(e) => setManualDesc(e.target.value)} placeholder={t('description')} />
           <div className="space-y-3">
             {manualLines.map((l, i) => (
@@ -476,7 +560,7 @@ export function JournalPage() {
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => { setManualOpen(false); setManualDesc(''); setManualLines([]); }}>{t('cancel')}</Button>
-            <Button onClick={submitManual} disabled={saving}><Plus className="w-4 h-4" /> {saving ? t('loading') : t('postManualJournal')}</Button>
+            <Button onClick={submitManual} disabled={saving || !accountsReady}><Plus className="w-4 h-4" /> {saving ? t('loading') : t('postManualJournal')}</Button>
           </div>
         </div>
       </Modal>
