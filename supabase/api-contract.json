@@ -1886,6 +1886,23 @@
       ]
     },
     {
+      "name": "record_control_center_issue",
+      "params": [
+        "action",
+        "branch_id",
+        "code",
+        "message_key",
+        "page"
+      ]
+    },
+    {
+      "name": "record_control_center_presence",
+      "params": [
+        "branch_id",
+        "page"
+      ]
+    },
+    {
       "name": "record_login_failure",
       "params": [
         "username"

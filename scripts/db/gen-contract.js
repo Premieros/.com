@@ -102,6 +102,9 @@ function extractRpcCalls() {
     premier_web_assistant_query: ['args','branch_id','proof','tool'],
     premier_assistant_provider_runtime: ['action','args','branch_id','proof'],
     premier_assistant_provider_probe: ['action','args','proof'],
+    // The opt-in control-center component calls these guarded RPCs directly.
+    record_control_center_presence: ['branch_id','page'],
+    record_control_center_issue: ['action','branch_id','code','message_key','page'],
   })) calls.set(name, params.sort());
   return calls;
 }

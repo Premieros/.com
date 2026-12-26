@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
 import { CheckCircle, XCircle, AlertCircle, Info, X } from 'lucide-react';
+import { reportVisibleIssue } from '@/lib/controlCenterTelemetry';
 import { userFacingErrorMessage } from '@/lib/userFacingError';
 
 type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -26,6 +27,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((message: unknown, type: ToastType = 'success') => {
     const id = Date.now() + Math.random();
     const normalizedMessage = normalizeToastMessage(message, type);
+    if (type === 'error') reportVisibleIssue(message, 'toast_error', normalizedMessage);
     setToasts((prev) => [...prev, { id, message: normalizedMessage, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
