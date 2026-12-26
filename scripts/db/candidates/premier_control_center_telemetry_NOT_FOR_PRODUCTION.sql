@@ -55,7 +55,7 @@ GRANT EXECUTE ON FUNCTION public.record_control_center_presence(uuid,text) TO au
 
 -- Static catalog synchronized by native integration test; raw text never enters storage.
 CREATE FUNCTION private.control_center_message_key(p_code text,p_message_key text) RETURNS text
-LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
  SELECT CASE WHEN
   (p_message_key IN ('PERMISSION_DENIED:ar','PERMISSION_DENIED:en') AND p_code IN ('PERMISSION_DENIED','UNCLASSIFIED')) OR
   (p_message_key IN ('TARGET_OUT_OF_SCOPE:ar','TARGET_OUT_OF_SCOPE:en') AND p_code IN ('TARGET_OUT_OF_SCOPE','UNCLASSIFIED')) OR
@@ -84,7 +84,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $
   (p_message_key IN ('NETWORK_TEXT:ar','NETWORK_TEXT:en') AND p_code IN ('NETWORK_TIMEOUT','UNCLASSIFIED')) OR
   (p_message_key IN ('RLS_TEXT:ar','RLS_TEXT:en') AND p_code IN ('PERMISSION_DENIED','UNCLASSIFIED'))
  THEN p_message_key ELSE 'UNAVAILABLE' END
-$;
+$$;
 REVOKE ALL ON FUNCTION private.control_center_message_key(text,text) FROM PUBLIC,anon,authenticated;
 
 CREATE FUNCTION public.record_control_center_issue(p_branch_id uuid,p_page text,p_action text,p_code text,p_message_key text DEFAULT 'UNAVAILABLE') RETURNS jsonb
