@@ -7,6 +7,7 @@
 import { pos as posApi, supabase } from '@/api';
 import { InventoryRepository } from '@/core/repositories';
 import { getReplayPinnedWarehouse } from './warehouseBinding';
+import { isEmployeePreviewExclusive } from '@/lib/employeePreviewTransport';
 import {
   getAllOfflineSales,
   updateOfflineSaleStatus,
@@ -156,11 +157,13 @@ class OfflineSyncEngine {
   }
 
   public async syncAll(): Promise<{ successCount: number; failedCount: number }> {
-    if (!this.isOnline || this.isSyncing) {
+    if (!this.isOnline || this.isSyncing || isEmployeePreviewExclusive()) {
       return { successCount: 0, failedCount: 0 };
     }
 
     const items = await getAllOfflineSales();
+    // A preview may have opened while the IndexedDB read was pending.
+    if (isEmployeePreviewExclusive()) return { successCount: 0, failedCount: 0 };
     // A row can remain persisted as `syncing` if the tab/process dies after the
     // server commit. It must be retried/reconciled on the next startup.
     const pendingItems = items.filter((i) => i.status !== 'synced');
