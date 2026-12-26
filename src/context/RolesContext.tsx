@@ -6,7 +6,6 @@ import {
   ALL_PERMISSIONS,
   ROLE_META,
   type Permission,
-  type Role,
   type RoleDef,
 } from '../lib/permissionDefs';
 
