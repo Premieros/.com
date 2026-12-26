@@ -22,7 +22,7 @@ import { ApprovalInbox } from './ApprovalInbox';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { workspaceSectionForPath } from '@/core/navigation/workspaceSections';
 import { prefetchAppRoute } from '@/core/navigation/prefetch';
-import { MENU_ITEMS, type MenuItemConfig } from '@/core/navigation/menu.config';
+import { MENU_ITEMS, menuPermissionAllowed, type MenuItemConfig } from '@/core/navigation/menu.config';
 import { navigationSectionForItem, navigationSectionOrder, organizeNavigation, NAVIGATION_SECTION_ORDER, type NavigationSection } from '@/core/navigation/sidebarPresentation';
 import { CommandPalette, CommandPaletteTrigger } from './CommandPalette';
 import { Modal } from './Modal';
@@ -233,10 +233,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
     const order = new Map(runtime.navigation.order.map((id, index) => [id, index]));
     return MENU_ITEMS
       .filter((item) =>
-        (!item.permission || can(item.permission)) &&
-        (!item.permissionsAny || item.permissionsAny.some((permission) => can(permission))) &&
-        (!item.superAdminOnly || user?.role === 'super_admin') &&
-        (!item.ownerOnly || isAdmin) &&
+        menuPermissionAllowed(item, can, user?.role === 'super_admin', isAdmin) &&
         !runtime.navigation.hidden.has(item.id) &&
         canAccessModule(moduleForPath(item.route)) &&
         canAccessPath(item.route),

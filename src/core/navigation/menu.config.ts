@@ -33,6 +33,10 @@ export const MENU_GROUPS: Record<MenuGroup, { ar: string; en: string }> = {
   admin: { ar: 'الإدارة العليا', en: 'Administration' },
 };
 
+/** The finance center is just navigation. Reconciliation-only users must
+ * be able to open their authorized destination without accounts.view. */
+export const FINANCE_CENTER_PERMISSIONS: Permission[] = ['accounts.view', 'expenses.view', 'sales.view', 'shifts.view', 'reports.view', 'reports.financial', 'reports.costing', 'accounting.reconciliation.view'];
+
 export const MENU_ITEMS: MenuItemConfig[] = [
   { id: 'dashboard', route: APP_ROUTES.dashboard, icon: 'dashboard', labelKey: 'dashboard', permission: 'dashboard.view', group: 'main' },
   { id: 'pos', route: APP_ROUTES.pos, icon: 'pos', labelKey: 'pos', permission: 'pos.view', group: 'centers' },
@@ -49,7 +53,7 @@ export const MENU_ITEMS: MenuItemConfig[] = [
   { id: 'opening-balances', route: APP_ROUTES.openingBalances, icon: 'openingBalances', labelKey: 'accounts', label: { ar: 'الأرصدة الافتتاحية', en: 'Opening Balances' }, permission: 'accounts.view', group: 'centers' },
   { id: 'procurement-center', route: APP_ROUTES.procurementCenter, icon: 'purchases', labelKey: 'purchases', label: { ar: 'مركز المشتريات', en: 'Procurement Center' }, permission: 'purchases.view', group: 'centers' },
   { id: 'people-center', route: APP_ROUTES.peopleCenter, icon: 'customers', labelKey: 'customers', label: { ar: 'مركز الأطراف', en: 'People Center' }, permissionsAny: ['customers.view', 'suppliers.view'], group: 'centers' },
-  { id: 'finance-center', route: APP_ROUTES.financeCenter, icon: 'accounts', labelKey: 'reports', label: { ar: 'المركز المالي', en: 'Finance Center' }, permissionsAny: ['accounts.view', 'expenses.view', 'sales.view', 'shifts.view', 'reports.view', 'reports.financial', 'reports.costing'], group: 'centers' },
+  { id: 'finance-center', route: APP_ROUTES.financeCenter, icon: 'accounts', labelKey: 'reports', label: { ar: 'المركز المالي', en: 'Finance Center' }, permissionsAny: FINANCE_CENTER_PERMISSIONS, group: 'centers' },
   { id: 'administration-center', route: APP_ROUTES.administrationCenter, icon: 'settings', labelKey: 'settings', label: { ar: 'مركز الإدارة', en: 'Administration Center' }, permissionsAny: ['branches.manage', 'users.view', 'roles.permissions.manage', 'approvals.review', 'audit.view', 'settings.manage'], group: 'centers' },
   { id: 'integrations-hub', route: APP_ROUTES.integrations, icon: 'settings', labelKey: 'settings', label: { ar: 'التكاملات والربط', en: 'Integrations Hub' }, permission: 'settings.manage', group: 'centers' },
   { id: 'ai-connections', route: APP_ROUTES.aiConnections, icon: 'settings', labelKey: 'settings', label: { ar: 'ربط الذكاء الاصطناعي', en: 'Connect AI' }, sidebarSection: 'marketplace', group: 'centers' },
@@ -128,4 +132,18 @@ export function sidebarSectionForItem(item: Pick<MenuItemConfig, 'id' | 'group' 
   if (item.id === 'procurement-center') return 'procurement';
   if (item.id === 'finance-center' || item.id === 'opening-balances') return 'finance';
   return item.group;
+}
+
+/** Shared presentation gate for sidebar and contextual destinations.
+ * Route, API and RLS authorization remain independent and authoritative. */
+export function menuPermissionAllowed(item: MenuItemConfig, can: (permission: Permission) => boolean, isSuperAdmin = false, isAdmin = false): boolean {
+  return (!item.permission || can(item.permission)) &&
+    (!item.permissionsAny || item.permissionsAny.some(can)) &&
+    (!item.superAdminOnly || isSuperAdmin) &&
+    (!item.ownerOnly || isAdmin);
+}
+
+export function menuRoutePermissionAllowed(route: AppRoute, can: (permission: Permission) => boolean): boolean {
+  const item = MENU_ITEMS.find(entry => entry.route === route);
+  return !!item && menuPermissionAllowed(item, can);
 }
