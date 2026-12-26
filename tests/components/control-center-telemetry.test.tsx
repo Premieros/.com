@@ -1,0 +1,28 @@
+import { act,cleanup,render } from '@testing-library/react';
+import { afterEach,beforeEach,expect,it,vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { ControlCenterTelemetry } from '@/components/ControlCenterTelemetry';
+const m=vi.hoisted(()=>({rpc:vi.fn(),branch:'branch-a',identity:'operator'}));
+vi.mock('@/lib/controlCenterTelemetry',async importOriginal=>({...await importOriginal<typeof import('@/lib/controlCenterTelemetry')>(),CONTROL_CENTER_ENABLED:true}));
+vi.mock('@/api',()=>({supabase:{rpc:m.rpc}}));
+vi.mock('@/context/AuthContext',()=>({useAuth:()=>({loading:false,user:{id:m.identity,is_active:true},session:{user:{id:m.identity}}})}));
+vi.mock('@/lib/branchScope',()=>({useBranchScope:()=>({loading:false,actionBranchId:m.branch})}));
+beforeEach(()=>{vi.useFakeTimers();m.rpc.mockReset().mockResolvedValue({data:{success:true},error:null});vi.spyOn(document,'visibilityState','get').mockReturnValue('visible');vi.spyOn(navigator,'onLine','get').mockReturnValue(true);});
+afterEach(()=>{cleanup();vi.useRealTimers();vi.restoreAllMocks();});
+it('sends one visible authenticated canonical heartbeat and bounded redacted issue notices, without retrying',async()=>{
+ const root=render(<MemoryRouter initialEntries={['/pos/12345678-1234-1234-1234-123456789abc']}><ControlCenterTelemetry/></MemoryRouter>);
+ await act(async()=>{await vi.advanceTimersByTimeAsync(4000);});
+ expect(m.rpc).toHaveBeenCalledExactlyOnceWith('record_control_center_presence',{p_branch_id:'branch-a',p_page:'/pos'});
+ m.rpc.mockRejectedValueOnce(new Error('network failed'));
+ await act(async()=>{window.dispatchEvent(new CustomEvent('premier-control-center-issue',{detail:{code:'SQLSTATE_57014',action:'toast_error'}}));await Promise.resolve();});
+ expect(m.rpc).toHaveBeenLastCalledWith('record_control_center_issue',{p_branch_id:'branch-a',p_page:'/pos',p_action:'toast_error',p_code:'SQLSTATE_57014'});
+ await act(async()=>{for(let i=0;i<10;i++)window.dispatchEvent(new CustomEvent('premier-control-center-issue',{detail:{code:'raw secret text',action:'toast_error'}}));await Promise.resolve();});
+ expect(m.rpc.mock.calls.filter(([name])=>name==='record_control_center_issue')).toHaveLength(5);
+ expect(m.rpc).toHaveBeenLastCalledWith('record_control_center_issue',{p_branch_id:'branch-a',p_page:'/pos',p_action:'toast_error',p_code:'UNCLASSIFIED'});
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('hidden');
+ await act(async()=>{await vi.advanceTimersByTimeAsync(61000);});
+ expect(m.rpc.mock.calls.filter(([name])=>name==='record_control_center_presence')).toHaveLength(1);
+ root.unmount();
+ await act(async()=>{await vi.advanceTimersByTimeAsync(61000);});
+ expect(m.rpc.mock.calls.filter(([name])=>name==='record_control_center_presence')).toHaveLength(1);
+});
