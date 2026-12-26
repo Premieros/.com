@@ -41,7 +41,7 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
   if(url.pathname.endsWith('/settings'))return json({id:1,tax_rate:14,tax_enabled:true,currency:'EGP',language:'en',theme:'light'});
   if(url.pathname.endsWith('/branch_settings')) return json([]);
   if (/\/(suppliers|warehouses|products|raw_materials)$/.test(url.pathname)) {
-   const table=url.pathname.split('/').at(-1)!;
+   const table=url.pathname.split('/').pop()!;
    const filter=url.searchParams.get('branch_id');
    if (!['GET','HEAD'].includes(route.request().method())) { purchaseWrites++; return route.abort(); }
    purchaseOptionReads.push({table,filter});
