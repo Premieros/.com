@@ -64,21 +64,7 @@ test('quick create opens the requested form directly without a write', async ({ 
       const dialog = page.getByRole('dialog');
       await expect(dialog, 'Expected creation form on '+path).toBeVisible({timeout:15000});
       await expect(dialog.getByRole('button',{name:/حفظ|Save/i}).first()).toBeVisible();
-      await expect(page).toHaveURL(new RegExp('#/'+path+'('button',{name:/إلغاء|Cancel/}).last().click();
-      await expect(dialog).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp('#/'+path+'$'));
-    });
-  }
-  await page.goto('/#/sales');
-  const search = page.getByTestId('sales-search');
-  await search.fill('POS-00123');
-  await page.getByTestId('sales-global-invoice-search').check();
-  await expect(search).toHaveValue('POS-00123');
-  await page.getByTestId('sales-global-invoice-search').uncheck();
-  await expect(search).toHaveValue('POS-00123');
-  expect(mutations).toBe(0);
-});
-));
       if (path === 'expenses') {
         await expect(dialog.locator('input[type=date]')).toHaveValue('2026-01-15');
         await expect(dialog.getByText(/فرع التسجيل:/)).toContainText('فرع تجريبي');
