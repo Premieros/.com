@@ -5,9 +5,10 @@ import { UsersPage } from '@/features/admin/pages/UsersPage';
 
 const m = vi.hoisted(() => ({
   create: vi.fn(), access: vi.fn(), audit: vi.fn(), toast: vi.fn(), refresh: vi.fn(),
+  rows: [] as Record<string, unknown>[], update: vi.fn(), eq: vi.fn(), is: vi.fn(), select: vi.fn(), password: vi.fn(),
   permissions: new Set(['users.create','users.view','users.branches.manage','pos.view']),
 }));
-vi.mock('@/api', () => ({supabase:{rpc:m.access},admin: {createUser:m.create}}));
+vi.mock('@/api', () => ({supabase:{rpc:m.access,from:()=>({update:m.update})},admin: {createUser:m.create,updateUserPassword:m.password}}));
 vi.mock('@/lib/branchScope', () => ({ useBranchScope:()=>({actionBranchId:'a',branches:[{id:'a',name:'Branch A'},{id:'b',name:'Branch B'}],selectedBranchIds:['a'],selectedBranchSet:new Set(['a'])}) }));
 vi.mock('@/components/design/renderPremierDesktopTable', () => ({renderPremierDesktopTable:()=>null}));
 vi.mock('@/lib/audit', () => ({logAudit:m.audit}));
@@ -23,8 +24,8 @@ vi.mock('@/context/RolesContext', () => ({useRoles:()=>({loading:false,roleMeta:
 ]})}));
 vi.mock('@/components/Toast', () => ({useToast:()=>({show:m.toast})}));
 vi.mock('@/hooks/useBranches', () => ({useBranches:()=>({loading:false,branches:[{id:'a',name:'Branch A'},{id:'b',name:'Branch B'}]})}));
-vi.mock('@/hooks/usePaginatedRows', () => ({usePaginatedRows:()=>({rows:[],loading:false,total:0,hasMore:false,loadingMore:false,loadMore:vi.fn(),refresh:m.refresh})}));
-beforeEach(()=>{vi.clearAllMocks();m.create.mockResolvedValue({data:{success:true,user_id:'new-user'},error:null});m.access.mockResolvedValue({success:true});m.audit.mockResolvedValue(undefined);m.refresh.mockResolvedValue(undefined);});
+vi.mock('@/hooks/usePaginatedRows', () => ({usePaginatedRows:()=>({rows:m.rows,loading:false,total:m.rows.length,hasMore:false,loadingMore:false,loadMore:vi.fn(),refresh:m.refresh})}));
+beforeEach(()=>{vi.clearAllMocks();m.rows=[];m.permissions=new Set(['users.create','users.view','users.branches.manage','pos.view']);m.update.mockReturnValue({eq:m.eq,is:m.is,select:m.select});m.eq.mockReturnValue({eq:m.eq,is:m.is,select:m.select});m.is.mockReturnValue({eq:m.eq,is:m.is,select:m.select});m.select.mockResolvedValue({data:[],error:null});m.password.mockResolvedValue({data:{success:true},error:null});m.create.mockResolvedValue({data:{success:true,user_id:'new-user'},error:null});m.access.mockResolvedValue({success:true});m.audit.mockResolvedValue(undefined);m.refresh.mockResolvedValue(undefined);});
 afterEach(cleanup);
 
 it('selects roles for precisely the target branch, preserves the form, and submits once as an owner', async()=>{
@@ -62,4 +63,76 @@ it('selects roles for precisely the target branch, preserves the form, and submi
   await waitFor(()=>expect(screen.queryByRole('dialog',{name:'addUser'})).not.toBeInTheDocument());
   await waitFor(()=>expect(m.audit).toHaveBeenCalledWith('create','users','new-user',{email:'ci-user@example.invalid',branch_ids:['b']}));
   expect(m.access).not.toHaveBeenCalled(); // primary grant is created in the native RPC
+});
+
+const fixture = { id:'staff', email:'staff@example.invalid', full_name:'Original', username:'staff', role:'cap_a', branch_id:'a', is_active:true, created_at:'2026-12-26T00:00:00Z' };
+
+it('edits only a permitted role in the selected branch, validates PIN before writing and requires a confirmed row', async()=>{
+  m.permissions.add('users.manage');
+  m.rows=[fixture];
+  m.access.mockResolvedValueOnce({data:[{branch_id:'a'},{branch_id:'a'}],error:null});
+  render(<MemoryRouter><UsersPage/></MemoryRouter>);
+  fireEvent.click(screen.getAllByTitle('edit')[0]);
+  const modal=within(screen.getByRole('dialog',{name:'edit'}));
+  await waitFor(()=>expect(modal.getByRole('button',{name:'save'})).toBeEnabled());
+  expect(modal.getByRole('option',{name:'cap_a'})).toBeInTheDocument();
+  expect(modal.queryByRole('option',{name:'cap_b'})).not.toBeInTheDocument();
+  expect(modal.queryByRole('option',{name:'unowned'})).not.toBeInTheDocument();
+  fireEvent.change(modal.getByLabelText('fullName'),{target:{value:'Updated'}});
+  fireEvent.change(modal.getByLabelText('branch'),{target:{value:'b'}});
+  expect(modal.getByLabelText('role')).toHaveValue('');
+  expect(modal.queryByRole('option',{name:'cap_a'})).not.toBeInTheDocument();
+  expect(modal.getByRole('option',{name:'cap_b'})).toBeInTheDocument();
+  fireEvent.change(modal.getByLabelText('role'),{target:{value:'cap_b'}});
+  expect(modal.getByLabelText('fullName')).toHaveValue('Updated');
+  fireEvent.change(modal.getByLabelText('pinChangeHint'),{target:{value:'12'}});
+  fireEvent.click(modal.getByRole('button',{name:'save'}));
+  expect(m.update).not.toHaveBeenCalled();
+  fireEvent.change(modal.getByLabelText('pinChangeHint'),{target:{value:''}});
+  let finish:(value:unknown)=>void=()=>{};
+  m.select.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  const save=modal.getByRole('button',{name:'save'});
+  fireEvent.click(save);fireEvent.click(save);
+  expect(m.update).toHaveBeenCalledTimes(1);
+  expect(save).toBeDisabled();
+  finish({data:[],error:null}); // RLS zero-row result is not success.
+  await waitFor(()=>expect(m.toast).toHaveBeenCalledWith(expect.stringContaining('not confirmed'),'error'));
+  expect(screen.getByRole('dialog',{name:'edit'})).toBeInTheDocument();
+  expect(modal.getByLabelText('fullName')).toHaveValue('Updated');
+  expect(m.access).toHaveBeenCalledTimes(1); // read only; no grant write
+  expect(m.audit).not.toHaveBeenCalled();
+});
+
+it('does not overwrite unchanged explicit grants when updating a user profile',async()=>{
+  m.permissions.add('users.manage');
+  m.rows=[fixture];
+  m.access.mockResolvedValueOnce({data:[{branch_id:'a'},{branch_id:'b'}],error:null});
+  const confirmed={...fixture,full_name:'Updated'};
+  m.select.mockResolvedValueOnce({data:[confirmed],error:null});
+  render(<MemoryRouter><UsersPage/></MemoryRouter>);
+  fireEvent.click(screen.getAllByTitle('edit')[0]);
+  const modal=within(screen.getByRole('dialog',{name:'edit'}));
+  await waitFor(()=>expect(modal.getByRole('button',{name:'save'})).toBeEnabled());
+  fireEvent.change(modal.getByLabelText('fullName'),{target:{value:'Updated'}});
+  fireEvent.click(modal.getByRole('button',{name:'save'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'edit'})).not.toBeInTheDocument());
+  expect(m.access).toHaveBeenCalledExactlyOnceWith('get_user_branch_access',{p_user_id:'staff'});
+  expect(m.audit).toHaveBeenCalledWith('update','users','staff',expect.objectContaining({profile_updated:true,branch_access_updated:false,password_changed:false}));
+  expect(m.toast).toHaveBeenCalledWith('saveSuccess','success');
+});
+
+it('keeps profile edits available after a branch-read failure without granting or revoking anything',async()=>{
+  m.permissions.add('users.manage');
+  m.rows=[fixture];
+  m.access.mockResolvedValueOnce({data:null,error:{message:'read failed'}});
+  m.select.mockResolvedValueOnce({data:[{...fixture,full_name:'Updated'}],error:null});
+  render(<MemoryRouter><UsersPage/></MemoryRouter>);
+  fireEvent.click(screen.getAllByTitle('edit')[0]);
+  const modal=within(screen.getByRole('dialog',{name:'edit'}));
+  await waitFor(()=>expect(modal.getByText('Branch access unavailable.')).toBeInTheDocument());
+  fireEvent.change(modal.getByLabelText('fullName'),{target:{value:'Updated'}});
+  fireEvent.click(modal.getByRole('button',{name:'save'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'edit'})).not.toBeInTheDocument());
+  expect(m.access).toHaveBeenCalledExactlyOnceWith('get_user_branch_access',{p_user_id:'staff'});
+  expect(m.toast).toHaveBeenCalledWith('saveSuccess','success');
 });
