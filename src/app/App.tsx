@@ -6,6 +6,7 @@ import { DesktopPrintLifecycle } from '@/features/pos/components/settings/Deskto
 import { CloudPrintAgent } from '@/features/pos/components/settings/CloudPrintAgent';
 import { WorkAuthorizationAppBoundary } from '@/features/admin/work-authorization/WorkAuthorizationAppBoundary';
 import { PageLoadProgressProvider } from '@/components/PageProgressLoader';
+import { ControlCenterTelemetry } from '@/components/ControlCenterTelemetry';
 import { CustomerSupportLauncher } from '@/components/CustomerSupportLauncher';
 
 export default function App() {
@@ -15,6 +16,7 @@ export default function App() {
       <SessionProfileGuard>
         <WorkAuthorizationAppBoundary>
           <AppRoutes />
+          <ControlCenterTelemetry />
         </WorkAuthorizationAppBoundary>
         <DesktopPrintLifecycle />
         <PortableMobilePrintLifecycle />
