@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
+import type { ReactNode, PropsWithChildren, ButtonHTMLAttributes, InputHTMLAttributes, SelectHTMLAttributes } from 'react';
 import { JournalPage } from '@/features/accounting/pages/JournalPage';
 
 const m=vi.hoisted(()=>({
@@ -36,20 +37,22 @@ vi.mock('@/components/design/renderPremierDesktopTable',()=>({renderPremierDeskt
 // Render table actions deterministically in jsdom; the JournalPage owns all
 // data, authorization, async and dialog behavior exercised here.
 vi.mock('@/components/design',()=>({
-  DesignSurface:({children}:any)=><section>{children}</section>,
-  DesignPageHeader:({title,actions}:any)=><header><h1>{title}</h1>{actions}</header>,
-  DesignSearch:({label,value,onChange}:any)=><label>{label}<input value={value} onChange={e=>onChange(e.target.value)}/></label>,
-  DesignPanel:({children}:any)=><div>{children}</div>,
+  DesignSurface:({children}:PropsWithChildren)=><section>{children}</section>,
+  DesignPageHeader:({title,actions}:{title:ReactNode;actions:ReactNode})=><header><h1>{title}</h1>{actions}</header>,
+  DesignSearch:({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void})=><label>{label}<input value={value} onChange={e=>onChange(e.target.value)}/></label>,
+  DesignPanel:({children}:PropsWithChildren)=><div>{children}</div>,
 }));
-vi.mock('@/components/PageHeader',()=>({StatCard:({title,value}:any)=><div>{title}: {value}</div>}));
-vi.mock('@/components/WorkspaceToolbar',()=>({WorkspaceControls:({children}:any)=><div>{children}</div>}));
-vi.mock('@/components/Modal',()=>({Modal:({open,title,children}:any)=>open?<div role="dialog"><h2>{title}</h2>{children}</div>:null}));
-vi.mock('@/components/Button',()=>({Button:({children,variant,size,...props}:any)=><button {...props}>{children}</button>}));
+vi.mock('@/components/PageHeader',()=>({StatCard:({title,value}:{title:ReactNode;value:ReactNode})=><div>{title}: {value}</div>}));
+vi.mock('@/components/WorkspaceToolbar',()=>({WorkspaceControls:({children}:PropsWithChildren)=><div>{children}</div>}));
+vi.mock('@/components/Modal',()=>({Modal:({open,title,children}:PropsWithChildren<{open:boolean;title:string}>)=>open?<div role="dialog"><h2>{title}</h2>{children}</div>:null}));
+vi.mock('@/components/Button',()=>({Button:({children,onClick,disabled,type,className}:ButtonHTMLAttributes<HTMLButtonElement>)=><button onClick={onClick} disabled={disabled} type={type} className={className}>{children}</button>}));
 vi.mock('@/components/Input',()=>({
-  Input:({label,...props}:any)=><label>{label}<input {...props}/></label>,
-  Select:({label,children,...props}:any)=><label>{label}<select {...props}>{children}</select></label>,
+  Input:({label,...props}:InputHTMLAttributes<HTMLInputElement>&{label?:string})=><label>{label}<input {...props}/></label>,
+  Select:({label,children,...props}:SelectHTMLAttributes<HTMLSelectElement>&{label?:string})=><label>{label}<select {...props}>{children}</select></label>,
 }));
-vi.mock('@/components/DataTable',()=>({DataTable:({columns,data}:any)=><table><tbody>{data.map((row:any)=><tr key={row.id}>{columns.map((c:any)=><td key={c.key}>{c.render?c.render(row):row[c.key]}</td>)}</tr>)}</tbody></table>}));
+type FixtureRow = Record<string, ReactNode> & { id: string };
+type FixtureColumn<T extends FixtureRow> = {key:string;render?:(row:T)=>ReactNode};
+vi.mock('@/components/DataTable',()=>({DataTable:({columns,data}:{columns:FixtureColumn<FixtureRow>[];data:FixtureRow[]})=><table><tbody>{data.map(row=><tr key={row.id}>{columns.map(c=><td key={c.key}>{c.render?c.render(row):row[c.key]}</td>)}</tr>)}</tbody></table>}));
 vi.mock('@/lib/format',()=>({formatCurrency:(v:unknown)=>String(v),formatDateTime:(v:unknown)=>String(v)}));
 vi.mock('@/lib/audit',()=>({logAudit:vi.fn()}));
 

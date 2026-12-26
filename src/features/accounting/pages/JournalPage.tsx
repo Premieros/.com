@@ -108,10 +108,15 @@ function ScopedJournalPage({ scopeKey, branchScope, effectiveBranchFilter, can, 
   const mounted = useRef(false);
   const listRequest = useRef(0);
   const viewRequest = useRef(0);
+  const retireWorkspace = useCallback(() => {
+    mounted.current = false;
+    ++listRequest.current;
+    ++viewRequest.current;
+  }, []);
   useLayoutEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; ++listRequest.current; ++viewRequest.current; };
-  }, []);
+    return retireWorkspace;
+  }, [retireWorkspace]);
   const [items, setItems] = useState<ScopedJournalDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -175,7 +180,7 @@ function ScopedJournalPage({ scopeKey, branchScope, effectiveBranchFilter, can, 
     } finally {
       if (mounted.current && request === listRequest.current) setLoading(false);
     }
-  }, [branchScope.scopeKey, branchScope.selectedBranchIds, from, to, refType, search, history.unlimited]);
+  }, [branchScope.selectedBranchIds, from, to, refType, search, history]);
 
   useEffect(() => { load(); }, [load]);
 
