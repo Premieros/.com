@@ -1,0 +1,237 @@
+{
+  "PERMISSION_DENIED": {
+    "codes": [
+      "PERMISSION_DENIED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "حسابك لا يملك إذن تنفيذ العملية. اطلب من مسؤول الفرع مراجعة صلاحياتك.",
+    "en": "Your account cannot perform this action. Ask your branch administrator to review your permissions.",
+    "input": "PERMISSION_DENIED"
+  },
+  "TARGET_OUT_OF_SCOPE": {
+    "codes": [
+      "TARGET_OUT_OF_SCOPE",
+      "UNCLASSIFIED"
+    ],
+    "ar": "لا يمكنك إدارة هذا السجل لأنه يتبع فرعًا خارج الفروع المسموح لك بها.",
+    "en": "You cannot manage this record because it belongs to a branch outside your allowed scope.",
+    "input": "TARGET_OUT_OF_SCOPE"
+  },
+  "BRANCH_ACCESS_DENIED": {
+    "codes": [
+      "BRANCH_ACCESS_DENIED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "هذا الفرع غير موجود ضمن الفروع المسموح لك بإدارتها.",
+    "en": "This branch is outside the branches you are allowed to manage.",
+    "input": "BRANCH_ACCESS_DENIED"
+  },
+  "AUTH_REQUIRED": {
+    "codes": [
+      "AUTH_REQUIRED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "انتهت جلسة الدخول أو لم يتم تسجيل الدخول. سجّل الدخول مرة أخرى ثم حاول.",
+    "en": "Your session is missing or expired. Sign in again and retry.",
+    "input": "AUTH_REQUIRED"
+  },
+  "ROLE_NOT_ASSIGNABLE": {
+    "codes": [
+      "ROLE_NOT_ASSIGNABLE",
+      "UNCLASSIFIED"
+    ],
+    "ar": "لا يمكن تعيين هذا الدور في الفرع المحدد. اختر دورًا صالحًا لهذا الفرع.",
+    "en": "This role cannot be assigned in the selected branch. Choose a role valid for that branch.",
+    "input": "ROLE_NOT_ASSIGNABLE"
+  },
+  "INVALID_PRODUCT_TYPE": {
+    "codes": [
+      "INVALID_PRODUCT_TYPE",
+      "UNCLASSIFIED"
+    ],
+    "ar": "نوع المنتج غير صالح. اختر منتجًا بمكونات أو بدون مكونات.",
+    "en": "Invalid product type. Choose a product with or without ingredients.",
+    "input": "INVALID_PRODUCT_TYPE"
+  },
+  "EMAIL_REQUIRED": {
+    "codes": [
+      "EMAIL_REQUIRED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "أدخل البريد الإلكتروني أولًا.",
+    "en": "Enter an email address first.",
+    "input": "EMAIL_REQUIRED"
+  },
+  "USERNAME_TAKEN": {
+    "codes": [
+      "USERNAME_TAKEN",
+      "UNCLASSIFIED"
+    ],
+    "ar": "اسم المستخدم مستخدم بالفعل. اختر اسمًا مختلفًا.",
+    "en": "This username is already in use. Choose a different one.",
+    "input": "USERNAME_TAKEN"
+  },
+  "EMAIL_TAKEN": {
+    "codes": [
+      "EMAIL_TAKEN",
+      "UNCLASSIFIED"
+    ],
+    "ar": "البريد الإلكتروني مستخدم بالفعل لمستخدم آخر.",
+    "en": "This email address is already used by another user.",
+    "input": "EMAIL_TAKEN"
+  },
+  "INSUFFICIENT_STOCK": {
+    "codes": [
+      "INSUFFICIENT_STOCK",
+      "UNCLASSIFIED"
+    ],
+    "ar": "الكمية المطلوبة أكبر من المتاح في المخزون. قلّل الكمية أو اطلب مراجعة الرصيد مع مسؤول المخزون.",
+    "en": "Stock is too low for this quantity. Reduce the quantity or ask the inventory manager to check the balance.",
+    "input": "INSUFFICIENT_STOCK"
+  },
+  "INSUFFICIENT_RAW_MATERIAL_STOCK": {
+    "codes": [
+      "INSUFFICIENT_RAW_MATERIAL_STOCK",
+      "UNCLASSIFIED"
+    ],
+    "ar": "رصيد إحدى الخامات لا يكفي للكمية المطلوبة. قلّل الكمية أو راجع توافر الخامات مع مسؤول المخزون.",
+    "en": "There are not enough raw materials for that quantity. Reduce the quantity or check availability with the inventory manager.",
+    "input": "INSUFFICIENT_RAW_MATERIAL_STOCK"
+  },
+  "INSUFFICIENT_UNIT_STOCK": {
+    "codes": [
+      "INSUFFICIENT_UNIT_STOCK",
+      "UNCLASSIFIED"
+    ],
+    "ar": "رصيد إحدى الوحدات المخزنية لا يكفي. قلّل الكمية أو راجع الرصيد مع مسؤول المخزون.",
+    "en": "An inventory unit has insufficient stock. Reduce the quantity or check its balance with the inventory manager.",
+    "input": "INSUFFICIENT_UNIT_STOCK"
+  },
+  "INSUFFICIENT_PRODUCT_STOCK": {
+    "codes": [
+      "INSUFFICIENT_PRODUCT_STOCK",
+      "UNCLASSIFIED"
+    ],
+    "ar": "رصيد المنتج لا يكفي. قلّل الكمية أو راجع الرصيد مع مسؤول المخزون.",
+    "en": "Product stock is too low. Reduce the quantity or check the balance with the inventory manager.",
+    "input": "INSUFFICIENT_PRODUCT_STOCK"
+  },
+  "BUSINESS_DAY_NOT_FINISHED": {
+    "codes": [
+      "BUSINESS_DAY_NOT_FINISHED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "لم يحن موعد إغلاق يوم العمل حسب إعدادات الفرع. راجع تاريخ اليومية وموعد الإغلاق التلقائي؛ لا تغلق الوردية لتقديم الموعد.",
+    "en": "The configured business-day cutoff has not arrived. Check the business date and automatic closing time; do not close the shift to force it.",
+    "input": "BUSINESS_DAY_NOT_FINISHED"
+  },
+  "WAREHOUSE_REQUIRED": {
+    "codes": [
+      "WAREHOUSE_REQUIRED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "اختر مستودع العملية من الفرع الحالي. لو القائمة فارغة، اطلب من المسؤول إعداد مستودع للفرع.",
+    "en": "Select a warehouse in the current branch. If the list is empty, ask an administrator to set up a branch warehouse.",
+    "input": "WAREHOUSE_REQUIRED"
+  },
+  "SUPPLIER_REQUIRED": {
+    "codes": [
+      "SUPPLIER_REQUIRED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "اختر المورد قبل حفظ فاتورة المشتريات.",
+    "en": "Select the supplier before saving the purchase invoice.",
+    "input": "SUPPLIER_REQUIRED"
+  },
+  "TABLE_BUSY": {
+    "codes": [
+      "TABLE_BUSY",
+      "UNCLASSIFIED"
+    ],
+    "ar": "الطاولة مستخدمة حاليًا بطلب نشط. افتح الطلب الحالي أو اختر طاولة أخرى.",
+    "en": "This table already has an active order. Open it or choose another table.",
+    "input": "TABLE_BUSY"
+  },
+  "ORDER_CLOSED": {
+    "codes": [
+      "ORDER_CLOSED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "هذا الطلب مغلق بالفعل ولا يقبل تعديلات جديدة.",
+    "en": "This order is already closed and cannot be changed.",
+    "input": "ORDER_CLOSED"
+  },
+  "ORDER_NOT_FOUND": {
+    "codes": [
+      "ORDER_NOT_FOUND",
+      "UNCLASSIFIED"
+    ],
+    "ar": "تعذر العثور على الطلب. حدّث الشاشة ثم حاول مرة أخرى.",
+    "en": "The order could not be found. Refresh and retry.",
+    "input": "ORDER_NOT_FOUND"
+  },
+  "ORDER_NOT_EDITABLE": {
+    "codes": [
+      "ORDER_NOT_EDITABLE",
+      "UNCLASSIFIED"
+    ],
+    "ar": "لا يمكن تعديل هذا الطلب في حالته الحالية.",
+    "en": "This order cannot be edited in its current state.",
+    "input": "ORDER_NOT_EDITABLE"
+  },
+  "KITCHEN_STATION_NOT_CONFIGURED": {
+    "codes": [
+      "KITCHEN_STATION_NOT_CONFIGURED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "الطلب ما اتبعتش للمطبخ لأن فيه صنف من غير محطة تحضير صالحة. لو الصنف للتحضير، راجع ربط فئته بمحطة نشطة في الفرع. لو للبيع فقط، ما تبعتوش للمطبخ.",
+    "en": "The order was not sent to the kitchen because an item has no valid prep station. For prep items, link the category to an active station in this branch. Retail-only items do not belong in the kitchen.",
+    "input": "KITCHEN_STATION_NOT_CONFIGURED"
+  },
+  "PRINT_API_CONTEXT_HTTP_502": {
+    "codes": [
+      "PRINT_API_CONTEXT_HTTP_502",
+      "UNCLASSIFIED"
+    ],
+    "ar": "خدمة الطباعة لم تستجب (502). ده خطأ في اتصال بريمير بالخدمة، مش رسالة إن اسم الطابعة غلط. راجع حالة الطلب قبل التكرار.",
+    "en": "The print service did not respond (502). This is a service connection error, not a printer name error. Check the order before retrying.",
+    "input": "PRINT_API_CONTEXT_HTTP_502"
+  },
+  "ASSIGNMENT_SAVE_FAILED": {
+    "codes": [
+      "ASSIGNMENT_SAVE_FAILED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "تعذر تأكيد حفظ تعيينات المحطة. أعد فتح التعيينات للتحقق مما تم حفظه قبل إعادة المحاولة.",
+    "en": "Station assignment saving could not be confirmed. Reopen assignments to check what was saved before retrying.",
+    "input": "ASSIGNMENT_SAVE_FAILED"
+  },
+  "TIMEOUT_TEXT": {
+    "codes": [
+      "TIMEOUT_ERROR",
+      "SQLSTATE_57014",
+      "UNCLASSIFIED"
+    ],
+    "ar": "الخادم ما ردش في الوقت المتوقع. افتح السجل وتحقق من حالته قبل تكرار العملية.",
+    "en": "The server did not respond in time. Check the record status before repeating the action.",
+    "input": "statement timeout"
+  },
+  "NETWORK_TEXT": {
+    "codes": [
+      "NETWORK_TIMEOUT",
+      "UNCLASSIFIED"
+    ],
+    "ar": "انقطع الاتصال أثناء العملية. تحقق من الإنترنت وافتح السجل لمعرفة حالته قبل التكرار.",
+    "en": "The connection was interrupted. Check the connection and verify the record status before repeating the action.",
+    "input": "Failed to fetch"
+  },
+  "RLS_TEXT": {
+    "codes": [
+      "PERMISSION_DENIED",
+      "UNCLASSIFIED"
+    ],
+    "ar": "حسابك لا يستطيع الوصول للبيانات دي. تأكد إنك في الفرع الصحيح أو اطلب من مسؤول الفرع مراجعة الصلاحيات.",
+    "en": "Your account cannot access this data. Confirm the selected branch or ask your branch administrator to review access.",
+    "input": "row-level security"
+  }
+}

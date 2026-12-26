@@ -14,11 +14,11 @@ it('sends one visible authenticated canonical heartbeat and bounded redacted iss
  await act(async()=>{await vi.advanceTimersByTimeAsync(4000);});
  expect(m.rpc).toHaveBeenCalledExactlyOnceWith('record_control_center_presence',{p_branch_id:'branch-a',p_page:'/pos'});
  m.rpc.mockRejectedValueOnce(new Error('network failed'));
- await act(async()=>{window.dispatchEvent(new CustomEvent('premier-control-center-issue',{detail:{code:'SQLSTATE_57014',action:'toast_error'}}));await Promise.resolve();});
- expect(m.rpc).toHaveBeenLastCalledWith('record_control_center_issue',{p_branch_id:'branch-a',p_page:'/pos',p_action:'toast_error',p_code:'SQLSTATE_57014'});
- await act(async()=>{for(let i=0;i<10;i++)window.dispatchEvent(new CustomEvent('premier-control-center-issue',{detail:{code:'raw secret text',action:'toast_error'}}));await Promise.resolve();});
+ await act(async()=>{window.dispatchEvent(new CustomEvent('premier-control-center-issue',{detail:{code:'SQLSTATE_57014',action:'toast_error',messageKey:'TIMEOUT_TEXT:ar'}}));await Promise.resolve();});
+ expect(m.rpc).toHaveBeenLastCalledWith('record_control_center_issue',{p_branch_id:'branch-a',p_page:'/pos',p_action:'toast_error',p_code:'SQLSTATE_57014',p_message_key:'TIMEOUT_TEXT:ar'});
+ await act(async()=>{for(let i=0;i<10;i++)window.dispatchEvent(new CustomEvent('premier-control-center-issue',{detail:{code:'raw secret text',action:'toast_error',messageKey:'raw secret text'}}));await Promise.resolve();});
  expect(m.rpc.mock.calls.filter(([name])=>name==='record_control_center_issue')).toHaveLength(5);
- expect(m.rpc).toHaveBeenLastCalledWith('record_control_center_issue',{p_branch_id:'branch-a',p_page:'/pos',p_action:'toast_error',p_code:'UNCLASSIFIED'});
+ expect(m.rpc).toHaveBeenLastCalledWith('record_control_center_issue',{p_branch_id:'branch-a',p_page:'/pos',p_action:'toast_error',p_code:'UNCLASSIFIED',p_message_key:'UNAVAILABLE'});
  vi.spyOn(document,'visibilityState','get').mockReturnValue('hidden');
  await act(async()=>{await vi.advanceTimersByTimeAsync(61000);});
  expect(m.rpc.mock.calls.filter(([name])=>name==='record_control_center_presence')).toHaveLength(1);

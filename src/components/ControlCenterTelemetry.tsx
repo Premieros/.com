@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useBranchScope } from '@/lib/branchScope';
 import { supabase } from '@/api';
-import { canonicalTelemetryPage,CONTROL_CENTER_ENABLED,CONTROL_CENTER_EVENT,safeTelemetryCode } from '@/lib/controlCenterTelemetry';
+import { canonicalTelemetryPage,CONTROL_CENTER_ENABLED,CONTROL_CENTER_EVENT,safeTelemetryCode,safeTelemetryMessageKey } from '@/lib/controlCenterTelemetry';
 
 function EnabledControlCenterTelemetry(){
  const {user,session,loading}=useAuth();
@@ -32,13 +32,15 @@ function EnabledControlCenterTelemetry(){
   if(!identity||!branch||!page)return;
   const listener=(event:Event)=>{
    if(navigator.onLine===false)return;
-   const detail=(event as CustomEvent<{code?:unknown,action?:unknown}>).detail;
+   const detail=(event as CustomEvent<{code?:unknown,action?:unknown,messageKey?:unknown}>).detail;
    if(!detail||!['toast_error','react_boundary'].includes(String(detail.action)))return;
    const now=Date.now();
    if(now-issueWindow.current.start>=60000)issueWindow.current={start:now,count:0};
    if(issueWindow.current.count>=5)return;
    issueWindow.current.count++;
-   void Promise.resolve().then(()=>supabase.rpc('record_control_center_issue',{p_branch_id:branch,p_page:page,p_action:detail.action,p_code:safeTelemetryCode(detail.code)})).catch(()=>{});
+   const code=safeTelemetryCode(detail.code);
+   const messageKey=detail.action==='toast_error'?safeTelemetryMessageKey(code,detail.messageKey):'UNAVAILABLE';
+   void Promise.resolve().then(()=>supabase.rpc('record_control_center_issue',{p_branch_id:branch,p_page:page,p_action:detail.action,p_code:code,p_message_key:messageKey})).catch(()=>{});
   };
   window.addEventListener(CONTROL_CENTER_EVENT,listener);
   return()=>window.removeEventListener(CONTROL_CENTER_EVENT,listener);

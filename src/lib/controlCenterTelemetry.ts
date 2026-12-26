@@ -1,3 +1,4 @@
+import messageCatalog from './controlCenterMessageCatalog.json';
 // Opt-in only. Keep disabled until the separately approved SQL candidate is applied.
 // No raw error message, URL/query, tokens, order ID or customer data enters the event.
 export const CONTROL_CENTER_ENABLED=import.meta.env.VITE_CONTROL_CENTER_TELEMETRY==='1';
@@ -22,8 +23,25 @@ export function safeTelemetryCode(input:unknown):string {
  if(/failed to fetch|networkerror|network timeout/i.test(text))return 'NETWORK_TIMEOUT';
  return 'UNCLASSIFIED';
 }
-export function reportVisibleIssue(input:unknown,action:'toast_error'|'react_boundary'){
+type StaticMessage = { codes: string[]; ar: string; en: string };
+const catalog: Record<string,StaticMessage> = messageCatalog;
+export function safeTelemetryMessageKey(code:string,key:unknown):string {
+ if(typeof key!=='string'||key.length>80)return 'UNAVAILABLE';
+ const match=/^([A-Z_0-9]+):(ar|en)$/.exec(key);
+ if(!match||!Object.prototype.hasOwnProperty.call(catalog,match[1]))return 'UNAVAILABLE';
+ return catalog[match[1]].codes.includes(code)?key:'UNAVAILABLE';
+}
+export function telemetryMessageKey(code:string,visible:unknown):string {
+ if(typeof visible!=='string')return 'UNAVAILABLE';
+ for(const [name,entry] of Object.entries(catalog)){
+  if(!entry.codes.includes(code))continue;
+  if(visible===entry.ar)return name+':ar';
+  if(visible===entry.en)return name+':en';
+ }
+ return 'UNAVAILABLE';
+}
+export function reportVisibleIssue(input:unknown,action:'toast_error'|'react_boundary',visible?:string){
  if(!CONTROL_CENTER_ENABLED||typeof window==='undefined')return;
  // A diagnostic exception must not affect the user's action, even if event dispatch fails.
- try{const raw=safeTelemetryCode(input);const code=action==='react_boundary'&&raw==='UNCLASSIFIED'?'CLIENT_EXCEPTION':raw;window.dispatchEvent(new CustomEvent(CONTROL_CENTER_EVENT,{detail:{code,action}}));}catch{/* best effort */}
+ try{const raw=safeTelemetryCode(input);const code=action==='react_boundary'&&raw==='UNCLASSIFIED'?'CLIENT_EXCEPTION':raw;window.dispatchEvent(new CustomEvent(CONTROL_CENTER_EVENT,{detail:{code,action,messageKey:action==='toast_error'?telemetryMessageKey(code,visible):'UNAVAILABLE'}}));}catch{/* best effort */}
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import catalog from '../../src/lib/controlCenterMessageCatalog.json';
 import { expect,it } from 'vitest';
 
 const connectionString=process.env.SUPABASE_DB_URL;
@@ -29,6 +30,11 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
   const presence=async(branch:string,page:string)=>(await q('select public.record_control_center_presence($1,$2) v',[branch,page])).rows[0].v;
   const issue=async(branch:string,page:string,code:string,action='toast_error')=>(await q('select public.record_control_center_issue($1,$2,$3,$4) v',[branch,page,action,code])).rows[0].v;
   const snapshot=async()=>(await q('select public.get_control_center_snapshot() v')).rows[0].v;
+  // SQL allowlist matches the exact frontend catalog for every variant.
+  for(const [key,entry] of Object.entries(catalog)) for(const lang of ['ar','en']) for(const code of entry.codes){
+   expect((await q('select private.control_center_message_key($1,$2) v',[code,key+':'+lang])).rows[0].v).toBe(key+':'+lang);
+  }
+  expect((await q("select private.control_center_message_key('TIMEOUT_ERROR','PERMISSION_DENIED:ar') v")).rows[0].v).toBe('UNAVAILABLE');
   await signIn(cashier);
   expect(await presence(home,'/pos')).toMatchObject({success:true});
   expect(await presence(home,'/pos')).toMatchObject({success:true});
@@ -36,11 +42,15 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
   expect(await presence(other,'/pos')).toMatchObject({success:false,error:'BRANCH_MISMATCH'});
   expect(await presence(home,'/pos/'+randomUUID())).toMatchObject({success:false,error:'PAGE_NOT_ALLOWED'});
   expect(await issue(other,'/pos','TIMEOUT_ERROR')).toMatchObject({success:false,error:'BRANCH_MISMATCH'});
-  expect(await issue(home,'/pos','PERMISSION_DENIED')).toMatchObject({success:true});
+  const issueWithMessage=async(code:string,messageKey:string,action='toast_error')=>(await q('select public.record_control_center_issue($1,$2,$3,$4,$5) v',[home,'/pos',action,code,messageKey])).rows[0].v;
+  expect(await issueWithMessage('PERMISSION_DENIED','PERMISSION_DENIED:ar')).toMatchObject({success:true});
   expect(await issue(home,'/pos','SQLSTATE_57014','pos_settlement_submit')).toMatchObject({success:true});
   expect(await issue(home,'/pos','secret-token-raw-content')).toMatchObject({success:true});
   expect(await issue(home,'/pos','TIMEOUT_ERROR','private free text')).toMatchObject({success:false,error:'ACTION_NOT_ALLOWED'});
-  for(let i=0;i<17;i++) expect(await issue(home,'/pos','TIMEOUT_ERROR')).toMatchObject({success:true});
+  expect(await issueWithMessage('TIMEOUT_ERROR','private raw secret message')).toMatchObject({success:true});
+  expect(await issueWithMessage('TIMEOUT_ERROR','PERMISSION_DENIED:ar')).toMatchObject({success:true});
+  expect(await issueWithMessage('TIMEOUT_ERROR','TIMEOUT_TEXT:en')).toMatchObject({success:true});
+  for(let i=0;i<14;i++) expect(await issue(home,'/pos','TIMEOUT_ERROR')).toMatchObject({success:true});
   expect(await issue(home,'/pos','TIMEOUT_ERROR')).toMatchObject({success:false,error:'RATE_LIMITED'});
   expect(await snapshot()).toMatchObject({success:false,error:'PERMISSION_DENIED'});
   await q('savepoint no_direct_rows');
@@ -53,8 +63,10 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
   const ss=await snapshot();
   expect(ss).toMatchObject({success:true,active_users:2,presence_window_seconds:90});
   expect(ss.pages).toEqual(expect.arrayContaining([{page:'/pos',active_users:2},{page:'/dashboard',active_users:1}]));
-  expect(ss.issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'SQLSTATE_57014',kind:'technical',occurrences:1,affected_users:1}),expect.objectContaining({code:'PERMISSION_DENIED',kind:'expected',occurrences:1}),expect.objectContaining({code:'UNCLASSIFIED',kind:'unknown',occurrences:1})]));
+  expect(ss.issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'SQLSTATE_57014',kind:'technical',occurrences:1,affected_users:1}),expect.objectContaining({code:'PERMISSION_DENIED',kind:'expected',message_key:'PERMISSION_DENIED:ar',occurrences:1}),expect.objectContaining({code:'UNCLASSIFIED',kind:'unknown',occurrences:1})]));
   expect(JSON.stringify(ss)).not.toContain('secret-token-raw-content');expect(JSON.stringify(ss)).not.toContain(cashier);
+  expect(JSON.stringify(ss)).not.toContain('private raw secret message');
+  expect(ss.issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'TIMEOUT_ERROR',message_key:'UNAVAILABLE',occurrences:16}),expect.objectContaining({code:'TIMEOUT_ERROR',message_key:'TIMEOUT_TEXT:en',occurrences:1}),expect.objectContaining({code:'SQLSTATE_57014',message_key:'UNAVAILABLE'})]));
   await q('reset role');
   expect((await q('select count(*)::int n from private.control_center_presence where user_id=$1',[cashier])).rows[0].n).toBe(2);
   // A currently authorized sibling branch is accepted; revoke the explicit

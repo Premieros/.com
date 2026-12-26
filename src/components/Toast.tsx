@@ -27,7 +27,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((message: unknown, type: ToastType = 'success') => {
     const id = Date.now() + Math.random();
     const normalizedMessage = normalizeToastMessage(message, type);
-    if (type === 'error') reportVisibleIssue(message, 'toast_error');
+    if (type === 'error') reportVisibleIssue(message, 'toast_error', normalizedMessage);
     setToasts((prev) => [...prev, { id, message: normalizedMessage, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
