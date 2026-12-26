@@ -41,6 +41,9 @@ test('quick create opens the requested form directly without a write', async ({ 
     if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'فرع تجريبي', is_active: true, organization_id: branch }]);
     if (url.pathname.endsWith('/organizations') || url.pathname.endsWith('/rpc/get_branch_business_runtime')) return json({ id: branch, name: 'Fixture restaurant', business_type: 'restaurant', business_profile: {} });
     if (url.pathname.endsWith('/subscription_status')) return json({ expired: false });
+    if (url.pathname.endsWith('/get_ar_aging')) return json([{ customer_id: '00000000-0000-4000-8000-000000000099', name: 'CI customer due', phone: '012345', open_amount: 75, bucket_0_30: 75, bucket_31_60: 0, bucket_61_90: 0, bucket_90_plus: 0 }]);
+    if (url.pathname.endsWith('/get_ap_aging')) return json([{ supplier_id: '00000000-0000-4000-8000-000000000094', name: 'CI supplier due', phone: '054321', open_amount: 125, bucket_0_30: 125, bucket_31_60: 0, bucket_61_90: 0, bucket_90_plus: 0 }]);
+    if (/\/rpc\/.*(?:guard.*payment|payment.*guard|record.*payment|post.*payment)/.test(url.pathname)) { mutations++; return route.abort(); }
     if (url.pathname.endsWith('/get_current_business_day')) return json({ success: true, business_date: '2026-01-15' });
     if (url.pathname.endsWith('/settings')) return json({ id: 1, currency: 'EGP', tax_enabled: true, tax_rate: 14, language: 'ar', theme: 'light' });
     if (url.pathname.endsWith('/measurement_units')) return json([{ id: '00000000-0000-4000-8000-000000000097', name: 'KG', symbol: 'kg', is_active: true }]);
@@ -76,6 +79,31 @@ test('quick create opens the requested form directly without a write', async ({ 
       await dialog.getByRole('button',{name:/إلغاء|Cancel/}).last().click();
       await expect(dialog).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp('#/'+path+'$'));
+    });
+  }
+  for (const [label, party, amount, action] of [
+    ['تحصيل عميل', 'CI customer due', '75', /تحصيل|Collect/i],
+    ['سداد مورد', 'CI supplier due', '125', /سداد|Pay/i],
+  ] as const) {
+    await test.step('Open scoped payment chooser: '+label, async () => {
+      await page.getByTestId('header-quick-new').click();
+      await page.getByRole('button', {name:label, exact:true}).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible({timeout:15000});
+      await expect(dialog.getByText(/فرع التسجيل:/)).toContainText('فرع تجريبي');
+      const next = dialog.getByRole('button',{name:'متابعة',exact:true});
+      await expect(next).toBeDisabled();
+      await dialog.getByTestId('payment-party-search').fill(party);
+      const picker = dialog.getByRole('combobox');
+      await expect(picker.locator('option').last()).toContainText(party);
+      await picker.selectOption({index:1});
+      await expect(next).toBeEnabled();
+      await next.click();
+      await expect(dialog.getByText(party,{exact:true})).toBeVisible();
+      await expect(dialog.locator('input[type=number]')).toHaveValue(amount);
+      await expect(dialog.getByRole('button',{name: action})).toBeVisible();
+      await dialog.getByRole('button',{name:/إلغاء|Cancel/}).last().click();
+      await expect(dialog).toHaveCount(0);
     });
   }
   await page.goto('/#/sales');
