@@ -6,6 +6,7 @@ import { useRoles } from '../context/RolesContext';
 import { Layout } from '../components/Layout';
 import { useCan, isAdminRole, type Permission } from '../lib/permissions';
 import { APP_ROUTES, type AppRoute } from '@/core/navigation/routes';
+import { FINANCE_CENTER_PERMISSIONS } from '@/core/navigation/menu.config';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { moduleForPath, moduleForRoute, type OrganizationModuleKey } from '@/core/modules/module.config';
 import { PageLoadFallback } from '@/components/PageProgressLoader';
@@ -213,7 +214,7 @@ export function AppRoutes() {
         <Route path={APP_ROUTES.inventoryCenter} element={<ProtectedRoute permission="inventory.view"><InventoryCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.procurementCenter} element={<ProtectedRoute permission="purchases.view"><ProcurementCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.peopleCenter} element={<ProtectedRoute permissionsAny={["customers.view", "suppliers.view"]}><PeopleCenterPage /></ProtectedRoute>} />
-        <Route path={APP_ROUTES.financeCenter} element={<ProtectedRoute permissionsAny={["accounts.view", "expenses.view", "sales.view", "shifts.view", "reports.view", "reports.financial", "reports.costing"]}><FinanceCenterPage /></ProtectedRoute>} />
+        <Route path={APP_ROUTES.financeCenter} element={<ProtectedRoute permissionsAny={FINANCE_CENTER_PERMISSIONS}><FinanceCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.administrationCenter} element={<ProtectedRoute permissionsAny={["branches.manage", "users.view", "roles.permissions.manage", "approvals.review", "audit.view", "settings.manage"]}><AdministrationCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.manufacturingCenter} element={<Navigate to={APP_ROUTES.inventoryUnits} replace />} />
         <Route path={APP_ROUTES.pos} element={<ProtectedRoute permission="pos.view" fullscreen><PosWorkspacePage /></ProtectedRoute>} />
