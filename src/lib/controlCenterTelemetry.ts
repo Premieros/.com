@@ -18,12 +18,12 @@ export function safeTelemetryCode(input:unknown):string {
  // Exact symbolic code only; common technical markers emit a fixed code.
  if(knownCodes.has(text))return text;
  if(/(?:deadline exceeded|statement timeout|timed out|timeout)/i.test(text))return 'TIMEOUT_ERROR';
- if(/failed to fetch|networkerror|network timeout/i.test(text))return 'NETWORK_TIMEOUT';
  if(/ChunkLoadError|Failed to fetch dynamically imported module/i.test(text))return 'CHUNK_LOAD_ERROR';
+ if(/failed to fetch|networkerror|network timeout/i.test(text))return 'NETWORK_TIMEOUT';
  return 'UNCLASSIFIED';
 }
 export function reportVisibleIssue(input:unknown,action:'toast_error'|'react_boundary'){
  if(!CONTROL_CENTER_ENABLED||typeof window==='undefined')return;
  // A diagnostic exception must not affect the user's action, even if event dispatch fails.
- try{window.dispatchEvent(new CustomEvent(CONTROL_CENTER_EVENT,{detail:{code:safeTelemetryCode(input),action}}));}catch{/* best effort */}
+ try{const raw=safeTelemetryCode(input);const code=action==='react_boundary'&&raw==='UNCLASSIFIED'?'CLIENT_EXCEPTION':raw;window.dispatchEvent(new CustomEvent(CONTROL_CENTER_EVENT,{detail:{code,action}}));}catch{/* best effort */}
 }
