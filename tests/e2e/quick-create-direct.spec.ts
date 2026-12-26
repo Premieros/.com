@@ -83,7 +83,7 @@ test('quick create opens the requested form directly without a write', async ({ 
   }
   for (const [label, party, amount, action] of [
     ['تحصيل عميل', 'CI customer due', '75', /تحصيل|Collect/i],
-    ['سداد مورد', 'CI supplier due', '125', /سداد|Pay/i],
+    ['سداد مورد', 'CI supplier due', '125', /دفع لمورد|Pay Supplier/i],
   ] as const) {
     await test.step('Open scoped payment chooser: '+label, async () => {
       await page.getByTestId('header-quick-new').click();
@@ -101,6 +101,11 @@ test('quick create opens the requested form directly without a write', async ({ 
       await next.click();
       await expect(dialog.getByText(party,{exact:true})).toBeVisible();
       await expect(dialog.locator('input[type=number]')).toHaveValue(amount);
+      await expect(dialog.getByRole('button',{name: action})).toBeVisible();
+      await dialog.locator('input[type=number]').fill('17.5');
+      await page.evaluate((kind) => { window.location.hash = kind === 'ap' ? '/payments?view=ap&new=1' : '/payments?new=1'; }, label === 'سداد مورد' ? 'ap' : 'ar');
+      await expect(page).toHaveURL(label === 'سداد مورد' ? /#\/payments\?view=ap$/ : /#\/payments$/);
+      await expect(dialog.locator('input[type=number]')).toHaveValue('17.5');
       await expect(dialog.getByRole('button',{name: action})).toBeVisible();
       await dialog.getByRole('button',{name:/إلغاء|Cancel/}).last().click();
       await expect(dialog).toHaveCount(0);
