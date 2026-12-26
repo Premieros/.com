@@ -217,6 +217,8 @@ export const V2_MODULES: V2ModuleDefinition[] = [
     backend: ['chart_of_accounts', 'journal_entries', 'treasury_accounts', 'bank_reconciliations'],
     actions: [
       { key: 'journal_post', labelAr: 'ترحيل قيد', labelEn: 'Post journal', permission: 'accounting.journal.post', backend: ['post_manual_journal'] },
+      { key: 'treasury_deposit', labelAr: 'إيداع خزينة', labelEn: 'Treasury deposit', permission: 'accounting.treasury.deposit', backend: ['process_treasury_deposit'] },
+      { key: 'treasury_withdraw', labelAr: 'سحب خزينة', labelEn: 'Treasury withdrawal', permission: 'accounting.treasury.withdraw', backend: ['process_treasury_withdrawal'] },
       { key: 'treasury_transfer', labelAr: 'تحويل خزينة', labelEn: 'Treasury transfer', permission: 'accounting.treasury.transfer', backend: ['process_transfer'] },
       { key: 'reconcile_create', labelAr: 'إنشاء تسوية بنكية', labelEn: 'Create bank reconciliation', permission: 'accounting.reconciliation.create', backend: ['create_bank_reconciliation'] },
       { key: 'reconcile_edit', labelAr: 'مطابقة التسوية البنكية', labelEn: 'Match bank reconciliation', permission: 'accounting.reconciliation.edit', backend: ['add_statement_line', 'match_bank_line'] },

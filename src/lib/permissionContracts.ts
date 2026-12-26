@@ -93,6 +93,8 @@ const REQUIREMENTS: Partial<Record<Permission, Permission[]>> = {
 
   'accounts.manage': ['accounts.view'],
   'accounting.journal.post': ['accounts.view'],
+  'accounting.treasury.deposit': ['accounts.view'],
+  'accounting.treasury.withdraw': ['accounts.view'],
   'accounting.treasury.transfer': ['accounts.view'],
   'accounting.treasury.main_cash.pay': ['procurement.payment.create'],
   'accounting.reconciliation.manage': ['accounts.view'],
@@ -184,6 +186,8 @@ const SENSITIVE = new Set<Permission>([
   'pos.order.transfer',
   'sales.refund.create',
   'accounting.journal.post',
+  'accounting.treasury.deposit',
+  'accounting.treasury.withdraw',
   'accounting.treasury.transfer',
   'accounting.treasury.main_cash.pay',
   'accounting.reconciliation.manage',
