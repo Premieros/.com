@@ -96,6 +96,19 @@ if(base){
          fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? `${t('edit')} — ${supplierLabel}` : `${t('add')} — ${supplierLabel}`}") {
        reviewedActionMapping = fingerprint.replace('onClose={() => setModalOpen(false)}', 'onClose={() => { if (!mutationLock.current) setModalOpen(false); }}');
      }
+     // Reviewed purchase form branch-scope migration: the existing selector is
+     // now limited to authorized aggregate branches and locked after item selection.
+     // A single branch is shown read-only; product selection gains an accessible label.
+     // The actual scoped controls are verified by finance-branch-selector.spec.ts
+     // and premier-purchase-quick-entry.test.tsx.
+     if (baseline.file.endsWith('/PurchasesPage.tsx')) {
+       if (fingerprint === "Select onChange={(e) => { const nextBranchId = e.target.value; setForm({ ...form, branch_id: nextBranchId, supplier_id: suppliers.find((supplier) => supplier.branch_id === nextBranchId)?.id || '', warehouse_id: warehouses.find((warehouse) => warehouse.branch_id === nextBranchId)?.id || '', }); }} | value={form.branch_id}") {
+         reviewedActionMapping = "Select onChange={(e) => { const nextBranchId = e.target.value; if (!branchScope.selectedBranchSet.has(nextBranchId) || hasSelectedLines || purchaseSaving) return; setForm(prev => ({ ...prev, branch_id: nextBranchId, supplier_id: '', warehouse_id: '' })); }} | value={form.branch_id}";
+       }
+       if (fingerprint === "select onChange={(e) => updateLine(i, 'product_id', e.target.value)} | value={l.product_id}") {
+         reviewedActionMapping = "select aria-label={`${t('product')} ${i + 1}`} | onChange={(e) => updateLine(i, 'product_id', e.target.value)} | value={l.product_id}";
+       }
+     }
      if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
