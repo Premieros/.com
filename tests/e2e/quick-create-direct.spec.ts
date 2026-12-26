@@ -41,9 +41,10 @@ test('quick create opens the requested form directly without a write', async ({ 
     if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'فرع تجريبي', is_active: true, organization_id: branch }]);
     if (url.pathname.endsWith('/organizations') || url.pathname.endsWith('/rpc/get_branch_business_runtime')) return json({ id: branch, name: 'Fixture restaurant', business_type: 'restaurant', business_profile: {} });
     if (url.pathname.endsWith('/subscription_status')) return json({ expired: false });
+    if (url.pathname.endsWith('/get_current_business_day')) return json({ success: true, business_date: '2026-01-15' });
     if (url.pathname.endsWith('/settings')) return json({ id: 1, currency: 'EGP', tax_enabled: true, tax_rate: 14, language: 'ar', theme: 'light' });
     if (url.pathname.endsWith('/measurement_units')) return json([{ id: '00000000-0000-4000-8000-000000000097', name: 'KG', symbol: 'kg', is_active: true }]);
-    if (/\/(?:purchases|warehouse_transfers|stock_counts|rpc\/.*(?:create|process|save))$/.test(url.pathname) && !['GET','HEAD'].includes(request.method())) { mutations++; return route.abort(); }
+    if (/\/(?:purchases|warehouse_transfers|stock_counts|rpc\/post_shift_expense|rpc\/.*(?:create|process|save))$/.test(url.pathname) && !['GET','HEAD'].includes(request.method())) { mutations++; return route.abort(); }
     return json([]);
   });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -52,13 +53,35 @@ test('quick create opens the requested form directly without a write', async ({ 
   await page.locator('#login-pin').fill('1234');
   await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
   await expect(page).toHaveURL(/#\/dashboard$/);
-  for (const path of ['purchases','transfers','stock-counts','customers','warehouses']) {
+  for (const path of ['purchases','transfers','stock-counts','customers','warehouses','expenses']) {
     await test.step('Open and cancel '+path, async () => {
       await page.goto('/#/'+path+'?new=1');
       const dialog = page.getByRole('dialog');
       await expect(dialog, 'Expected creation form on '+path).toBeVisible({timeout:15000});
       await expect(dialog.getByRole('button',{name:/حفظ|Save/i}).first()).toBeVisible();
+      await expect(page).toHaveURL(new RegExp('#/'+path+'('button',{name:/إلغاء|Cancel/}).last().click();
+      await expect(dialog).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp('#/'+path+'$'));
+    });
+  }
+  await page.goto('/#/sales');
+  const search = page.getByTestId('sales-search');
+  await search.fill('POS-00123');
+  await page.getByTestId('sales-global-invoice-search').check();
+  await expect(search).toHaveValue('POS-00123');
+  await page.getByTestId('sales-global-invoice-search').uncheck();
+  await expect(search).toHaveValue('POS-00123');
+  expect(mutations).toBe(0);
+});
+));
+      if (path === 'expenses') {
+        await expect(dialog.locator('input[type=date]')).toHaveValue('2026-01-15');
+        await expect(dialog.getByText(/فرع التسجيل:/)).toContainText('فرع تجريبي');
+        await dialog.locator('input[type=number]').fill('12.50');
+        await page.evaluate(() => { window.location.hash = '/expenses?new=1'; });
+        await expect(page).toHaveURL(/#\/expenses$/);
+        await expect(dialog.locator('input[type=number]')).toHaveValue('12.50');
+      }
       await dialog.getByRole('button',{name:/إلغاء|Cancel/}).last().click();
       await expect(dialog).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp('#/'+path+'$'));
