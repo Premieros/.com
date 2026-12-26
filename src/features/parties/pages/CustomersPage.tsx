@@ -1,9 +1,11 @@
+import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
+import { resolveMasterRecordBranch } from '@/lib/masterRecordScope';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { CustomerSupportInbox } from '@/features/support/CustomerSupportInbox';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Edit2, Trash2, Users, UserCheck, QrCode, Wallet, MapPin, Mail, Phone, LayoutGrid, List, Rows3, X, ArrowUpDown, ArrowUpRight, FileText } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -133,8 +135,9 @@ export function CustomersPage() {
   const [customerSalesLoading, setCustomerSalesLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'cards' | 'rows' | 'list'>('cards');
   const [sortBy, setSortBy] = useState<'recent' | 'name' | 'balance'>('recent');
-  const [searchParams, setSearchParams] = useSearchParams();
   const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const mutationLock = useRef(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [retryBalances, setRetryBalances] = useState(0);
@@ -215,19 +218,7 @@ export function CustomersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allRows, record.id, customerView, term, sortBy, openBalances]);
 
-  useEffect(() => {
-    if (searchParams.get('new') !== '1') return;
-    if (can('customers.manage')) {
-      setEditing(null);
-      setBusinessAttributes({});
-      setForm({ name: '', name_en: '', phone: '', email: '', address: '', tax_number: '', balance: 0, notes: '', branch_id: branchFilter || '' });
-      setModalOpen(true);
-    }
-    const next = new URLSearchParams(searchParams);
-    next.delete('new');
-    setSearchParams(next, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+
 
   useEffect(() => {
     let active = true;
@@ -269,40 +260,78 @@ export function CustomersPage() {
   }, [selectedCustomer]);
 
   const openAdd = () => { setEditing(null); setBusinessAttributes({}); setForm({ name: '', name_en: '', phone: '', email: '', address: '', tax_number: '', balance: 0, notes: '', branch_id: branchFilter || '' }); setModalOpen(true); };
+  useQuickCreateIntent({
+    ready: !!branchFilter && !branchScope.loading && branchScope.selectedBranchSet.has(branchFilter),
+    allowed: can('customers.manage'),
+    blocked: modalOpen || !!deleteId || saving || !!selectedCustomer || !!selectedQrGuest || supportOpen || !!record.id,
+    open: openAdd,
+  });
   const openEdit = (c: Customer) => { setEditing(c); setBusinessAttributes(((c as Customer & { business_attributes?: Record<string, unknown> }).business_attributes) || {}); setForm({ name: c.name, name_en: c.name_en || '', phone: c.phone || '', email: c.email || '', address: c.address || '', tax_number: c.tax_number || '', balance: c.balance, notes: c.notes || '', branch_id: c.branch_id || branchFilter || '' }); setModalOpen(true); };
 
   const save = async () => {
-    if (!form.name) { show(t('required'), 'error'); return; }
-    const payload = { ...form, branch_id: branchFilter || form.branch_id || null, business_attributes: businessAttributes };
-    if (editing) {
-      const { error } = await supabase.from('customers').update(payload).eq('id', editing.id);
-      if (error) { show(error.message, 'error'); return; }
-      await logAudit('update', 'customers', editing.id);
-      if (selectedCustomer?.id === editing.id) {
-        setSelectedCustomer((prev) => (prev ? { ...prev, ...payload } : null));
-      }
-    } else {
-      const { error } = await supabase.from('customers').insert(payload);
-      if (error) { show(error.message, 'error'); return; }
-      await logAudit('create', 'customers');
+    if (mutationLock.current || !can('customers.manage')) return;
+    if (!form.name.trim()) { show(t('required'), 'error'); return; }
+    const targetBranch = resolveMasterRecordBranch(branchScope.selectedBranchSet, form.branch_id, editing);
+    if (!targetBranch || branchScope.loading) {
+      show(lang === 'ar' ? 'الفرع المحدد غير متاح. راجع اختيار الفروع قبل الحفظ.' : 'The record branch is unavailable. Review the selected branches before saving.', 'error');
+      return;
     }
-    show(t('saveSuccess'), 'success');
-    setModalOpen(false);
-    reloadCustomers();
+    mutationLock.current = true;
+    setSaving(true);
+    try {
+      const details = { name: form.name, name_en: form.name_en, phone: form.phone, email: form.email, address: form.address, tax_number: form.tax_number, notes: form.notes, business_attributes: businessAttributes };
+      const result = editing
+        ? await supabase.from('customers').update(details).eq('id', editing.id).eq('branch_id', targetBranch).select('id,branch_id').maybeSingle()
+        : await supabase.from('customers').insert({ ...details, branch_id: targetBranch, balance: 0 }).select('id,branch_id').maybeSingle();
+      if (result.error || !result.data?.id || result.data.branch_id !== targetBranch) {
+        show(result.error?.message || (lang === 'ar' ? 'لم يتم تأكيد الحفظ. راجع السجل قبل إعادة المحاولة.' : 'Save was not confirmed. Review the record before retrying.'), 'error');
+        reloadCustomers();
+        return;
+      }
+      await logAudit(editing ? 'update' : 'create', 'customers', result.data.id);
+      if (editing && selectedCustomer?.id === editing.id) {
+        setSelectedCustomer(prev => prev ? { ...prev, ...details } : null);
+      }
+      show(t('saveSuccess'), 'success');
+      setModalOpen(false);
+      reloadCustomers();
+    } catch {
+      show(lang === 'ar' ? 'تعذر تأكيد الحفظ. راجع السجل قبل إعادة المحاولة.' : 'The save outcome is uncertain. Review the record before retrying.', 'error');
+      reloadCustomers();
+    } finally {
+      setSaving(false);
+      mutationLock.current = false;
+    }
   };
 
   const remove = async () => {
-    if (!deleteId) return;
+    if (!deleteId || !can('customers.manage') || mutationLock.current) return;
     const removedId = deleteId;
-    const { error } = await supabase.from('customers').delete().eq('id', removedId);
-    if (error) show(error.message, 'error');
-    else {
+    const existing = items.find(item => item.id === removedId);
+    const targetBranch = existing && resolveMasterRecordBranch(branchScope.selectedBranchSet, null, existing);
+    if (!targetBranch || branchScope.loading) {
+      show(lang === 'ar' ? 'لم يتم حذف السجل؛ راجع الفرع وأعد تحميل القائمة.' : 'No deletion was confirmed; review branch scope and refresh.', 'error');
+      return;
+    }
+    mutationLock.current = true;
+    try {
+      const { data, error } = await supabase.from('customers').delete().eq('id', removedId).eq('branch_id', targetBranch).select('id').maybeSingle();
+      if (error || data?.id !== removedId) {
+        show(error?.message || (lang === 'ar' ? 'لم يتم تأكيد الحذف. راجع القائمة أولاً.' : 'Deletion was not confirmed. Review the list first.'), 'error');
+        reloadCustomers();
+        return;
+      }
       show(t('deleteSuccess'), 'success');
       await logAudit('delete', 'customers', removedId);
-      if (selectedCustomer?.id === removedId) setSelectedCustomer(null);
+    if (selectedCustomer?.id === removedId) setSelectedCustomer(null);
+      setDeleteId(null);
+      reloadCustomers();
+    } catch {
+      show(lang === 'ar' ? 'تعذر تأكيد الحذف. راجع القائمة أولاً.' : 'The deletion outcome is uncertain. Review the list first.', 'error');
+      reloadCustomers();
+    } finally {
+      mutationLock.current = false;
     }
-    setDeleteId(null);
-    reloadCustomers();
   };
 
   const handleImport = async (file: File) => {
@@ -939,7 +968,7 @@ export function CustomersPage() {
           </div>
         )}
       </Modal>
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? `${t('edit')} — ${customerLabel}` : `${t('add')} — ${customerLabel}`}>
+      <Modal open={modalOpen} onClose={() => { if (!mutationLock.current) setModalOpen(false); }} closeDisabled={saving} title={editing ? `${t('edit')} — ${customerLabel}` : `${t('add')} — ${customerLabel}`}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <Input label={t('name')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
@@ -949,17 +978,19 @@ export function CustomersPage() {
             <Input label={t('address')} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             <Input label="Tax Number" value={form.tax_number} onChange={(e) => setForm({ ...form, tax_number: e.target.value })} />
           </div>
-          {!branchFilter && (
+          {editing || branchFilter ? (
+            <Input label={t('branch')} value={branches.find(b => b.id === form.branch_id)?.name || '—'} readOnly />
+          ) : (
             <Select label={t('branch')} value={form.branch_id} onChange={(e) => setForm({ ...form, branch_id: e.target.value })}>
               <option value="">--</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {branches.filter(b => branchScope.selectedBranchSet.has(b.id)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
           )}
           <Textarea label={t('notes')} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} />
           <BusinessAttributesFields entity="customer" value={businessAttributes} onChange={setBusinessAttributes} />
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setModalOpen(false)}>{t('cancel')}</Button>
-            <Button onClick={save}>{t('save')}</Button>
+            <Button variant="secondary" disabled={saving} onClick={() => setModalOpen(false)}>{t('cancel')}</Button>
+            <Button onClick={save} busy={saving} disabled={saving}>{t('save')}</Button>
           </div>
         </div>
       </Modal>
