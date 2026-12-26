@@ -152,7 +152,7 @@ export function RolesProvider({ children }: { children: ReactNode }) {
     const existing = rolesList.find((r) => r.role === role);
     // Editing a role must never implicitly create one or report a successful
     // save when RLS matched zero rows. Creation has its own explicit action.
-    if (!existing || !existing.is_active || !sessionUserId) return false;
+    if (!existing || !sessionUserId) return false;
     try {
       const { data, error } = await supabase.from('roles')
         .update({ permissions, updated_at: new Date().toISOString() })
