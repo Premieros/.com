@@ -117,6 +117,9 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
    await q("select set_config('app.register_branch','off',true)");
    await q("update public.roles set permissions='[\"users.create\",\"users.manage\",\"users.branches.manage\",\"products.view\"]'::jsonb where role='owner'");
    await q("update public.roles set permissions='[\"products.view\"]'::jsonb where role='cashier'");
+   const homeRole = `ci_home_${randomUUID().replace(/-/g,'')}`;
+   const siblingRole = `ci_sibling_${randomUUID().replace(/-/g,'')}`;
+   await q("insert into public.roles(role,name_ar,name_en,scope,branch_id,permissions,is_active) values($1,'CI Home','CI Home','branch',$3,'[\"products.view\"]'::jsonb,true),($2,'CI Sibling','CI Sibling','branch',$4,'[\"products.view\"]'::jsonb,true)",[homeRole,siblingRole,home,sibling]);
    await q("insert into public.branch_settings(branch_id,tax_rate) values($1,14),($2,15),($3,16) on conflict(branch_id) do update set tax_rate=excluded.tax_rate",[home,sibling,foreign]);
    const signIn=async(id:string)=>{
     await q('reset role');
@@ -137,6 +140,16 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
     expect(await create(branch,'cashier',deniedEmails[i])).toMatchObject({success:false,error:'BRANCH_ACCESS_DENIED'});
    }
    expect(await create(home,'super_admin',deniedEmails[2])).toMatchObject({success:false,error:'PERMISSION_DENIED'});
+   const wrongRoleEmail=newEmail();
+   expect(await create(home,siblingRole,wrongRoleEmail)).toMatchObject({success:false});
+   deniedEmails.push(wrongRoleEmail);
+   const validLocalEmail=newEmail();
+   const validLocal=await create(home,homeRole,validLocalEmail);
+   expect(validLocal).toMatchObject({success:true});
+   await q('reset role');
+   expect((await q('select role,branch_id from public.users where id=$1',[validLocal.user_id])).rows).toEqual([{role:homeRole,branch_id:home}]);
+   expect((await q('select branch_id from public.user_branch_access where user_id=$1',[validLocal.user_id])).rows).toEqual([{branch_id:home}]);
+   await signIn(owner);
    const email=newEmail();
    const created=await create(home,'cashier',email);
    expect(created).toMatchObject({success:true});
