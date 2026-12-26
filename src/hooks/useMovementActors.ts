@@ -30,8 +30,12 @@ export function movementActorLabel(labels: LabelMap, id: RowId, field: string, a
 }
 
 export function useMovementActors<T extends object>(source: MovementActorSource, rows: readonly T[], getId: (row: T) => RowId = defaultId as (row: T) => RowId) {
-  const { user } = useAuth();
-  const userId = user?.id || '';
+  const { user, session, loading } = useAuth();
+  // A cached profile is not proof of a live authenticated session.
+  const userId = !loading && user?.is_active === true && session?.user?.id === user.id && session.access_token
+    ? user.id : '';
+  // Revalidate after a successful token refresh, without keeping a token in UI state.
+  const sessionRevision = userId ? session?.expires_at ?? null : null;
   const [activeBranchId] = useActiveBranchId();
   const ids = JSON.stringify([...new Set(rows.map(getId).filter((id): id is string | number => id != null).map(String))].sort());
   // A changed approval, reversal or actor refreshes the batch without refetching
@@ -42,7 +46,7 @@ export function useMovementActors<T extends object>(source: MovementActorSource,
       r.salesperson_id, r.requested_by, r.approved_by, r.submitted_by, r.voided_by,
       r.received_by, r.user_id, r.archived_by, r.approved_at, r.voided_at];
   }).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
-  const scope = JSON.stringify([userId, user?.role, user?.branch_id, activeBranchId, source, ids, revisions]);
+  const scope = JSON.stringify([userId, sessionRevision, user?.role, user?.branch_id, activeBranchId, source, ids, revisions]);
   const [result, setResult] = useState<{ scope: string; labels: LabelMap; failed: boolean } | null>(null);
   useEffect(() => {
     const wanted = JSON.parse(ids) as string[];
