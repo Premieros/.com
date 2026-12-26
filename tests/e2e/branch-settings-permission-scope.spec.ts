@@ -42,7 +42,7 @@ async function fixture(page:Page, role:'owner'|'cashier') {
     writes.push({branch:b,body});
     const row=rows.find(r=>b==='eq.'+r.branch_id);
     if(!row||!confirmWrite)return json(null);
-    if(typeof body.tax_rate==='number')row.tax_rate=body.tax_rate;
+    Object.assign(row,body);
     return json({branch_id:row.branch_id});
    }
    return json(rows);
@@ -75,6 +75,7 @@ test('permission-authorized ordinary owner selects and saves the explicitly assi
  expect(writes).toHaveLength(1);
  expect(writes[0]).toMatchObject({branch:'eq.'+assigned,body:{tax_rate:17}});
  expect(writes[0].body.branch_id).toBeUndefined();
+ expect(Object.keys(writes[0].body).sort()).toEqual(['tax_enabled','tax_rate','updated_at']);
  // Simulate a revoked row (PostgREST success response with no matching row).
  denyFutureWrite();
  await tax.fill('18');
@@ -87,4 +88,32 @@ test('cashier without settings.manage cannot open the settings route',async({pag
  await page.goto('/#/settings');
  await expect(page.getByTestId('settings-section-rail')).toHaveCount(0);
  expect(writes).toHaveLength(0);
+});
+
+test('each branch settings save sends only the fields displayed by that section',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ const {writes}=await fixture(page,'owner');
+ await page.goto('/#/settings');
+ const rail=page.getByTestId('settings-section-rail');
+ const selector=page.getByRole('combobox',{name:'Settings branch'});
+ await expect(selector).toHaveValue(primary);
+ await selector.selectOption(assigned);
+ const sections=[
+  {tab:'Branch Profile & Receipts',save:'Save Branch Profile',keys:['customer_receipt_width_mm','customer_receipt_layout','kitchen_receipt_width_mm','kitchen_receipt_heading','receipt_header','receipt_footer','logo_url']},
+  {tab:'Tax',save:'Save Tax Settings',keys:['tax_rate','tax_enabled']},
+  {tab:'Business Day & Shifts',save:'Save Business Day Settings',keys:['business_day_mode','business_day_start','business_day_end','auto_close_shift_at_day_end']},
+  {tab:'Inventory & Negative Stock',save:'Save Inventory Settings',keys:['low_stock_threshold','allow_negative_stock']},
+  {tab:'InstaPay & Bank Transfer',save:'Save Payment Settings',keys:['manual_transfer_enabled','instapay_handle','bank_transfer_details']},
+ ];
+ for(const [i,section] of sections.entries()){
+  await rail.getByRole('button',{name:section.tab,exact:true}).click();
+  const save=page.getByRole('button',{name:section.save,exact:true});
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect.poll(()=>writes.length).toBe(i+1);
+  await expect(save).toBeEnabled();
+  expect(writes[i].branch).toBe('eq.'+assigned);
+  expect(Object.keys(writes[i].body).sort()).toEqual([...section.keys,'updated_at'].sort());
+ }
+ expect(writes.every(w=>w.branch==='eq.'+assigned)).toBeTruthy();
 });
