@@ -35,6 +35,9 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/Toast';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
+import { useBranches } from '@/hooks/useBranches';
+import { useCan } from '@/lib/permissions';
+import { canImportMasterData, executeScopedMasterData, isMasterDataEntity, loadMasterDataScope, masterDataImportMessage, validateScopedMasterData, type MasterDataScope } from '../master-data-import';
 import { DesignSurface, DesignPageHeader, DesignPanel } from '@/components/design';
 import { Button } from '@/components/Button';
 import { Badge } from '@/components/Badge';
@@ -60,6 +63,8 @@ export function ImportExportCenterPage() {
   const { user } = useAuth();
   const { show } = useToast();
   const history = useHistoryAccess();
+  const { branches } = useBranches();
+  const can = useCan();
 
   // Active Main Tab
   const [activeTab, setActiveTab] = useState<'import' | 'export' | 'templates' | 'logs'>('import');
@@ -83,7 +88,7 @@ export function ImportExportCenterPage() {
   const [loadingContext, setLoadingContext] = useState(true);
 
   // Load master data for validation
-  const loadContextData = useCallback(async () => {
+  const loadLegacyContextData = useCallback(async () => {
     setLoadingContext(true);
     try {
       const [
@@ -180,10 +185,6 @@ export function ImportExportCenterPage() {
     }
   }, [user]);
 
-  useEffect(() => {
-    loadContextData();
-  }, [loadContextData]);
-
   // ==========================================
   // WIZARD STATE (10 Steps)
   // ==========================================
@@ -197,6 +198,60 @@ export function ImportExportCenterPage() {
   const [isExecuting, setIsExecuting] = useState(false);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [finalResult, setFinalResult] = useState<ImportResult | null>(null);
+  const [masterBranchId,setMasterBranchId]=useState('');
+  const [masterScope,setMasterScope]=useState<MasterDataScope|null>(null);
+  const [masterError,setMasterError]=useState('');
+  const masterRequest=useRef(0);
+  const executionLock=useRef(false);
+  const previewScope=useRef<{entity:ImportExportEntity;actorId:string;branchId:string}|null>(null);
+  const masterPreviewData=useRef<MasterDataScope|null>(null);
+  const masterSelected=isMasterDataEntity(selectedEntity);
+  const currentMasterSelection=useRef({entity:selectedEntity,actorId:user?.id||'',branchId:masterBranchId});
+  currentMasterSelection.current={entity:selectedEntity,actorId:user?.id||'',branchId:masterBranchId};
+  const isCurrentScope=(scope:MasterDataScope|null)=>!!scope&&scope.entity===selectedEntity&&scope.actorId===user?.id&&scope.branchId===masterBranchId;
+  const masterReady=masterSelected&&isCurrentScope(masterScope)&&canImportMasterData(selectedEntity,can)&&!loadingContext;
+
+  const loadScopedContext=useCallback(async()=>{
+    const request=++masterRequest.current;
+    setMasterScope(null);setMasterError('');
+    if(!isMasterDataEntity(selectedEntity)||!masterBranchId||!user?.id){setLoadingContext(false);return null;}
+    setLoadingContext(true);
+    try{
+      const scope=await loadMasterDataScope(selectedEntity,masterBranchId,user.id);
+      if(request!==masterRequest.current)return null;
+      setMasterScope(scope);return scope;
+    }catch(error){
+      if(request===masterRequest.current)setMasterError(masterDataImportMessage(error,isAr));
+      return null;
+    }finally{if(request===masterRequest.current)setLoadingContext(false);}
+  },[masterBranchId,selectedEntity,user?.id,isAr]);
+
+  useEffect(()=>{
+    if(activeTab==='import'&&masterSelected){void loadScopedContext();}
+    else{++masterRequest.current;void loadLegacyContextData();}
+    return ()=>{++masterRequest.current;};
+  },[activeTab,masterSelected,loadScopedContext,loadLegacyContextData]);
+
+  // Keep the explicitly selected target visible throughout the wizard, never
+  // silently retarget a parsed file when switching branch, entity or session.
+  useEffect(()=>{
+    const prepared=previewScope.current;
+    if(prepared&&(prepared.actorId!==user?.id||prepared.branchId!==masterBranchId||prepared.entity!==selectedEntity)){
+      previewScope.current=null;masterPreviewData.current=null;setParsedFile(null);setMappedRows([]);setValidationSummary(null);setWizardStep(1);
+    }
+  },[user?.id,masterBranchId,selectedEntity]);
+
+  const loadContextData=async()=>{
+    if(activeTab==='import'&&masterSelected){
+      const scope=await loadScopedContext();
+      if(scope&&mappedRows.length){masterPreviewData.current=scope;setValidationSummary(validateScopedMasterData(scope,mappedRows));}
+    }else await loadLegacyContextData();
+  };
+
+  const masterScopeMatchesPreview=()=>{
+    const scope=previewScope.current;
+    return !!scope&&scope.actorId===user?.id&&scope.entity===selectedEntity&&scope.branchId===masterBranchId;
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -294,8 +349,13 @@ export function ImportExportCenterPage() {
 
   // Handle File Selection & Auto-Parsing
   const handleFileUpload = async (file: File) => {
+    if(masterSelected&&!masterReady){show(masterError||masterDataImportMessage(Error('MASTER_IMPORT_BRANCH_REQUIRED'),isAr),'error');return;}
+    const initial={...currentMasterSelection.current};
     try {
-      const parsed = await ExcelService.readSpreadsheet(file);
+      const parsed = await ExcelService.readSpreadsheet(file,masterSelected);
+      if(masterSelected&&(initial.actorId!==currentMasterSelection.current.actorId||initial.branchId!==currentMasterSelection.current.branchId||initial.entity!==currentMasterSelection.current.entity)){
+        show(masterDataImportMessage(Error('MASTER_IMPORT_SESSION_CHANGED'),isAr),'error');return;
+      }
       if (parsed.rawRows.length === 0) {
         show(isAr ? 'الملف فارغ أو لا يحتوي على صفوف بيانات صالحة' : 'File is empty or contains no valid rows', 'error');
         return;
@@ -303,14 +363,15 @@ export function ImportExportCenterPage() {
       setParsedFile(parsed);
 
       // Auto-detect columns
-      const detectedMapping = ExcelService.detectAndMapColumns(parsed.headers, selectedEntity);
+      const detectedMapping = ExcelService.detectAndMapColumns(parsed.headers, selectedEntity, masterSelected);
       setColumnMapping(detectedMapping);
 
       const transformed = ExcelService.transformMappedRows(parsed.rawRows, detectedMapping);
       setMappedRows(transformed);
 
       // Run Validation
-      const summary = ValidationEngine.validate(selectedEntity, transformed, validationContext);
+      const summary = masterSelected&&masterScope?validateScopedMasterData(masterScope,transformed):ValidationEngine.validate(selectedEntity, transformed, validationContext);
+      if(masterSelected){previewScope.current=initial;masterPreviewData.current=masterScope;}
       setValidationSummary(summary);
 
       // Advance to validation step
@@ -323,12 +384,13 @@ export function ImportExportCenterPage() {
       );
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      show(isAr ? `تعذر قراءة الملف: ${errMsg}` : `Failed to parse file: ${errMsg}`, 'error');
+      show(masterSelected&&/^MASTER_IMPORT_/.test(errMsg)?masterDataImportMessage(err,isAr):(isAr ? `تعذر قراءة الملف: ${errMsg}` : `Failed to parse file: ${errMsg}`), 'error');
     }
   };
 
   // Handle loading built-in sample data for testing
   const handleLoadSampleData = () => {
+    if(masterSelected&&!masterReady){show(masterError||masterDataImportMessage(Error('MASTER_IMPORT_BRANCH_REQUIRED'),isAr),'error');return;}
     if (!currentEntityConfig) return;
     const sampleRows = currentEntityConfig.sampleRows;
     if (!sampleRows || sampleRows.length === 0) {
@@ -346,14 +408,15 @@ export function ImportExportCenterPage() {
     setParsedFile(mockFile);
 
     // Auto-detect columns
-    const detectedMapping = ExcelService.detectAndMapColumns(headers, selectedEntity);
+    const detectedMapping = ExcelService.detectAndMapColumns(headers, selectedEntity, masterSelected);
     setColumnMapping(detectedMapping);
 
     const transformed = ExcelService.transformMappedRows(sampleRows, detectedMapping);
     setMappedRows(transformed);
 
     // Run Validation
-    const summary = ValidationEngine.validate(selectedEntity, transformed, validationContext);
+    const summary = masterSelected&&masterScope?validateScopedMasterData(masterScope,transformed):ValidationEngine.validate(selectedEntity, transformed, validationContext);
+    if(masterSelected){previewScope.current={...currentMasterSelection.current};masterPreviewData.current=masterScope;}
     setValidationSummary(summary);
 
     // Advance to validation step
@@ -368,26 +431,32 @@ export function ImportExportCenterPage() {
 
   // Re-run validation on column mapping change
   const handleColumnMappingChange = (canonicalKey: string, fileHeader: string) => {
-    if (!parsedFile) return;
+    if (!parsedFile || (masterSelected&&!masterReady)) return;
     const newMapping = { ...columnMapping, [canonicalKey]: fileHeader };
     setColumnMapping(newMapping);
 
     const transformed = ExcelService.transformMappedRows(parsedFile.rawRows, newMapping);
     setMappedRows(transformed);
 
-    const summary = ValidationEngine.validate(selectedEntity, transformed, validationContext);
+    const summary = masterSelected&&masterScope?validateScopedMasterData(masterScope,transformed):ValidationEngine.validate(selectedEntity, transformed, validationContext);
+    if(masterSelected)masterPreviewData.current=masterScope;
     setValidationSummary(summary);
   };
 
   // Execute Import
   const handleExecuteImport = async () => {
-    if (!validationSummary || mappedRows.length === 0) return;
-
+    if (!validationSummary || mappedRows.length === 0 || executionLock.current) return;
+    if(masterSelected&&(!masterReady||!masterScopeMatchesPreview()||!masterPreviewData.current)){
+      show(masterError||masterDataImportMessage(Error('MASTER_IMPORT_BRANCH_DENIED'),isAr),'error');return;
+    }
+    executionLock.current=true;
     setIsExecuting(true);
     setWizardStep(9); // Step 9: Progress
 
     try {
-      const result = await ImportExecutor.execute(
+      const result = isMasterDataEntity(selectedEntity)
+        ? await executeScopedMasterData(selectedEntity,masterBranchId,user?.id||'',mappedRows,collisionPolicy,masterPreviewData.current!,validationSummary,setProgress)
+        : await ImportExecutor.execute(
         selectedEntity,
         mappedRows,
         collisionPolicy,
@@ -415,7 +484,7 @@ export function ImportExportCenterPage() {
         status: logStatus,
         performedBy: user?.username || 'user',
         performedByName: user?.full_name || user?.username || undefined,
-        branchName: validationContext.existingBranches.find((b) => b.id === user?.branch_id)?.name || 'الفرع الرئيسي',
+        branchName: masterSelected?masterScope?.branchName:validationContext.existingBranches.find((b) => b.id === user?.branch_id)?.name || 'الفرع الرئيسي',
         errors: result.errors,
       });
 
@@ -439,8 +508,10 @@ export function ImportExportCenterPage() {
       }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      show(isAr ? `فشل الاستيراد: ${errMsg}` : `Import failed: ${errMsg}`, 'error');
+      show(masterSelected?masterDataImportMessage(err,isAr):(isAr ? `فشل الاستيراد: ${errMsg}` : `Import failed: ${errMsg}`), 'error');
+      if(masterSelected){setWizardStep(4);setMasterError(masterDataImportMessage(err,isAr));setMasterScope(null);}
     } finally {
+      executionLock.current=false;
       setIsExecuting(false);
     }
   };
@@ -497,6 +568,7 @@ export function ImportExportCenterPage() {
 
   // Reset Wizard
   const resetWizard = () => {
+    previewScope.current=null;masterPreviewData.current=null;
     setWizardStep(1);
     setParsedFile(null);
     setColumnMapping({});
@@ -629,6 +701,21 @@ export function ImportExportCenterPage() {
               </div>
             </DesignPanel>
 
+            {masterSelected&&(
+              <DesignPanel testId="master-import-branch-scope" className="space-y-2">
+                <label htmlFor="master-import-target" className="text-sm font-semibold">{isAr?'فرع استيراد البيانات الأساسية':'Master-data import branch'}</label>
+                <select id="master-import-target" value={masterBranchId} disabled={wizardStep!==1||isExecuting}
+                  onChange={event=>{setMasterBranchId(event.target.value);previewScope.current=null;setParsedFile(null);setMappedRows([]);setValidationSummary(null);}}
+                  className="w-full rounded-md border border-border bg-card px-3 py-2">
+                  <option value="">{isAr?'اختر الفرع المصرح لك به':'Select an authorized branch'}</option>
+                  {branches.filter(branch=>branch.is_active).map(branch=><option key={branch.id} value={branch.id}>{isAr?branch.name:branch.name_en||branch.name}</option>)}
+                </select>
+                {!canImportMasterData(selectedEntity,can)&&<p role="alert" className="text-sm text-destructive">{isAr?'لا تملك صلاحية استيراد هذا النوع من البيانات':'You do not have permission to import this entity'}</p>}
+                {masterError&&<p role="alert" className="text-sm text-destructive">{masterError}</p>}
+                <p className="text-xs text-muted-foreground">{isAr?'اختيار الفرع ثابت لهذا الملف؛ لا يتم تعديل فرع آخر. استيراد العمليات المالية غير مشمول بهذا التغيير.':'The selected branch is fixed for this file. Other branches are not edited. Financial import workflows are not included in this change.'}</p>
+              </DesignPanel>
+            )}
+
             {/* STEP 1: Select Entity Type */}
             {wizardStep === 1 && (
               <div className="space-y-6">
@@ -689,6 +776,7 @@ export function ImportExportCenterPage() {
                   <Button
                     size="lg"
                     onClick={() => setWizardStep(2)}
+                    disabled={masterSelected&&!masterReady}
                     className="flex items-center gap-2 px-8"
                   >
                     <span>{isAr ? 'المتابعة لتحميل القالب والرفع' : 'Continue to Template & Upload'}</span>
@@ -786,6 +874,7 @@ export function ImportExportCenterPage() {
                       <Button
                         size="lg"
                         onClick={() => fileInputRef.current?.click()}
+                        disabled={masterSelected&&!masterReady}
                         className="gap-2 px-6"
                       >
                         <FileSpreadsheet className="w-5 h-5" />
@@ -796,6 +885,7 @@ export function ImportExportCenterPage() {
                         size="lg"
                         variant="secondary"
                         onClick={handleLoadSampleData}
+                        disabled={masterSelected&&!masterReady}
                         className="gap-2 px-5 bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20"
                       >
                         <Sparkles className="w-4 h-4" />
@@ -1132,7 +1222,7 @@ export function ImportExportCenterPage() {
                     <Button
                       size="lg"
                       onClick={handleExecuteImport}
-                      disabled={isExecuting || validationSummary.validRows === 0}
+                      disabled={isExecuting || validationSummary.validRows === 0 || (masterSelected&&!masterReady)}
                       className="gap-2 px-8 bg-primary text-primary-foreground shadow-md hover:bg-primary/90"
                     >
                       <Upload className="w-4 h-4" />
@@ -1184,13 +1274,13 @@ export function ImportExportCenterPage() {
             {/* STEP 10: Final Outcome Result Screen */}
             {wizardStep === 10 && finalResult && (
               <DesignPanel className="p-8 border space-y-6 max-w-2xl mx-auto text-center">
-                <div className="p-4 rounded-full bg-emerald-500/10 text-emerald-600 w-16 h-16 mx-auto flex items-center justify-center">
-                  <CheckCircle2 className="w-8 h-8" />
+                <div className={`p-4 rounded-full w-16 h-16 mx-auto flex items-center justify-center ${masterSelected&&finalResult.errorCount?'bg-rose-500/10 text-rose-600':'bg-emerald-500/10 text-emerald-600'}`}>
+                  {masterSelected&&finalResult.errorCount?<AlertTriangle className="w-8 h-8" />:<CheckCircle2 className="w-8 h-8" />}
                 </div>
 
                 <div className="space-y-1">
                   <h3 className="text-2xl font-bold text-foreground">
-                    {isAr ? 'اكتملت عملية الاستيراد بنجاح!' : 'Bulk Import Completed!'}
+                    {masterSelected&&finalResult.errorCount?(isAr?'انتهت المعالجة مع أخطاء؛ راجع السجلات المؤكدة':'Import finished with errors; review confirmed records'):(isAr ? 'اكتملت عملية الاستيراد بنجاح!' : 'Bulk Import Completed!')}
                   </h3>
                   <p className="text-sm text-muted-foreground">
                     {isAr
@@ -1241,6 +1331,7 @@ export function ImportExportCenterPage() {
                         <span>{isAr ? 'تنزيل تقرير الأخطاء Excel' : 'Download Error Excel'}</span>
                       </Button>
                     </div>
+                    {masterSelected&&<ul className="text-sm space-y-1" role="alert">{finalResult.errors.slice(0,8).map((error,index)=><li key={index}>{isAr?error.message:error.messageEn} ({isAr?'صف':'Row'} {error.rowNumber})</li>)}</ul>}
                   </div>
                 )}
 
