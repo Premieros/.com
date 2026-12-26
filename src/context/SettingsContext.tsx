@@ -7,7 +7,9 @@ import { hasLockedLanguagePreference, useLanguage } from './LanguageContext';
 import { useAuth } from './AuthContext';
 import type { Settings, BranchSettings } from '../lib/types';
 import { nextCairoClockInstant } from '../lib/businessTime';
-import { autoCloseReviewCode, type AutoCloseReview } from '../lib/autoCloseReview';
+import { autoCloseReviewCode, autoCloseSettingsKey, autoCloseSessionId, clearAutoCloseReview,
+  coalesceAutoCloseCheck, persistAutoCloseReview, readAutoCloseReview, sharedSessionAutoCloseChecks,
+  validAutoCloseReview, type AutoCloseReview, type AutoCloseChecks } from '../lib/autoCloseReview';
 import { SettingsRepository } from '@/core/repositories';
 
 export type EffectiveSettings = Settings;
@@ -70,6 +72,8 @@ function getInitialCachedSettings(userId: string | null): { settings: Settings |
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const sessionUserId = session?.user?.id ?? null;
+  const sessionId = autoCloseSessionId(session?.access_token, sessionUserId);
+  const sessionScope = JSON.stringify([sessionUserId, sessionId]);
   // Lazy initialization avoids expensive localStorage JSON parsing on every
   // provider re-render (settings updates, theme changes, timers, etc.).
   const [initialCache] = useState(() => getInitialCachedSettings(sessionUserId));
@@ -77,30 +81,35 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [branchSettingsMap, setBranchSettingsMap] = useState<Record<string, BranchSettings>>(initialCache.branchMap);
   const [loading, setLoading] = useState(!initialCache.settings);
   const currentCacheUser = useRef(sessionUserId);
+  const currentSessionScope = useRef(sessionScope);
+  const localAutoCloseChecks = useRef<AutoCloseChecks>(new Map());
+  const configGenerations = useRef(new Map<string, {key: string; generation: number}>());
   const refreshEpoch = useRef(0);
   const sessionEpoch = useRef(0);
-  const [verifiedUser, setVerifiedUser] = useState<string | null>(null);
+  const [verifiedScope, setVerifiedScope] = useState<string | null>(null);
   const reviewCache = useRef(new Map<string, AutoCloseReview>());
   const [autoCloseReviews, setAutoCloseReviews] = useState<Record<string, AutoCloseReview>>({});
   const { applySystemTheme } = useTheme();
   const { applySystemLang } = useLanguage();
 
   useLayoutEffect(() => {
-    if (currentCacheUser.current === sessionUserId) return;
+    if (currentCacheUser.current === sessionUserId && currentSessionScope.current === sessionScope) return;
     ++refreshEpoch.current;
     ++sessionEpoch.current;
-    setVerifiedUser(null);
+    setVerifiedScope(null);
     reviewCache.current.clear();
+    configGenerations.current.clear();
     setAutoCloseReviews({});
     currentCacheUser.current = sessionUserId;
+    currentSessionScope.current = sessionScope;
     const next = getInitialCachedSettings(sessionUserId);
     setSettings(next.settings);
     setBranchSettingsMap(next.branchMap);
     setLoading(!next.settings);
-  }, [sessionUserId]);
+  }, [sessionUserId, sessionScope]);
 
   const refresh = useCallback(async () => {
-    if (currentCacheUser.current !== sessionUserId) return;
+    if (currentCacheUser.current !== sessionUserId || currentSessionScope.current !== sessionScope) return;
     const epoch = ++refreshEpoch.current;
     if (!sessionUserId) {
       setSettings(null);
@@ -114,7 +123,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         supabase.from('branch_settings').select('*'),
       ]);
       if (epoch !== refreshEpoch.current) return;
-      if (currentCacheUser.current !== sessionUserId) return;
+      if (currentCacheUser.current !== sessionUserId || currentSessionScope.current !== sessionScope) return;
       // Retain the scoped cache when either network read fails.
       if (sRes.error || bRes.error) throw sRes.error || bRes.error;
       const data = sRes.data as Settings | null;
@@ -138,27 +147,53 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       }
       setBranchSettingsMap(bMap);
       void SettingsRepository.replaceUserSnapshot(sessionUserId, data, bMap);
-      setVerifiedUser(sessionUserId);
+      setVerifiedScope(sessionScope);
     } catch {
       // offline: maintain current cached settings
     } finally {
       if (epoch === refreshEpoch.current) setLoading(false);
     }
-  }, [sessionUserId, applySystemTheme, applySystemLang]);
+  }, [sessionUserId, sessionScope, applySystemTheme, applySystemLang]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  useEffect(() => {
-    if (!sessionUserId || verifiedUser !== sessionUserId || Object.keys(branchSettingsMap).length === 0) return;
+  useLayoutEffect(() => {
+    if (!sessionUserId || verifiedScope !== sessionScope || currentSessionScope.current !== sessionScope) return;
 
     const eligible = Object.values(branchSettingsMap).filter(
       (row) => row.auto_close_shift_at_day_end && row.business_day_mode === 'fixed_time',
     );
+    // A changed/disabled branch configuration invalidates a review immediately.
+    const eligibleIds = new Set(eligible.map(row => row.branch_id));
+    for (const [branchId, prior] of configGenerations.current) {
+      if (!eligibleIds.has(branchId) && prior.key !== '') {
+        configGenerations.current.set(branchId, { key: '', generation: prior.generation + 1 });
+        reviewCache.current.delete(branchId);
+        clearAutoCloseReview(sessionUserId, branchId);
+      }
+    }
+    for (const row of eligible) {
+      const key = autoCloseSettingsKey(row);
+      const prior = configGenerations.current.get(row.branch_id);
+      if (!prior || prior.key !== key) configGenerations.current.set(row.branch_id, {key, generation: (prior?.generation ?? 0) + 1});
+    }
+    for (const branchId of Object.keys(branchSettingsMap)) {
+      if (!eligibleIds.has(branchId)) {
+        reviewCache.current.delete(branchId);
+        clearAutoCloseReview(sessionUserId, branchId);
+      }
+    }
+    setAutoCloseReviews(prev => Object.fromEntries(Object.entries(prev).filter(([branchId, review]) => {
+      const row = branchSettingsMap[branchId];
+      return !!row && eligibleIds.has(branchId) && validAutoCloseReview(review, row);
+    })));
     if (eligible.length === 0) return;
 
     let cancelled = false;
+    const epoch = sessionEpoch.current;
+    const isCurrent = () => !cancelled && currentCacheUser.current === sessionUserId && currentSessionScope.current === sessionScope && sessionEpoch.current === epoch;
     const timers = new Map<string, number>();
     const errorRetries = new Map<string, number>();
     const RETRY_AFTER_BLOCK_MS = 5 * 60_000;
@@ -190,17 +225,28 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
 
     const run = async (row: BranchSettings) => {
-      if (cancelled || currentCacheUser.current !== sessionUserId) return;
-      const settingsKey = [row.business_day_mode, row.business_day_start, row.business_day_end, row.auto_close_shift_at_day_end].join('|');
-      const cachedReview = reviewCache.current.get(row.branch_id);
-      if (cachedReview?.settingsKey === settingsKey && cachedReview.retryAt > Date.now()) {
+      if (!isCurrent()) return;
+      const settingsKey = autoCloseSettingsKey(row);
+      const memory = reviewCache.current.get(row.branch_id);
+      const cachedReview = validAutoCloseReview(memory, row) ? memory : readAutoCloseReview(sessionUserId, row);
+      if (cachedReview) {
+        reviewCache.current.set(row.branch_id, cachedReview);
+        setAutoCloseReviews(prev => ({ ...prev, [row.branch_id]: cachedReview }));
         scheduleAt(row, new Date(cachedReview.retryAt));
         return;
       }
-      const { data, error } = await supabase.rpc('try_auto_close_branch_shift', {
-        p_branch_id: row.branch_id,
+      reviewCache.current.delete(row.branch_id);
+      clearAutoCloseReview(sessionUserId, row.branch_id);
+      setAutoCloseReviews(prev => {
+        if (!prev[row.branch_id]) return prev;
+        const next = { ...prev }; delete next[row.branch_id]; return next;
       });
-      if (cancelled || currentCacheUser.current !== sessionUserId) return;
+      const checks = sessionId ? sharedSessionAutoCloseChecks : localAutoCloseChecks.current;
+      const key = JSON.stringify([sessionScope, sessionId ? null : epoch, row.branch_id, settingsKey, configGenerations.current.get(row.branch_id)?.generation]);
+      const { data, error } = await coalesceAutoCloseCheck(checks, key, () => supabase.rpc('try_auto_close_branch_shift', {
+        p_branch_id: row.branch_id,
+      }));
+      if (!isCurrent()) return;
 
       if (error) {
         const code = autoCloseReviewCode(error);
@@ -211,6 +257,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           const retry = nextCairoClockInstant(row.business_day_end);
           const review: AutoCloseReview = { code, checkedAt: new Date().toISOString(), retryAt: retry.getTime(), settingsKey };
           reviewCache.current.set(row.branch_id, review);
+          persistAutoCloseReview(sessionUserId, row, review);
           setAutoCloseReviews((prev) => ({ ...prev, [row.branch_id]: review }));
           errorRetries.delete(row.branch_id);
           scheduleAt(row, retry);
@@ -234,7 +281,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         reason?: string;
         window_end?: string;
       } | null;
-      if (result?.success === true && reviewCache.current.delete(row.branch_id)) {
+      if (result?.success === true) {
+        reviewCache.current.delete(row.branch_id);
+        clearAutoCloseReview(sessionUserId, row.branch_id);
         setAutoCloseReviews((prev) => {
           const next = { ...prev };
           delete next[row.branch_id];
@@ -271,7 +320,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       for (const timer of timers.values()) window.clearTimeout(timer);
       timers.clear();
     };
-  }, [sessionUserId, verifiedUser, branchSettingsMap]);
+  }, [sessionUserId, sessionScope, sessionId, verifiedScope, branchSettingsMap]);
 
 
   const effectiveSettings = useCallback(
@@ -347,6 +396,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     } as BranchSettings;
 
     if (ownerEpoch !== sessionEpoch.current || currentCacheUser.current !== sessionUserId) return false;
+    setVerifiedScope(null); // Auto-close only from a freshly read branch settings snapshot.
     setBranchSettingsMap((prev) => ({ ...prev, [branchId]: updatedBranch }));
     await SettingsRepository.saveBranchSettings(branchId, updatedBranch, sessionUserId);
     if (ownerEpoch !== sessionEpoch.current) return false;
@@ -355,7 +405,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [branchSettingsMap, refresh, sessionUserId]);
 
   return (
-    <SettingsContext.Provider value={{ settings, loading, branchSettingsMap, autoCloseReviews: verifiedUser === sessionUserId ? Object.fromEntries(Object.entries(autoCloseReviews).filter(([branchId]) => !!branchSettingsMap[branchId])) : {}, effectiveSettings, refresh, save, saveBranchSettings }}>
+    <SettingsContext.Provider value={{ settings, loading, branchSettingsMap, autoCloseReviews: verifiedScope === sessionScope ? Object.fromEntries(Object.entries(autoCloseReviews).filter(([branchId, review]) => !!branchSettingsMap[branchId]?.auto_close_shift_at_day_end && branchSettingsMap[branchId].business_day_mode === 'fixed_time' && validAutoCloseReview(review, branchSettingsMap[branchId]))) : {}, effectiveSettings, refresh, save, saveBranchSettings }}>
       {children}
     </SettingsContext.Provider>
   );
