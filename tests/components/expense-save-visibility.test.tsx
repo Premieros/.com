@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 
 const m = vi.hoisted(() => ({
   post: vi.fn(), from: vi.fn(), edit: vi.fn(), date: vi.fn(), shift: vi.fn(), routes: vi.fn(),
@@ -14,9 +15,9 @@ vi.mock('@/api', () => ({
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ t: (s: string) => s, lang: 'en' }) }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u', branch_id: 'b' } }) }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => 'b' }));
-vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ selectedBranchIds: ['b'], branches: [{ id: 'b', name: 'Branch' }] }) }));
+vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ selectedBranchIds: ['b'], actionBranchId: 'b', loading: false, includesBranch: (id: string) => id === 'b', branches: [{ id: 'b', name: 'Branch' }] }) }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: m.show }) }));
-vi.mock('@/lib/permissions', () => ({ useCan: () => (p: string) => p === 'expenses.manage' }));
+vi.mock('@/lib/permissions', () => ({ useCan: () => (p: string) => p === 'expenses.manage' || p === 'expenses.view' }));
 vi.mock('@/lib/useHistoryAccess', () => ({ useHistoryAccess: () => ({ minDate: undefined }) }));
 vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }) }));
 vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: [{ id: 'b', name: 'Branch' }] }) }));
@@ -42,7 +43,7 @@ describe('expense registration visibility', () => {
     });
   });
   it('sorts by registration time and uses the actual business date', async () => {
-    render(<ExpensesPage />);
+    render(<MemoryRouter><ExpensesPage /></MemoryRouter>);
     expect(m.query).toHaveBeenCalledWith(expect.objectContaining({ order: { column: 'created_at', ascending: false }, createdAtIdKeyset: true }));
     fireEvent.click(screen.getByRole('button', { name: 'add' }));
     await waitFor(() => expect(screen.getByDisplayValue('2026-12-12')).toBeTruthy());
@@ -58,7 +59,7 @@ describe('expense registration visibility', () => {
   it('locks a pending save, reads back its row, and refreshes once', async () => {
     let resolvePost!: (value: unknown) => void;
     m.post.mockImplementation(() => new Promise(resolve => { resolvePost = resolve; }));
-    render(<ExpensesPage />);
+    render(<MemoryRouter><ExpensesPage /></MemoryRouter>);
     const save = await fill();
     fireEvent.click(save);
     fireEvent.click(save);
@@ -72,7 +73,7 @@ describe('expense registration visibility', () => {
   it('reuses the posting key after an ambiguous network failure', async () => {
     m.post.mockRejectedValueOnce(new Error('Network disconnected'))
       .mockResolvedValueOnce({ data: { success: true, expense_id: 'new' }, error: null });
-    render(<ExpensesPage />);
+    render(<MemoryRouter><ExpensesPage /></MemoryRouter>);
     fireEvent.click(await fill());
     await waitFor(() => expect(m.show).toHaveBeenCalledWith('Network disconnected', 'error'));
     fireEvent.click(screen.getByRole('button', { name: 'save' }));
@@ -82,7 +83,7 @@ describe('expense registration visibility', () => {
   });
   it('does not repost a possibly saved expense into a different shift', async () => {
     m.post.mockRejectedValueOnce(new Error('Network disconnected'));
-    render(<ExpensesPage />);
+    render(<MemoryRouter><ExpensesPage /></MemoryRouter>);
     fireEvent.click(await fill());
     await waitFor(() => expect(m.show).toHaveBeenCalledWith('Network disconnected', 'error'));
     m.shift.mockResolvedValue({ data: { open: true, shift: { id: 'next' } }, error: null });
@@ -93,7 +94,7 @@ describe('expense registration visibility', () => {
   it('does not reopen or retry a committed write if read-back fails', async () => {
     m.post.mockResolvedValue({ data: { success: true, expense_id: 'new' }, error: null });
     m.read.mockResolvedValue({ data: null, error: { message: 'Read failure' } });
-    render(<ExpensesPage />);
+    render(<MemoryRouter><ExpensesPage /></MemoryRouter>);
     fireEvent.click(await fill());
     await waitFor(() => expect(m.show).toHaveBeenCalledWith(expect.stringContaining('do not post again'), 'warning'));
     expect(m.post).toHaveBeenCalledTimes(1);

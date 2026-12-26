@@ -2,6 +2,7 @@ import { renderPremierDesktopTable } from '@/components/design/renderPremierDesk
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Pencil, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -173,8 +174,9 @@ export function ExpensesPage() {
     return data.business_date;
   };
 
+  const canOpenAdd = can('expenses.view') && can('expenses.manage') && !branchScope.loading && !!effectiveBranchId && branchScope.actionBranchId === effectiveBranchId && branchScope.includesBranch(effectiveBranchId);
   const openAdd = async () => {
-    if (openBusy.current || saveBusy.current || !effectiveBranchId) return;
+    if (!canOpenAdd || openBusy.current || saveBusy.current || modalOpen || routingOpen || reverseId) return;
     openBusy.current = true;
     setOpening(true);
     const branchId = effectiveBranchId;
@@ -194,6 +196,13 @@ export function ExpensesPage() {
       setOpening(false);
     }
   };
+
+  useQuickCreateIntent({
+    ready: !branchScope.loading && (!branchScope.actionBranchId || effectiveBranchId === branchScope.actionBranchId),
+    allowed: canOpenAdd,
+    blocked: modalOpen || routingOpen || !!reverseId || opening || saving,
+    open: () => { void openAdd(); },
+  });
 
   const readActiveShift = async (branchId: string): Promise<string | null> => {
     const { data, error: shiftError } = await api.pos.getActiveShift({ p_branch_id: branchId });
@@ -223,7 +232,9 @@ export function ExpensesPage() {
   }, [effectiveBranchId]);
 
   const openEdit = async (expense: Expense) => {
-    if (!can('expenses.edit') || expense.status === 'voided' || expense.branch_id !== effectiveBranchId) return;
+    if (openBusy.current || saveBusy.current || modalOpen || routingOpen || reverseId || !can('expenses.edit') || expense.status === 'voided' || expense.branch_id !== effectiveBranchId) return;
+    openBusy.current = true;
+    setOpening(true);
     try {
       const freshShiftId = await readActiveShift(effectiveBranchId);
       if (scope.current !== effectiveBranchId) return;
@@ -236,6 +247,9 @@ export function ExpensesPage() {
       setActiveShiftId(null);
       show(readError instanceof Error ? readError.message : t('error'), 'error');
       return;
+    } finally {
+      openBusy.current = false;
+      setOpening(false);
     }
     saveAttempt.current = null;
     setBusinessDate('');
@@ -508,7 +522,7 @@ export function ExpensesPage() {
       <DesignPageHeader
         title={t('expenses')}
         primaryAction={can('expenses.manage') && (
-          <Button size="sm" disabled={opening || saving} onClick={() => { void openAdd(); }}><Plus className="w-4 h-4" /> {t('add')}</Button>
+          <Button size="sm" disabled={opening || saving || !canOpenAdd} onClick={() => { void openAdd(); }}><Plus className="w-4 h-4" /> {t('add')}</Button>
         )}
         actions={
           <>
@@ -571,7 +585,7 @@ export function ExpensesPage() {
               <option value="card">{t('card')}</option>
               <option value="transfer">{t('transfer')}</option>
             </Select>
-            {!branchFilter && !editingExpense && (
+            {!editingExpense && (
               <p className="text-sm text-ui-muted">
                 {isAr ? 'فرع التسجيل:' : 'Posting branch:'} {branches.find((branch) => branch.id === form.branch_id)?.name || form.branch_id}
               </p>
