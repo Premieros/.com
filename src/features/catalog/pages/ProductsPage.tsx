@@ -30,6 +30,7 @@ import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
 import { useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
+import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { invalidatePosCatalogCache } from '@/core/offline/invalidatePosCatalogCache';
@@ -131,7 +132,9 @@ export function ProductsPage() {
     pageSize: 20,
     strictPageSize: true,
   });
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categorySnapshot, setCategorySnapshot] = useState<{ branch: string | null; rows: Category[] } | null>(null);
+  // Never offer categories from a previous branch while a new query is pending.
+  const categories = categorySnapshot?.branch === branchFilter ? categorySnapshot.rows : [];
   const [modalOpen, setModalOpen] = useState(false);
   const [quickModalOpen, setQuickModalOpen] = useState(false);
   const [ingredientsModalOpen, setIngredientsModalOpen] = useState(false);
@@ -175,7 +178,7 @@ export function ProductsPage() {
   }, [codePreview]);
 
   const { effectiveSettings } = useSettings();
-  const { branches } = useBranches();
+  const { branches, loading: branchesLoading } = useBranches();
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
   const branchLabel = (id: string | null | undefined) => branches.find((b) => b.id === id)?.name || '';
   const productCategoryName = (product: Product) => categories.find((item) => item.id === product.category_id)?.name || product.category?.name || '';
@@ -255,14 +258,27 @@ export function ProductsPage() {
     setStockComponents(Object.entries(totals).filter(([, v]) => v.total > 0).map(([product_id, v]) => ({ product_id, name: v.name, total: v.total, cost_price: v.cost_price })).sort((a, b) => a.name.localeCompare(b.name)));
   }, [branchFilter, supportsComposition]);
 
-  const loadMeta = useCallback(async () => {
+  useEffect(() => {
+    let current = true;
     let cq = supabase.from('categories').select('*');
     if (branchFilter) cq = cq.eq('branch_id', branchFilter);
-    const { data: c } = await cq.order('name');
-    setCategories((c as Category[]) || []);
+    void (async () => {
+      try {
+        const { data, error } = await cq.order('name');
+        if (!current) return;
+        if (error) throw error;
+        setCategorySnapshot({ branch: branchFilter, rows: (data as Category[]) || [] });
+      } catch {
+        if (!current) return;
+        // Categories are optional, but the operator must know the directory failed.
+        setCategorySnapshot({ branch: branchFilter, rows: [] });
+        show(lang === 'ar' ? 'تعذّر تحميل التصنيفات. راجع الاتصال قبل اختيار تصنيف.' : 'Could not load categories. Check your connection before selecting a category.', 'error');
+      }
+    })();
+    return () => { current = false; };
+    // Only a branch change should launch a fresh directory request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchFilter]);
-
-  useEffect(() => { loadMeta(); }, [loadMeta]);
   useEffect(() => { loadLiveProductCosts(); }, [loadLiveProductCosts]);
 
   const [saving, setSaving] = useState(false);
@@ -771,6 +787,9 @@ export function ProductsPage() {
   const manufacturedCount = useMemo(() => filtered.filter((p) => p.product_type === 'manufactured').length, [filtered]);
 
   const editLinkedProduct = searchParams.get('editProduct') === '1';
+  const editorBusy = modalOpen || quickModalOpen || ingredientsModalOpen || catalogToolsOpen ||
+    !!barcodeImportBranch || !!deleteId || !!codePreview || imageAdjustOpen || saving ||
+    openingProduct.current || saveLock.current;
   useEffect(() => {
     if (!editLinkedProduct || !record.id || !branchFilter || !can('products.edit')) return;
     const target = products.find(p => p.id === record.id && p.branch_id === branchFilter);
@@ -778,19 +797,19 @@ export function ProductsPage() {
     const next = new URLSearchParams(searchParams);
     next.delete('editProduct');
     setSearchParams(next, { replace: true });
-    void openEdit(target);
+    if (!editorBusy) void openEdit(target);
     // Open once, only when the filtered row for this branch has loaded.
+    // Do not overwrite an existing editor if a second link is opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchFilter, can, editLinkedProduct, products, record.id, searchParams]);
+  }, [branchFilter, can, editLinkedProduct, editorBusy, products, record.id, searchParams]);
 
-  useEffect(() => {
-    if (searchParams.get('new') !== '1') return;
-    if (can('products.create')) openAdd();
-    const next = new URLSearchParams(searchParams);
-    next.delete('new');
-    setSearchParams(next, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  useQuickCreateIntent({
+    ready: !editLinkedProduct && !branchesLoading && !!branchFilter &&
+      branches.some(branch => branch.id === branchFilter) && categorySnapshot?.branch === branchFilter,
+    allowed: can('products.create'),
+    blocked: editorBusy || !!record.id,
+    open: openAdd,
+  });
 
   const productToolItems = useMemo(() => ([
     { route: APP_ROUTES.pricing, ar: 'التسعير', en: 'Pricing', allowed: can('products.view') },
