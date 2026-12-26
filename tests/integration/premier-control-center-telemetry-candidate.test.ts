@@ -8,7 +8,7 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
 (local?it:it.skip)('isolated control-center heartbeat and user issues enforce real branch scope, bounded writes and redaction',async()=>{
  const db=new Client({connectionString});await db.connect();
  const q=(sql:string,args:unknown[]=[])=>db.query(sql,args);
- const [orgA,orgB,home,other,peer,cashier,foreign,admin]=Array.from({length:8},()=>randomUUID());
+ const [orgA,orgB,home,other,peer,cashier,foreign,admin,backupAdmin]=Array.from({length:9},()=>randomUUID());
  try {
   expect((await q('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
   await q('begin');
@@ -16,7 +16,7 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
   await q("select set_config('app.register_branch','on',true)");
   await q("insert into public.organizations(id,name,slug) values($1,'Control A',$1::uuid::text),($2,'Control B',$2::uuid::text)",[orgA,orgB]);
   await q("insert into public.branches(id,organization_id,name,is_active) values($1,$3,'Control Home',true),($2,$4,'Control Other',true),($5,$3,'Control Peer',true)",[home,other,orgA,orgB,peer]);
-  for(const [id,role,branch] of [[cashier,'cashier',home],[foreign,'cashier',other],[admin,'super_admin',home]]){
+  for(const [id,role,branch] of [[cashier,'cashier',home],[foreign,'cashier',other],[admin,'super_admin',home],[backupAdmin,'super_admin',home]]){
    const email=id+'@ci.invalid';
    await q('insert into auth.users(id,email) values($1,$2)',[id,email]);
    await q('insert into public.users(id,email,username,full_name,role,branch_id,is_active) values($1,$2,$1::uuid::text,$3,$3,$4,true)',[id,email,role,branch]);
