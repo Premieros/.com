@@ -14,7 +14,11 @@ describe('settings cache avoids repeated parsing and cross-user bootstrap', () =
 
   it('only parses initial settings once and reloads caches when session owner changes', () => {
     expect(source).toContain('useState(() => getInitialCachedSettings(sessionUserId))');
-    expect(source).toContain('if (currentCacheUser.current === sessionUserId) return');
+    // A refreshed user profile alone is not the same authenticated session.
+    expect(source).toContain('if (currentCacheUser.current === sessionUserId && currentSessionScope.current === sessionScope) return');
+    expect(source).toContain('currentSessionScope.current = sessionScope');
+    expect(source).toContain('setVerifiedScope(null)');
+    expect(source).toContain('if (currentCacheUser.current !== sessionUserId || currentSessionScope.current !== sessionScope) return');
     expect(source).toContain('const next = getInitialCachedSettings(sessionUserId)');
     expect(source).toContain('setBranchSettingsMap(next.branchMap)');
   });
