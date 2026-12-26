@@ -58,7 +58,7 @@ test('an aggregated branch edit preserves the record branch and customer balance
  const dialog=page.getByRole('dialog');
  await expect(dialog).toBeVisible();
  await expect(dialog.getByLabel('Branch',{exact:true})).toHaveValue('Secondary branch');
- await dialog.getByLabel('Name',{exact:true}).fill('CI Warehouse Updated');
+ await dialog.getByRole('textbox',{name:/^Name\s*\*?$/i}).fill('CI Warehouse Updated');
  await dialog.getByRole('button',{name:'Save',exact:true}).click();
  await expect.poll(()=>patches.length).toBe(1);
  await expect(dialog).toBeVisible();
@@ -70,7 +70,7 @@ test('an aggregated branch edit preserves the record branch and customer balance
  await page.getByText('CI Customer B',{exact:true}).first().click();
  await page.getByRole('button',{name:'Edit',exact:true}).click();
  await expect(dialog.getByLabel('Branch',{exact:true})).toHaveValue('Secondary branch');
- await dialog.getByLabel('Name',{exact:true}).fill('CI Customer Updated');
+ await dialog.getByRole('textbox',{name:/^Name\s*\*?$/i}).fill('CI Customer Updated');
  await dialog.getByRole('button',{name:'Save',exact:true}).click();
  await expect(dialog).toHaveCount(0);
  expect(patches[2]).toMatchObject({table:'customers',branch:'eq.'+secondary,id:'eq.'+customer,payload:{name:'CI Customer Updated'}});
