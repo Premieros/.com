@@ -64,7 +64,12 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(center).toContain('data-testid="apply-summary-filters"');
     expect(center).toContain('controlledFrom={dateRange.from}');
     expect(center).toContain('data-testid="reports-filters-popup"');
-    expect(center).toContain('<ReportTypeSelect');
+    // The overview uses a single searchable, categorized favorites picker, not a second native dropdown.
+    expect(center).not.toContain('<ReportTypeSelect');
+    expect(center.match(/data-testid="toggle-reports-directory"/g)).toHaveLength(1);
+    expect(center).toContain('primaryAction={<button type="button" data-testid="toggle-reports-directory"');
+    expect(center).toContain('data-testid="reports-favorites-only"');
+    expect(center).toContain('type="search"');
     expect(full).toContain('<ReportTypeSelect');
     expect(center).not.toContain('data-testid="reports-inline-directory"');
     expect(showcase).not.toContain("supabase.from(");
