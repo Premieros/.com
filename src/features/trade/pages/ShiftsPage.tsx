@@ -13,6 +13,7 @@ import { useBranchScope } from '@/lib/branchScope';
 import { useCan } from '@/lib/permissions';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { useSettings } from '@/context/SettingsContext';
+import { describeAutoCloseReview } from '@/lib/autoCloseReview';
 import { useBranches } from '@/hooks/useBranches';
 import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel, DesignPagination } from '@/components/design';
 import { DataTable, type Column } from '@/components/DataTable';
@@ -94,7 +95,7 @@ export function ShiftsPage() {
   });
   const [search, setSearch] = useState('');
   const { branches } = useBranches();
-  const { effectiveSettings, branchSettingsMap } = useSettings();
+  const { effectiveSettings, branchSettingsMap, autoCloseReviews } = useSettings();
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
   const targetBranchId = branchFilter || user?.branch_id || '';
   const targetBusinessDaySettings = targetBranchId ? branchSettingsMap[targetBranchId] : null;
@@ -480,6 +481,24 @@ export function ShiftsPage() {
           )}
         </div>}
       />
+
+      {[...new Set(openShifts.filter((shift) => {
+        const review = autoCloseReviews?.[shift.branch_id];
+        const settings = branchSettingsMap[shift.branch_id];
+        return branchScope.selectedBranchIds.includes(shift.branch_id) && review && settings?.auto_close_shift_at_day_end && settings.business_day_mode === 'fixed_time'
+          && new Date(shift.opened_at).getTime() <= new Date(review.checkedAt).getTime();
+      }).map((shift) => shift.branch_id))].map((branchId) => (
+        <DesignPanel key={branchId} testId="shift-auto-close-review" className="border-amber-200 bg-ui-warning-soft">
+          <div role="status" className="flex items-start gap-3 text-ui-text">
+            <AlertTriangle className="w-5 h-5 shrink-0 text-ui-warning" />
+            <div>
+              <p className="font-semibold">{isAr ? 'إغلاق الوردية يحتاج مراجعة' : 'Shift closing requires review'} · {branches.find((b) => b.id === branchId)?.name || t('branch')}</p>
+              <p className="text-sm">{describeAutoCloseReview(autoCloseReviews[branchId].code, isAr)}</p>
+              <p className="text-sm">{isAr ? 'راجع حركات الوردية وتقرير الإغلاق مع المسؤول المخوّل قبل أي تسوية. لم يتم تسجيل إغلاق جديد.' : 'Review shift movements and the closing report with an authorized manager before any reconciliation. No new closing was recorded.'}</p>
+            </div>
+          </div>
+        </DesignPanel>
+      ))}
 
       {openShifts.length > 0 && (
         <DesignPanel className="border-brand-200 dark:border-brand-800 bg-brand-50/50 dark:bg-brand-900/10" testId="shifts-open-banner">
