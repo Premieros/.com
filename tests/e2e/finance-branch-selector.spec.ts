@@ -61,17 +61,35 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
  await expect(page).toHaveURL(/#\/dashboard$/);
  return {accountReads,overviewReads,reconciliationReads};
 }
-test('ordinary permission holder sees treasury and reconciliation branch selectors and reads only selected scope',async({page})=>{
+test('ordinary permission holder uses shared single-branch treasury selector and aggregate narrowing, then reconciliation',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
  const {accountReads,overviewReads,reconciliationReads}=await fixture(page,'owner');
  await page.goto('/#/treasury');
  const selector=page.getByTestId('treasury-branch-panel').locator('select');
- await expect(selector).toHaveValue(primary);
- await expect(selector.locator('option')).toHaveCount(3);
+ await expect(selector).toHaveCount(0);
+ await expect(page.getByTestId('treasury-active-branch')).toContainText('Primary Branch');
  await expect.poll(()=>overviewReads.includes(primary)).toBeTruthy();
  overviewReads.length=0;
+ await page.getByTestId('branch-scope-indicator').click();
+ await page.getByTestId('branch-scope-option-'+assigned).click();
+ await expect(page.getByTestId('treasury-active-branch')).toContainText('Explicitly Assigned Branch');
+ await expect(selector).toHaveCount(0);
+ await expect.poll(()=>overviewReads.includes(assigned)).toBeTruthy();
+ expect(overviewReads.every(id=>id===assigned)).toBeTruthy();
+
+ // When several branches are deliberately included, retain the local
+ // narrowing control and demonstrate both scopes actually load.
+ overviewReads.length=0;
+ await page.getByTestId('branch-scope-indicator').click();
+ await page.getByTestId('all-branches-option').click();
+ await expect(selector).toBeVisible();
+ await expect(selector.locator('option')).toHaveCount(3);
+ await expect.poll(()=>overviewReads.includes(primary)&&overviewReads.includes(assigned)).toBeTruthy();
+ await page.getByTestId('branch-scope-indicator').click();
+ overviewReads.length=0;
  await selector.selectOption(assigned);
- await expect(selector).toHaveValue(assigned);
+ await expect(selector).toHaveCount(0);
+ await expect(page.getByTestId('treasury-active-branch')).toContainText('Explicitly Assigned Branch');
  await expect.poll(()=>overviewReads.includes(assigned)).toBeTruthy();
  expect(overviewReads.every(id=>id===assigned)).toBeTruthy();
  await page.goto('/#/reconciliation');
