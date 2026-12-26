@@ -333,12 +333,20 @@ export function TreasuryPage() {
       {branches.length > 0 && (
         <DesignPanel testId="treasury-branch-panel" className="ui-accent-finance">
           <div className="flex flex-wrap items-center gap-2">
+            {branchScope.isAggregate || !effectiveBranchFilter ? <>
             <label className="text-sm font-medium text-ui-muted">{t('filterByBranch')}</label>
             <select aria-label={t('filterByBranch')} value={effectiveBranchFilter || ''} onChange={(e) => branchScope.selectOnlyBranch(e.target.value)}
               className="min-w-0 flex-1 sm:flex-none px-3 py-2 rounded-lg text-sm border border-ui-border bg-ui-surface text-ui-text">
               <option value="" disabled>{t('filterByBranch')}</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{isAr ? b.name : (b.name_en || b.name)}</option>)}
             </select>
+            </> : (
+              <p className="min-w-0 text-sm text-ui-text" data-testid="treasury-active-branch">
+                <span className="font-medium text-ui-muted">{isAr ? 'الفرع النشط:' : 'Active branch:'}</span>{' '}
+                <span className="font-semibold">{branches.find(b => b.id === effectiveBranchFilter)?.[isAr ? 'name' : 'name_en'] || branches.find(b => b.id === effectiveBranchFilter)?.name || effectiveBranchFilter}</span>
+                <span className="ms-2 text-xs text-ui-muted">{isAr ? 'لتغيير الفرع، استخدم محدد الفروع العام.' : 'Use the main branch selector to change branches.'}</span>
+              </p>
+            )}
           </div>
         </DesignPanel>
       )}
