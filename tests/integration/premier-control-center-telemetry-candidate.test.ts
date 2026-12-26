@@ -13,7 +13,13 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
  try {
   expect((await q('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
   await q('begin');
-  await q(readFileSync('scripts/db/candidates/premier_control_center_telemetry_NOT_FOR_PRODUCTION.sql','utf8'));
+  // Native baseline must contain the exact approved migration, not a second installation.
+  expect(readFileSync('supabase/migrations/20261226205503_premier_control_center_safe_telemetry.sql','utf8')).toBe(readFileSync('scripts/db/candidates/premier_control_center_telemetry_NOT_FOR_PRODUCTION.sql','utf8'));
+  expect((await q("select to_regclass('private.control_center_presence') is not null as presence,to_regclass('private.control_center_issue_buckets') is not null as issues")).rows[0]).toEqual({presence:true,issues:true});
+  expect((await q("select to_regprocedure('private.prune_control_center_telemetry()') is not null as prune")).rows[0].prune).toBe(true);
+  if((await q("select to_regprocedure('cron.schedule(text,text,text)') is not null as cron")).rows[0].cron){
+   expect((await q("select count(*)::int n from cron.job where jobname='premier-control-center-telemetry-retention' and active and schedule='17 * * * *' and command='SELECT private.prune_control_center_telemetry();'")).rows[0].n).toBe(1);
+  }
   await q("select set_config('app.register_branch','on',true)");
   await q("insert into public.organizations(id,name,slug) values($1,'Control A',$1::uuid::text),($2,'Control B',$2::uuid::text)",[orgA,orgB]);
   await q("insert into public.branches(id,organization_id,name,is_active) values($1,$3,'Control Home',true),($2,$4,'Control Other',true),($5,$3,'Control Peer',true)",[home,other,orgA,orgB,peer]);
