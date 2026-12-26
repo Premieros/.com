@@ -39,6 +39,7 @@ import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import { formatOpenBalance, sumOpenBalances } from '../openBalances';
 import type { Customer } from '@/lib/types';
 import { APP_ROUTES } from '@/core/navigation/routes';
+import { paymentPartyContext } from '@/features/accounting/paymentPartyContext';
 import { qr } from '@/api/domains/qr';
 import { qrError } from '@/features/qr/errors';
 import type { QrCustomerHistory } from '@/features/qr/service';
@@ -852,6 +853,19 @@ export function CustomersPage() {
                   </div>
                 );
               })()}
+
+              {canViewCustomers && can('accounts.view') && can('sales.payment.receive') && canAccessPath(APP_ROUTES.payments) &&
+                !branchScope.loading && !!branchFilter && branchScope.actionBranchId === branchFilter &&
+                branchScope.selectedBranchSet.has(branchFilter) && selectedCustomer.branch_id === branchFilter &&
+                !isQrGuest(selectedCustomer) && selectedCustomer.customer_type !== 'employee' &&
+                balancesReady && balanceFor(selectedCustomer) > 0 && (
+                <Link to={APP_ROUTES.payments + '?new=1'}
+                  state={paymentPartyContext('ar', branchFilter, selectedCustomer.id)}
+                  onClick={() => setSelectedCustomer(null)} data-testid="customer-detail-collect"
+                  className="flex items-center gap-2 rounded-[14px] border border-ui-border bg-ui-page-alt px-3.5 py-2.5 text-sm font-semibold text-ui-text hover:border-ui-primary/40">
+                  <Wallet className="h-4 w-4 text-ui-primary" /> {ar ? 'تحصيل من العميل' : 'Collect from customer'}
+                </Link>
+              )}
 
               {focusedStatementHref && (
                 <Link to={focusedStatementHref} onClick={() => setSelectedCustomer(null)} data-testid="customer-detail-statement"

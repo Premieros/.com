@@ -2,7 +2,7 @@ import { renderPremierDesktopTable } from '@/components/design/renderPremierDesk
 import { businessDateISO } from '@/lib/businessTime';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { HandCoins, Phone, User, Building2 } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -26,6 +26,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
+import { resolvePaymentPartyContext } from '../paymentPartyContext';
 import type { ArAgingRow, ApAgingRow, CustomerPayment, SupplierPayment, TreasurySource } from '@/lib/types';
 
 type Tab = 'ar' | 'ap';
@@ -42,6 +43,7 @@ export function PaymentsPage() {
   const { session } = useAuth();
   const actorId = session?.user.id;
   const { effectiveSettings } = useSettings();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: Tab = searchParams.get('view') === 'ap' ? 'ap' : 'ar';
 
@@ -140,10 +142,12 @@ export function PaymentsPage() {
   useQuickCreateIntent({
     ready: !branchScope.loading && (!branchScope.actionBranchId || branchScope.actionBranchId === effectiveBranchFilter) && !loading,
     allowed: canPickParty,
+    clearStateOnConsume: true,
     blocked: !!collecting || !!paying || saving || !!pendingAttempt || recoveryUnavailable || pickerOpen,
     open: () => {
       if (!effectiveBranchFilter) return;
-      setSelectedParty('');
+      const party = currentAging ? resolvePaymentPartyContext(location.state, tab, effectiveBranchFilter, tab === 'ar' ? rows : apRows) : '';
+      setSelectedParty(party);
       setPartySearch('');
       setPartyPicker({ branchId: effectiveBranchFilter, kind: tab });
     },

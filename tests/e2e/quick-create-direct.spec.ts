@@ -10,7 +10,9 @@ test('quick create opens the requested form directly without a write', async ({ 
   const exp = Math.floor(Date.now() / 1000) + 3600;
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const session = { access_token: [encode({ alg: 'none', typ: 'JWT' }), encode({ ...user, sub: uid, exp }), 'mock-permissions-signature'].join('.'), refresh_token: 'mock-permissions-refresh', expires_in: 3600, expires_at: exp, token_type: 'bearer', user };
+  test.setTimeout(90000);
   let mutations = 0;
+  let hideCustomerAging = false;
   await page.addInitScript((branchId) => {
     localStorage.setItem('pos_lang', 'ar');
     localStorage.setItem('pos_lang_preference_locked', '1');
@@ -31,7 +33,8 @@ test('quick create opens the requested form directly without a write', async ({ 
     if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'مدير تجريبي', role: 'owner', is_active: true, branch_id: branch, username: 'permissions-fixture' }]);
     if (/\/(customers|warehouses)$/.test(url.pathname) && !['GET','HEAD'].includes(request.method())) { mutations++; return route.abort(); }
     if (url.pathname.endsWith('/warehouses')) return json([{ id: '00000000-0000-4000-8000-000000000093', name: 'CI warehouse', branch_id: branch, is_active: true }, { id: '00000000-0000-4000-8000-000000000098', name: 'CI destination warehouse', branch_id: branch, is_active: true }]);
-    if (url.pathname.endsWith('/suppliers')) return json([{ id: '00000000-0000-4000-8000-000000000094', name: 'CI supplier', branch_id: branch }]);
+    if (url.pathname.endsWith('/customers')) return route.fulfill({ status:200,contentType:'application/json',headers:{'content-range':'0-0/1'},body:JSON.stringify([{id:'00000000-0000-4000-8000-000000000099',name:'CI customer due',branch_id:branch,customer_type:'customer',phone:'012345',balance:75,created_at:'2026-01-01T00:00:00Z'}]) });
+    if (url.pathname.endsWith('/suppliers')) return route.fulfill({status:200,contentType:'application/json',headers:{'content-range':'0-0/1'},body:JSON.stringify([{id:'00000000-0000-4000-8000-000000000094',name:'CI supplier',branch_id:branch,balance:125,created_at:'2026-01-01T00:00:00Z'}])});
     if (url.pathname.endsWith('/products')) return json([{ id: '00000000-0000-4000-8000-000000000095', name: 'CI product', branch_id: branch, is_active: true }]);
     if (url.pathname.endsWith('/raw_materials')) return json([{ id: '00000000-0000-4000-8000-000000000096', name: 'CI material', branch_id: branch, unit_id: '00000000-0000-4000-8000-000000000097', is_active: true }]);
     if (url.pathname.endsWith('/roles')) {
@@ -41,7 +44,7 @@ test('quick create opens the requested form directly without a write', async ({ 
     if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'فرع تجريبي', is_active: true, organization_id: branch }]);
     if (url.pathname.endsWith('/organizations') || url.pathname.endsWith('/rpc/get_branch_business_runtime')) return json({ id: branch, name: 'Fixture restaurant', business_type: 'restaurant', business_profile: {} });
     if (url.pathname.endsWith('/subscription_status')) return json({ expired: false });
-    if (url.pathname.endsWith('/get_ar_aging')) return json([{ customer_id: '00000000-0000-4000-8000-000000000099', name: 'CI customer due', phone: '012345', open_amount: 75, bucket_0_30: 75, bucket_31_60: 0, bucket_61_90: 0, bucket_90_plus: 0 }]);
+    if (url.pathname.endsWith('/get_ar_aging')) return json(hideCustomerAging ? [] : [{ customer_id: '00000000-0000-4000-8000-000000000099', name: 'CI customer due', phone: '012345', open_amount: 75, bucket_0_30: 75, bucket_31_60: 0, bucket_61_90: 0, bucket_90_plus: 0 }]);
     if (url.pathname.endsWith('/get_ap_aging')) return json([{ supplier_id: '00000000-0000-4000-8000-000000000094', name: 'CI supplier due', phone: '054321', open_amount: 125, bucket_0_30: 125, bucket_31_60: 0, bucket_61_90: 0, bucket_90_plus: 0 }]);
     if (/\/rpc\/.*(?:guard.*payment|payment.*guard|record.*payment|post.*payment)/.test(url.pathname)) { mutations++; return route.abort(); }
     if (url.pathname.endsWith('/get_current_business_day')) return json({ success: true, business_date: '2026-01-15' });
@@ -111,6 +114,48 @@ test('quick create opens the requested form directly without a write', async ({ 
       await expect(dialog).toHaveCount(0);
     });
   }
+  for (const [pagePath,displayName,testId,partyId,agingName,amount,kind] of [
+    ['customers','CI customer due','customer-detail-collect','00000000-0000-4000-8000-000000000099','CI customer due','75','ar'],
+    ['suppliers','CI supplier','supplier-detail-pay','00000000-0000-4000-8000-000000000094','CI supplier due','125','ap'],
+  ] as const) {
+    await test.step('Contextual verified party '+kind,async()=>{
+      await page.goto('/#/'+pagePath);
+      await page.getByText(displayName,{exact:true}).first().click();
+      const drawer=page.getByRole('dialog');
+      const link=drawer.getByTestId(testId);
+      await expect(link).toBeVisible();
+      await link.click();
+      const dialog=page.getByRole('dialog');
+      await expect(dialog.getByRole('combobox')).toHaveValue(partyId);
+      await expect(page).toHaveURL(kind==='ar'?/#\/payments$/:/#\/payments\?view=ap$/);
+      await dialog.getByRole('button',{name:'متابعة',exact:true}).click();
+      await expect(dialog.getByText(agingName,{exact:true})).toBeVisible();
+      await expect(dialog.locator('input[type=number]')).toHaveValue(amount);
+      await dialog.getByRole('button',{name:/إلغاء|Cancel/}).last().click();
+      await expect(dialog).toHaveCount(0);
+      // Direct, untrusted URL identity cannot select an outstanding party, and
+      // consumed drawer state cannot bleed into a later generic shortcut.
+      await page.evaluate((currentKind)=>{window.location.hash=currentKind==='ar'?'/payments?new=1&party=00000000-0000-4000-8000-000000000099&amount=999':'/payments?view=ap&new=1&party=00000000-0000-4000-8000-000000000094&amount=999';},kind);
+      await expect(dialog.getByRole('combobox')).toHaveValue('');
+      await expect(dialog.getByRole('button',{name:'متابعة',exact:true})).toBeDisabled();
+      await dialog.getByRole('button',{name:/إلغاء|Cancel/}).last().click();
+      await expect(dialog).toHaveCount(0);
+    });
+  }
+  await test.step('A newly settled party cannot preselect from stale drawer context',async()=>{
+    await page.goto('/#/customers');
+    await page.getByText('CI customer due',{exact:true}).first().click();
+    const link=page.getByTestId('customer-detail-collect');
+    await expect(link).toBeVisible();
+    hideCustomerAging=true;
+    await link.click();
+    const dialog=page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'متابعة',exact:true})).toBeDisabled();
+    await expect(dialog.getByRole('combobox')).toHaveValue('');
+    await dialog.getByRole('button',{name:/إلغاء|Cancel/}).last().click();
+    await expect(dialog).toHaveCount(0);
+  });
   await page.goto('/#/sales');
   const search = page.getByTestId('sales-search');
   await search.fill('POS-00123');

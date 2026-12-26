@@ -4,6 +4,9 @@ import { sumOpenBalances } from '../openBalances';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { APP_ROUTES } from '@/core/navigation/routes';
+import { paymentPartyContext } from '@/features/accounting/paymentPartyContext';
 import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import { resolveMasterRecordBranch } from '@/lib/masterRecordScope';
 import { Plus, Edit2, Trash2, Trophy, FileText, Building2, Wallet, MapPin, LayoutGrid, List, ArrowUpDown, Mail, Phone, X } from 'lucide-react';
@@ -45,7 +48,7 @@ export function SuppliersPage() {
   const record = useRecordFocus();
   const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
-  const { runtime } = useOrganizationModules();
+  const { runtime, canAccessPath } = useOrganizationModules();
   const supplierLabel = runtime.terminology.supplier[lang === 'ar' ? 'ar' : 'en'];
   const { guidedContext, completePrerequisiteAndReturn } = useGuidedWorkflow();
   const canViewSuppliers = can('suppliers.view');
@@ -483,6 +486,18 @@ export function SuppliersPage() {
                   <p className="mt-1 truncate text-sm font-semibold text-ui-text">{selectedSupplier.address || '—'}</p>
                 </div>
               </div>
+              {canViewSuppliers && can('accounts.view') && can('procurement.payment.create') && canAccessPath(APP_ROUTES.payments) &&
+                !branchScope.loading && !!branchFilter && branchScope.actionBranchId === branchFilter &&
+                branchScope.selectedBranchSet.has(branchFilter) && selectedSupplier.branch_id === branchFilter &&
+                ready && balanceFor(selectedSupplier) > 0 && (
+                <Link to={APP_ROUTES.payments + '?view=ap&new=1'}
+                  state={paymentPartyContext('ap', branchFilter, selectedSupplier.id)}
+                  onClick={() => setSelectedSupplier(null)} data-testid="supplier-detail-pay"
+                  className="flex items-center gap-2 rounded-[14px] border border-ui-border bg-ui-page-alt px-3.5 py-2.5 text-sm font-semibold text-ui-text hover:border-ui-primary/40">
+                  <Wallet className="h-4 w-4 text-ui-primary" /> {ar ? 'سداد للمورد' : 'Pay this supplier'}
+                </Link>
+              )}
+
               {selectedSupplier.notes && (
                 <div className="rounded-[16px] border border-ui-border bg-ui-page-alt p-3.5">
                   <p className="text-xs font-semibold text-ui-muted">{t('notes')}</p>
