@@ -503,3 +503,34 @@ for (const lang of ['ar','en'] as const) {
     } finally { await context.close(); }
   });
 }
+
+
+test('product shortcut waits for category metadata, consumes once and never resets an active draft', async ({page}) => {
+  await fixture(page, 'en', 'light');
+  let releaseCategories!: () => void;
+  const gate = new Promise<void>(resolve => { releaseCategories = resolve; });
+  await page.route('**/rest/v1/categories?*', async route => {
+    await gate;
+    await route.fallback();
+  });
+  try {
+    const requested = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/rest/v1/categories'));
+    await page.goto('/#/products?new=1&source=shortcut');
+    await requested;
+    const editor = page.getByTestId('product-quick-editor');
+    await expect(editor).toHaveCount(0);
+    await expect(page).toHaveURL(/new=1/);
+    releaseCategories();
+    await expect(editor).toBeVisible();
+    await expect(page).toHaveURL(/#\/products\?source=shortcut$/);
+    await expect(editor.getByRole('combobox',{name:'Category'})).toContainText('تغليف');
+    await editor.getByTestId('quick-product-name').fill('Unsaved fixture product');
+    await page.evaluate(() => { window.location.hash = '#/products?new=1&source=shortcut'; });
+    await expect(page).toHaveURL(/#\/products\?source=shortcut$/);
+    await expect(editor.getByTestId('quick-product-name')).toHaveValue('Unsaved fixture product');
+    await editor.getByRole('button',{name:'Cancel',exact:true}).click();
+    await expect(editor).toHaveCount(0);
+  } finally {
+    releaseCategories();
+  }
+});
