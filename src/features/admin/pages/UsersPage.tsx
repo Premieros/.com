@@ -20,7 +20,7 @@ import { formatDate } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
 import { useAuth } from '@/context/AuthContext';
 import { useRoles } from '@/context/RolesContext';
-import { ROLE_META, useCan } from '@/lib/permissions';
+import { useCan } from '@/lib/permissions';
 import { useBranches } from '@/hooks/useBranches';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import type { AppUser } from '@/lib/types';
@@ -57,6 +57,11 @@ export function UsersPage() {
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AppUser | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const editInFlight = useRef(false);
+  const [originalBranchAccess, setOriginalBranchAccess] = useState<string[] | null>(null);
+  const [editGrantsLoading, setEditGrantsLoading] = useState(false);
+  const editLoadSequence = useRef(0);
   const [form, setForm] = useState({ full_name: '', username: '', role: 'cashier', branch_id: '', is_active: true });
   const [newPassword, setNewPassword] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -72,22 +77,38 @@ export function UsersPage() {
     primaryBranchId && !ids.includes(primaryBranchId) ? [...ids, primaryBranchId] : ids
   );
 
+  const normalizeBranches = (ids: string[]) => [...new Set(ids)].sort();
+  const sameBranches = (a: string[], b: string[]) => JSON.stringify(normalizeBranches(a)) === JSON.stringify(normalizeBranches(b));
+
   const openEdit = async (u: AppUser) => {
-    if (!canOpenUserEditor) return;
+    if (!canOpenUserEditor || editInFlight.current || createInFlight.current) return;
+    const sequence = ++editLoadSequence.current;
     setEditing(u);
     setForm({ full_name: u.full_name || '', username: u.username || '', role: u.role, branch_id: u.branch_id || '', is_active: u.is_active });
     setNewPassword('');
-    if (canManageBranches) {
-      const { data, error } = await supabase.rpc('get_user_branch_access', { p_user_id: u.id });
-      if (error) {
-        setBranchAccessIds(u.branch_id ? [u.branch_id] : []);
-      } else {
-        setBranchAccessIds(((data as { branch_id: string }[]) ?? []).map((r) => r.branch_id));
-      }
-    } else {
-      setBranchAccessIds(u.branch_id ? [u.branch_id] : []);
-    }
+    setOriginalBranchAccess(null);
+    setBranchAccessIds(u.branch_id ? [u.branch_id] : []);
+    setEditGrantsLoading(canManageBranches);
     setModalOpen(true);
+    if (!canManageBranches) return;
+    try {
+      const { data, error } = await supabase.rpc('get_user_branch_access', { p_user_id: u.id });
+      if (editLoadSequence.current !== sequence) return;
+      if (error || !Array.isArray(data)) throw new Error('BRANCH_ACCESS_READ_FAILED');
+      const ids = normalizeBranches(ensurePrimaryBranch((data as { branch_id: string }[]).map((r) => r.branch_id), u.branch_id || ''));
+      setBranchAccessIds(ids);
+      setOriginalBranchAccess(ids);
+    } catch {
+      if (editLoadSequence.current === sequence) show(isAr ? 'تعذر قراءة صلاحيات الفروع؛ لن يتم تغييرها.' : 'Branch access could not be loaded; it will not be changed.', 'error');
+    } finally {
+      if (editLoadSequence.current === sequence) setEditGrantsLoading(false);
+    }
+  };
+  const closeEdit = () => {
+    if (editInFlight.current) return;
+    editLoadSequence.current++;
+    setModalOpen(false);
+    setNewPassword('');
   };
 
   // The native trigger checks the role against the *target* primary branch
@@ -105,7 +126,7 @@ export function UsersPage() {
   };
 
   const openAdd = () => {
-    if (!canCreateUsers || createInFlight.current) return;
+    if (!canCreateUsers || createInFlight.current || editInFlight.current) return;
     const defaultBranchId = branches.find((branch) => branch.id === actionBranchId)?.id || (branches.length === 1 ? branches[0].id : '');
     setAddForm({ full_name: '', username: '', email: '', password: '', role: defaultCreateRole(defaultBranchId), branch_id: defaultBranchId, is_active: true });
     setBranchAccessIds(defaultBranchId ? [defaultBranchId] : []);
@@ -213,65 +234,104 @@ export function UsersPage() {
     }
   };
 
+  const editRoleOptions = (branchId: string) => {
+    const options = createRoleOptions(branchId);
+    if (isPlatformAdmin && !rolesLoading && rolesList.some((r) => r.role === 'super_admin' && r.is_active)) return [...new Set([...options, 'super_admin'])];
+    return options;
+  };
+
   const save = async () => {
-    if (!editing || !canOpenUserEditor) return;
+    if (!editing || !canOpenUserEditor || editInFlight.current || editGrantsLoading) return;
+    const target = editing;
+    const username = form.username.trim().toLowerCase();
+    const desiredBranch = form.role === 'super_admin' ? null : form.branch_id || null;
+    const self = target.id === me?.id && !isPlatformAdmin;
+    const roleOrBranchChanged = form.role !== target.role || desiredBranch !== target.branch_id;
+    const profile = { full_name: form.full_name, username, role: form.role, branch_id: desiredBranch, is_active: form.is_active };
+    const profileChanged = canManageUsers && (profile.full_name !== (target.full_name || '') || profile.username !== (target.username || '') || roleOrBranchChanged || profile.is_active !== target.is_active);
+    const branchIds = normalizeBranches(ensurePrimaryBranch(branchAccessIds, desiredBranch || ''));
+    const grantsChanged = canManageBranches && originalBranchAccess !== null && !sameBranches(branchIds, originalBranchAccess);
+    const passwordChanged = canManageUsers && !!newPassword;
 
     if (canManageUsers) {
-      if (!isPlatformAdmin && form.role === 'super_admin') { show(t('noPermissionToCreateUser'), 'error'); return; }
-
-      const isPlatformTarget = editing.role === 'super_admin';
-      const demoting = isPlatformTarget && form.role !== 'super_admin';
-      const deactivating = isPlatformTarget && editing.is_active && !form.is_active;
-      if (demoting || deactivating) {
-        const otherPlatformAdmins = items.filter((u) => u.id !== editing.id && u.role === 'super_admin' && u.is_active).length;
-        if (otherPlatformAdmins === 0) { show(t('lastAdminWarning'), 'error'); return; }
+      if (!isPlatformAdmin && (form.role === 'super_admin' || target.role === 'super_admin')) { show(t('noPermissionToCreateUser'), 'error'); return; }
+      if (self && (roleOrBranchChanged || form.is_active !== target.is_active)) {
+        show(isAr ? 'لا يمكنك تغيير دورك أو فرعك أو حالتك بنفسك.' : 'You cannot change your own role, branch or status.', 'error'); return;
       }
-
-      const username = form.username.trim().toLowerCase();
+      if (target.role === 'super_admin' && (form.role !== 'super_admin' || (target.is_active && !form.is_active))) {
+        const others = items.filter((u) => u.id !== target.id && u.role === 'super_admin' && u.is_active).length;
+        if (others === 0) { show(t('lastAdminWarning'), 'error'); return; }
+      }
       if (!username || !/^[a-z0-9][a-z0-9._-]*$/.test(username)) { show(t('usernameInvalid'), 'error'); return; }
-      if (!form.branch_id) { show(t('required'), 'error'); return; }
+      if (form.role !== 'super_admin' && !desiredBranch) { show(t('required'), 'error'); return; }
+      if (profileChanged && !self && !editRoleOptions(form.branch_id).includes(form.role)) {
+        show(isAr ? 'اختر دورًا مسموحًا به في الفرع المحدد.' : 'Choose an authorized role for the selected branch.', 'error'); return;
+      }
+      if (passwordChanged && !/^\d{4}$/.test(newPassword)) { show(t('weakPassword'), 'error'); return; }
+    }
+    if (grantsChanged && (!branchIds.length || branchIds.some((id) => !branches.some((branch) => branch.id === id)))) {
+      show(isAr ? 'راجع الفروع المسموح بها قبل الحفظ.' : 'Review authorized branches before saving.', 'error'); return;
+    }
+    if (canManageBranches && originalBranchAccess === null && roleOrBranchChanged) {
+      show(isAr ? 'أعد فتح المستخدم بعد نجاح قراءة الفروع قبل تغيير الدور أو الفرع.' : 'Reopen the user after branch access loads before changing role or branch.', 'error'); return;
+    }
+    if (!profileChanged && !passwordChanged && !grantsChanged) { closeEdit(); return; }
 
-      const payload = { full_name: form.full_name, username, role: form.role, branch_id: form.branch_id, is_active: form.is_active };
-      const { error } = await supabase.from('users').update(payload).eq('id', editing.id);
-      if (error) { show(error.message, 'error'); return; }
-
-      if (newPassword) {
-        if (newPassword.length < 4 || (newPassword.length === 4 && !/^\d{4}$/.test(newPassword))) { show(t('weakPassword'), 'error'); return; }
-        const { data: pwData, error: pwError } = await api.admin.updateUserPassword({ p_user_id: editing.id, p_new_password: newPassword });
-        if (pwError) { show(`${t('unknownErrorCreatingUser')}: ${pwError.message}`, 'error'); return; }
-        const pwResult = pwData as { success: boolean; error?: string; detail?: string } | null;
-        if (!pwResult?.success) {
-          if (pwResult?.error === 'PERMISSION_DENIED') show(t('noPermissionToCreateUser'), 'error');
-          else if (pwResult?.error === 'WEAK_PASSWORD') show(t('weakPassword'), 'error');
-          else show(`${t('unknownErrorCreatingUser')}: ${pwResult?.detail || 'unknown'}`, 'error');
-          return;
+    editInFlight.current = true;
+    setEditSaving(true);
+    let confirmedProfile = false;
+    let confirmedPassword = false;
+    try {
+      if (profileChanged) {
+        let update = supabase.from('users').update(profile).eq('id', target.id)
+          .eq('role', target.role).eq('is_active', target.is_active);
+        update = target.branch_id ? update.eq('branch_id', target.branch_id) : update.is('branch_id', null);
+        update = target.full_name == null ? update.is('full_name', null) : update.eq('full_name', target.full_name);
+        update = target.username == null ? update.is('username', null) : update.eq('username', target.username);
+        const { data, error } = await update.select('id,full_name,username,role,branch_id,is_active');
+        const row = Array.isArray(data) && data.length === 1 ? data[0] : null;
+        if (error || !row || row.id !== target.id || row.role !== profile.role || row.branch_id !== profile.branch_id || row.is_active !== profile.is_active || row.username !== profile.username || row.full_name !== profile.full_name) {
+          show(isAr ? 'لم يتم تأكيد تعديل المستخدم. راجع البيانات الحالية قبل إعادة المحاولة.' : 'The user update was not confirmed. Check current values before retrying.', 'error');
+          await reloadUsers(); return;
         }
+        confirmedProfile = true;
+        setEditing({ ...target, ...profile });
       }
-    }
-
-    const branchIds = ensurePrimaryBranch(branchAccessIds, form.branch_id);
-    if (canManageBranches) {
-      const { data: accessData, error: accessError } = await supabase.rpc('set_user_branch_access', {
-        p_user_id: editing.id,
-        p_branch_ids: branchIds,
+      if (passwordChanged) {
+        const { data: pwData, error: pwError } = await api.admin.updateUserPassword({ p_user_id: target.id, p_new_password: newPassword });
+        const result = pwData as { success?: boolean } | null;
+        if (pwError || !result?.success) {
+          show(isAr ? (confirmedProfile ? 'تم حفظ البيانات، لكن تغيير الرقم السري لم يتأكد.' : 'لم يتأكد تغيير الرقم السري.') : (confirmedProfile ? 'User details were saved, but the PIN change was not confirmed.' : 'PIN change was not confirmed.'), 'error');
+          await reloadUsers(); return;
+        }
+        confirmedPassword = true;
+        setNewPassword('');
+      }
+      // Profile-only/PIN-only edits must not overwrite hidden or unchanged grants.
+      if (grantsChanged) {
+        const { data: accessData, error: accessError } = await supabase.rpc('set_user_branch_access', { p_user_id: target.id, p_branch_ids: branchIds });
+        const result = accessData as { success?: boolean; user_id?: string; branch_ids?: string[] } | null;
+        if (accessError || !result?.success || result.user_id !== target.id || !Array.isArray(result.branch_ids) || !sameBranches(result.branch_ids, branchIds)) {
+          show(isAr ? (confirmedProfile || confirmedPassword ? 'تم حفظ الجزء المؤكد فقط؛ تعذر تأكيد صلاحيات الفروع.' : 'تعذر تأكيد صلاحيات الفروع.') : (confirmedProfile || confirmedPassword ? 'Confirmed changes were saved, but branch access was not confirmed.' : 'Branch access was not confirmed.'), 'error');
+          await reloadUsers(); return;
+        }
+        setOriginalBranchAccess(branchIds);
+      }
+      await logAudit('update', 'users', target.id, {
+        profile_updated: confirmedProfile, branch_access_updated: grantsChanged,
+        branch_ids: grantsChanged ? branchIds : undefined, password_changed: confirmedPassword,
       });
-      const accessResult = accessData as { success?: boolean; error?: string; detail?: string } | null;
-      if (accessError || !accessResult?.success) {
-        show(accessError?.message || accessResult?.detail || accessResult?.error || 'BRANCH_ACCESS_SAVE_FAILED', 'error');
-        return;
-      }
+      show(t('saveSuccess'), 'success');
+      setModalOpen(false);
+      setNewPassword('');
+      await reloadUsers();
+    } catch {
+      show(isAr ? 'تعذر تأكيد كل التعديلات. راجع بيانات المستخدم قبل إعادة المحاولة.' : 'Not all changes could be confirmed. Check the user before retrying.', 'error');
+      await reloadUsers();
+    } finally {
+      editInFlight.current = false;
+      setEditSaving(false);
     }
-
-    await logAudit('update', 'users', editing.id, {
-      profile_updated: canManageUsers,
-      branch_access_updated: canManageBranches,
-      branch_ids: canManageBranches ? branchIds : undefined,
-      password_changed: canManageUsers && !!newPassword,
-    });
-    show(t('saveSuccess'), 'success');
-    setModalOpen(false);
-    setNewPassword('');
-    await reloadUsers();
   };
 
   const remove = async () => {
@@ -292,15 +352,6 @@ export function UsersPage() {
     await reloadUsers();
   };
 
-  const roleOptions = (() => {
-    const all = rolesList.length > 0 ? rolesList.filter((r) => r.is_active).map((r) => r.role) : Object.keys(ROLE_META);
-    if (isPlatformAdmin) return all;
-    return all.filter((role) => {
-      if (role === 'super_admin') return false;
-      const def = rolesList.find((item) => item.role === role);
-      return !def || def.scope === 'global' || (!!def.branch_id && branches.some((branch) => branch.id === def.branch_id));
-    });
-  })();
 
   const columns: Column<AppUser>[] = [
     { key: 'username', header: t('username'), render: (u) => <span className="font-medium text-ui-text">{u.username || '-'}</span> },
@@ -326,6 +377,7 @@ export function UsersPage() {
     ) : <span className="text-ui-subtle">—</span> },
   ];
 
+  const editIdentityDisabled = !canManageUsers || editSaving || (editing?.id === me?.id && !isPlatformAdmin);
   const branchAccessPicker = (
     <div className="space-y-2">
       <p className="text-sm font-medium text-ui-muted">{isAr ? 'الفروع المسموح بها' : 'Allowed branches'}</p>
@@ -336,6 +388,7 @@ export function UsersPage() {
             <input
               type="checkbox"
               checked={branchAccessIds.includes(branch.id)}
+              disabled={modalOpen ? (editSaving || editGrantsLoading || originalBranchAccess === null) : addSaving}
               onChange={(event) => setBranchAccessIds(event.target.checked
                 ? [...new Set([...branchAccessIds, branch.id])]
                 : branchAccessIds.filter((id) => id !== branch.id))}
@@ -361,35 +414,37 @@ export function UsersPage() {
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={t('edit')}>
+      <Modal open={modalOpen} onClose={closeEdit} title={t('edit')}>
         {editing && (
           <div className="space-y-4">
             <div className="bg-ui-page-alt rounded-lg p-3">
               <p className="text-sm text-ui-subtle">{t('email')}</p>
               <p className="font-medium text-ui-text">{editing.email}</p>
             </div>
-            <Input disabled={!canManageUsers} label={t('fullName')} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
-            <Input disabled={!canManageUsers} label={t('username')} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" />
-            <Select disabled={!canManageUsers} label={t('role')} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-              {roleOptions.map((role) => <option key={role} value={role}>{roleMeta[role]?.[lang] || role}</option>)}
+            <Input disabled={!canManageUsers || editSaving} label={t('fullName')} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
+            <Input disabled={!canManageUsers || editSaving} label={t('username')} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" />
+            <Select disabled={editIdentityDisabled || rolesLoading || branchesLoading} label={t('role')} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+              <option value="">--</option>
+              {form.role && !editRoleOptions(form.branch_id).includes(form.role) && <option disabled value={form.role}>{roleMeta[form.role]?.[lang] || form.role}</option>}
+              {editRoleOptions(form.branch_id).map((role) => <option key={role} value={role}>{roleMeta[role]?.[lang] || role}</option>)}
             </Select>
-            <Select disabled={!canManageUsers} label={t('branch')} value={form.branch_id} onChange={(e) => {
+            <Select disabled={editIdentityDisabled || editGrantsLoading} label={t('branch')} value={form.branch_id} onChange={(e) => {
               const branchId = e.target.value;
-              setForm({ ...form, branch_id: branchId });
+              setForm({ ...form, branch_id: branchId, role: editRoleOptions(branchId).includes(form.role) ? form.role : '' });
               setBranchAccessIds((ids) => ensurePrimaryBranch(ids, branchId));
             }}>
               <option value="">--</option>
               {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </Select>
-            {canManageBranches && branchAccessPicker}
-            <Select disabled={!canManageUsers} label={t('status')} value={form.is_active ? '1' : '0'} onChange={(e) => setForm({ ...form, is_active: e.target.value === '1' })}>
+            {canManageBranches && (editGrantsLoading ? <p className="text-sm text-ui-muted">{isAr ? 'جاري قراءة الفروع...' : 'Loading branch access...'}</p> : originalBranchAccess === null ? <p className="text-sm text-ui-muted">{isAr ? 'تعذر قراءة صلاحيات الفروع.' : 'Branch access unavailable.'}</p> : branchAccessPicker)}
+            <Select disabled={editIdentityDisabled} label={t('status')} value={form.is_active ? '1' : '0'} onChange={(e) => setForm({ ...form, is_active: e.target.value === '1' })}>
               <option value="1">{t('active')}</option>
               <option value="0">{t('inactive')}</option>
             </Select>
-            {canManageUsers && <Input label={t('pinChangeHint')} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={t('leaveBlankToKeepPassword')} inputMode="numeric" maxLength={4} />}
+            {canManageUsers && <Input disabled={editSaving} label={t('pinChangeHint')} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={t('leaveBlankToKeepPassword')} inputMode="numeric" maxLength={4} />}
             <div className="flex justify-end gap-2">
-              <button onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg bg-ui-page-alt text-ui-text text-sm font-medium">{t('cancel')}</button>
-              <button onClick={() => void save()} className="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{t('save')}</button>
+              <button disabled={editSaving} onClick={closeEdit} className="px-4 py-2 rounded-lg bg-ui-page-alt text-ui-text text-sm font-medium">{t('cancel')}</button>
+              <button disabled={editSaving || editGrantsLoading} onClick={() => void save()} className="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">{t('save')}</button>
             </div>
           </div>
         )}

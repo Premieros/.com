@@ -120,6 +120,12 @@ if(base){
      // only a role that cannot be granted in the newly selected branch.
      // The real owner form is covered by owner-user-creation.test.tsx.
      if (baseline.file.endsWith('/UsersPage.tsx')) {
+       // Preserve edit dialog and cancel actions while adding single-submit lock.
+       if (fingerprint === "Modal onClose={() => setModalOpen(false)} | title={t('edit')}") reviewedActionMapping = "Modal onClose={closeEdit} | title={t('edit')}";
+       if (fingerprint === "button onClick={() => setModalOpen(false)}") reviewedActionMapping = "button onClick={closeEdit}";
+       if (fingerprint === "Select onChange={(e) => { const branchId = e.target.value; setForm({ ...form, branch_id: branchId }); setBranchAccessIds((ids) => ensurePrimaryBranch(ids, branchId)); }} | value={form.branch_id}") {
+         reviewedActionMapping = "Select onChange={(e) => { const branchId = e.target.value; setForm({ ...form, branch_id: branchId, role: editRoleOptions(branchId).includes(form.role) ? form.role : '' }); setBranchAccessIds((ids) => ensurePrimaryBranch(ids, branchId)); }} | value={form.branch_id}";
+       }
        if (fingerprint === "Modal onClose={() => setAddModal(false)} | title={t('addUser')}") {
          reviewedActionMapping = "Modal onClose={() => { if (!createInFlight.current) setAddModal(false); }} | title={t('addUser')}";
        }
