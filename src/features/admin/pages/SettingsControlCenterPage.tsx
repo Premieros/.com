@@ -4,7 +4,7 @@ import { WebsitePhotosSettings } from '@/features/qr/WebsitePhotosSettings';
 import { WebsiteTextSettings } from '@/features/qr/WebsiteTextSettings';
 import { WebsiteSocialSettings } from '@/features/qr/WebsiteSocialSettings';
 import { CustomerOrderSettings } from '@/features/qr/CustomerOrderSettings';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Palette,
   Languages,
@@ -98,6 +98,7 @@ export function SettingsControlCenterPage() {
 
   const [active, setActive] = useState<SettingsTab>('branch_profile');
   const [saving, setSaving] = useState(false);
+  const branchSaveLock = useRef(false);
   const [convertingLogo, setConvertingLogo] = useState(false);
   const [customerTheme, setCustomerTheme] = useState<'light' | 'dark'>('dark');
   const [themeSaving, setThemeSaving] = useState(false);
@@ -230,43 +231,70 @@ export function SettingsControlCenterPage() {
   };
 
   const saveBranchSpecific = async () => {
-    if (!can('settings.manage') ||
+    if (!can('settings.manage') || branchSaveLock.current ||
         !targetBranchId || branchForm.branch_id !== targetBranchId || convertingLogo) return;
-    setSaving(true);
-    const patch: Partial<BranchSettings> = {
-      ...(section === 'branch_profile' ? {
-        customer_receipt_width_mm: branchForm.customer_receipt_width_mm ?? null,
-        customer_receipt_layout: branchForm.customer_receipt_layout || null,
-        kitchen_receipt_width_mm: branchForm.kitchen_receipt_width_mm ?? null,
-        kitchen_receipt_heading: normalizeKitchenHeading(branchForm.kitchen_receipt_heading) || null,
-      } : {}),
-      receipt_header: branchForm.receipt_header || null,
-      receipt_footer: branchForm.receipt_footer || null,
-      logo_url: branchForm.logo_url || null,
-      tax_rate: branchForm.tax_rate != null && !Number.isNaN(branchForm.tax_rate) ? branchForm.tax_rate : null,
-      tax_enabled: branchForm.tax_enabled ?? null,
-      currency: branchForm.currency || null,
-      low_stock_threshold:
-        branchForm.low_stock_threshold != null && !Number.isNaN(branchForm.low_stock_threshold)
-          ? branchForm.low_stock_threshold
-          : null,
-      ...(active === 'inventory' ? { allow_negative_stock: branchForm.allow_negative_stock ?? null } : {}),
-      business_day_mode: branchForm.business_day_mode || 'fixed_time',
-      business_day_start: branchForm.business_day_start || '00:00',
-      business_day_end: branchForm.business_day_end || '00:00',
-      auto_close_shift_at_day_end: branchForm.auto_close_shift_at_day_end ?? false,
-      manual_transfer_enabled: branchForm.manual_transfer_enabled ?? false,
-      instapay_handle: branchForm.instapay_handle?.trim() || null,
-      bank_transfer_details: branchForm.bank_transfer_details?.trim() || null,
-    };
-    const ok = await saveBranchSettings(targetBranchId, patch);
-    if (ok) {
-      await logAudit('update', 'branch_settings', targetBranchId);
-      show(isAr ? 'تم حفظ إعدادات الفرع بنجاح' : 'Branch settings saved successfully', 'success');
-    } else {
-      show(isAr ? 'فشل حفظ إعدادات الفرع' : 'Failed to save branch settings', 'error');
+    // Each Save button owns only the settings shown in its section. Never
+    // overwrite another section using an old or inherited form snapshot.
+    let patch: Partial<BranchSettings>;
+    switch (section) {
+      case 'branch_profile':
+        patch = {
+          customer_receipt_width_mm: branchForm.customer_receipt_width_mm ?? null,
+          customer_receipt_layout: branchForm.customer_receipt_layout || null,
+          kitchen_receipt_width_mm: branchForm.kitchen_receipt_width_mm ?? null,
+          kitchen_receipt_heading: normalizeKitchenHeading(branchForm.kitchen_receipt_heading) || null,
+          receipt_header: branchForm.receipt_header || null,
+          receipt_footer: branchForm.receipt_footer || null,
+          logo_url: branchForm.logo_url || null,
+        };
+        break;
+      case 'tax':
+        patch = {
+          tax_rate: branchForm.tax_rate != null && !Number.isNaN(branchForm.tax_rate) ? branchForm.tax_rate : null,
+          tax_enabled: branchForm.tax_enabled ?? null,
+        };
+        break;
+      case 'business_day':
+        patch = {
+          business_day_mode: branchForm.business_day_mode || 'fixed_time',
+          business_day_start: branchForm.business_day_start || '00:00',
+          business_day_end: branchForm.business_day_end || '00:00',
+          auto_close_shift_at_day_end: branchForm.auto_close_shift_at_day_end ?? false,
+        };
+        break;
+      case 'inventory':
+        patch = {
+          low_stock_threshold: branchForm.low_stock_threshold != null && !Number.isNaN(branchForm.low_stock_threshold)
+            ? branchForm.low_stock_threshold : null,
+          allow_negative_stock: branchForm.allow_negative_stock ?? null,
+        };
+        break;
+      case 'payments':
+        patch = {
+          manual_transfer_enabled: branchForm.manual_transfer_enabled ?? false,
+          instapay_handle: branchForm.instapay_handle?.trim() || null,
+          bank_transfer_details: branchForm.bank_transfer_details?.trim() || null,
+        };
+        break;
+      default:
+        return;
     }
-    setSaving(false);
+    branchSaveLock.current = true;
+    setSaving(true);
+    try {
+      const ok = await saveBranchSettings(targetBranchId, patch);
+      if (ok) {
+        await logAudit('update', 'branch_settings', targetBranchId);
+        show(isAr ? 'تم حفظ إعدادات الفرع بنجاح' : 'Branch settings saved successfully', 'success');
+      } else {
+        show(isAr ? 'فشل حفظ إعدادات الفرع' : 'Failed to save branch settings', 'error');
+      }
+    } catch {
+      show(isAr ? 'تعذر تأكيد حفظ الإعدادات. تحقق من القيم المحفوظة قبل إعادة المحاولة.' : 'Could not confirm the settings save. Check the saved values before retrying.', 'error');
+    } finally {
+      branchSaveLock.current = false;
+      setSaving(false);
+    }
   };
 
   const SECTIONS: { key: SettingsTab; label: string; icon: React.ReactNode }[] = [
