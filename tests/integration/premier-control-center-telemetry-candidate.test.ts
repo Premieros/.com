@@ -71,14 +71,15 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
   await q('update public.branches set is_active=false where id=$1',[other]);
   await signIn(admin);expect(await snapshot()).toMatchObject({success:true,active_users:1});
   await signIn(foreign);expect(await presence(other,'/pos')).toMatchObject({success:false,error:'BRANCH_MISMATCH'});
-  await q('reset role');
+  await signIn(admin);await q('reset role');
   await q('update public.branches set is_active=true where id=$1',[other]);
   await q('update public.users set is_active=false where id=$1',[cashier]);
   await signIn(admin);expect(await snapshot()).toMatchObject({success:true,active_users:1});
   await q('reset role');await q('update public.users set is_active=true where id=$1',[cashier]);
+  await signIn(backupAdmin);await q('reset role');
   await q('update public.users set is_active=false where id=$1',[admin]);
   await signIn(admin);expect(await snapshot()).toMatchObject({success:false,error:'PERMISSION_DENIED'});
-  await q('reset role');await q('update public.users set is_active=true where id=$1',[admin]);
+  await signIn(backupAdmin);await q('reset role');await q('update public.users set is_active=true where id=$1',[admin]);
   // Expire one actor without waiting and verify true active-user count drops.
   await q("update private.control_center_presence set last_seen=now()-interval '2 minutes' where user_id=$1",[cashier]);
   await signIn(admin);expect(await snapshot()).toMatchObject({success:true,active_users:1});
@@ -93,5 +94,5 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
   expect((await q('select count(*)::int n from private.control_center_presence where user_id=$1',[cashier])).rows[0].n).toBe(0);
   expect((await q("select count(*)::int n from private.control_center_issue_buckets where user_id=$1 and code='UNCLASSIFIED'",[cashier])).rows[0].n).toBe(0);
   expect((await q("select count(*)::int n from private.control_center_issue_buckets where user_id=$1 and code='SQLSTATE_57014'",[cashier])).rows[0].n).toBe(1);
- } finally {await q('reset role');await q('rollback');await db.end();}
+ } finally {await q('rollback');await q('reset role');await db.end();}
 },30000);
