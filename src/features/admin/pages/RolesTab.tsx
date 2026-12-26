@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCheck,
@@ -104,6 +104,7 @@ export function RolesTab() {
 
   const [drafts, setDrafts] = useState<Record<string, Permission[]>>({});
   const [savingRole, setSavingRole] = useState<string | null>(null);
+  const savingRoleRef = useRef(false);
   const [creating, setCreating] = useState(false);
   const [createForm, setCreateForm] = useState({
     role: '',
@@ -307,7 +308,7 @@ export function RolesTab() {
   };
 
   const save = async (role: string) => {
-    if (!mayEditRole(role)) return;
+    if (savingRoleRef.current || !mayEditRole(role)) return;
     const draft = drafts[role] ?? [];
 
     const missing = missingPermissionDependencies(draft);
@@ -335,17 +336,22 @@ export function RolesTab() {
       }
     }
 
+    savingRoleRef.current = true;
     setSavingRole(role);
-    const ok = await saveRole(role, draft);
-    setSavingRole(null);
-    if (ok) show(t('saveSuccess'), 'success');
-    else {
-      show(
-        isAr
-          ? 'تعذر حفظ الصلاحيات. راجع نطاق الفرع والصلاحيات التي تملك حق منحها.'
-          : 'Failed to save permissions. Check branch scope and grant authority.',
-        'error',
-      );
+    try {
+      const ok = await saveRole(role, draft);
+      if (ok) show(t('saveSuccess'), 'success');
+      else {
+        show(
+          isAr
+            ? 'لم يتم تأكيد حفظ الصلاحيات. راجع الحالة المحفوظة ونطاق الفرع قبل إعادة المحاولة.'
+            : 'Permission save was not confirmed. Review the saved state and branch scope before retrying.',
+          'error',
+        );
+      }
+    } finally {
+      savingRoleRef.current = false;
+      setSavingRole(null);
     }
   };
 
@@ -630,7 +636,7 @@ export function RolesTab() {
                     size="sm"
                     onClick={() => save(currentRole)}
                     disabled={
-                      savingRole === currentRole
+                      savingRole !== null
                       || !hasUnsavedChanges
                       || dependencyErrors.length > 0
                       || (!isPlatformAdmin && unavailablePermissions.length > 0)

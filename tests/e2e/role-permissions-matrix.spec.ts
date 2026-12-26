@@ -10,6 +10,9 @@ test('permission matrix and detailed view preserve one real draft on desktop and
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const session = { access_token: [encode({ alg: 'none', typ: 'JWT' }), encode({ ...user, sub: uid, exp }), 'mock-permissions-signature'].join('.'), refresh_token: 'mock-permissions-refresh', expires_in: 3600, expires_at: exp, token_type: 'bearer', user };
   let mutations = 0;
+  let persistedPermissions = ['products.view'];
+  const updateBodies: Array<Record<string, unknown>> = [];
+  const roleRow = () => ({role: 'fixture_role', name_ar: 'دور تجريبي', name_en: 'Fixture role', scope: 'branch', branch_id: branch, permissions: persistedPermissions, is_active: true});
   await page.addInitScript(() => {
     localStorage.setItem('pos_lang', 'ar');
     localStorage.setItem('pos_lang_preference_locked', '1');
@@ -27,8 +30,22 @@ test('permission matrix and detailed view preserve one real draft on desktop and
     if (url.pathname.endsWith('/record_login_success')) return json({ success: true });
     if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'مدير تجريبي', role: 'super_admin', is_active: true, branch_id: branch, username: 'permissions-fixture' }]);
     if (url.pathname.endsWith('/roles')) {
-      if (request.method() !== 'GET') { mutations++; return route.abort(); }
-      return json([{role: 'fixture_role', name_ar: 'دور تجريبي', name_en: 'Fixture role', scope: 'branch', branch_id: branch, permissions: ['products.view'], is_active: true}]);
+      if (request.method() === 'GET') return json([roleRow()]);
+      mutations++;
+      if (request.method() !== 'PATCH') return route.abort();
+      expect(url.searchParams.get('role')).toBe('eq.fixture_role');
+      const body = request.postDataJSON() as Record<string, unknown>;
+      updateBodies.push(body);
+      expect(Object.keys(body).sort()).toEqual(['permissions', 'updated_at']);
+      expect(body.permissions).toEqual(expect.arrayContaining(['products.view', 'products.edit']));
+      // PostgREST may successfully respond with zero affected rows after RLS
+      // denies a now-stale grant. The second explicit user attempt is allowed.
+      if (mutations === 1) return json([]);
+      if (mutations === 2) {
+        persistedPermissions = body.permissions as string[];
+        return json([{role: 'fixture_role', permissions: persistedPermissions}]);
+      }
+      return route.abort();
     }
     if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'فرع تجريبي', is_active: true, organization_id: branch }]);
     if (url.pathname.endsWith('/organizations')) return json([{ id: branch, business_type: 'restaurant', business_profile: null }]);
@@ -67,4 +84,21 @@ test('permission matrix and detailed view preserve one real draft on desktop and
     await expect(edit).toBeChecked();
   }
   expect(mutations).toBe(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const save = panel.getByRole('button', { name: 'حفظ', exact: true });
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByText('لم يتم تأكيد حفظ الصلاحيات.', { exact: false })).toBeVisible();
+  await expect(edit).toBeChecked();
+  await expect(panel.getByText('تعديلات غير محفوظة')).toBeVisible();
+  expect(mutations).toBe(1);
+  expect(persistedPermissions).toEqual(['products.view']);
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(panel.getByText('تعديلات غير محفوظة')).toHaveCount(0);
+  await expect(edit).toBeChecked();
+  await expect(save).toBeDisabled();
+  expect(mutations).toBe(2);
+  expect(updateBodies).toHaveLength(2);
+  expect(persistedPermissions).toContain('products.edit');
 });

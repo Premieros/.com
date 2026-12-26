@@ -6,7 +6,6 @@ import {
   ALL_PERMISSIONS,
   ROLE_META,
   type Permission,
-  type Role,
   type RoleDef,
 } from '../lib/permissionDefs';
 
@@ -150,20 +149,32 @@ export function RolesProvider({ children }: { children: ReactNode }) {
 
   const saveRole = useCallback(async (role: string, permissions: Permission[]): Promise<boolean> => {
     const existing = rolesList.find((r) => r.role === role);
-    const payload = {
-      role,
-      name_ar: existing?.name_ar ?? ROLE_META[role as Role]?.ar ?? role,
-      name_en: existing?.name_en ?? ROLE_META[role as Role]?.en ?? role,
-      permissions,
-      updated_at: new Date().toISOString(),
-    };
-    const { error } = existing
-      ? await supabase.from('roles').update(payload).eq('role', role)
-      : await supabase.from('roles').insert(payload);
-    if (error) return false;
-    await refresh();
-    return true;
-  }, [rolesList, refresh]);
+    // Editing a role must never implicitly create one or report a successful
+    // save when RLS matched zero rows. Creation has its own explicit action.
+    if (!existing || !sessionUserId) return false;
+    try {
+      const { data, error } = await supabase.from('roles')
+        .update({ permissions, updated_at: new Date().toISOString() })
+        .eq('role', role)
+        .select('role,permissions');
+      const row = Array.isArray(data) && data.length === 1 ? data[0] : null;
+      const expected = [...permissions].sort();
+      const confirmed = Array.isArray(row?.permissions)
+        ? [...row.permissions].sort()
+        : null;
+      const saved = !error && row?.role === role && confirmed !== null
+        && confirmed.length === expected.length
+        && expected.every((permission, index) => permission === confirmed[index]);
+      // A read-only refresh reconciles the visible persisted state even for
+      // a rejected or unconfirmed write. Never retry the write automatically.
+      await refresh();
+      return saved;
+    } catch {
+      // Transport failure can mean an unknown outcome. Keep the draft.
+      try { await refresh(); } catch { /* no confirmed read */ }
+      return false;
+    }
+  }, [rolesList, refresh, sessionUserId]);
 
   const createRole = useCallback(async (input: {
     role: string;
