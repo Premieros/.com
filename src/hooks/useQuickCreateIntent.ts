@@ -3,11 +3,12 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 
 /** Consume a deliberate new=1 shortcut once. It must never save anything or
  * replace an active/recoverable draft. Wait for authoritative metadata. */
-export function useQuickCreateIntent({ ready, allowed, blocked, open }: {
+export function useQuickCreateIntent({ ready, allowed, blocked, open, clearStateOnConsume = false }: {
   ready: boolean;
   allowed: boolean;
   blocked?: boolean;
   open: () => void;
+  clearStateOnConsume?: boolean;
 }) {
   const location = useLocation();
   const [parameters, setParameters] = useSearchParams();
@@ -24,7 +25,7 @@ export function useQuickCreateIntent({ ready, allowed, blocked, open }: {
     consumed.current = location.key;
     const next = new URLSearchParams(parameters);
     next.delete('new');
-    setParameters(next, { replace: true, state: location.state });
+    setParameters(next, { replace: true, state: clearStateOnConsume ? null : location.state });
     if (allowed && !blocked) open();
-  }, [allowed, blocked, location.key, location.state, open, parameters, ready, setParameters]);
+  }, [allowed, blocked, clearStateOnConsume, location.key, location.state, open, parameters, ready, setParameters]);
 }
