@@ -32,7 +32,7 @@ export function movementActorLabel(labels: LabelMap, id: RowId, field: string, a
 export function useMovementActors<T extends object>(source: MovementActorSource, rows: readonly T[], getId: (row: T) => RowId = defaultId as (row: T) => RowId) {
   const { user, session, loading } = useAuth();
   // A cached profile is not proof of a live authenticated session.
-  const userId = !loading && user?.is_active === true && session?.user?.id === user.id && session.access_token
+  const userId = !loading && user?.is_active === true && session?.user?.id === user.id && session?.access_token
     ? user.id : '';
   // Revalidate after a successful token refresh, without keeping a token in UI state.
   const sessionRevision = userId ? session?.expires_at ?? null : null;
