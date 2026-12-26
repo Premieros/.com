@@ -232,7 +232,9 @@ export function ExpensesPage() {
   }, [effectiveBranchId]);
 
   const openEdit = async (expense: Expense) => {
-    if (!can('expenses.edit') || expense.status === 'voided' || expense.branch_id !== effectiveBranchId) return;
+    if (openBusy.current || saveBusy.current || modalOpen || routingOpen || reverseId || !can('expenses.edit') || expense.status === 'voided' || expense.branch_id !== effectiveBranchId) return;
+    openBusy.current = true;
+    setOpening(true);
     try {
       const freshShiftId = await readActiveShift(effectiveBranchId);
       if (scope.current !== effectiveBranchId) return;
@@ -245,6 +247,9 @@ export function ExpensesPage() {
       setActiveShiftId(null);
       show(readError instanceof Error ? readError.message : t('error'), 'error');
       return;
+    } finally {
+      openBusy.current = false;
+      setOpening(false);
     }
     saveAttempt.current = null;
     setBusinessDate('');
