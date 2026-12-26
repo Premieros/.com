@@ -14,6 +14,7 @@ describe('contextual payment party', () => {
     expect(resolvePaymentPartyContext(paymentPartyContext('ar','branch-a','customer-b'),'ar','branch-a',rows)).toBe('');
     expect(resolvePaymentPartyContext(paymentPartyContext('ar','branch-a','settled'),'ar','branch-a',rows)).toBe('');
     expect(resolvePaymentPartyContext(paymentPartyContext('ar','branch-a','customer-a'),'ar','branch-a',[])).toBe('');
+    expect(resolvePaymentPartyContext(paymentPartyContext('ar','branch-a','customer-a'),'ar','branch-a',[{branch_id:'branch-a',open_amount:31}])).toBe('');
     expect(resolvePaymentPartyContext(paymentPartyContext('ar','branch-a','customer-a'),'ar','branch-a',[...rows,rows[0]])).toBe('');
   });
   it('never treats an arbitrary state or amount as payment authority', () => {
