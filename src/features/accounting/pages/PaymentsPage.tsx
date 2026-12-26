@@ -25,6 +25,7 @@ import { clearPaymentAttempt, confirmedPaymentResult, paymentAttemptKey, readPay
 import { useSettings } from '@/context/SettingsContext';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import type { ArAgingRow, ApAgingRow, CustomerPayment, SupplierPayment, TreasurySource } from '@/lib/types';
 
 type Tab = 'ar' | 'ap';
@@ -119,6 +120,34 @@ export function PaymentsPage() {
   const [agingFailed, setAgingFailed] = useState(false);
   const [verifiedAgingScope, setVerifiedAgingScope] = useState<string | null>(null);
   const agingScope = `${tab}:${branchScope.scopeKey}`;
+  const [partyPicker, setPartyPicker] = useState<{ branchId: string; kind: Tab } | null>(null);
+  const [selectedParty, setSelectedParty] = useState('');
+  const [partySearch, setPartySearch] = useState('');
+  const canPickParty = can('accounts.view') && recoveryPermission && !branchScope.loading
+    && !!effectiveBranchFilter && branchScope.actionBranchId === effectiveBranchFilter
+    && branchScope.selectedBranchIds.includes(effectiveBranchFilter);
+  const currentAging = !loading && !agingFailed && verifiedAgingScope === agingScope;
+  const pickerOpen = !!partyPicker && partyPicker.branchId === effectiveBranchFilter
+    && partyPicker.kind === tab && canPickParty;
+  useEffect(() => {
+    if (partyPicker && !pickerOpen) {
+      setPartyPicker(null);
+      setSelectedParty('');
+      setPartySearch('');
+    }
+  }, [partyPicker, pickerOpen]);
+
+  useQuickCreateIntent({
+    ready: !branchScope.loading && (!branchScope.actionBranchId || branchScope.actionBranchId === effectiveBranchFilter) && !loading,
+    allowed: canPickParty,
+    blocked: !!collecting || !!paying || saving || !!pendingAttempt || recoveryUnavailable || pickerOpen,
+    open: () => {
+      if (!effectiveBranchFilter) return;
+      setSelectedParty('');
+      setPartySearch('');
+      setPartyPicker({ branchId: effectiveBranchFilter, kind: tab });
+    },
+  });
   const agingError = agingFailed ? (lang === 'ar' ? 'تعذر تحميل الأرصدة المستحقة' : 'Could not load outstanding balances') : undefined;
   const loadAging = useCallback(async () => {
     const request = ++agingRequest.current;
@@ -240,6 +269,27 @@ export function PaymentsPage() {
     setOpenApInvoices(inv);
     setInvoiceScope('ap:' + row.branch_id + ':' + row.supplier_id);
   }
+
+  // The chooser only leads to the existing, branch-scoped native form.
+  // No amount or party is accepted from a shortcut URL.
+  const pickerRows = currentAging && pickerOpen
+    ? (tab === 'ar' ? rows : apRows).filter(row =>
+        row.branch_id === effectiveBranchFilter && Number(row.open_amount) > 0)
+    : [];
+  const matchingParties = pickerRows.filter(row =>
+    !partySearch || row.name.toLowerCase().includes(partySearch.toLowerCase()) || (row.phone || '').includes(partySearch));
+  const chosenParty = matchingParties.find(row => row.id === selectedParty);
+  const continueWithParty = () => {
+    if (!pickerOpen || !currentAging || !chosenParty || !attemptKey || pendingAttempt || recoveryUnavailable || paymentLock.current || collecting || paying) return;
+    setPartyPicker(null);
+    if (tab === 'ar') {
+      const row = rows.find(row => row.id === chosenParty.id && row.branch_id === effectiveBranchFilter);
+      if (row) void openCollect(row);
+    } else {
+      const row = apRows.find(row => row.id === chosenParty.id && row.branch_id === effectiveBranchFilter);
+      if (row) void openPay(row);
+    }
+  };
 
   const pendingMessage = lang === 'ar'
     ? 'نتيجة حفظ الدفعة غير مؤكدة. افحص المحاولة قبل تسجيل دفعة جديدة.'
@@ -478,10 +528,39 @@ export function PaymentsPage() {
         </>
       )}
 
+      <Modal open={pickerOpen} onClose={() => setPartyPicker(null)}
+        title={tab === 'ar' ? (lang === 'ar' ? 'تحصيل عميل' : 'Collect customer payment') : (lang === 'ar' ? 'سداد مورد' : 'Pay supplier')}>
+        <div className="space-y-4">
+          <p className="text-sm text-ui-muted">{lang === 'ar' ? 'فرع التسجيل:' : 'Posting branch:'} {branchScope.branches?.find(branch => branch.id === effectiveBranchFilter)?.name || effectiveBranchFilter}</p>
+          {!currentAging ? (
+            <p role="status" className="text-sm text-ui-muted">{agingFailed ? agingError : t('loading')}</p>
+          ) : (
+            <>
+              <DesignSearch value={partySearch} onChange={value => { setPartySearch(value); setSelectedParty(''); }}
+                label={lang === 'ar' ? 'بحث العميل أو المورد' : 'Search customer or supplier'}
+                placeholder={t('search')} testId="payment-party-search" />
+              <Select label={tab === 'ar' ? t('customer') : t('supplier')} value={selectedParty}
+                onChange={event => setSelectedParty(event.target.value)}>
+                <option value="">{lang === 'ar' ? 'اختر الاسم أولاً' : 'Select a party first'}</option>
+                {matchingParties.map(row => <option key={row.id} value={row.id}>{row.name} · {formatAgingAmount(row.open_amount)}</option>)}
+              </Select>
+              {matchingParties.length === 0 && <p className="text-sm text-ui-muted">{lang === 'ar' ? 'لا توجد أرصدة مستحقة مطابقة في هذا الفرع.' : 'No matching outstanding balances in this branch.'}</p>}
+            </>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setPartyPicker(null)}>{t('cancel')}</Button>
+            <Button onClick={continueWithParty} disabled={!chosenParty || !currentAging || !attemptKey || !!pendingAttempt || recoveryUnavailable || saving}>
+              {lang === 'ar' ? 'متابعة' : 'Continue'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
       <Modal open={!!collecting} onClose={() => setCollecting(null)} title={collecting ? `${t('collect')} - ${collecting.name}` : ''}>
         {collecting && (
           <div className="space-y-4">
             {recoveryBanner}
+            <p className="text-sm text-ui-muted">{lang === 'ar' ? 'فرع التسجيل:' : 'Posting branch:'} {branchScope.branches?.find(branch => branch.id === collecting.branch_id)?.name || collecting.branch_id}</p>
             <div className="flex items-center gap-3 p-3 rounded-xl bg-ui-page-alt dark:bg-navy-800/60">
               <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center"><User className="w-5 h-5" /></div>
               <div>
@@ -520,6 +599,7 @@ export function PaymentsPage() {
         {paying && (
           <div className="space-y-4">
             {recoveryBanner}
+            <p className="text-sm text-ui-muted">{lang === 'ar' ? 'فرع التسجيل:' : 'Posting branch:'} {branchScope.branches?.find(branch => branch.id === paying.branch_id)?.name || paying.branch_id}</p>
             <div className="flex items-center gap-3 p-3 rounded-xl bg-ui-page-alt dark:bg-navy-800/60">
               <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center"><Building2 className="w-5 h-5" /></div>
               <div>
