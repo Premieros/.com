@@ -157,17 +157,24 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
    expect(await can('products.edit')).toBe(false);
    expect(await can('settings.manage')).toBe(false);
    expect((await q('update public.branch_settings set tax_rate=2 where branch_id=$1 returning branch_id',[home])).rows).toEqual([]);
-   // Same user identity/session: permission change becomes visible without a new login.
+   // A role edit must be made by a distinct authorized actor. Merely resetting
+   // the SQL role retains the cashier's auth.uid(), and the native guard denies it.
+   expect(await can('roles.permissions.manage')).toBe(false);
    await q('reset role');
+   await q('savepoint unauthorized_role_edit');
+   await expect(q("update public.roles set permissions='[\"products.view\",\"settings.manage\"]'::jsonb where role='cashier'")).rejects.toThrow(/PERMISSION_DENIED:roles.permissions.manage/);
+   await q('rollback to savepoint unauthorized_role_edit');
+   await signIn(admin);
    await q("update public.roles set permissions='[\"products.view\",\"settings.manage\"]'::jsonb where role='cashier'");
-   await q('set local role authenticated');
+   // Same user profile and role assignment, with role permissions now changed by admin.
+   await signIn(user);
    expect(await can('settings.manage')).toBe(true);
    expect((await q('update public.branch_settings set tax_rate=10 where branch_id=$1 returning branch_id',[home])).rows).toEqual([{branch_id:home}]);
    expect((await q('update public.branch_settings set tax_rate=9 where branch_id=$1 returning branch_id',[sibling])).rows).toEqual([]);
    expect((await q('update public.branch_settings set tax_rate=9 where branch_id=$1 returning branch_id',[foreign])).rows).toEqual([]);
-   await q('reset role');
+   await signIn(admin);
    await q("update public.roles set permissions='[\"products.view\"]'::jsonb where role='cashier'");
-   await q('set local role authenticated');
+   await signIn(user);
    expect(await can('settings.manage')).toBe(false);
    expect((await q('update public.branch_settings set tax_rate=2 where branch_id=$1 returning branch_id',[home])).rows).toEqual([]);
    await signIn(admin);
