@@ -1,19 +1,20 @@
 import { ALL_PERMISSIONS } from '../../src/lib/permissionDefs';
 import { expect, test } from '@playwright/test';
 
-test('an aggregated branch edit preserves the record branch and customer balance; zero affected rows do not succeed', async ({page})=>{
+test('an aggregated branch edit preserves the record branch and party balances; zero affected rows do not succeed', async ({page})=>{
  const project=process.env.VITE_SUPABASE_URL||'https://hvqlkapynjfjikqithvd.supabase.co';
  const uid='00000000-0000-4000-8000-000000008811',primary='00000000-0000-4000-8000-000000008812',secondary='00000000-0000-4000-8000-000000008813',org='00000000-0000-4000-8000-000000008814';
- const warehouse='00000000-0000-4000-8000-000000008815',customer='00000000-0000-4000-8000-000000008816';
+ const warehouse='00000000-0000-4000-8000-000000008815',customer='00000000-0000-4000-8000-000000008816',supplier='00000000-0000-4000-8000-000000008817';
  const email='master-scope-fixture@example.test';
  const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
  const b64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
  const exp=Math.floor(Date.now()/1000)+3600;
  const session={access_token:[b64({alg:'none',typ:'JWT'}),b64({...user,sub:uid,exp}),'mock-master-scope'].join('.'),refresh_token:'mock-master-refresh',expires_in:3600,expires_at:exp,token_type:'bearer',user};
  const customerRow={id:customer,branch_id:secondary,name:'CI Customer B',name_en:null,phone:null,email:null,address:null,tax_number:null,notes:null,balance:321,customer_type:'customer',created_at:'2026-12-01T00:00:00Z'};
+ const supplierRow={...customerRow,id:supplier,name:'CI Supplier B',balance:654};
  const warehouseRow={id:warehouse,branch_id:secondary,name:'CI Warehouse B',address:'Fixture',is_active:true,created_at:'2026-12-01T00:00:00Z',branch:{id:secondary,name:'Secondary branch'}};
  const patches:{table:string; branch:string|null; id:string|null; payload:Record<string,unknown>}[]=[];
- let warehouseAttempts=0;
+ let warehouseAttempts=0,supplierAttempts=0;
  await page.addInitScript(({primary,secondary})=>{
   localStorage.setItem('pos_lang','en');localStorage.setItem('pos_lang_preference_locked','1');
   localStorage.setItem('premier_active_branch',primary);
@@ -35,11 +36,11 @@ test('an aggregated branch edit preserves the record branch and customer balance
   if(url.pathname.endsWith('/organizations')||url.pathname.endsWith('/rpc/get_branch_business_runtime'))return json({id:org,name:'CI organization',business_type:'restaurant',business_profile:{}});
   if(url.pathname.endsWith('/subscription_status'))return json({expired:false});
   if(url.pathname.endsWith('/settings'))return json({id:1,tax_rate:14,tax_enabled:true,currency:'EGP',language:'en',theme:'light'});
-  for(const [table,row] of [['customers',customerRow],['warehouses',warehouseRow]] as const){
+  for(const [table,row] of [['customers',customerRow],['warehouses',warehouseRow],['suppliers',supplierRow]] as const){
    if(!url.pathname.endsWith('/'+table))continue;
    if(request.method()==='PATCH'){
     patches.push({table,branch:url.searchParams.get('branch_id'),id:url.searchParams.get('id'),payload:request.postDataJSON()});
-    if(table==='warehouses' && ++warehouseAttempts===1)return json([]);
+    if((table==='warehouses' && ++warehouseAttempts===1)||(table==='suppliers' && ++supplierAttempts===1))return json([]);
     return json({id:row.id,branch_id:row.branch_id});
    }
    if(request.method()==='GET')return route.fulfill({status:200,contentType:'application/json',headers:{'content-range':'0-0/1'},body:JSON.stringify([row])});
@@ -76,4 +77,19 @@ test('an aggregated branch edit preserves the record branch and customer balance
  expect(patches[2]).toMatchObject({table:'customers',branch:'eq.'+secondary,id:'eq.'+customer,payload:{name:'CI Customer Updated'}});
  expect(patches[2].payload).not.toHaveProperty('branch_id');
  expect(patches[2].payload).not.toHaveProperty('balance');
+ await page.goto('/#/suppliers');
+ await page.getByText('CI Supplier B',{exact:true}).first().click();
+ await page.getByRole('button',{name:'Edit',exact:true}).click();
+ await expect(dialog.getByLabel('Branch',{exact:true})).toHaveValue('Secondary branch');
+ await dialog.getByRole('textbox',{name:/^Name\s*\*?$/i}).fill('CI Supplier Updated');
+ await dialog.getByRole('button',{name:'Save',exact:true}).click();
+ await expect.poll(()=>patches.length).toBe(4);
+ await expect(dialog).toBeVisible();
+ await expect(dialog.getByRole('textbox',{name:/^Name\s*\*?$/i})).toHaveValue('CI Supplier Updated');
+ expect(patches[3]).toMatchObject({table:'suppliers',branch:'eq.'+secondary,id:'eq.'+supplier,payload:{name:'CI Supplier Updated'}});
+ expect(patches[3].payload).not.toHaveProperty('branch_id');
+ expect(patches[3].payload).not.toHaveProperty('balance');
+ await dialog.getByRole('button',{name:'Save',exact:true}).click();
+ await expect(dialog).toHaveCount(0);
+ expect(patches[4]).toMatchObject({table:'suppliers',branch:'eq.'+secondary,id:'eq.'+supplier});
 });
