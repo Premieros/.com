@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({
   permissions: new Set(['users.create','users.view','users.branches.manage','pos.view']),
 }));
 vi.mock('@/api', () => ({supabase:{rpc:m.access},admin: {createUser:m.create}}));
-vi.mock('@/lib/branchScope', () => ({ useBranchScope:()=>({actionBranchId:'a'}) }));
+vi.mock('@/lib/branchScope', () => ({ useBranchScope:()=>({actionBranchId:'a',branches:[{id:'a',name:'Branch A'},{id:'b',name:'Branch B'}],selectedBranchIds:['a'],selectedBranchSet:new Set(['a'])}) }));
 vi.mock('@/components/design/renderPremierDesktopTable', () => ({renderPremierDesktopTable:()=>null}));
 vi.mock('@/lib/audit', () => ({logAudit:m.audit}));
 vi.mock('@/lib/permissions', () => ({ ROLE_META:{},useCan:()=> (key:string)=>m.permissions.has(key) }));
