@@ -118,6 +118,8 @@ jobs:
           node scripts/db/apply-migration.js --file supabase/ci/permission_first_role_fixture.sql
       - name: Run changed integration tests
         if: needs.scope.outputs.integration_tests != ''
+        env:
+          CRAFTY_CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: npm run test:integration -- ${{ needs.scope.outputs.integration_tests }}
       - name: No changed integration tests
         if: needs.scope.outputs.integration_tests == ''

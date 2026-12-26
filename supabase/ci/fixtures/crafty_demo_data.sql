@@ -1,8 +1,39 @@
 -- Local/disposable-database fixture only. Never apply to hosted or production Supabase.
 -- Creates a standalone CRAFTY carton-factory tenant and master data only.
 -- No users/passwords, invoices, payments, opening stock, or completed production are created.
+-- For a disposable PostgreSQL container only: set premier.allow_crafty_demo_fixture='local-test-only'
+-- in the SAME session before running this file. The CI auth stub is required independently.
 
 BEGIN;
+
+-- Readiness guard: the fixture requires the repository's disposable auth stub
+-- and an explicit per-session opt-in. PostgreSQL outside loopback is refused.
+DO $crafty_fixture_guard$
+BEGIN
+  IF current_setting('premier.allow_crafty_demo_fixture', true) IS DISTINCT FROM 'local-test-only'
+     OR coalesce(inet_server_addr() NOT IN ('127.0.0.1'::inet, '::1'::inet), false)
+     OR to_regprocedure('auth.is_ci_stub()') IS NULL
+  THEN
+    RAISE EXCEPTION 'CRAFTY demo data is restricted to an opted-in disposable database';
+  END IF;
+  IF auth.is_ci_stub() IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'CRAFTY demo data requires the verified CI auth stub';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.organizations
+    WHERE (id = 'caaf7000-0000-4000-8000-000000000001'::uuid OR slug = 'demo-crafty-carton-factory')
+    AND (id <> 'caaf7000-0000-4000-8000-000000000001'::uuid
+         OR slug IS DISTINCT FROM 'demo-crafty-carton-factory'
+         OR business_profile->>'preset_key' IS DISTINCT FROM 'carton_manufacturing')
+  ) OR EXISTS (
+    SELECT 1 FROM public.branches
+    WHERE id = 'caaf7000-0000-4000-8000-000000000002'::uuid
+      AND organization_id IS DISTINCT FROM 'caaf7000-0000-4000-8000-000000000001'::uuid
+  ) THEN
+    RAISE EXCEPTION 'CRAFTY fixture namespace is already in use';
+  END IF;
+END;
+$crafty_fixture_guard$;
 
 INSERT INTO public.organizations (id, name, slug, is_active, business_type, business_profile)
 VALUES (
@@ -156,5 +187,109 @@ VALUES
   ('caaf7000-0000-4000-8000-000000000071','caaf7000-0000-4000-8000-000000000053','caaf7000-0000-4000-8000-000000000044',0.5,2,'حبر - تقدير تجريبي'),
   ('caaf7000-0000-4000-8000-000000000072','caaf7000-0000-4000-8000-000000000053','caaf7000-0000-4000-8000-000000000045',1.5,2,'لاصق - تقدير تجريبي')
 ON CONFLICT (id) DO NOTHING;
+
+-- Extend the three starter families with nine dimension variants each.
+WITH variants AS (
+ SELECT family, variant, family * 9 + variant AS line
+ FROM generate_series(0, 2) AS f(family)
+ CROSS JOIN generate_series(1, 9) AS v(variant)
+)
+INSERT INTO public.products (
+  id, branch_id, category_id, name, name_en, sku, barcode, description,
+  cost_price, sale_price, wholesale_price, product_type, business_attributes, is_demo, is_active
+)
+SELECT ('caaf7000-0000-4000-8000-' || lpad((100 + line)::text, 12, '0'))::uuid,
+  'caaf7000-0000-4000-8000-000000000002'::uuid,
+  ('caaf7000-0000-4000-8000-' || lpad((6 + family)::text, 12, '0'))::uuid,
+  (ARRAY['كرتونة شحن ٣ طبقات','عبوة غذائية مطبوعة','صندوق صناعي ٥ طبقات'])[family+1] || ' - مقاس ' || variant || ' - تجريبي',
+  (ARRAY['3-ply shipping carton','Printed food carton','5-ply industrial box'])[family+1] || ' - size ' || variant || ' - Demo',
+  'CRAFTY-DEMO-SKU-' || lpad((3 + line)::text, 3, '0'),
+  'CRAFTYDEMO' || lpad((3 + line)::text, 4, '0'),
+  'صنف تجريبي فقط؛ لا يوجد مخزون فعلي',
+  18 + family * 11 + variant, 29 + family * 15 + variant, 25 + family * 13 + variant,
+  'manufactured',
+  jsonb_build_object(
+    'carton_style', (ARRAY['corrugated_carton','folding_carton','shipping_box'])[family+1],
+    'inner_length_mm', 200 + family*55 + variant*15, 'inner_width_mm', 120 + family*35 + variant*10,
+    'inner_height_mm', 55 + family*40 + variant*5,
+    'board_grade', (ARRAY['Kraft/Testliner','Food-grade paperboard 300 GSM','Double-wall Kraft/Testliner'])[family+1],
+    'flute_profile', (ARRAY['B','بدون تمويج','BC'])[family+1],
+    'customer_spec_code', 'CRAFTY-DEMO-SPEC-' || lpad((3 + line)::text, 3, '0'),
+    'artwork_reference', 'DEMO-ART-' || lpad((3 + line)::text, 3, '0'),
+    'artwork_revision', 'A', 'die_cut_reference', 'DEMO-DIE-' || lpad((3 + line)::text, 3, '0'),
+    'print_colors', (ARRAY[1,4,2])[family+1], 'print_process', (ARRAY['Flexographic','Offset','Flexographic'])[family+1],
+    'finish_spec', (ARRAY['Standard','Matte coating','Water-resistant coating'])[family+1],
+    'quality_tolerance', (ARRAY['±2 mm','±1 mm','±3 mm'])[family+1],
+    'minimum_order_quantity', (ARRAY[500,1000,300])[family+1]
+  ), true, true
+FROM variants
+ON CONFLICT (id) DO NOTHING;
+
+-- Add prototype recipes for the dimension variants without posting any inventory.
+INSERT INTO public.recipes (id, product_id, branch_id, name, yield_quantity, notes, is_active)
+SELECT ('caaf7000-0000-4000-8000-' || lpad((200+n)::text,12,'0'))::uuid,
+       ('caaf7000-0000-4000-8000-' || lpad((100+n)::text,12,'0'))::uuid,
+       'caaf7000-0000-4000-8000-000000000002'::uuid,
+       'وصفة كرتون - تجريبي ' || lpad((3+n)::text,3,'0'), 100,
+       'استهلاك افتراضي لكل 100 قطعة؛ لا يوجد مخزون افتتاحي', true
+FROM generate_series(1,27) AS g(n)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.recipe_items (id, recipe_id, raw_material_id, quantity, wastage_percent, note)
+SELECT ('caaf7000-0000-4000-8000-' || lpad((300+n*2+material)::text,12,'0'))::uuid,
+       ('caaf7000-0000-4000-8000-' || lpad((200+n)::text,12,'0'))::uuid,
+       CASE WHEN material=0 AND n BETWEEN 10 AND 18 THEN 'caaf7000-0000-4000-8000-000000000046'::uuid
+            WHEN material=0 THEN 'caaf7000-0000-4000-8000-000000000041'::uuid
+            ELSE 'caaf7000-0000-4000-8000-000000000045'::uuid END,
+       CASE WHEN material=0 THEN 8 + n*0.3 ELSE 0.5 + n*0.025 END,
+       CASE WHEN material=0 THEN 4 ELSE 2 END, 'تقدير تجريبي فقط'
+FROM generate_series(1,27) AS g(n) CROSS JOIN generate_series(0,1) AS line(material)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.raw_materials (
+  id, branch_id, code, name, unit_id, category, min_stock, default_cost, description, is_active
+)
+SELECT ('caaf7000-0000-4000-8000-' || lpad((400+n)::text,12,'0'))::uuid,
+       'caaf7000-0000-4000-8000-000000000002'::uuid, 'CRAFTY-DEMO-MATERIAL-' || (6+n),
+       item_name || ' - تجريبي', (SELECT id FROM public.units WHERE code='KG'), category,
+       min_qty, unit_cost, 'سعر تكلفة افتراضي تجريبي؛ الرصيد صفر', true
+FROM (VALUES
+  (1,'كرافت بني 220 جم','ورق',100,48), (2,'ورق أبيض 250 جم','ورق',100,56),
+  (3,'ورق تمويج خفيف','ورق',100,36), (4,'حبر أسود مائي','أحبار',10,165),
+  (5,'حبر أزرق مائي','أحبار',10,175), (6,'ورنيش مائي مطفي','تشطيب',15,92)
+) AS extras(n,item_name,category,min_qty,unit_cost)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.customers (id, branch_id, name, name_en, email, tax_number, notes, business_attributes, is_demo)
+SELECT ('caaf7000-0000-4000-8000-' || lpad((500+n)::text,12,'0'))::uuid,
+       'caaf7000-0000-4000-8000-000000000002'::uuid,
+       'عميل تغليف ' || segment || ' - تجريبي ' || (3+n), 'Packaging customer - Demo ' || (3+n),
+       'buyer' || (3+n) || '@crafty.example.invalid', 'DEMO-TAX-' || lpad((3+n)::text,3,'0'),
+       'شركة عميلة تجريبية فقط', jsonb_build_object('packaging_spec_reference','CRAFTY-DEMO-SPEC-' || lpad((3+n)::text,3,'0')), true
+FROM (VALUES (1,'مخبوزات'),(2,'منظفات'),(3,'مشروبات'),(4,'قطع غيار'),(5,'تجارة إلكترونية')) AS extras(n,segment)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.suppliers (id, branch_id, name, name_en, email, tax_number, notes, business_attributes)
+SELECT ('caaf7000-0000-4000-8000-' || lpad((600+n)::text,12,'0'))::uuid,
+       'caaf7000-0000-4000-8000-000000000002'::uuid,
+       item_name || ' - تجريبي', 'Packaging material supplier - Demo ' || (3+n),
+       'supplier' || (3+n) || '@crafty.example.invalid', 'DEMO-SUP-' || lpad((3+n)::text,3,'0'),
+       'مورد تجريبي؛ لا توجد مشتريات مسجلة', jsonb_build_object('material_grade',grade)
+FROM (VALUES (1,'مورد ورق مقوى غذائي','Food-grade paperboard 300 GSM'),
+             (2,'مورد ورنيش الطباعة','Water-based matte coating')) AS extras(n,item_name,grade)
+ON CONFLICT (id) DO NOTHING;
+
+DO $crafty_fixture_verify$
+DECLARE
+  b uuid := 'caaf7000-0000-4000-8000-000000000002';
+BEGIN
+  IF (SELECT count(*) FROM public.products WHERE branch_id=b AND is_demo AND barcode LIKE 'CRAFTYDEMO%') <> 30
+  OR (SELECT count(*) FROM public.raw_materials WHERE branch_id=b AND code LIKE 'CRAFTY-DEMO-%') <> 12
+  OR (SELECT count(*) FROM public.customers WHERE branch_id=b AND is_demo AND email LIKE '%@crafty.example.invalid') <> 8
+  OR (SELECT count(*) FROM public.suppliers WHERE branch_id=b AND email LIKE '%@crafty.example.invalid') <> 5
+  OR (SELECT count(*) FROM public.recipes WHERE branch_id=b) <> 30
+  THEN RAISE EXCEPTION 'CRAFTY local demo fixture counts do not match'; END IF;
+END;
+$crafty_fixture_verify$;
 
 COMMIT;

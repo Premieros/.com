@@ -117,6 +117,7 @@ jobs:
         shell: bash
         env:
           ERP_TEST_SCHEMA: ${{ matrix.schema }}
+          CRAFTY_CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -o pipefail
           if [ "$ERP_TEST_SCHEMA" = "erp-security-candidates" ]; then
