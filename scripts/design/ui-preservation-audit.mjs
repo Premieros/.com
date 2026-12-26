@@ -116,6 +116,17 @@ if(base){
          fingerprint === 'button data-testid="toggle-reports-directory" | onClick={() => setShowDirectory(true)}') {
        reviewedActionMapping = "button aria-label={isAr ? 'اختر التقرير: ملخص التقارير' : 'Select report: Reports overview'} | data-testid=\"toggle-reports-directory\" | onClick={() => setShowDirectory(true)}";
      }
+     // Keep both create-user controls; protect a pending submission and clear
+     // only a role that cannot be granted in the newly selected branch.
+     // The real owner form is covered by owner-user-creation.test.tsx.
+     if (baseline.file.endsWith('/UsersPage.tsx')) {
+       if (fingerprint === "Modal onClose={() => setAddModal(false)} | title={t('addUser')}") {
+         reviewedActionMapping = "Modal onClose={() => { if (!createInFlight.current) setAddModal(false); }} | title={t('addUser')}";
+       }
+       if (fingerprint === "Select onChange={(e) => { const branchId = e.target.value; setAddForm({ ...addForm, branch_id: branchId }); setBranchAccessIds(branchId ? [branchId] : []); }} | value={addForm.branch_id}") {
+         reviewedActionMapping = "Select onChange={(e) => { const branchId = e.target.value; const role = createRoleOptions(branchId).includes(addForm.role) ? addForm.role : ''; setAddForm({ ...addForm, branch_id: branchId, role }); setBranchAccessIds(branchId ? [branchId] : []); }} | value={addForm.branch_id}";
+       }
+     }
      if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
