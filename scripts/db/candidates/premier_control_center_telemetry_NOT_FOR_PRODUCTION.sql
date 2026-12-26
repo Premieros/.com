@@ -21,6 +21,7 @@ CREATE TABLE private.control_center_issue_buckets (
  PRIMARY KEY(user_id,branch_id,page,action,code,bucket)
 );
 CREATE INDEX control_center_issue_recent ON private.control_center_issue_buckets(bucket);
+CREATE INDEX control_center_issue_actor_bucket ON private.control_center_issue_buckets(user_id,bucket);
 CREATE INDEX control_center_issue_branch ON private.control_center_issue_buckets(branch_id,bucket);
 ALTER TABLE private.control_center_presence ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.control_center_issue_buckets ENABLE ROW LEVEL SECURITY;
@@ -81,8 +82,8 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_te
 BEGIN
  IF auth.uid() IS NULL OR NOT public.is_platform_admin() THEN RETURN jsonb_build_object('success',false,'error','PERMISSION_DENIED'); END IF;
  RETURN jsonb_build_object('success',true,'sampled_at',now(),'presence_window_seconds',90,'active_users',(
- SELECT count(DISTINCT p.user_id) FROM private.control_center_presence p JOIN public.users u ON u.id=p.user_id AND u.is_active WHERE p.last_seen>=now()-interval '90 seconds' AND (u.branch_id=p.branch_id OR EXISTS(SELECT 1 FROM public.user_branch_access a WHERE a.user_id=p.user_id AND a.branch_id=p.branch_id) OR u.role='super_admin')
- ),'pages',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.active_users DESC,q.page) FROM (SELECT p.page,count(DISTINCT p.user_id) active_users FROM private.control_center_presence p JOIN public.users u ON u.id=p.user_id AND u.is_active WHERE p.last_seen>=now()-interval '90 seconds' AND (u.branch_id=p.branch_id OR EXISTS(SELECT 1 FROM public.user_branch_access a WHERE a.user_id=p.user_id AND a.branch_id=p.branch_id) OR u.role='super_admin') GROUP BY p.page)q),'[]'::jsonb),'issues',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.occurrences DESC) FROM (SELECT branch_id,page,action,code,kind,sum(occurrences)::int occurrences,count(DISTINCT user_id) affected_users,max(last_seen) latest_at FROM private.control_center_issue_buckets WHERE bucket>=date_trunc('minute',now()-interval '24 hours') GROUP BY 1,2,3,4,5 ORDER BY sum(occurrences) DESC LIMIT 100)q),'[]'::jsonb));
+ SELECT count(DISTINCT p.user_id) FROM private.control_center_presence p JOIN public.users u ON u.id=p.user_id AND u.is_active JOIN public.branches b ON b.id=p.branch_id AND b.is_active WHERE p.last_seen>=now()-interval '90 seconds' AND (u.role='super_admin' OR EXISTS(SELECT 1 FROM private.assigned_user_branches(u.id) a WHERE a.branch_id=p.branch_id))
+ ),'pages',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.active_users DESC,q.page) FROM (SELECT p.page,count(DISTINCT p.user_id) active_users FROM private.control_center_presence p JOIN public.users u ON u.id=p.user_id AND u.is_active JOIN public.branches b ON b.id=p.branch_id AND b.is_active WHERE p.last_seen>=now()-interval '90 seconds' AND (u.role='super_admin' OR EXISTS(SELECT 1 FROM private.assigned_user_branches(u.id) a WHERE a.branch_id=p.branch_id)) GROUP BY p.page)q),'[]'::jsonb),'issues',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.occurrences DESC) FROM (SELECT branch_id,page,action,code,kind,sum(occurrences)::int occurrences,count(DISTINCT user_id) affected_users,max(last_seen) latest_at FROM private.control_center_issue_buckets WHERE bucket>=date_trunc('minute',now()-interval '24 hours') GROUP BY 1,2,3,4,5 ORDER BY sum(occurrences) DESC LIMIT 100)q),'[]'::jsonb));
 END $$;
 REVOKE ALL ON FUNCTION public.get_control_center_snapshot() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.get_control_center_snapshot() TO authenticated;

@@ -8,14 +8,14 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
 (local?it:it.skip)('isolated control-center heartbeat and user issues enforce real branch scope, bounded writes and redaction',async()=>{
  const db=new Client({connectionString});await db.connect();
  const q=(sql:string,args:unknown[]=[])=>db.query(sql,args);
- const [orgA,orgB,home,other,cashier,foreign,admin]=Array.from({length:7},()=>randomUUID());
+ const [orgA,orgB,home,other,peer,cashier,foreign,admin]=Array.from({length:8},()=>randomUUID());
  try {
   expect((await q('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
   await q('begin');
   await q(readFileSync('scripts/db/candidates/premier_control_center_telemetry_NOT_FOR_PRODUCTION.sql','utf8'));
   await q("select set_config('app.register_branch','on',true)");
   await q("insert into public.organizations(id,name,slug) values($1,'Control A',$1::uuid::text),($2,'Control B',$2::uuid::text)",[orgA,orgB]);
-  await q("insert into public.branches(id,organization_id,name,is_active) values($1,$3,'Control Home',true),($2,$4,'Control Other',true)",[home,other,orgA,orgB]);
+  await q("insert into public.branches(id,organization_id,name,is_active) values($1,$3,'Control Home',true),($2,$4,'Control Other',true),($5,$3,'Control Peer',true)",[home,other,orgA,orgB,peer]);
   for(const [id,role,branch] of [[cashier,'cashier',home],[foreign,'cashier',other],[admin,'super_admin',home]]){
    const email=id+'@ci.invalid';
    await q('insert into auth.users(id,email) values($1,$2)',[id,email]);
@@ -57,8 +57,41 @@ const local=!!connectionString&&['localhost','127.0.0.1','[::1]'].includes(new U
   expect(JSON.stringify(ss)).not.toContain('secret-token-raw-content');expect(JSON.stringify(ss)).not.toContain(cashier);
   await q('reset role');
   expect((await q('select count(*)::int n from private.control_center_presence where user_id=$1',[cashier])).rows[0].n).toBe(2);
+  // A currently authorized sibling branch is accepted; revoke the explicit
+  // grant without waiting and the existing page presence disappears.
+  await q('insert into public.user_branch_access(user_id,branch_id) values($1,$2)',[cashier,peer]);
+  await signIn(cashier);expect(await presence(peer,'/reports')).toMatchObject({success:true});
+  await signIn(admin);expect((await snapshot()).pages).toEqual(expect.arrayContaining([{page:'/reports',active_users:1}]));
+  await q('reset role');await q('delete from public.user_branch_access where user_id=$1 and branch_id=$2',[cashier,peer]);
+  await signIn(cashier);expect(await presence(peer,'/reports')).toMatchObject({success:false,error:'BRANCH_MISMATCH'});
+  await signIn(admin);expect((await snapshot()).pages).not.toEqual(expect.arrayContaining([{page:'/reports',active_users:1}]));
+  await q('reset role');
+  // A disconnected branch and inactive user must not remain counted in the
+  // active window, and an inactive platform administrator cannot view metrics.
+  await q('update public.branches set is_active=false where id=$1',[other]);
+  await signIn(admin);expect(await snapshot()).toMatchObject({success:true,active_users:1});
+  await signIn(foreign);expect(await presence(other,'/pos')).toMatchObject({success:false,error:'BRANCH_MISMATCH'});
+  await q('reset role');
+  await q('update public.branches set is_active=true where id=$1',[other]);
+  await q('update public.users set is_active=false where id=$1',[cashier]);
+  await signIn(admin);expect(await snapshot()).toMatchObject({success:true,active_users:1});
+  await q('reset role');await q('update public.users set is_active=true where id=$1',[cashier]);
+  await q('update public.users set is_active=false where id=$1',[admin]);
+  await signIn(admin);expect(await snapshot()).toMatchObject({success:false,error:'PERMISSION_DENIED'});
+  await q('reset role');await q('update public.users set is_active=true where id=$1',[admin]);
   // Expire one actor without waiting and verify true active-user count drops.
   await q("update private.control_center_presence set last_seen=now()-interval '2 minutes' where user_id=$1",[cashier]);
   await signIn(admin);expect(await snapshot()).toMatchObject({success:true,active_users:1});
+  // Retention is exact; only telemetry outside its defined window is pruned.
+  await q('savepoint no_prune');
+  await expect(q('select private.prune_control_center_telemetry()')).rejects.toThrow(/permission denied/);
+  await q('rollback to savepoint no_prune');
+  await q('reset role');
+  await q("update private.control_center_presence set last_seen=now()-interval '49 hours' where user_id=$1",[cashier]);
+  await q("update private.control_center_issue_buckets set bucket=now()-interval '8 days' where user_id=$1 and code='UNCLASSIFIED'",[cashier]);
+  await q('select private.prune_control_center_telemetry()');
+  expect((await q('select count(*)::int n from private.control_center_presence where user_id=$1',[cashier])).rows[0].n).toBe(0);
+  expect((await q("select count(*)::int n from private.control_center_issue_buckets where user_id=$1 and code='UNCLASSIFIED'",[cashier])).rows[0].n).toBe(0);
+  expect((await q("select count(*)::int n from private.control_center_issue_buckets where user_id=$1 and code='SQLSTATE_57014'",[cashier])).rows[0].n).toBe(1);
  } finally {await q('reset role');await q('rollback');await db.end();}
 },30000);
