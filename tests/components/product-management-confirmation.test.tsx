@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProductsPage } from '@/features/catalog/pages/ProductsPage';
 
@@ -30,7 +30,7 @@ vi.mock('@/lib/audit', () => ({ logAudit: mock.log }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => 'branch' }));
 vi.mock('@/lib/permissions', () => ({ useCan: () => () => true }));
 vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: [{ id: 'branch', name: 'Demo Branch' }] }) }));
-vi.mock('@/components/RecordFocus', () => ({ RecordFocus: () => null, useRecordFocus: () => ({ id: null }) }));
+vi.mock('@/components/RecordFocus', async (importOriginal) => ({ ...await importOriginal<typeof import('@/components/RecordFocus')>(), RecordFocus: () => null }));
 vi.mock('@/core/offline/invalidatePosCatalogCache', () => ({ invalidatePosCatalogCache: mock.invalidate }));
 vi.mock('@/core/modules/OrganizationModulesContext', () => ({ useOrganizationModules: () => ({
   runtime: { capabilities: new Set(['raw_materials', 'component_groups']), terminology: { item: { ar: 'صنف', en: 'Item' } }, runtimeFields: [] },
@@ -130,4 +130,37 @@ it('keeps archived products out of server pagination unless explicitly shown', (
   fireEvent.click(screen.getByRole('checkbox',{name:'Show inactive items'}));
   expect(mock.listing).toHaveBeenLastCalledWith(expect.objectContaining({filters:undefined}));
   expect(screen.getByText('Archived demo')).toBeInTheDocument();
+});
+
+function openFromDetail() {
+  function ReturnedDetail() { return <p data-testid="returned-detail">{useLocation().pathname}</p>; }
+  render(<MemoryRouter initialEntries={['/products?record=p&editProduct=1&returnToDetail=1']}>
+    <Routes><Route path="/products" element={<ProductsPage/>}/><Route path="/products/:productId" element={<ReturnedDetail/>}/></Routes>
+  </MemoryRouter>);
+}
+
+it('returns to the exact product detail on cancel without writing', async () => {
+  openFromDetail();
+  const form = within(await screen.findByTestId('product-quick-editor'));
+  expect(form.getByTestId('quick-product-name')).toHaveValue('Existing demo');
+  fireEvent.click(form.getByRole('button', {name:'cancel'}));
+  expect(await screen.findByTestId('returned-detail')).toHaveTextContent('/products/p');
+  expect(mock.edit).not.toHaveBeenCalled();
+});
+
+it('retains the draft on rejection and returns to original product only after confirmed save', async () => {
+  mock.edit.mockResolvedValueOnce({data:null,error:{message:'REJECTED_EDIT'}})
+    .mockResolvedValueOnce({data:{success:true,product_id:'p'},error:null});
+  openFromDetail();
+  const form = within(await screen.findByTestId('product-quick-editor'));
+  fireEvent.change(form.getByTestId('quick-product-name'),{target:{value:'Edited product'}});
+  fireEvent.click(form.getByRole('button',{name:'save'}));
+  await waitFor(()=>expect(mock.notice).toHaveBeenCalledWith('REJECTED_EDIT','error'));
+  expect(form.getByTestId('quick-product-name')).toHaveValue('Edited product');
+  expect(screen.queryByTestId('returned-detail')).not.toBeInTheDocument();
+  await waitFor(()=>expect(form.getByRole('button',{name:'save'})).toBeEnabled());
+  fireEvent.click(form.getByRole('button',{name:'save'}));
+  expect(await screen.findByTestId('returned-detail')).toHaveTextContent('/products/p');
+  expect(mock.edit).toHaveBeenCalledTimes(2);
+  expect(mock.edit).toHaveBeenLastCalledWith(expect.objectContaining({p_product_id:'p',p_branch_id:'branch',p_units:null,p_items:null,p_links:null,p_legacy:null}));
 });

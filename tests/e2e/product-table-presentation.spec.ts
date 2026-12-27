@@ -63,7 +63,7 @@ async function fixture(page: Page, locale: 'ar' | 'en', theme: 'light' | 'dark',
     if (url.pathname.endsWith('/products')) {
       reads.push(url);
       const id = url.searchParams.get('id');
-      if (id) return route.fulfill({ json: product });
+      if (id) return route.fulfill(url.searchParams.has('offset') ? { json: id === `eq.${productId}` ? [product] : [], headers: { 'content-range': '0-0/1' } } : { json: id === `eq.${productId}` ? product : null });
       const products = [product, { ...product, id: otherProduct, category_id: null, name: 'ورق حماية', name_en: 'Packing paper', barcode: '0045678901234', sku: 'PAPER-02' }];
       const rows = url.searchParams.get('or')?.includes(barcode) ? products.slice(0, 1) : longList
         ? Array.from({length:20},(_,i)=>({...product,id:`00000000-0000-4000-8000-${String(900+i).padStart(12,'0')}`,sku:`SCROLL-${i}`,name:`Scroll Item ${i}`}))
@@ -534,3 +534,24 @@ test('product shortcut waits for category metadata, consumes once and never rese
     releaseCategories();
   }
 });
+
+for (const locale of ['ar','en'] as const) {
+  test(`product card edit returns to the original record (${locale})`, async ({page})=>{
+    await page.setViewportSize({width:locale==='ar'?390:1440,height:900});
+    await fixture(page,locale,'light');
+    await page.goto('/#/products/'+productId);
+    const detail=page.getByTestId('product-detail-page');
+    await expect(detail.getByText(barcode,{exact:true})).toBeVisible();
+    // PageHeader actions are portaled to the shared workspace toolbar, outside DesignSurface.
+    const editLink=page.getByTestId('page-actions').getByRole('link',{name:locale==='ar'?'تعديل المنتج':'Edit product',exact:true});
+    await expect(editLink).toBeVisible();
+    await expect(editLink).toHaveAttribute('href',`#/products?record=${productId}&editProduct=1&returnToDetail=1`);
+    await editLink.click();
+    const editor=page.getByTestId('product-quick-editor');
+    await expect(editor.getByTestId('quick-product-name')).toHaveValue(product.name);
+    await editor.getByRole('button',{name:locale==='ar'?'إلغاء':'Cancel',exact:true}).click();
+    await expect(page).toHaveURL(new RegExp('#/products/'+productId+'$'));
+    await expect(detail.getByText(barcode,{exact:true})).toBeVisible();
+    await expect(detail.getByText(unitBarcode,{exact:true})).toBeVisible();
+  });
+}

@@ -148,6 +148,25 @@ export function ProductsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [editing, setEditing] = useState<Product | null>(null);
+  const linkedDetailEdit = useRef<{ id: string; branchId: string } | null>(null);
+  const activeBranchRef = useRef(branchFilter);
+  activeBranchRef.current = branchFilter;
+  const editorMounted = useRef(false);
+  useEffect(() => { editorMounted.current = true; return () => { editorMounted.current = false; }; }, []);
+  const returnToLinkedDetail = () => {
+    const target = linkedDetailEdit.current;
+    linkedDetailEdit.current = null;
+    if (editorMounted.current && target && target.id === editing?.id && target.branchId === activeBranchRef.current) {
+      navigate(detailPath(target.id), { replace: true });
+    }
+  };
+  const closeProductEditor = () => {
+    if (saveLock.current) return;
+    setQuickModalOpen(false);
+    setModalOpen(false);
+    setIngredientsModalOpen(false);
+    returnToLinkedDetail();
+  };
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [codePreview, setCodePreview] = useState<{ kind: 'barcode' | 'qr'; product: Product } | null>(null);
   const [codeStatus, setCodeStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -364,13 +383,15 @@ export function ProductsPage() {
 
   const openAdd = () => {
     if (!can('products.create') || openingProduct.current || saveLock.current) return;
+    linkedDetailEdit.current = null;
     resetNewProduct(branchFilter || branches[0]?.id || '');
     focusNextBarcode.current = true;
     setQuickModalOpen(true);
   };
 
-  const openEdit = async (p: Product) => {
+  const openEdit = async (p: Product, returnToDetail = false) => {
     if (openingProduct.current || saveLock.current) return;
+    linkedDetailEdit.current = null;
     openingProduct.current = true;
     try {
     const stockComponentsPromise = supportsComposition ? loadStockComponents() : Promise.resolve();
@@ -483,6 +504,9 @@ export function ProductsPage() {
     setLinkedUnitQty(1);
     setComponentSel('');
     setComponentQty(1);
+    if (returnToDetail && p.branch_id && p.branch_id === activeBranchRef.current) {
+      linkedDetailEdit.current = { id: p.id, branchId: p.branch_id };
+    }
     setQuickModalOpen(true);
     } catch (error) {
       show(error instanceof Error ? error.message : String(error), 'error');
@@ -598,6 +622,7 @@ export function ProductsPage() {
     reloadProducts();
     await invalidatePosCatalogCache(effectiveBranch);
     await loadLiveProductCosts();
+    if (editing) returnToLinkedDetail();
   };
 
   const save = async (addAnother = false) => {
@@ -795,9 +820,11 @@ export function ProductsPage() {
     const target = products.find(p => p.id === record.id && p.branch_id === branchFilter);
     if (!target) return;
     const next = new URLSearchParams(searchParams);
+    const returnToDetail = next.get('returnToDetail') === '1';
     next.delete('editProduct');
+    next.delete('returnToDetail');
     setSearchParams(next, { replace: true });
-    if (!editorBusy) void openEdit(target);
+    if (!editorBusy) void openEdit(target, returnToDetail);
     // Open once, only when the filtered row for this branch has loaded.
     // Do not overwrite an existing editor if a second link is opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1026,7 +1053,7 @@ export function ProductsPage() {
           </div>
         )}
       </DesignListPanel>
-      <Modal open={quickModalOpen} onClose={() => setQuickModalOpen(false)}
+      <Modal open={quickModalOpen} onClose={closeProductEditor}
         title={editing ? (lang === 'ar' ? 'تعديل المنتج' : 'Edit product') : (lang === 'ar' ? 'منتج جديد' : 'New product')} size="md">
         <div className="space-y-4" data-testid="product-quick-editor" ref={quickEditorRef}>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1094,7 +1121,7 @@ export function ProductsPage() {
             }}>{lang === 'ar' ? 'تفاصيل إضافية' : 'Advanced details'}</Button>
           </div>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={()=>setQuickModalOpen(false)}>{t('cancel')}</Button>
+            <Button variant="secondary" onClick={closeProductEditor} disabled={saving}>{t('cancel')}</Button>
             {!editing && <Button variant="outline" onClick={()=>void save(true)} disabled={saving || !form.name.trim() || !form.branch_id || form.sale_price<0}>
               {lang === 'ar' ? 'حفظ وإضافة صنف آخر' : 'Save and add another'}
             </Button>}
@@ -1116,7 +1143,7 @@ export function ProductsPage() {
           </div>
         </div>
       </Modal>
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? (lang === 'ar' ? `تعديل: ${editing.name}` : `Edit: ${editing.name}`) : t('add')} size="xl">
+      <Modal open={modalOpen} onClose={closeProductEditor} title={editing ? (lang === 'ar' ? `تعديل: ${editing.name}` : `Edit: ${editing.name}`) : t('add')} size="xl">
         <div className="space-y-4">
           {editing && <div data-testid="product-edit-sections" className={`grid ${supportsComposition ? 'grid-cols-3' : 'grid-cols-2'} gap-2 rounded-xl bg-ui-page-alt p-1`}><button type="button" onClick={() => setEditSection('basic')} className={`rounded-lg px-3 py-2 text-sm font-bold transition ${editSection === 'basic' ? 'bg-ui-surface text-ui-primary shadow-sm' : 'text-ui-muted'}`}>{lang === 'ar' ? 'البيانات' : 'Details'}</button>{supportsComposition && <button type="button" onClick={() => setEditSection('components')} className={`rounded-lg px-3 py-2 text-sm font-bold transition ${editSection === 'components' ? 'bg-ui-surface text-ui-primary shadow-sm' : 'text-ui-muted'}`}>{lang === 'ar' ? 'المكونات' : 'Components'}</button>}<button type="button" onClick={() => setEditSection('units')} className={`rounded-lg px-3 py-2 text-sm font-bold transition ${editSection === 'units' ? 'bg-ui-surface text-ui-primary shadow-sm' : 'text-ui-muted'}`}>{lang === 'ar' ? 'وحدات البيع' : 'Sales units'}</button></div>}
           {editSection === 'basic' && <><div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1167,7 +1194,7 @@ export function ProductsPage() {
           {supportsComposition && editing && editSection === 'components' && <div data-testid="product-operational-composition" className="rounded-xl border border-brand-200 dark:border-brand-800/50 bg-brand-50/40 dark:bg-brand-900/10 p-4 space-y-4"><div><h3 className="font-semibold text-ui-text">{lang === 'ar' ? 'مكونات التشغيل الفعلية' : 'Operational composition'}</h3><p className="mt-1 text-xs text-ui-subtle">{lang === 'ar' ? 'هذه هي المكونات التشغيلية التي يعتمد عليها خصم الخامات عند إرسال الطلب للمطبخ.' : 'These are the operational components used for raw-material deduction when the order is sent to the kitchen.'}</p></div><div className="rounded-lg border border-brand-200 bg-ui-surface px-4 py-3 dark:border-brand-800/50"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-medium text-ui-subtle">{lang === 'ar' ? 'التكلفة الحية المحسوبة' : 'Live calculated cost'}</p><p className="text-[11px] text-ui-subtle">{lang === 'ar' ? 'الخامات المباشرة + الوحدات المجمعة بجميع مستوياتها' : 'Direct raw materials + linked component groups at every level'}</p></div><p className="text-lg font-black text-brand-600 dark:text-brand-400">{formatFinancialCurrency(liveProductCosts[editing.id] ?? liveCompositionCost ?? form.cost_price, currency, lang)}</p></div></div><div className="grid grid-cols-1 lg:grid-cols-2 gap-4"><div className="rounded-lg border border-ui-border bg-ui-surface p-3"><div className="flex items-center justify-between mb-2"><div><h4 className="text-sm font-semibold text-ui-text">{lang === 'ar' ? 'الخامات المباشرة' : 'Direct raw materials'}</h4><p className="text-[11px] text-ui-subtle">{can('recipes.manage') ? (lang === 'ar' ? 'تُخصم مع إرسال الطلب للمطبخ.' : 'Consumed when the order is sent to the kitchen.') : (lang === 'ar' ? 'عرض فقط — يلزم صلاحية إدارة الخامات المباشرة للتعديل.' : 'Read only — permission is required to edit direct raw materials.')}</p></div><span className="text-xs text-ui-subtle">{recipeIngredients.length}</span></div>{recipeIngredients.length === 0 ? <p className="text-sm text-ui-subtle">{lang === 'ar' ? 'لا توجد خامات مباشرة مرتبطة بالمنتج.' : 'No direct raw materials are linked to this product.'}</p> : <div className="space-y-2">{recipeIngredients.map((row, index) => <div key={row.raw_material_id} className="grid items-end gap-2 rounded-md bg-ui-page-alt px-3 py-2 sm:grid-cols-[1fr_120px_100px_auto]"><span className="self-center text-sm font-medium text-ui-text">{row.raw_material?.name || rawMaterialOptions.find((material) => material.id === row.raw_material_id)?.name || row.raw_material_id}</span>{can('recipes.manage') ? <><Input label={lang === 'ar' ? 'الكمية/وحدة بيع' : 'Qty / sale unit'} type="number" min={0.0001} step={0.0001} value={row.quantity / positiveRecipeYield(recipeYield) || ''} onChange={(e) => updateDirectRawIngredient(index, { quantity: (parseFloat(e.target.value) || 0) * positiveRecipeYield(recipeYield) })} /><Input label={lang === 'ar' ? 'هالك %' : 'Waste %'} type="number" min={0} step={0.01} value={row.wastage_percent || ''} onChange={(e) => updateDirectRawIngredient(index, { wastage_percent: parseFloat(e.target.value) || 0 })} /><button type="button" onClick={() => removeDirectRawIngredient(index)} className="mb-0.5 p-2 rounded-md text-ui-danger hover:bg-ui-danger-soft" title={t('delete')}><Trash2 className="w-4 h-4" /></button></> : <span className="text-xs font-semibold text-ui-muted sm:col-span-3">{formatNumber(row.quantity / positiveRecipeYield(recipeYield))} / {lang === 'ar' ? 'وحدة بيع' : 'sale unit'}</span>}</div>)}</div>}{can('recipes.manage') && <div className="mt-3 grid items-end gap-2 sm:grid-cols-[1fr_120px_100px_auto]"><Select label={lang === 'ar' ? 'إضافة خامة' : 'Add raw material'} value={rawMaterialSel} onChange={(e) => setRawMaterialSel(e.target.value)}><option value="">{lang === 'ar' ? 'اختر خامة' : 'Choose raw material'}</option>{availableRawMaterialsToAdd.map((material) => <option key={material.id} value={material.id}>{material.name}</option>)}</Select><Input label={lang === 'ar' ? 'الكمية' : 'Quantity'} type="number" min={0.0001} step={0.0001} value={rawMaterialQty || ''} onChange={(e) => setRawMaterialQty(parseFloat(e.target.value) || 0)} /><Input label={lang === 'ar' ? 'هالك %' : 'Waste %'} type="number" min={0} step={0.01} value={rawMaterialWaste || ''} onChange={(e) => setRawMaterialWaste(parseFloat(e.target.value) || 0)} /><Button type="button" size="sm" onClick={addDirectRawIngredient} disabled={!rawMaterialSel}><Plus className="w-4 h-4" />{t('add')}</Button></div>}</div><div className="rounded-lg border border-ui-border bg-ui-surface p-3"><div className="flex items-center justify-between mb-2"><h4 className="text-sm font-semibold text-ui-text">{lang === 'ar' ? 'مجموعات المكونات المرتبطة' : 'Linked component groups'}</h4><span className="text-xs text-ui-subtle">{linkedInventoryUnits.length}</span></div>{linkedInventoryUnits.length === 0 ? <p className="text-sm text-ui-subtle">{lang === 'ar' ? 'لا توجد مجموعات مكونات مرتبطة بالمنتج.' : 'No component groups are linked to this product.'}</p> : <div className="space-y-2">{linkedInventoryUnits.map((row, index) => { const liveUnit = linkedUnitLiveCosts[row.unit_id]; const expanded = expandedUnitRawMaterials.filter((item) => item.root_unit_id === row.unit_id); return <div key={row.unit_id} className="rounded-md bg-ui-page-alt px-3 py-2"><div className="flex items-end gap-2"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-ui-text">{row.unit?.name || manufacturedInventoryUnits.find((unit) => unit.id === row.unit_id)?.name || row.unit_id}</p><p className="text-xs text-ui-subtle">{liveUnit ? `${lang === 'ar' ? 'تكلفة الوحدة' : 'Unit cost'}: ${formatCurrency(liveUnit.unit_cost, currency, lang)} · ${lang === 'ar' ? 'تكلفة السطر' : 'Line cost'}: ${formatCurrency(liveUnit.line_cost, currency, lang)}` : (lang === 'ar' ? 'مجموعة مكونات مرتبطة' : 'Linked component group')}</p></div><Input label={lang === 'ar' ? 'الكمية' : 'Quantity'} type="number" min={0.0001} step="0.0001" value={row.quantity || ''} onChange={(e) => updateLinkedInventoryUnitQty(index, parseFloat(e.target.value) || 0)} className="w-28" /><button type="button" onClick={() => removeLinkedInventoryUnit(index)} className="mb-0.5 p-2 rounded-md text-ui-danger hover:bg-ui-danger-soft" title={t('delete')}><Trash2 className="w-4 h-4" /></button></div>{expanded.length > 0 && <div className="mt-2 space-y-1 border-t border-ui-border pt-2">{expanded.map((item) => <div key={`${item.unit_id}:${item.raw_material_id}:${item.depth}`} className="flex items-center justify-between gap-2 text-[11px] text-ui-subtle"><span style={{ paddingInlineStart: `${Math.min(item.depth, 6) * 12}px` }}>{item.depth > 0 ? '↳ ' : ''}{item.unit_name} → {item.raw_material_name} × {formatNumber(item.effective_quantity)}</span><span className="shrink-0 font-semibold text-ui-muted">{formatCurrency(item.line_cost, currency, lang)}</span></div>)}</div>}</div>; })}</div>}<div className="mt-3 flex flex-wrap items-end gap-2"><div className="flex-1 min-w-[180px]"><Select label={lang === 'ar' ? 'إضافة مجموعة مكونات' : 'Add component group'} value={linkedUnitSel} onChange={(e) => setLinkedUnitSel(e.target.value)}><option value="">--</option>{availableManufacturedToAdd.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}</Select></div><Input label={lang === 'ar' ? 'الكمية' : 'Quantity'} type="number" min={0.0001} step="0.0001" value={linkedUnitQty || ''} onChange={(e) => setLinkedUnitQty(parseFloat(e.target.value) || 0)} className="w-28" /><Button type="button" size="sm" onClick={addLinkedInventoryUnit} disabled={!linkedUnitSel}><Plus className="w-4 h-4" />{t('add')}</Button></div></div></div></div>}
           {supportsComposition && editSection === 'components' && (productComponents.length > 0 || (form.product_type === 'manufactured' && recipeIngredients.length === 0 && linkedInventoryUnits.length === 0)) && <div className="rounded-xl border border-purple-200 dark:border-purple-800/50 bg-purple-50/40 dark:bg-purple-900/10 p-4 space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-ui-muted">{t('components')}</h3></div>{productComponents.length === 0 && <p className="text-sm text-ui-subtle dark:text-ui-subtle">{t('selectComponent')}</p>}<div className="space-y-2">{productComponents.map((c, i) => { const info = stockComponents.find((s) => s.product_id === c.component_product_id); return <div key={i} className="flex items-center gap-2 p-2 rounded-lg bg-ui-surface border border-ui-border"><div className="flex-1 min-w-0"><p className="text-sm font-medium text-ui-text truncate">{info?.name || c.component_product_id}</p><p className="text-xs text-ui-subtle">{t('availableStock')}: {formatNumber(info?.total || 0)}</p></div><Input label={t('usageQuantityPerUnit')} type="number" min={1} step="0.01" value={c.quantity || ''} onChange={(e) => updateComponentQty(i, parseFloat(e.target.value) || 1)} className="w-32" /><button onClick={() => removeComponentRow(i)} className="p-2 rounded-md text-ui-danger hover:bg-ui-danger-soft"><Trash2 className="w-4 h-4" /></button></div>; })}</div>{stockComponents.length > 0 ? <div className="flex flex-wrap items-end gap-2"><div className="flex-1 min-w-[200px]"><Select label={t('addComponent')} value={componentSel} onChange={(e) => setComponentSel(e.target.value)}><option value="">--</option>{availableToAdd.map((s) => <option key={s.product_id} value={s.product_id}>{s.name} ({formatNumber(s.total)})</option>)}</Select></div><Input label={t('usageQuantityPerUnit')} type="number" min={1} step="0.01" value={componentQty || ''} onChange={(e) => setComponentQty(parseFloat(e.target.value) || 1)} className="w-32" /><Button size="sm" onClick={addComponentRow}><Plus className="w-4 h-4" /> {t('addComponent')}</Button></div> : <p className="text-sm text-ui-warning">{t('noAvailableComponents')}</p>}</div>}
           {editSection === 'units' && <div><div className="flex items-center justify-between mb-2"><div><h3 className="font-semibold text-ui-muted">{lang === 'ar' ? 'وحدات البيع' : 'Sales units'}</h3><p className="text-xs text-ui-subtle mt-0.5">{lang === 'ar' ? 'قطعة / كرتونة / عبوة — منفصلة عن مجموعات المكونات أعلاه.' : 'Piece / carton / pack — separate from component groups above.'}</p></div><Button size="sm" variant="outline" onClick={addUnit}><Plus className="w-4 h-4" /> {t('add')}</Button></div><div className="space-y-2">{units.map((u, i) => <div key={i} className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end p-2 rounded-lg bg-ui-page-alt"><div><label className="text-xs text-ui-subtle">{t('unitName')}</label><select value={u.unit_name} onChange={(e) => updateUnit(i, 'unit_name', e.target.value)} className="w-full rounded-md border border-ui-border bg-ui-surface px-2 py-1.5 text-sm">{UNIT_NAMES.map(n => <option key={n} value={n}>{n}</option>)}</select></div><Input label={t('conversionFactor')} type="number" step="0.0001" value={u.conversion_factor || ''} onChange={(e) => updateUnit(i, 'conversion_factor', parseFloat(e.target.value) || 1)} /><Input label={t('salePrice')} type="number" step="0.01" value={u.sale_price || ''} onChange={(e) => updateUnit(i, 'sale_price', parseFloat(e.target.value) || 0)} /><Input label={t('costPrice')} type="number" step="0.01" value={u.cost_price || ''} onChange={(e) => updateUnit(i, 'cost_price', parseFloat(e.target.value) || 0)} /><Input label={t('barcode')} value={u.barcode || ''} onChange={(e) => updateUnit(i, 'barcode', e.target.value)} /><button onClick={() => removeUnit(i)} className="p-2 rounded-md text-ui-danger hover:bg-ui-danger-soft"><Trash2 className="w-4 h-4" /></button></div>)}</div></div>}
-          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" onClick={() => setModalOpen(false)}>{t('cancel')}</Button><Button onClick={()=>void save()} disabled={saving}>{t('save')}</Button></div>
+          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" onClick={closeProductEditor} disabled={saving}>{t('cancel')}</Button><Button onClick={()=>void save()} disabled={saving}>{t('save')}</Button></div>
         </div>
       </Modal>
       <Modal open={catalogToolsOpen} onClose={() => setCatalogToolsOpen(false)} title={lang === 'ar' ? 'أدوات الأصناف' : 'Catalog tools'} size="sm" manageFocus><div className="grid gap-2">
