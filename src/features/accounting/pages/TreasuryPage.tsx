@@ -1,9 +1,10 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import { useMovementActors } from '@/hooks/useMovementActors';
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { Landmark, ArrowLeftRight, PiggyBank, HandCoins, Wallet, FileText } from 'lucide-react';
 import * as api from '@/api';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader, DesignPanel, DesignPagination } from '@/components/design';
@@ -71,6 +72,36 @@ interface TreasuryDailyDisplayRow extends ScopedTreasuryDayCloseRow {
 }
 
 export function TreasuryPage() {
+  const { user } = useAuth();
+  const scope = useBranchScope();
+  const can = useCan();
+  const history = useHistoryAccess();
+  const { show } = useToast();
+  const { lang } = useLanguage();
+  const pending = useRef(new Set<string>());
+  const priorScope = useRef<string | null>(null);
+  // A treasury workspace must never retain another actor's or branch's visible balances.
+  const scopeKey = !user?.id || scope.loading || !can('accounts.view') ? null : JSON.stringify([user.id, user.role, scope.scopeKey, scope.actionBranchId,
+    can('accounting.treasury.transfer'), can('accounting.treasury.main_cash.pay'),
+    can('accounting.treasury.deposit'), can('accounting.treasury.withdraw'), history.minIso ?? null]);
+  useEffect(() => {
+    const retired = priorScope.current;
+    priorScope.current = scopeKey;
+    if (retired && retired !== scopeKey && pending.current.delete(retired)) {
+      show(lang === 'ar'
+        ? 'تم إرسال حركة الخزنة قبل تغيير الفرع أو الحساب. تحقق من الحركة في الفرع الأصلي قبل إعادة المحاولة.'
+        : 'A treasury request was sent before the branch or account changed. Verify the transaction in the original branch before retrying.', 'error');
+    }
+  }, [scopeKey, lang, show]);
+  const reportPending = useCallback((key: string, active: boolean) => {
+    if (active) pending.current.add(key);
+    else pending.current.delete(key);
+  }, []);
+  if (!scopeKey || !user?.id) return null;
+  return <TreasuryWorkspace key={scopeKey} scopeKey={scopeKey} actorId={user.id} reportPending={reportPending} />;
+}
+
+function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: string; actorId: string; reportPending: (key: string, pending: boolean) => void }) {
   const { t, lang } = useLanguage();
   const { show } = useToast();
   const branchScope = useBranchScope();
@@ -83,6 +114,7 @@ export function TreasuryPage() {
   const [balances, setBalances] = useState<TreasurySource[]>([]);
   const [accountScope, setAccountScope] = useState<{ branchId: string | null; accounts: TreasurySource[] }>({ branchId: null, accounts: [] });
   const [loading, setLoading] = useState(true);
+  const [overviewFailed, setOverviewFailed] = useState({ accounts: false, closes: false });
   const [dayCloses, setDayCloses] = useState<ScopedTreasuryDayCloseRow[]>([]);
   const [treasuryView, setTreasuryView] = useState<TreasuryScopeView>('branch');
 
@@ -112,9 +144,16 @@ export function TreasuryPage() {
   const [form, setForm] = useState({ from_account_id: '', to_account_id: '', account_id: '', amount: '', notes: '' });
 
   const overviewRequest = useRef(0);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; overviewRequest.current += 1; };
+  }, []);
   const loadOverview = useCallback(async () => {
+    if (!mounted.current) return;
     const request = ++overviewRequest.current;
     setLoading(true);
+    setOverviewFailed({ accounts: false, closes: false });
     try {
       if (branchScope.selectedBranchIds.length === 0) {
         setBalances([]);
@@ -124,19 +163,24 @@ export function TreasuryPage() {
       }
 
       const overviewResults = await Promise.all(branchScope.selectedBranchIds.map(async (branchId) => {
-        const [accountsResult, closeResult] = await Promise.all([
+        const [accountsRead, closeRead] = await Promise.allSettled([
           api.accounting.getAccessibleTreasuryAccounts({ p_branch_id: branchId }),
           api.accounting.getBranchTreasuryDayCloseReconciliation({ p_branch_id: branchId, p_limit: 60 }),
         ]);
-        const closePayload = closeResult.data as { success?: boolean; rows?: TreasuryDayCloseRow[] } | null;
+        const accountsResult = accountsRead.status === 'fulfilled' ? accountsRead.value : null;
+        const closeResult = closeRead.status === 'fulfilled' ? closeRead.value : null;
+        const closePayload = closeResult?.data as { success?: boolean; rows?: TreasuryDayCloseRow[] } | null;
         return {
           branchId,
-          sources: (accountsResult.data as TreasurySource[]) || [],
-          closes: closePayload?.success ? (closePayload.rows || []) : [],
+          sources: !accountsResult?.error && Array.isArray(accountsResult?.data) ? accountsResult.data as TreasurySource[] : [],
+          closes: !closeResult?.error && closePayload?.success && Array.isArray(closePayload.rows) ? closePayload.rows : [],
+          accountsFailed: !accountsResult || !!accountsResult.error || !Array.isArray(accountsResult.data),
+          closesFailed: !closeResult || !!closeResult.error || !closePayload?.success || !Array.isArray(closePayload.rows),
         };
       }));
 
-      if (request !== overviewRequest.current) return;
+      if (!mounted.current || request !== overviewRequest.current) return;
+      setOverviewFailed({ accounts: overviewResults.some(result => result.accountsFailed), closes: overviewResults.some(result => result.closesFailed) });
       const sourceMap = new Map<string, TreasurySource>();
       for (const result of overviewResults) {
         for (const source of result.sources) sourceMap.set(source.id, source);
@@ -151,15 +195,16 @@ export function TreasuryPage() {
       const actionSources = overviewResults.find((result) => result.branchId === effectiveBranchFilter)?.sources || [];
       setAccountScope({ branchId: effectiveBranchFilter, accounts: actionSources });
     } finally {
-      if (request === overviewRequest.current) setLoading(false);
+      if (mounted.current && request === overviewRequest.current) setLoading(false);
     }
-  }, [branchScope.scopeKey, branchScope.selectedBranchIds, effectiveBranchFilter]);
+  }, [branchScope.selectedBranchIds, effectiveBranchFilter]);
 
   useEffect(() => { void loadOverview(); }, [loadOverview]);
 
   const openDayCloseDetail = async (row: ScopedTreasuryDayCloseRow) => {
     try {
       const report = await fetchDayClosingReportServer(row.branch_id, row.business_date);
+      if (!mounted.current) return;
       const html = buildA4DayClosingReportHtml(report, currency, lang);
       const w = window.open('', '_blank', 'width=1000,height=850');
       if (!w) {
@@ -183,6 +228,7 @@ export function TreasuryPage() {
   };
 
   const submit = async () => {
+    if (!mounted.current || saving || !modal) return;
     if (modal === 'transfer' && !can('accounting.treasury.transfer')) return;
     if (modal === 'deposit' && !can('accounting.treasury.deposit')) return;
     if (modal === 'withdrawal' && !can('accounting.treasury.withdraw')) return;
@@ -193,42 +239,48 @@ export function TreasuryPage() {
     if (!targetIds.every((id) => accounts.some((account) => account.id === id))) {
       show(t('selectAccount'), 'error'); return;
     }
+    if (modal === 'transfer' ? !form.from_account_id || !form.to_account_id : !form.account_id) { show(t('required'), 'error'); return; }
     setSaving(true);
-    let result: { data: unknown; error: { message: string } | null };
-    if (modal === 'transfer') {
-      if (!form.from_account_id || !form.to_account_id) { setSaving(false); show(t('required'), 'error'); return; }
-      result = await api.accounting.processTreasuryTransferV2({
-        p_from_account_id: form.from_account_id,
-        p_to_account_id: form.to_account_id,
-        p_amount: amount,
-        p_notes: form.notes || null,
-      });
-    } else if (modal === 'deposit') {
-      if (!form.account_id) { setSaving(false); show(t('required'), 'error'); return; }
-      result = await api.accounting.processTreasuryDeposit({
-        p_branch_id: effectiveBranchFilter,
-        p_account_id: form.account_id,
-        p_amount: amount,
-        p_notes: form.notes || null,
-      });
-    } else {
-      if (!form.account_id) { setSaving(false); show(t('required'), 'error'); return; }
-      result = await api.accounting.processTreasuryWithdrawal({
-        p_branch_id: effectiveBranchFilter,
-        p_account_id: form.account_id,
-        p_amount: amount,
-        p_notes: form.notes || null,
-      });
+    reportPending(scopeKey, true);
+    try {
+      let result: { data: unknown; error: { message: string } | null };
+      if (modal === 'transfer') {
+        result = await api.accounting.processTreasuryTransferV2({
+          p_from_account_id: form.from_account_id,
+          p_to_account_id: form.to_account_id,
+          p_amount: amount,
+          p_notes: form.notes || null,
+        });
+      } else if (modal === 'deposit') {
+        result = await api.accounting.processTreasuryDeposit({
+          p_branch_id: effectiveBranchFilter,
+          p_account_id: form.account_id,
+          p_amount: amount,
+          p_notes: form.notes || null,
+        });
+      } else {
+        result = await api.accounting.processTreasuryWithdrawal({
+          p_branch_id: effectiveBranchFilter,
+          p_account_id: form.account_id,
+          p_amount: amount,
+          p_notes: form.notes || null,
+        });
+      }
+      if (!mounted.current) return;
+      const { data, error } = result as { data: { success: boolean; error?: string; detail?: string; reference_number?: string } | null; error: { message: string } | null };
+      if (error) { show(error.message, 'error'); return; }
+      if (!data?.success) { show(data?.detail || data?.error || t('error'), 'error'); return; }
+      show(`${formatCurrency(amount, currency, lang)} (${data.reference_number || ''})`, 'success');
+      await logAudit('create', 'treasury_transactions', undefined, { type: modal, amount, reference: data.reference_number }, { actorId, isCurrent: () => mounted.current });
+      if (!mounted.current) return;
+      setModal(null);
+      void loadOverview();
+      reloadTx();
+    } catch {
+      if (mounted.current) show(isAr ? 'تعذر تأكيد نتيجة الحركة. تحقق من الفرع الأصلي قبل إعادة المحاولة.' : 'Could not confirm the transaction. Verify the original branch before retrying.', 'error');
+    } finally {
+      if (mounted.current) { reportPending(scopeKey, false); setSaving(false); }
     }
-    setSaving(false);
-    const { data, error } = result as { data: { success: boolean; error?: string; detail?: string; reference_number?: string } | null; error: { message: string } | null };
-    if (error) { show(error.message, 'error'); return; }
-    if (!data?.success) { show(data?.detail || data?.error || t('error'), 'error'); return; }
-    show(`${formatCurrency(amount, currency, lang)} (${data.reference_number || ''})`, 'success');
-    await logAudit('create', 'treasury_transactions', undefined, { type: modal, amount, reference: data.reference_number });
-    setModal(null);
-    void loadOverview();
-    reloadTx();
   };
 
   const localAccounts = balances.filter(
@@ -255,6 +307,9 @@ export function TreasuryPage() {
       closing_balance: closingBalance,
     };
   }), [dayCloses, totalCash, totalBank]);
+  const unavailable = isAr ? 'غير متاح' : 'Unavailable';
+  const accountsDisplayError = overviewFailed.accounts ? unavailable : null;
+  const closeDisplayError = overviewFailed.accounts || overviewFailed.closes ? unavailable : null;
   const displayedBalances = treasuryView === 'main'
     ? (mainTreasury ? [mainTreasury] : [])
     : localAccounts;
@@ -324,10 +379,10 @@ export function TreasuryPage() {
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatCard title={isAr ? 'إجمالي خزائن الفرع' : 'Branch treasury total'} value={formatCurrency(totalCash + totalBank, currency, lang)} icon={<Wallet className="w-5 h-5" />} color="brand" />
-        <StatCard title={isAr ? 'خزنة الفرع' : 'Branch cash'} value={formatCurrency(totalCash, currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="amber" />
-        <StatCard title={t('bank')} value={formatCurrency(totalBank, currency, lang)} icon={<Landmark className="w-5 h-5" />} color="blue" />
-        <StatCard title={isAr ? 'الخزنة الرئيسية' : 'Main Treasury'} value={formatCurrency(mainTreasuryBalance, currency, lang)} icon={<PiggyBank className="w-5 h-5" />} color="purple" />
+        <StatCard title={isAr ? 'إجمالي خزائن الفرع' : 'Branch treasury total'} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(totalCash + totalBank, currency, lang)} icon={<Wallet className="w-5 h-5" />} color="brand" />
+        <StatCard title={isAr ? 'خزنة الفرع' : 'Branch cash'} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(totalCash, currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="amber" />
+        <StatCard title={t('bank')} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(totalBank, currency, lang)} icon={<Landmark className="w-5 h-5" />} color="blue" />
+        <StatCard title={isAr ? 'الخزنة الرئيسية' : 'Main Treasury'} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(mainTreasuryBalance, currency, lang)} icon={<PiggyBank className="w-5 h-5" />} color="purple" />
       </div>
 
       {branches.length > 0 && (
@@ -365,7 +420,7 @@ export function TreasuryPage() {
       {/* Stacked treasury registers share the page's vertical scroll; a viewport-sized
           row cap would otherwise shrink the later tables to one visible row. */}
       <DesignPanel title={treasuryView === 'main' ? (isAr ? 'رصيد الخزنة الرئيسية' : 'Main treasury balance') : t('treasuryBalances')} testId="treasury-balances-panel">
-        <DataTable internalScroll={false} renderDesktopTable={renderPremierDesktopTable} columns={balanceColumns} data={displayedBalances} loading={loading} error={txError} emptyMessage={t('noData')} />
+        <DataTable internalScroll={false} renderDesktopTable={renderPremierDesktopTable} columns={balanceColumns} data={displayedBalances} loading={loading} error={accountsDisplayError} emptyMessage={t('noData')} />
       </DesignPanel>
 
       {treasuryView === 'branch' && (
@@ -375,7 +430,7 @@ export function TreasuryPage() {
               ? 'يشمل الملخص حسابات النقدية والبنك التابعة للفرع. حركات الخزنة الرئيسية للمؤسسة تظهر في تبويب الخزنة الرئيسية. صافي اليوم = المبيعات - الآجل - المصروفات - المشتريات. رصيد آخر أحدث يوم يطابق الرصيد الحالي الفعلي لخزنة الفرع، وأي إيداع أو سحب أو تحويل يظهر في حركة الخزنة أدناه.'
               : 'Includes branch cash and bank accounts. Organization-level movements appear under Main Treasury. Day net = sales - credit - expenses - purchases. The latest closing balance matches the live branch treasury balance; deposits, withdrawals and transfers remain visible in Treasury Movements below.'}
           </div>
-          <DataTable internalScroll={false} renderDesktopTable={renderPremierDesktopTable} columns={dailyColumns} data={dailyRows} loading={loading} error={txError} emptyMessage={t('noData')} />
+          <DataTable internalScroll={false} renderDesktopTable={renderPremierDesktopTable} columns={dailyColumns} data={closeDisplayError ? [] : dailyRows} loading={loading} error={closeDisplayError} emptyMessage={t('noData')} />
         </DesignPanel>
       )}
 

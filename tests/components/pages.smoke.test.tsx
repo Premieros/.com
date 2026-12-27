@@ -233,14 +233,23 @@ const pages: Array<[string, React.ComponentType]> = [
 describe('page smoke tests (locked baseline behaviour)', () => {
   for (const [name, Page] of pages) {
     it(`renders ${name} without crashing`, async () => {
-      const { container } = render(
-        <MemoryRouter>
-          <Page />
-        </MemoryRouter>
-      );
-      // Let async data effects settle; page must mount and render content.
-      await waitFor(() => expect(container.textContent).toBeDefined());
-      expect(container.firstChild).not.toBeNull();
+      const prior = appMocks.roles.rolePermissionsMap.cashier;
+      if (name === 'TreasuryPage') appMocks.roles.rolePermissionsMap.cashier = ['accounts.view'];
+      try {
+        const { container } = render(
+          <MemoryRouter>
+            <Page />
+          </MemoryRouter>
+        );
+        // Let async data effects settle; page must mount and render content.
+        await waitFor(() => expect(container.textContent).toBeDefined());
+        await waitFor(() => expect(container.firstChild).not.toBeNull());
+      } finally {
+        if (name === 'TreasuryPage') {
+          if (prior) appMocks.roles.rolePermissionsMap.cashier = prior;
+          else delete appMocks.roles.rolePermissionsMap.cashier;
+        }
+      }
     });
   }
 });

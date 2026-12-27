@@ -63,6 +63,11 @@ if(base){
      // but distinguish a failed/loading balance fetch from a verified zero.
      const customerBalanceMapping = baseline.file.endsWith('/CustomersPage.tsx') && fingerprint.startsWith('StatCard ')
        ? fingerprint.replace('value={formatCurrency(totalOpenBalance, currency, lang)}', 'value={formatOpenBalance(balancesReady ? totalOpenBalance : null, currency, lang)}') : fingerprint;
+     // Reviewed treasury overview safety: the same four total sources, titles,
+     // icons and colors are preserved; loading/fetch failure cannot claim zero.
+     // Behavioral coverage: treasury-overview-scope.test.tsx.
+     const treasuryBalanceMapping = baseline.file.endsWith('/TreasuryPage.tsx') && fingerprint.startsWith('StatCard ')
+       ? fingerprint.replace(/value=\{formatCurrency\((totalCash \+ totalBank|totalCash|totalBank|mainTreasuryBalance), currency, lang\)\}/, "value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency($1, currency, lang)}") : fingerprint;
      const namedAction = /\/(AccountsPage|BranchesPage)\.tsx$/.test(baseline.file) && /^button onClick=\{\(\) => (openEdit\([ab]\)|setDeleteId\([ab]\.id\))\}$/.test(fingerprint)
        ? `button aria-label={t('${fingerprint.includes('openEdit')?'edit':'delete'}')} | ${fingerprint.slice(7)} | title={t('${fingerprint.includes('openEdit')?'edit':'delete'}')}` : fingerprint;
      // Reviewed finance selector mapping: same visible control/test IDs, now
@@ -133,7 +138,7 @@ if(base){
          reviewedActionMapping = "Select onChange={(e) => { const branchId = e.target.value; const role = createRoleOptions(branchId).includes(addForm.role) ? addForm.role : ''; setAddForm({ ...addForm, branch_id: branchId, role }); setBranchAccessIds(branchId ? [branchId] : []); }} | value={addForm.branch_id}";
        }
      }
-     if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
+     if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[treasuryBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
  }
