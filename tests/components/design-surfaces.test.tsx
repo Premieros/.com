@@ -238,3 +238,5 @@ describe('migrated pages expose the 6D-6G surfaces', () => {
     });
   }
 });
+
+vi.mock('@/core/modules/OrganizationModulesContext', () => ({useOrganizationModules: () => ({canAccessModule: () => true, canAccessPath: () => true})}));

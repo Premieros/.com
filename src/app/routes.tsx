@@ -143,7 +143,7 @@ function resolveLandingRoute(
     ['warehouses.view', APP_ROUTES.warehouses], ['inventory.ledger.view', APP_ROUTES.inventoryLedger],
     ['purchases.view', APP_ROUTES.purchases], ['customers.view', APP_ROUTES.customers], ['suppliers.view', APP_ROUTES.suppliers],
     ['expenses.view', APP_ROUTES.expenses], ['sales.view', APP_ROUTES.sales], ['shifts.view', APP_ROUTES.shifts],
-    ['reports.view', APP_ROUTES.reports], ['reports.financial', APP_ROUTES.financialReports], ['accounts.view', APP_ROUTES.accounts],
+    ['reports.view', APP_ROUTES.reports], ['reports.financial', APP_ROUTES.financialReports], ['accounts.view', APP_ROUTES.accounts], ['accounting.opening_balances.view', APP_ROUTES.openingBalances],
     ['users.view', APP_ROUTES.users], ['roles.permissions.manage', APP_ROUTES.permissions], ['audit.view', APP_ROUTES.auditLog], ['branches.manage', APP_ROUTES.branches], ['settings.manage', APP_ROUTES.settings],
   ];
   for (const [permission, route] of candidates) {
@@ -272,7 +272,7 @@ export function AppRoutes() {
         <Route path={APP_ROUTES.financialReports} element={<ProtectedRoute permission="reports.financial"><ReportsCenterPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.accounting} element={<ProtectedRoute permission="reports.financial"><Navigate to={APP_ROUTES.financialReports} replace /></ProtectedRoute>} />
         <Route path={APP_ROUTES.accounts} element={<ProtectedRoute permission="accounts.view"><AccountsPage /></ProtectedRoute>} />
-        <Route path={APP_ROUTES.openingBalances} element={<ProtectedRoute permission="accounts.view"><OpeningBalancesPage /></ProtectedRoute>} />
+        <Route path={APP_ROUTES.openingBalances} element={<ProtectedRoute permission="accounting.opening_balances.view"><OpeningBalancesPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.employeeReceivables} element={<ProtectedRoute permission="accounts.view"><EmployeeReceivablesPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.payments} element={<ProtectedRoute permission="accounts.view"><PaymentsPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.journal} element={<ProtectedRoute permission="accounts.view"><JournalPage /></ProtectedRoute>} />

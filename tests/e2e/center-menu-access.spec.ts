@@ -17,6 +17,8 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
  const accountReads:string[]=[];
  const overviewReads:string[]=[];
  const reconciliationReads:string[]=[];
+ const openingReads:string[]=[];
+ let openingWrites=0;
  await page.addInitScript(()=>{
   localStorage.setItem('pos_lang','en');localStorage.setItem('pos_lang_preference_locked','1');
   localStorage.setItem('pos_theme','light');localStorage.setItem('pos_theme_preference_locked','1');
@@ -51,6 +53,11 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
    reconciliationReads.push(url.searchParams.get('branch_id')||'');
    return json(permissions?[mockHeader]:[]);
   }
+  if(url.pathname.endsWith('/preview_opening_balances')) {
+   const body=route.request().postDataJSON() as {p_branch_id:string}; openingReads.push(body.p_branch_id);
+   return json({success:true,branch_id:body.p_branch_id,finished:84,raw:15,total:99,has_opening:false,can_post:true});
+  }
+  if(url.pathname.endsWith('/seed_opening_balances')){openingWrites++;return json({success:true,total:99});}
   if(url.pathname.endsWith('/get_bank_reconciliation')) return json({success:true,header:mockHeader,statement_lines:[{id:'line-1',statement_date:'2026-12-01',description:'Fixture line',reference:'CI',amount:10,matched_journal_entry_id:null}],book_candidates:[]});
   return json([]);
  });
@@ -59,7 +66,7 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
  await page.locator('#login-pin').fill('1234');
  await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();
  await expect(page).toHaveURL(/#\/dashboard$/);
- return {accountReads,overviewReads,reconciliationReads};
+ return {accountReads,overviewReads,reconciliationReads,openingReads,openingWrites:()=>openingWrites};
 }
 test('reconciliation-only user reaches the finance center without exposing other financial screens',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
@@ -88,4 +95,34 @@ test('finance center preserves distinct authorized treasury, reconciliation, AR 
  }
  await expect(nav.getByTestId('finance-center-collections')).toHaveAttribute('href', /page=/);
  await expect(nav.getByTestId('finance-center-supplier-payments')).toHaveAttribute('href', /view=ap/);
+});
+
+test('opening-balance viewer can reach only its finance destination and cannot post',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ const {openingReads,openingWrites}=await fixture(page,'owner',['dashboard.view','accounting.opening_balances.view']);
+ await page.goto('/#/finance');
+ const nav=page.getByTestId('finance-center-navigation');
+ await expect(nav).toBeVisible();
+ await expect(nav.locator('a')).toHaveCount(1);
+ await expect(nav.getByTestId('finance-center-opening-balances')).toBeVisible();
+ await page.goto('/#/opening-balances');
+ const pageSurface=page.getByTestId('opening-balances-page');
+ await expect(pageSurface).toBeVisible();
+ await expect(pageSurface.getByTestId('opening-balances-values')).toBeVisible();
+ await expect.poll(()=>openingReads.includes(primary)).toBeTruthy();
+ await expect(pageSurface.getByRole('button',{name:'Post Opening Balances'})).toHaveCount(0);
+ expect(openingWrites()).toBe(0);
+ await page.goto('/#/accounts');
+ await expect(page).toHaveURL(/#\/dashboard$/);
+ await expect(page.getByTestId('accounts-page')).toHaveCount(0);
+});
+test('legacy accounts grants alone do not expose the opening balance route',async({page})=>{
+ const {openingReads,openingWrites}=await fixture(page,'owner',['dashboard.view','accounts.view','accounts.manage']);
+ await page.goto('/#/finance');
+ await expect(page.getByTestId('finance-center-opening-balances')).toHaveCount(0);
+ await page.goto('/#/opening-balances');
+ await expect(page).toHaveURL(/#\/dashboard$/);
+ await expect(page.getByTestId('opening-balances-page')).toHaveCount(0);
+ expect(openingReads).toHaveLength(0);
+ expect(openingWrites()).toBe(0);
 });
