@@ -76,7 +76,7 @@ export function ImageReviewGrid({rows,catalog,profile,lang,omitted,busy=false,on
       <Button type="button" disabled={saving} onClick={()=>void create()}>{tr('إنشاء الصنف وربطه','Create and link item')}</Button>
     </section>;
   return <section className="space-y-2" data-testid="ocr-review-grid">
-    <p className="text-xs text-ui-muted">{tr('راجع البيانات الناقصة أو غير الواضحة قبل الاعتماد. الاقتراحات لا تحفظ الفاتورة.','Review missing or unclear values before confirming. Suggestions do not save the invoice.')}</p>
+    <p className="text-xs text-ui-muted">{tr('راجع البيانات الناقصة أو غير الواضحة قبل الاعتماد. الاقتراحات لا تحفظ المسودة.','Review missing or unclear values before confirming. Suggestions do not save the draft.')}</p>
     {!!omitted&&<p role="alert" className="text-sm text-ui-warning">{tr('تجاوزت الصورة الحد المتاح؛ قسّمها إلى صور أصغر.','Image exceeds the row limit; split it into smaller images.')}</p>}
     <div className="space-y-2" data-testid="ocr-review-rows">
       {visible.map((row,i)=>{
