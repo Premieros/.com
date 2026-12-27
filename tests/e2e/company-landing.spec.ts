@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 for (const lang of ['ar','en'] as const) {
   test(`public Premier blue homepage and direct sign-in mobile WebKit scroll layout (${lang})`, async ({page})=>{
+    test.setTimeout(60000);
     await page.route('**/*',route=>{
       const {hostname}=new URL(route.request().url());
       return hostname==='127.0.0.1'||hostname==='localhost'?route.continue():route.abort();
@@ -19,7 +20,19 @@ for (const lang of ['ar','en'] as const) {
     await expect(landing.getByTestId('landing-register')).toHaveCSS('background-color','rgb(39, 71, 196)');
     await expect(landing.getByTestId('landing-gallery').locator('figure')).toHaveCount(4);
     await expect(landing.getByTestId('landing-features').locator('article')).toHaveCount(8);
-    await expect.poll(()=>landing.getByTestId('landing-gallery').locator('img').first().evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBe(1536);
+    await expect.poll(()=>landing.getByTestId('landing-gallery').locator('img').first().evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBe(640);
+    await expect(landing.getByTestId('landing-partners')).toHaveCount(0);
+    await expect(landing.getByTestId('partner-names')).toHaveCount(0);
+    expect(await landing.locator('main').evaluate(el=>el.lastElementChild?.id)).toBe('premier-about');
+    const scenes=['point-of-sale','restaurant-kitchen','accounting','inventory','reports','branches','digital-orders','integrations'];
+    const images=landing.getByTestId('landing-features').locator('img');
+    await expect(images).toHaveCount(scenes.length);
+    for (let i=0; i<scenes.length; i++) {
+      await expect(images.nth(i)).toHaveAttribute('src',new RegExp('/auth/feature-scenes/'+scenes[i]+'[.]webp$'));
+      await images.nth(i).scrollIntoViewIfNeeded();
+      await expect.poll(()=>images.nth(i).evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBe(640);
+    }
+    await page.evaluate(()=>window.scrollTo(0,0));
     for (const width of [320,390,768,1024,1440]) {
       await page.setViewportSize({width,height:850});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

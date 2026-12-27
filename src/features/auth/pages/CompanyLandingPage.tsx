@@ -6,14 +6,14 @@ import { APP_ROUTES } from '@/core/navigation/routes';
 import './company-landing.css';
 
 const features = [
-  { Icon: ReceiptText, ar: 'نقاط البيع والفواتير', en: 'Point of sale & invoicing', detailAr: 'إدارة الطلبات والمبيعات والفواتير من واجهة واحدة.', detailEn: 'Manage orders, sales and invoices in one workspace.' },
-  { Icon: ChefHat, ar: 'إدارة المطاعم والمطبخ', en: 'Restaurants & kitchens', detailAr: 'الطاولات والطلبات وشاشات تجهيز المطبخ.', detailEn: 'Tables, orders and kitchen preparation screens.' },
-  { Icon: Calculator, ar: 'الحسابات والمالية', en: 'Accounting & finance', detailAr: 'القيود والخزينة والتحصيل والموردون والتقارير المالية.', detailEn: 'Journals, treasury, collections, suppliers and financial reports.' },
-  { Icon: Boxes, ar: 'المخزون والمشتريات', en: 'Inventory & purchasing', detailAr: 'الأصناف والوحدات والجرد والتحويلات والمشتريات.', detailEn: 'Products, units, counts, transfers and purchasing.' },
-  { Icon: BarChart3, ar: 'التقارير ومؤشرات الأداء', en: 'Reports & performance', detailAr: 'متابعة المبيعات والمخزون والعمليات في تقارير واضحة.', detailEn: 'Understand sales, stock and operations through clear reports.' },
-  { Icon: ShieldCheck, ar: 'الفروع والأدوار والصلاحيات', en: 'Branches, roles & permissions', detailAr: 'إدارة المستخدمين وصلاحيات العمل وفق نطاق كل فرع.', detailEn: 'Manage users and permissions within authorized branch scope.' },
-  { Icon: ShoppingCart, ar: 'طلبات العملاء الرقمية', en: 'Digital customer orders', detailAr: 'صفحات طلبات العملاء وتكاملها مع عمليات المنشأة.', detailEn: 'Customer ordering pages connected to business operations.' },
-  { Icon: Network, ar: 'ربط الأنظمة وتطوير التطبيقات', en: 'Integrations & applications', detailAr: 'حلول برمجية وتطبيقات إلكترونية ملائمة لطبيعة العمل.', detailEn: 'Software and applications tailored to business workflows.' },
+  { image: 'point-of-sale', Icon: ReceiptText, ar: 'نقاط البيع والفواتير', en: 'Point of sale & invoicing', detailAr: 'إدارة الطلبات والمبيعات والفواتير من واجهة واحدة.', detailEn: 'Manage orders, sales and invoices in one workspace.' },
+  { image: 'restaurant-kitchen', Icon: ChefHat, ar: 'إدارة المطاعم والمطبخ', en: 'Restaurants & kitchens', detailAr: 'الطاولات والطلبات وشاشات تجهيز المطبخ.', detailEn: 'Tables, orders and kitchen preparation screens.' },
+  { image: 'accounting', Icon: Calculator, ar: 'الحسابات والمالية', en: 'Accounting & finance', detailAr: 'القيود والخزينة والتحصيل والموردون والتقارير المالية.', detailEn: 'Journals, treasury, collections, suppliers and financial reports.' },
+  { image: 'inventory', Icon: Boxes, ar: 'المخزون والمشتريات', en: 'Inventory & purchasing', detailAr: 'الأصناف والوحدات والجرد والتحويلات والمشتريات.', detailEn: 'Products, units, counts, transfers and purchasing.' },
+  { image: 'reports', Icon: BarChart3, ar: 'التقارير ومؤشرات الأداء', en: 'Reports & performance', detailAr: 'متابعة المبيعات والمخزون والعمليات في تقارير واضحة.', detailEn: 'Understand sales, stock and operations through clear reports.' },
+  { image: 'branches', Icon: ShieldCheck, ar: 'الفروع والأدوار والصلاحيات', en: 'Branches, roles & permissions', detailAr: 'إدارة المستخدمين وصلاحيات العمل وفق نطاق كل فرع.', detailEn: 'Manage users and permissions within authorized branch scope.' },
+  { image: 'digital-orders', Icon: ShoppingCart, ar: 'طلبات العملاء الرقمية', en: 'Digital customer orders', detailAr: 'صفحات طلبات العملاء وتكاملها مع عمليات المنشأة.', detailEn: 'Customer ordering pages connected to business operations.' },
+  { image: 'integrations', Icon: Network, ar: 'ربط الأنظمة وتطوير التطبيقات', en: 'Integrations & applications', detailAr: 'حلول برمجية وتطبيقات إلكترونية ملائمة لطبيعة العمل.', detailEn: 'Software and applications tailored to business workflows.' },
 ];
 const sectors = [
   { Icon: Store, ar: 'المتاجر والتجزئة', en: 'Retail', detailAr: 'المبيعات والأصناف والمخازن.', detailEn: 'Sales, products and stock.' },
@@ -22,11 +22,13 @@ const sectors = [
   { Icon: Globe2, ar: 'المشروعات الرقمية', en: 'Digital businesses', detailAr: 'التطبيقات والمتاجر وتجارب العملاء.', detailEn: 'Applications, storefronts and customer experiences.' },
 ];
 const visuals = [
-  { key:'retail', ar:'تجربة البيع', en:'Retail experience' },
-  { key:'restaurant', ar:'إدارة المطاعم', en:'Restaurant operations' },
-  { key:'inventory', ar:'إدارة المخزون', en:'Inventory operations' },
-  { key:'business', ar:'إدارة الأعمال الرقمية', en:'Digital business management' },
+  { key:'retail', image:'point-of-sale', ar:'تجربة البيع', en:'Retail experience' },
+  { key:'restaurant', image:'restaurant-kitchen', ar:'إدارة المطاعم', en:'Restaurant operations' },
+  { key:'inventory', image:'inventory', ar:'إدارة المخزون', en:'Inventory operations' },
+  { key:'business', image:'integrations', ar:'إدارة الأعمال الرقمية', en:'Digital business management' },
 ];
+
+const featureImage = (image: string) => `${import.meta.env.BASE_URL}auth/feature-scenes/${image}.webp`;
 
 export function CompanyLandingPage() {
   const { lang, setLang } = useLanguage();
@@ -65,8 +67,8 @@ export function CompanyLandingPage() {
         </div>
       </section>
       <section className="pl-gallery pl-container" aria-label={isAr?'أمثلة توضيحية لاستخدامات بريمير':'Illustrative Premier use cases'} data-testid="landing-gallery">
-        {visuals.map(({key,ar,en})=><figure className={`pl-visual pl-visual-${key}`} key={key}>
-          <img src={`${import.meta.env.BASE_URL}auth/landing-use-cases.webp`} alt="" loading="eager" decoding="async" width={1536} height={1024}/>
+        {visuals.map(({key,image,ar,en})=><figure className={`pl-visual pl-visual-${key}`} key={key}>
+          <img src={featureImage(image)} alt="" loading="eager" decoding="async" width={640} height={426}/>
           <figcaption>{isAr?ar:en}</figcaption>
         </figure>)}
       </section>
@@ -77,13 +79,15 @@ export function CompanyLandingPage() {
       <section id="premier-solutions" className="pl-feature-section" tabIndex={-1} aria-labelledby="premier-feature-title">
         <div className="pl-container pl-section">
           <div className="pl-section-head"><h2 id="premier-feature-title">{isAr?'كل ما تحتاجه لإدارة أعمالك':'Everything you need to manage your business'}</h2><p>{isAr?'ميزات واضحة ومترابطة، من التشغيل اليومي إلى التقارير والإدارة.':'Connected capabilities from everyday operations to reporting and administration.'}</p></div>
-          <div className="pl-feature-grid" data-testid="landing-features">{features.map(({Icon,ar,en,detailAr,detailEn})=><article key={en}>
-            <span className="pl-feature-icon"><Icon size={24} aria-hidden="true"/></span><h3>{isAr?ar:en}</h3><p>{isAr?detailAr:detailEn}</p>
+          <div className="pl-feature-grid" data-testid="landing-features">{features.map(({image,Icon,ar,en,detailAr,detailEn})=><article key={en}>
+            <img className="pl-feature-photo" src={featureImage(image)} alt="" width={640} height={426} loading="lazy" decoding="async"/>
+            <div className="pl-feature-body"><span className="pl-feature-icon"><Icon size={24} aria-hidden="true"/></span><h3>{isAr?ar:en}</h3><p>{isAr?detailAr:detailEn}</p></div>
           </article>)}</div>
+          <p className="pl-image-note">{isAr?'الصور توضيحية لاستخدامات النظام.':'Illustrative images of system use cases.'}</p>
         </div>
       </section>
       <section id="premier-about" tabIndex={-1} className="pl-container pl-about" aria-label={isAr?'عن بريمير':'About Premier'}>
-        <div className="pl-about-image"><img src={`${import.meta.env.BASE_URL}auth/landing-use-cases.webp`} alt="" width={1536} height={1024} loading="lazy" decoding="async"/></div>
+        <div className="pl-about-image"><img src={featureImage('integrations')} alt="" width={640} height={426} loading="lazy" decoding="async"/></div>
         <div><p className="pl-eyebrow">{isAr?'عن الشركة':'About the company'}</p><h2>{isAr?'نطوّر البرمجيات لواقع أعمالك.':'We build software for real businesses.'}</h2><p>{isAr?'بريمير شركة لتطوير البرمجيات والتطبيقات الإلكترونية والحلول الرقمية. نعمل على تنظيم العمليات وتقديم تجربة استخدام واضحة للشركات ومختلف الأنشطة.':'Premier develops software, digital applications and business solutions, with an emphasis on clear workflows across different industries.'}</p><Link to={APP_ROUTES.login} className="pl-button pl-primary">{isAr?'الدخول إلى النظام':'Sign in to Premier'}<Arrow size={19}/></Link></div>
       </section>
     </main>
