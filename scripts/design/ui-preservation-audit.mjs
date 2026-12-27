@@ -131,8 +131,15 @@ if(base){
      // The actual scoped controls are verified by finance-branch-selector.spec.ts
      // and premier-purchase-quick-entry.test.tsx.
      if (baseline.file.endsWith('/PurchasesPage.tsx')) {
+       // Same purchase dialog, exact title and close action. A pending
+       // independently confirmed catalogue creation must also finish before
+       // closing or switching the draft. Browser fixture holds the native
+       // create response and checks both dialog close controls are disabled.
+       if (fingerprint === "Modal onClose={() => { if (!purchaseSaveLock.current) { setModalOpen(false); setEditingPurchase(null); } }} | title={editingPurchase ? (lang === 'ar' ? `تعديل فاتورة ${editingPurchase.invoice_number}` : `Edit ${editingPurchase.invoice_number}`) : t('purchaseInvoice')}") {
+         reviewedActionMapping = fingerprint.replace('!purchaseSaveLock.current)', '!purchaseSaveLock.current && !scanCreateLock.current)');
+       }
        if (fingerprint === "Select onChange={(e) => { const nextBranchId = e.target.value; setForm({ ...form, branch_id: nextBranchId, supplier_id: suppliers.find((supplier) => supplier.branch_id === nextBranchId)?.id || '', warehouse_id: warehouses.find((warehouse) => warehouse.branch_id === nextBranchId)?.id || '', }); }} | value={form.branch_id}") {
-         reviewedActionMapping = "Select onChange={(e) => { const nextBranchId = e.target.value; if (!branchScope.selectedBranchSet.has(nextBranchId) || hasSelectedLines || purchaseSaving) return; setForm(prev => ({ ...prev, branch_id: nextBranchId, supplier_id: '', warehouse_id: '' })); }} | value={form.branch_id}";
+         reviewedActionMapping = "Select onChange={(e) => { const nextBranchId = e.target.value; if (!branchScope.selectedBranchSet.has(nextBranchId) || hasSelectedLines || purchaseSaving || scanCreateLock.current) return; setForm(prev => ({ ...prev, branch_id: nextBranchId, supplier_id: '', warehouse_id: '' })); }} | value={form.branch_id}";
        }
        if (fingerprint === "select onChange={(e) => updateLine(i, 'product_id', e.target.value)} | value={l.product_id}") {
          reviewedActionMapping = "select aria-label={`${t('product')} ${i + 1}`} | onChange={(e) => updateLine(i, 'product_id', e.target.value)} | value={l.product_id}";

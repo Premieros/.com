@@ -18,7 +18,9 @@ import { convertPurchaseLineUnit } from '../services/purchasePriceUnits';
 import { createPurchasePriceLookup } from '../services/purchaseRawApprovedPrice';
 import { forgetPurchaseSave, purchaseSaveKey, readPurchaseSave, rememberPurchaseSave } from '../services/purchaseSaveAttempt';
 import { PurchaseRawQuickPicker } from '../components/PurchaseRawQuickPicker';
-import { PurchaseInvoiceImageDraft } from '../components/PurchaseInvoiceImageDraft';
+import { PurchaseInvoiceImageDraft, type ScanCatalogItem, type ScannedPurchaseLine } from '../components/PurchaseInvoiceImageDraft';
+import type { ImageCatalogCreateInput } from '@/components/ocr/ImageReviewGrid';
+import { invalidatePosCatalogCache } from '@/core/offline/invalidatePosCatalogCache';
 import { DesignSurface, DesignPageHeader, DesignSearch, DesignPagination } from '@/components/design';
 import { DesignListPanel } from '@/components/design/DesignListPanel';
 import { DataTable, type Column } from '@/components/DataTable';
@@ -55,7 +57,7 @@ const EMPTY_LINE: PurchaseFormItem = { line_type: 'product', product_id: '', raw
 
 type SupplierOption = Pick<Supplier, 'id' | 'branch_id' | 'name'>;
 type WarehouseOption = Pick<Warehouse, 'id' | 'branch_id' | 'name'>;
-type ProductOption = Pick<Product, 'id' | 'name'>;
+type ProductOption = Pick<Product, 'id' | 'name' | 'sku' | 'barcode'>;
 type RawMaterialOption = Pick<RawMaterial, 'id' | 'branch_id' | 'name' | 'code' | 'unit_id'> & {
   unit?: Pick<NonNullable<RawMaterial['unit']>, 'name' | 'symbol'> | null;
 };
@@ -151,6 +153,16 @@ export function PurchasesPage() {
   const metaKey = user?.id && metaBranch ? JSON.stringify([user.id, metaBranch]) : null;
   const metaReady = !!metaKey && metaReadyBranch === metaKey;
   const formMetaReady = modalOpen && !!form.branch_id && metaReady;
+  // Bound OCR creation to the live invoice scope. An old asynchronous result
+  // must never enter another branch's catalogue or purchase draft.
+  const scanCreateLock = useRef(false);
+  const [scanCreating, setScanCreating] = useState(false);
+  const unconfirmedScanCodes = useRef(new Set<string>());
+  const scanScope = useRef('');
+  const scanScopeKey = formMetaReady && !editingPurchase && can('purchases.manage')
+    ? JSON.stringify([metaKey, form.branch_id, user?.id, can('products.create'), can('raw_materials.manage')]) : '';
+  scanScope.current = scanScopeKey;
+
   const hasSelectedLines = lineItems.some(line => !!line.product_id || !!line.raw_material_id);
   const formCurrency = effectiveSettings(form.branch_id)?.currency || currency;
   const lineGrid = useRef<HTMLDivElement>(null);
@@ -184,7 +196,7 @@ export function PurchasesPage() {
     if (!metaBranch || !metaKey) return;
     const scope = metaKey;
     const supplierQuery = supabase.from('suppliers').select('id,branch_id,name').order('name').eq('branch_id', metaBranch);
-    const productQuery = supabase.from('products').select('id,name').eq('is_active', true).order('name').eq('branch_id', metaBranch);
+    const productQuery = supabase.from('products').select('id,name,sku,barcode').eq('is_active', true).order('name').eq('branch_id', metaBranch);
     const rawMaterialQuery = supabase.from('raw_materials').select('id,branch_id,name,code,unit_id,unit:measurement_units!raw_materials_unit_id_fkey(name,symbol)').eq('is_active', true).order('name').eq('branch_id', metaBranch);
     const warehouseQuery = supabase.from('warehouses').select('id,branch_id,name').order('name').eq('branch_id', metaBranch);
     try {
@@ -483,8 +495,101 @@ export function PurchasesPage() {
     show(lang === 'ar' ? 'تم إنشاء الخامة وإضافتها للفاتورة' : 'Raw material created and selected', 'success');
   };
 
+
+  async function createScannedCatalogItem(input: ImageCatalogCreateInput): Promise<ScanCatalogItem | null> {
+    const scope = scanScopeKey, branch = form.branch_id;
+    if (!scope || scanScope.current !== scope || scanCreateLock.current || purchaseSaving ||
+        unresolvedPurchaseRef.current || !branchScope.selectedBranchSet.has(branch) ||
+        !can('purchases.manage') || !can(input.type === 'raw' ? 'raw_materials.manage' : 'products.create')) return null;
+    const code = input.code.trim(), name = input.name.trim();
+    const validCode = /^[\p{L}\p{N}._/-]{1,64}$/u.test(code);
+    if (!validCode || !name || name.length > 200) return null;
+    const unit = input.unit.trim();
+    const rawUnit = rawUnits.find(u => u.id === input.unitId);
+    const salePrice = Number(input.salePrice);
+    if (input.type === 'raw' ? !rawUnit : (!unit || unit.length > 50 ||
+      !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(input.salePrice.trim()) || !Number.isFinite(salePrice) || salePrice < 0)) return null;
+    const codeKey = JSON.stringify([user?.id, branch, input.type, code]);
+    if (unconfirmedScanCodes.current.has(codeKey)) return null;
+    scanCreateLock.current = true;
+    setScanCreating(true);
+    let dispatched = false;
+    try {
+      // Use branch-scoped exact lookups, including inactive codes. The
+      // existing native product creation contract does not yet serialize
+      // concurrent code creation across all client entry points.
+      const matches = input.type === 'raw'
+        ? [await supabase.from('raw_materials').select('id').eq('branch_id', branch).eq('code', code).limit(1)]
+        : await Promise.all([
+          supabase.from('products').select('id').eq('branch_id', branch).eq('sku', code).limit(1),
+          supabase.from('products').select('id').eq('branch_id', branch).eq('barcode', code).limit(1),
+        ]);
+      if (scanScope.current !== scope || matches.some(r => r.error)) return null;
+      if (matches.some(r => (r.data || []).length > 0)) {
+        show(lang === 'ar' ? 'الكود موجود بالفعل. اختر الصنف من القائمة بدل إنشاء نسخة أخرى.' : 'This code exists. Select the existing item rather than creating a duplicate.', 'warning');
+        return null;
+      }
+      dispatched=true;
+      const result = input.type==='raw'
+        ? await api.catalog.createRawMaterial({p_code:code,p_name:name,p_unit_id:rawUnit!.id,p_branch_id:branch,p_is_active:true,p_default_cost:0,p_min_stock:0})
+        : await api.catalog.createProductOperational({
+          p_product:{p_name:name,p_branch_id:branch,p_sku:code,p_barcode:null,p_product_type:'ready',p_is_active:true,
+            p_sale_price:salePrice,p_cost_price:0,p_wholesale_price:0,p_units:[{unit_name:unit,conversion_factor:1,is_base:true,sale_price:salePrice,cost_price:0}]},
+          p_items:[],
+        });
+      if (result.error) {
+        if (!purchaseErrorConfirmsRejection(result.error)) unconfirmedScanCodes.current.add(codeKey);
+        return null;
+      }
+      if (!result.data?.success) return null;
+      const created = input.type==='raw'?('raw_material_id' in result.data?result.data.raw_material_id:null):('product_id' in result.data?result.data.product_id:null);
+      if (!created || (result.data.branch_id && result.data.branch_id!==branch) || scanScope.current!==scope) {
+        unconfirmedScanCodes.current.add(codeKey);return null;
+      }
+      if (input.type==='raw') {
+        const read=await supabase.from('raw_materials').select('id,branch_id,name,code,unit_id,unit:measurement_units!raw_materials_unit_id_fkey(name,symbol)').eq('id',created).eq('branch_id',branch).eq('is_active',true).maybeSingle();
+        const material=read.data as unknown as RawMaterialOption|null;
+        if (read.error||!material||material.id!==created||material.branch_id!==branch||material.code!==code||material.unit_id!==rawUnit!.id||scanScope.current!==scope) {
+          unconfirmedScanCodes.current.add(codeKey);return null;
+        }
+        setRawMaterials(current=>[...current.filter(v=>v.id!==material.id),material].sort((a,b)=>a.name.localeCompare(b.name)));
+        return {key:'raw:'+material.id,type:'raw',id:material.id,name:material.name,code:material.code,units:[rawUnit!.symbol||rawUnit!.name]};
+      }
+      const read=await supabase.from('products').select('id,branch_id,name,sku,barcode').eq('id',created).eq('branch_id',branch).eq('is_active',true).maybeSingle();
+      const product=read.data;
+      if (read.error||!product||product.id!==created||product.branch_id!==branch||product.sku!==code||scanScope.current!==scope) {
+        unconfirmedScanCodes.current.add(codeKey);return null;
+      }
+      setProducts(current=>[...current.filter(v=>v.id!==product.id),product].sort((a,b)=>a.name.localeCompare(b.name)));
+      void invalidatePosCatalogCache(branch).catch(()=>{});
+      return {key:'product:'+product.id,type:'product',id:product.id,name:product.name,code:product.sku,barcode:product.barcode,units:[unit]};
+    } catch {
+      if(dispatched)unconfirmedScanCodes.current.add(codeKey);
+      return null;
+    } finally {scanCreateLock.current=false;setScanCreating(false);}
+  }
+
+  function appendScannedBatch(lines:ScannedPurchaseLine[]):boolean {
+    if (!formMetaReady || !metaKey || !scanScopeKey || scanScope.current!==scanScopeKey ||
+      !branchScope.selectedBranchSet.has(form.branch_id) || !can('purchases.manage') || scanCreateLock.current ||
+      purchaseSaving || editingPurchase || unresolvedPurchase || pendingCreate || purchaseStorageUnavailable || !lines.length || lines.length > 200) return false;
+    // Validate ALL rows on the same live branch before changing the draft.
+    if (lines.some(line => (line.line_type === 'product' ? !products.some(item => item.id === line.product_id) :
+      !formRawMaterials.some(item => item.id === line.raw_material_id) ||
+      !purchaseUnitOptions(line.raw_material_id).some(option => option.value === line.unit_name)) ||
+      !Number.isFinite(line.quantity) || line.quantity <= 0 || !Number.isFinite(line.unit_cost) || line.unit_cost < 0 ||
+      !Number.isFinite(line.quantity * line.unit_cost) || !line.unit_name.trim() || line.unit_name.length>50)) return false;
+    setLineItems(current => {
+      const onlyDefault = current.length === 1 && !current[0].product_id && !current[0].raw_material_id &&
+        current[0].quantity === EMPTY_LINE.quantity && current[0].unit_cost === EMPTY_LINE.unit_cost &&
+        current[0].unit_name === EMPTY_LINE.unit_name && current[0].line_type === EMPTY_LINE.line_type;
+      return [...(onlyDefault ? [] : current),...lines];
+    });
+    return true;
+  }
+
   const save = async () => {
-    if (purchaseSaveLock.current || unresolvedPurchaseRef.current || !recoveryKey || purchaseStorageUnavailable || !formMetaReady) return;
+    if (scanCreateLock.current || purchaseSaveLock.current || unresolvedPurchaseRef.current || !recoveryKey || purchaseStorageUnavailable || !formMetaReady) return;
     try { if (readPurchaseSave(recoveryKey)) return; }
     catch { show(storageError, 'error'); return; }
     let dispatchedReference: string | null = null;
@@ -992,7 +1097,8 @@ export function PurchasesPage() {
       {/* Add / Edit Purchase Modal */}
       <Modal
         open={modalOpen}
-        onClose={() => { if (!purchaseSaveLock.current) { setModalOpen(false); setEditingPurchase(null); } }}
+        onClose={() => { if (!purchaseSaveLock.current && !scanCreateLock.current) { setModalOpen(false); setEditingPurchase(null); } }}
+        closeDisabled={purchaseSaving || scanCreating}
         title={editingPurchase ? (lang === 'ar' ? `تعديل فاتورة ${editingPurchase.invoice_number}` : `Edit ${editingPurchase.invoice_number}`) : t('purchaseInvoice')}
         size="xl"
       >
@@ -1018,10 +1124,10 @@ export function PurchasesPage() {
               value={form.branch_id}
               onChange={(e) => {
                 const nextBranchId = e.target.value;
-                if (!branchScope.selectedBranchSet.has(nextBranchId) || hasSelectedLines || purchaseSaving) return;
+                if (!branchScope.selectedBranchSet.has(nextBranchId) || hasSelectedLines || purchaseSaving || scanCreateLock.current) return;
                 setForm(prev => ({ ...prev, branch_id: nextBranchId, supplier_id: '', warehouse_id: '' }));
               }}
-              disabled={hasSelectedLines || purchaseSaving}
+              disabled={hasSelectedLines || purchaseSaving || scanCreating}
             >
               <option value="">--</option>
               {branches.filter(b => branchScope.selectedBranchSet.has(b.id)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -1042,7 +1148,7 @@ export function PurchasesPage() {
                 <Button size="sm" variant="outline" onClick={() => void loadMeta()}>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}</Button>
               </> : (lang === 'ar' ? 'جارٍ تحميل بيانات فرع الفاتورة…' : 'Loading invoice branch data…')}
           </div>}
-          <fieldset disabled={!formMetaReady || purchaseSaving} className="min-w-0">
+          <fieldset disabled={!formMetaReady || purchaseSaving || scanCreating} className="min-w-0">
             <div className="flex items-center justify-between mb-2">
               <h3 className="font-semibold text-ui-muted">{t('addProduct')}</h3>
               <Button size="sm" variant="outline" onClick={addLine}><Plus className="w-4 h-4" /> {t('add')}</Button>
@@ -1054,26 +1160,13 @@ export function PurchasesPage() {
               key={metaKey!}
               lang={lang}
               catalog={[
-                ...products.map(item => ({ key: 'product:' + item.id, type: 'product' as const, id: item.id, name: item.name, units: [] })),
-                ...formRawMaterials.map(item => ({ key: 'raw:' + item.id, type: 'raw' as const, id: item.id, name: item.name,
+                ...products.map(item => ({ key: 'product:' + item.id, type: 'product' as const, id: item.id, name: item.name, code:item.sku, barcode:item.barcode, units: [] })),
+                ...formRawMaterials.map(item => ({ key: 'raw:' + item.id, type: 'raw' as const, id: item.id, name: item.name,code:item.code,
                   units: purchaseUnitOptions(item.id).map(option => option.value) })),
               ]}
-              onAppend={line => {
-                if (!formMetaReady || !metaKey || !branchScope.selectedBranchSet.has(form.branch_id) || !can('purchases.manage') ||
-                    purchaseSaving || editingPurchase || unresolvedPurchase || pendingCreate || purchaseStorageUnavailable) return false;
-                if (line.line_type === 'product' ? !products.some(item => item.id === line.product_id) :
-                    !formRawMaterials.some(item => item.id === line.raw_material_id) ||
-                    !purchaseUnitOptions(line.raw_material_id).some(option => option.value === line.unit_name)) return false;
-                if (!Number.isFinite(line.quantity) || line.quantity <= 0 || !Number.isFinite(line.unit_cost) || line.unit_cost < 0 ||
-                    !Number.isFinite(line.quantity * line.unit_cost) || !line.unit_name.trim()) return false;
-                setLineItems(current => {
-                  const onlyDefault = current.length === 1 && !current[0].product_id && !current[0].raw_material_id &&
-                    current[0].quantity === EMPTY_LINE.quantity && current[0].unit_cost === EMPTY_LINE.unit_cost &&
-                    current[0].unit_name === EMPTY_LINE.unit_name && current[0].line_type === EMPTY_LINE.line_type;
-                  return [...(onlyDefault ? [] : current), line];
-                });
-                return true;
-              }}
+              onAppendMany={appendScannedBatch}
+              canCreateProduct={can('products.create')} canCreateRaw={can('raw_materials.manage')}
+              rawUnits={rawUnits} onCreate={createScannedCatalogItem}
             />}
             <PurchaseRawQuickPicker
               materials={formRawMaterials}
@@ -1155,8 +1248,8 @@ export function PurchasesPage() {
           <div className="flex justify-between items-center pt-2 border-t border-ui-border">
             <span className="text-lg font-bold">{t('total')}: {formatCurrency(subtotal, formCurrency, lang)}</span>
             <div className="flex gap-2">
-              <Button variant="secondary" disabled={purchaseSaving} onClick={() => { setModalOpen(false); setEditingPurchase(null); }}>{t('cancel')}</Button>
-              <Button keepAccessibleLabel busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…'} disabled={!formMetaReady || purchaseSaving || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
+              <Button variant="secondary" disabled={purchaseSaving || scanCreating} onClick={() => { setModalOpen(false); setEditingPurchase(null); }}>{t('cancel')}</Button>
+              <Button keepAccessibleLabel busy={purchaseSaving} busyLabel={lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…'} disabled={!formMetaReady || purchaseSaving || scanCreating || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable || !recoveryKey} onClick={save}>{editingPurchase ? (lang === 'ar' ? 'حفظ التعديل' : 'Save changes') : t('save')}</Button>
             </div>
           </div>
         </div>
