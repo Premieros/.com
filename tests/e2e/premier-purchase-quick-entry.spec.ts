@@ -13,6 +13,12 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
   }, language);
   const priceReads: URL[] = [];
   const outboundWrites: string[] = [];
+  const productCreations: unknown[] = [];
+  const codedId='00000000-0000-4000-8000-000000000005';
+  let coded=false;
+  const codedProduct={id:codedId,branch_id:branch,name:'Synthetic Box',sku:'12345',barcode:null,is_active:true};
+  const knownProduct={id:'00000000-0000-4000-8000-000000000006',branch_id:branch,name:'Synthetic known product',sku:'67890',barcode:null,is_active:true};
+
   const purchaseRequests: Array<{ p_action: string; p_operation_id: string; p_input?: unknown }> = [];
   let releaseSubmit!: () => void;
   const submitGate = new Promise<void>(resolve => { releaseSubmit = resolve; });
@@ -53,6 +59,19 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
     if (url.pathname.endsWith('/auth/v1/user')) return json(user);
     if (/get_login_email$/.test(url.pathname)) return json({ success: true, email: profile.email });
     if (/record_login_success$/.test(url.pathname)) return json({ success: true });
+    if(scanInvoice&&url.pathname.endsWith('/create_product_operational')){
+      productCreations.push(route.request().postDataJSON());
+      const args=route.request().postDataJSON();
+      if(args.p_product?.p_branch_id!==branch||args.p_product?.p_sku!=='12345'||coded)return route.fulfill({status:403,json:{message:'Unexpected or duplicate fixture creation'}});
+      coded=true;return json({success:true,product_id:codedId,branch_id:branch});
+    }
+    if(scanInvoice&&url.pathname.endsWith('/products')){
+      const inBranch=url.searchParams.get('branch_id')==='eq.'+branch;
+      if(!inBranch)return json([]);
+      if(url.searchParams.get('id'))return json(coded&&url.searchParams.get('id')==='eq.'+codedId?codedProduct:null);
+      if(url.searchParams.get('sku')||url.searchParams.get('barcode'))return json([]);
+      return json(coded?[knownProduct,codedProduct]:[knownProduct]);
+    }
     if (/(process_purchase|guard_purchase_save|update_purchase_invoice)$/.test(url.pathname)) outboundWrites.push(url.pathname);
     if (recoverPurchase && url.pathname.endsWith('/next_purchase_document_number')) return json({ success: true, number: receipt.invoice_number });
     if (recoverPurchase && url.pathname.endsWith('/guard_purchase_save')) {
@@ -118,32 +137,54 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
     .getByRole('button', { name: /^(إضافة|Add)$/ });
   await expect(addPurchase).toBeVisible();
   await addPurchase.click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog').first();
   if (scanInvoice) {
     await page.setViewportSize({width:390,height:844});
-    const scanPanel=dialog.getByTestId('purchase-invoice-image-draft');
-    await scanPanel.getByRole('button',{name:'قراءة فاتورة من صورة'}).click();
+    await dialog.getByTestId('purchase-invoice-image-draft').getByRole('button',{name:'قراءة فاتورة من صورة'}).click();
+    const scanPanel=page.getByTestId('purchase-invoice-ocr-popup');
     const localOcrRequests:string[]=[];
-    page.context().on('request', request => {
-      if (request.url().includes('/ocr/v7/')) localOcrRequests.push(request.url());
-    });
+    page.context().on('request', request => {if(request.url().includes('/ocr/v7/'))localOcrRequests.push(request.url());});
     await scanPanel.getByLabel('صورة الفاتورة').setInputFiles('tests/fixtures/purchase-ocr-synthetic.png');
     await scanPanel.getByRole('button',{name:'اقرأ الصورة'}).click();
+    await expect(scanPanel.getByTestId('ocr-review-grid')).toBeVisible({timeout:90_000});
+    await scanPanel.getByText('النص المستخرج (للمراجعة عند الحاجة)',{exact:true}).click();
     const text=scanPanel.getByLabel('النص المستخرج (قابل للتصحيح)');
-    await expect(text).toHaveValue(/PURCHASE INVOICE|SKU/,{timeout:90_000});
+    await expect(text).toHaveValue(/PURCHASE INVOICE|SKU/);
     await expect(text).toHaveValue(/سكر/);
-    await expect(scanPanel.getByRole('button',{name:/سكر.*25/})).toBeVisible();
-    const approve=scanPanel.getByRole('button',{name:'اعتماد البند وإضافته للمسودة فقط'});
+    const sugar=scanPanel.locator('[data-testid^=ocr-review-row-]').filter({hasText:'سكر'});
+    const sku=scanPanel.locator('[data-testid^=ocr-review-row-]').filter({hasText:'12345'});
+    await expect(sugar.getByLabel('الكمية')).toHaveValue('2');
+    await expect(sugar.getByLabel('سعر الوحدة')).toHaveValue('25.00');
+    await expect(sku.getByLabel('الكمية')).toHaveValue('2');
+    await expect(sku.getByLabel('سعر الوحدة')).toHaveValue('19.50');
+    const approve=scanPanel.getByRole('button',{name:'اعتماد المحدد وإضافته للمسودة فقط'});
     await expect(approve).toBeDisabled();
-    await scanPanel.getByRole('button',{name:/سكر.*25/}).click();
-    await expect(scanPanel.getByLabel('اختر الصنف المطابق')).toHaveValue('');
-    await expect(scanPanel.getByLabel('الكمية')).toHaveValue('2');
-    await expect(scanPanel.getByLabel('سعر الوحدة')).toHaveValue('25.00');
-    await scanPanel.getByLabel('اختر الصنف المطابق').selectOption('raw:sugar-a');
-    await scanPanel.getByLabel('الوحدة المؤكدة').selectOption('kg');
+    await sugar.getByRole('combobox',{name:/الوحدة/}).selectOption('kg');
+    const known=scanPanel.locator('[data-testid^=ocr-review-row-]').filter({hasText:'67890'});
+    await expect(known.getByLabel('الكمية')).toHaveValue('3');
+    await expect(known.getByLabel('سعر الوحدة')).toHaveValue('10.00');
+    await expect(known.getByLabel('اختر الصنف المطابق')).toHaveValue('product:'+knownProduct.id);
+    await known.getByLabel('الوحدة',{exact:true}).fill('piece');
+    // Unmatched SKU is not created automatically. Code it explicitly inside
+    // the popup; the actual native request is intercepted by the synthetic fixture.
+    await expect(sku.getByLabel('اختر الصنف المطابق')).toHaveValue('');
+    expect(productCreations).toHaveLength(0);
+    const skuRowId=await sku.getAttribute('data-testid');
+    await sku.getByRole('button',{name:'تكويد صنف جديد'}).click();
+    const create=scanPanel.getByTestId('ocr-create-item');
+    await expect(create.getByLabel('الكود الجديد')).toHaveValue('12345');
+    await create.getByLabel('الاسم الجديد').fill('Synthetic Box');
+    await create.getByLabel('وحدة المنتج').fill('piece');
+    await create.getByLabel('سعر البيع (وليس الشراء)').fill('30');
+    await create.getByRole('button',{name:'إنشاء الصنف وربطه'}).click();
+    await expect(scanPanel.getByTestId(skuRowId!).getByLabel('اختر الصنف المطابق')).toHaveValue('product:'+codedId);
+    expect(productCreations).toHaveLength(1);
+    expect(productCreations[0]).toMatchObject({p_product:{p_branch_id:branch,p_sku:'12345',p_sale_price:30},p_items:[]});
     await expect(approve).toBeEnabled();
     await approve.click();
-    await expect(dialog.getByRole('combobox',{name:/مادة خام.*1/})).toHaveValue('sugar-a');
+    await expect(approve).toBeDisabled();
+    await page.getByRole('dialog',{name:'مراجعة بنود الصورة'}).getByRole('button',{name:'Close'}).click();
+    await expect.poll(()=>dialog.locator('select').evaluateAll(els=>els.map(el=>(el as HTMLSelectElement).value))).toEqual(expect.arrayContaining([codedId,knownProduct.id,'sugar-a']));
     await expect(dialog.locator('[data-purchase-raw-quantity]')).toHaveValue('2');
     expect(outboundWrites).toHaveLength(0);
     expect(priceReads).toHaveLength(0);
