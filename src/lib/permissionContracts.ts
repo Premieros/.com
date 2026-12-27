@@ -92,6 +92,7 @@ const REQUIREMENTS: Partial<Record<Permission, Permission[]>> = {
   'reports.export': ['reports.view'],
 
   'accounts.manage': ['accounts.view'],
+  'accounting.opening_balances.post': ['accounting.opening_balances.view'],
   'accounting.journal.post': ['accounts.view'],
   'accounting.treasury.deposit': ['accounts.view'],
   'accounting.treasury.withdraw': ['accounts.view'],
@@ -186,6 +187,7 @@ const SENSITIVE = new Set<Permission>([
   'pos.order.transfer',
   'sales.refund.create',
   'accounting.journal.post',
+  'accounting.opening_balances.post',
   'accounting.treasury.deposit',
   'accounting.treasury.withdraw',
   'accounting.treasury.transfer',
@@ -201,6 +203,8 @@ const SENSITIVE = new Set<Permission>([
 ]);
 
 const EFFECTS: Partial<Record<Permission, { ar: string; en: string; notesAr?: string; notesEn?: string }>> = {
+  'accounting.opening_balances.view': { ar: 'عرض قيد افتتاح المخزون والمواد الخام للفرع المصرح به دون ترحيل.', en: 'Read the authorized branch opening inventory and raw material journal preview without posting.' },
+  'accounting.opening_balances.post': { ar: 'ترحيل قيد افتتاح المخزون مرة واحدة بعد المراجعة، ضمن الفرع المصرح به.', en: 'Post the one-time inventory opening journal after review for an authorized branch.' },
   'pos.view': {
     ar: 'يفتح مساحة نقطة البيع فقط؛ لا يمنح إنشاء أو تعديل أو دفع تلقائيًا.',
     en: 'Opens the POS workspace only; it does not implicitly grant create, edit, or payment.',

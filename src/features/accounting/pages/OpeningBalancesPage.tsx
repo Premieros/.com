@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, BookOpenText, CheckCircle2, Coins, Loader2, Warehouse } from 'lucide-react';
 import * as api from '@/api';
 import { DesignSurface, DesignPageHeader, DesignPanel } from '@/components/design';
 import { Button } from '@/components/Button';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
+import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { useToast } from '@/components/Toast';
 import { useCan } from '@/lib/permissions';
 import { useBranchFilter } from '@/lib/useBranchFilter';
@@ -31,45 +33,65 @@ export function OpeningBalancesPage() {
   const ar = lang === 'ar';
   const { show } = useToast();
   const can = useCan();
+  const { user, session } = useAuth();
+  const { canAccessPath, canAccessModule } = useOrganizationModules();
+  const canView = can('accounting.opening_balances.view') && canAccessModule('accounting') && canAccessPath(APP_ROUTES.openingBalances);
+  const canPost = canView && can('accounting.opening_balances.post');
   const branchId = useBranchFilter();
   const { branches, loading: branchesLoading } = useBranches();
   const { effectiveSettings } = useSettings();
   const currency = effectiveSettings(branchId)?.currency || 'EGP';
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; preview: Preview | null } | null>(null);
   const [loading, setLoading] = useState(false);
   const [posting, setPosting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const selectedBranch = branches.find((branch) => branch.id === branchId);
+  const hasAccess = canView && !!branchId && !!selectedBranch && !!user?.id && session?.user?.id === user.id;
+  const scopeKey = hasAccess ? `${user.id}:${branchId}` : '';
+  const scopeRef = useRef(scopeKey);
+  scopeRef.current = scopeKey;
+  const generation = useRef(0);
+  const postInFlight = useRef(false);
+  const preview = scopeKey && loaded?.key === scopeKey ? loaded.preview : null;
 
   const load = useCallback(async () => {
-    if (!branchId || !branches.some((branch) => branch.id === branchId)) {
-      setPreview(null);
+    const token = ++generation.current;
+    const key = scopeKey;
+    if (!key || !branchId || scopeRef.current !== key) {
+      setLoaded(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
+    setLoaded(null);
+    const isCurrent = () => token === generation.current && scopeRef.current === key;
     try {
       const { data, error } = await api.accounting.previewOpeningBalances({ p_branch_id: branchId });
-      setPreview(error ? { success: false, error: error.message } : (data as Preview | null));
+      if (isCurrent()) setLoaded({ key, preview: error ? { success: false, error: 'PREVIEW_FAILED' } : (data as Preview | null) });
     } catch {
-      setPreview({ success: false, error: 'PREVIEW_FAILED' });
+      if (isCurrent()) setLoaded({ key, preview: { success: false, error: 'PREVIEW_FAILED' } });
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [branchId, branches]);
+  }, [branchId, scopeKey]);
 
   useEffect(() => {
     setConfirmed(false);
     void load();
+    return () => { generation.current += 1; };
   }, [load]);
 
   const post = async () => {
-    if (!branchId || posting || !confirmed || !can('accounts.manage')
+    if (!branchId || !scopeKey || postInFlight.current || posting || !confirmed || !canPost
       || !preview?.success || !preview.can_post || preview.branch_id !== branchId) return;
+    const key = scopeKey;
+    postInFlight.current = true;
     setPosting(true);
     try {
       const { data, error } = await api.accounting.seedOpeningBalances({ p_branch_id: branchId });
+      if (scopeRef.current !== key) return;
       if (error) {
-        show(error.message, 'error');
+        show(ar ? 'لم يتأكد ترحيل القيد. راجع حالة القيد قبل تكرار العملية.' : 'Posting was not confirmed. Check the journal before repeating the operation.', 'error');
       } else {
         const response = data as { success?: boolean; error?: string; detail?: string; skipped?: boolean } | null;
         if (response?.success && !response.skipped) {
@@ -77,18 +99,24 @@ export function OpeningBalancesPage() {
         } else if (response?.skipped || response?.error === 'OPENING_ALREADY_EXISTS') {
           show(ar ? 'لا توجد قيمة افتتاحية قابلة للترحيل أو يوجد قيد افتتاحي سابق.' : 'No opening value to post, or an opening entry already exists.', 'warning');
         } else {
-          show(response?.detail || response?.error || (ar ? 'تعذر ترحيل القيد.' : 'Posting failed.'), 'error');
+          show(response?.error || (ar ? 'تعذر ترحيل القيد.' : 'Posting failed.'), 'error');
         }
       }
       setConfirmed(false);
       await load();
+    } catch {
+      if (scopeRef.current === key) {
+        show(ar ? 'لم يتأكد ترحيل القيد. راجع حالة القيد قبل تكرار العملية.' : 'Posting was not confirmed. Check the journal before repeating the operation.', 'error');
+        setConfirmed(false);
+        await load();
+      }
     } finally {
+      postInFlight.current = false;
       setPosting(false);
     }
   };
 
   const amount = (value: number | undefined) => formatCurrency(Number(value ?? 0), currency, lang);
-  const hasAccess = !!branchId && branches.some((branch) => branch.id === branchId);
 
   return (
     <DesignSurface testId="opening-balances-page">
@@ -106,12 +134,12 @@ export function OpeningBalancesPage() {
             <p className="font-bold text-ui-text">{selectedBranch?.name || (branchesLoading ? (ar ? 'جارٍ التحميل' : 'Loading') : (ar ? 'يرجى اختيار فرع' : 'Select a branch'))}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link to={APP_ROUTES.accounts} className="rounded-lg border border-ui-border px-3 py-2 text-sm font-semibold text-ui-primary hover:bg-ui-page-alt">
+            {can('accounts.view') && canAccessModule('accounting') && canAccessPath(APP_ROUTES.accounts) && <Link to={APP_ROUTES.accounts} className="rounded-lg border border-ui-border px-3 py-2 text-sm font-semibold text-ui-primary hover:bg-ui-page-alt">
               {ar ? 'دليل الحسابات' : 'Chart of Accounts'}
-            </Link>
-            <Link to={APP_ROUTES.journal} className="rounded-lg border border-ui-border px-3 py-2 text-sm font-semibold text-ui-primary hover:bg-ui-page-alt">
+            </Link>}
+            {can('accounts.view') && canAccessModule('accounting') && canAccessPath(APP_ROUTES.journal) && <Link to={APP_ROUTES.journal} className="rounded-lg border border-ui-border px-3 py-2 text-sm font-semibold text-ui-primary hover:bg-ui-page-alt">
               {ar ? 'القيود اليومية' : 'Journal'}
-            </Link>
+            </Link>}
           </div>
         </div>
       </DesignPanel>
@@ -170,7 +198,7 @@ export function OpeningBalancesPage() {
                     {ar ? 'لا توجد قيمة موجبة قابلة للترحيل. راجع كميات وتكاليف المخزون قبل المتابعة.' : 'There is no positive amount to post. Check inventory quantities and costs first.'}
                   </p>
                 )}
-                {can('accounts.manage') && preview.can_post && (
+                {canPost && preview.can_post && (
                   <div className="space-y-3 pt-2">
                     <label className="flex items-start gap-2 text-sm text-ui-text">
                       <input type="checkbox" className="mt-1" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={posting} />
@@ -182,8 +210,8 @@ export function OpeningBalancesPage() {
                     </Button>
                   </div>
                 )}
-                {!can('accounts.manage') && !preview.has_opening && (
-                  <p className="text-sm text-ui-muted">{ar ? 'الترحيل يتطلب صلاحية إدارة الحسابات.' : 'Posting requires accounts management permission.'}</p>
+                {!canPost && !preview.has_opening && (
+                  <p className="text-sm text-ui-muted">{ar ? 'الترحيل يتطلب صلاحية ترحيل الأرصدة الافتتاحية.' : 'Posting requires opening balances posting permission.'}</p>
                 )}
               </div>
             </div>
@@ -196,9 +224,9 @@ export function OpeningBalancesPage() {
           ? 'تنبيه: قيد الأرصدة الافتتاحية عملية محاسبية فعلية. راجع الأرقام قبل الترحيل، ولا تستخدمها لتصحيح جرد سابق.'
           : 'Opening entries are real accounting transactions. Review amounts before posting; use the stock count workflow for inventory corrections.'}</span>
       </div>
-      <Link to={APP_ROUTES.stockCounts} className="inline-flex items-center gap-2 text-sm font-bold text-ui-primary hover:underline">
+      {can('inventory.view') && canAccessModule('inventory') && canAccessPath(APP_ROUTES.stockCounts) && <Link to={APP_ROUTES.stockCounts} className="inline-flex items-center gap-2 text-sm font-bold text-ui-primary hover:underline">
         <BookOpenText className="h-4 w-4" /> {ar ? 'انتقل إلى الجرد والتسويات' : 'Go to Stock Counts'}
-      </Link>
+      </Link>}
     </DesignSurface>
   );
 }

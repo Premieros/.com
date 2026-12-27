@@ -3,6 +3,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { APP_ROUTES } from '@/core/navigation/routes';
+import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { Plus, Edit2, Trash2, Coins, Landmark, ShieldCheck } from 'lucide-react';
 import { OrganizationAccountSyncWorkbench } from './OrganizationAccountSyncWorkbench';
 import { supabase } from '@/api';
@@ -41,6 +42,7 @@ export function AccountsPage() {
   const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
   const can = useCan();
+  const { canAccessPath, canAccessModule } = useOrganizationModules();
   const { effectiveSettings } = useSettings();
   const canRead = !!user?.id && can('accounts.view') && !branchScope.loading;
   const unlimitedHistory = can('history.unlimited');
@@ -181,9 +183,9 @@ export function AccountsPage() {
       <DesignPageHeader title={t('chartOfAccounts')} subtitle={t('accounts')}
         actions={
           <>
-            <Button size="sm" variant="outline" onClick={() => navigate(APP_ROUTES.openingBalances)}>
+            {can('accounting.opening_balances.view') && canAccessModule('accounting') && canAccessPath(APP_ROUTES.openingBalances) && <Button size="sm" variant="outline" onClick={() => navigate(APP_ROUTES.openingBalances)}>
               <Coins className="w-4 h-4" /> {isAr ? 'الأرصدة الافتتاحية' : 'Opening Balances'}
-            </Button>
+            </Button>}
             {canManage && <Button size="sm" variant="outline" onClick={() => setShowOrgSync(open => !open)}
               aria-expanded={showOrgSync} aria-controls="organization-account-review-panel"
               data-testid="organization-account-sync-toggle">

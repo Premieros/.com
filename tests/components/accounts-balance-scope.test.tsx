@@ -85,3 +85,5 @@ it('retires pending reads on view permission revoke and fetches only after regra
  expect(m.requests.map(r=>r.branch)).toEqual(['a','a']);
  await finish(1,22);expect(record('Account A').getByText('22')).toBeInTheDocument();
 });
+
+vi.mock('@/core/modules/OrganizationModulesContext', () => ({useOrganizationModules: () => ({canAccessModule: () => true, canAccessPath: () => true})}));

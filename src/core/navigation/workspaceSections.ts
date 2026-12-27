@@ -81,7 +81,7 @@ export const workspaceSections: WorkspaceSection[] = [
       { route: routes.expenses, permission: 'expenses.view', label: ['المصروفات', 'Expenses'] },
       { route: routes.shifts, permission: 'shifts.view', label: ['الورديات', 'Shifts'] },
       { route: routes.accounts, permission: 'accounts.view', label: ['الحسابات', 'Accounts'] },
-      { route: routes.openingBalances, label: ['الأرصدة الافتتاحية', 'Opening balances'] },
+      { route: routes.openingBalances, permission: 'accounting.opening_balances.view', label: ['الأرصدة الافتتاحية', 'Opening balances'] },
       { route: routes.journal, label: ['القيود اليومية', 'Journal'] },
       { route: routes.payments, label: ['التحصيل والسداد', 'Collections & payments'] },
       { route: routes.reconciliation, permission: 'accounting.reconciliation.view', label: ['التسويات البنكية', 'Bank reconciliation'] },
