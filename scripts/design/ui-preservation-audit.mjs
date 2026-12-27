@@ -96,6 +96,18 @@ if(base){
           fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? `${t('edit')} — ${customerLabel}` : `${t('add')} — ${customerLabel}`}")) {
        reviewedActionMapping = fingerprint.replace('onClose={() => setModalOpen(false)}', 'onClose={() => { if (!mutationLock.current) setModalOpen(false); }}');
      }
+     // Reviewed employee receivable action scope: retain the two existing
+     // dialogs and their exact actions, while tying each draft to its authorized
+     // actor and branch. Behavioral parity and revocation: employee-branch-balances.test.tsx.
+     if (baseline.file.endsWith('/EmployeeReceivablesPage.tsx')) {
+       if (fingerprint === "Button onClick={() => { setSettling(row); setSettleForm({ amount: String(row.open_amount), payment_method: 'cash', notes: '' }); }}") {
+         reviewedActionMapping = fingerprint.replace('setSettling(row); ', 'setSettling(row); setSettlementScope(scope); ');
+       }
+       if (fingerprint === "Modal onClose={() => setEmployeeModalOpen(false)} | title={ar ? 'إضافة موظف' : 'Add Employee'}" ||
+           fingerprint === 'Button onClick={() => setEmployeeModalOpen(false)}') {
+         reviewedActionMapping = fingerprint.replace('setEmployeeModalOpen(false)', 'setEmployeeModalScope(null)');
+       }
+     }
      // Same guarded close behavior for supplier saves, with the title and callback intact.
      if (baseline.file.endsWith('/SuppliersPage.tsx') &&
          fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? `${t('edit')} — ${supplierLabel}` : `${t('add')} — ${supplierLabel}`}") {
