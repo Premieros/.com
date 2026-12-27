@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import { expect,it } from 'vitest';
 
@@ -62,5 +63,33 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect(await manage('remove',{id:doc,version:0})).toMatchObject({success:false,error:'STALE_PROVIDER'});
     expect(await manage('remove',{id:doc,version:1})).toMatchObject({success:true,removed:true});
     expect(await manage('list')).toMatchObject({success:true,rows:[]});
+    // The canonical migration is installed by the disposable database baseline.
+    // Rehearse rollback/refusal in this isolated transaction only.
+    await q('RESET ROLE');
+    const priorRuntime=(await q("select md5(pg_get_functiondef('public.premier_assistant_provider_runtime(text,uuid,text,jsonb)'::regprocedure)) runtime, md5(pg_get_functiondef('public.premier_assistant_provider_probe(text,text,jsonb)'::regprocedure)) probe")).rows[0];
+    const nv={...synthetic,provider:'nvidia',model:'nvidia/nemotron-3.5-decision-8b'};
+    await identity(manager,false,msid);
+    expect(await manage('save',nv)).toMatchObject({success:false,error:'NOT_ALLOWED'});
+    await identity(admin,false,sid);
+    expect(await manage('save',{...nv,model:'nvidia/unknown'})).toMatchObject({success:false,error:'INVALID_ARGUMENTS'});
+    expect(await manage('save',nv)).toMatchObject({success:true,id:doc,version:1});
+    const after=await manage('list');
+    expect(after).toMatchObject({success:true,rows:[{id:doc,provider:'nvidia',version:1}]});
+    expect(JSON.stringify(after)).not.toContain('ciphertext');
+    expect((await q('select count(*)::int as n from private.premier_assistant_provider_activation where key_id=$1',[doc])).rows[0].n).toBe(0);
+    expect((await q("select md5(pg_get_functiondef('public.premier_assistant_provider_runtime(text,uuid,text,jsonb)'::regprocedure)) runtime, md5(pg_get_functiondef('public.premier_assistant_provider_probe(text,text,jsonb)'::regprocedure)) probe")).rows[0]).toEqual(priorRuntime);
+
+    const reverse=readFileSync(new URL('../../scripts/db/rollback/20261227195711_premier_nvidia_prototype_storage_reverse.sql',import.meta.url),'utf8');
+    await q('SAVEPOINT nv_rollback_guard');
+    await expect(q(reverse)).rejects.toThrow('PREMIER_NVIDIA_KEYS_EXIST_ROLLBACK_REFUSED');
+    await q('ROLLBACK TO SAVEPOINT nv_rollback_guard');await q('RELEASE SAVEPOINT nv_rollback_guard');
+    expect(await manage('list')).toMatchObject({success:true,rows:[{id:doc,provider:'nvidia',version:1}]});
+    expect(await manage('remove',{id:doc,version:1})).toMatchObject({success:true,removed:true});
+    await q(reverse);
+    expect(await manage('save',nv)).toMatchObject({success:false,error:'INVALID_ARGUMENTS'});
+    await q(readFileSync(new URL('../../supabase/migrations/20261227195711_premier_nvidia_prototype_storage.sql',import.meta.url),'utf8'));
+    expect(await manage('save',nv)).toMatchObject({success:true,id:doc,version:1});
+    expect(await manage('remove',{id:doc,version:1})).toMatchObject({success:true,removed:true});
+
   } finally {await q('ROLLBACK');await db.end();}
 },30000);

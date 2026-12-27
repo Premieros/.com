@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {expect,it,vi} from 'vitest';
-import {routeFreeText,type ProviderRoute,type FreeAccountEvidence} from '../../functions/_shared/assistant-free-router';
+import {routeFreeText,providerRegistry,type ProviderRoute,type FreeAccountEvidence} from '../../functions/_shared/assistant-free-router';
 import {openProviderKey,sealProviderKey} from '../../functions/_shared/assistant-provider-vault';
 const route=(id:string,provider:ProviderRoute['provider'],model:string,accountId=id,priority=1):ProviderRoute=>({id,provider,accountId,model,priority,enabled:true});
 const input={system:'Public help only',prompt:'How do I open a shift?',classification:'public' as const};
@@ -71,4 +71,12 @@ it('never follows a redirect on the metadata or model request',async()=>{
     expect(d.fetch).toHaveBeenCalledTimes(duringMetadata?1:2);
     expect(d.fetch.mock.calls.every(([,init])=>init?.redirect==='manual')).toBe(true);
   }
+});
+
+it('never routes a stored NVIDIA prototype even if malformed runtime metadata enables it',async()=>{
+ const d=deps();
+ expect(Object.prototype.hasOwnProperty.call(providerRegistry,'nvidia')).toBe(false);
+ const forged={id:'nv',accountId:'synthetic',provider:'nvidia',model:'nvidia/nemotron-3.5-decision-8b',enabled:true,priority:1} as unknown as ProviderRoute;
+ expect(await routeFreeText(input,[forged],d)).toMatchObject({ok:false,reason:'NO_FREE_PROVIDER'});
+ expect(d.getKey).not.toHaveBeenCalled();expect(d.fetch).not.toHaveBeenCalled();
 });

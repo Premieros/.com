@@ -1,5 +1,6 @@
 import {sealProviderKey} from '../../_shared/assistant-provider-vault';
 import {providerRegistry} from '../../_shared/assistant-free-router';
+import {isNvidiaPrototypeModel} from '../../../src/lib/assistantPrototypeModels';
 type Env={PREMIER_ASSISTANT_VAULT_KEY?:string;SUPABASE_PUBLISHABLE_KEY?:string};
 const origin='https://premieros.pages.dev';
 const upstream='https://hvqlkapynjfjikqithvd.supabase.co/rest/v1/rpc/premier_assistant_provider_manage';
@@ -32,11 +33,12 @@ export async function onRequest({request,env}:{request:Request;env:Env}):Promise
         payload={id:args.id,version:args.version};
       }else{
         if(!keysOnly(args,['id','version','provider','account_id','label','model','priority','key'])||
-          typeof args.provider!=='string'||!Object.prototype.hasOwnProperty.call(providerRegistry,args.provider)||
+          typeof args.provider!=='string'||!(Object.prototype.hasOwnProperty.call(providerRegistry,args.provider)||args.provider==='nvidia')||
           !bounded(args.account_id,100)||!bounded(args.label,100)||!bounded(args.model,160)||
           !/^[a-zA-Z0-9._:/-]+$/.test(args.model)||!Number.isInteger(args.priority)||Number(args.priority)<1||Number(args.priority)>1000||
           !bounded(args.key,512))return response({success:false,error:'INVALID_ARGUMENTS'},400);
         if(args.provider==='openrouter'&&args.model!=='openrouter/free'&&!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+:free$/.test(args.model))return response({success:false,error:'FREE_MODEL_REQUIRED'},400);
+        if(args.provider==='nvidia'&&(!isNvidiaPrototypeModel(args.model)||!/^nvapi-[a-zA-Z0-9_-]{20,}$/.test(args.key)))return response({success:false,error:'INVALID_ARGUMENTS'},400);
         const envelope=await sealProviderKey(env.PREMIER_ASSISTANT_VAULT_KEY,{id:args.id,provider:args.provider,accountId:args.account_id},args.key);
         payload={id:args.id,version:args.version,provider:args.provider,account_id:args.account_id,label:args.label,model:args.model,priority:args.priority,envelope};
       }

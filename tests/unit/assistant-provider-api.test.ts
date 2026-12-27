@@ -30,3 +30,18 @@ it('projects only metadata, fails closed on database permission denial',async()=
   const text=await (await onRequest({request:req('list'),env})).text();expect(text).not.toContain(key);expect(text).not.toContain('envelope');expect(text).toContain('awaiting_verification');
   expect((await onRequest({request:req('save',args),env})).status).toBe(403);
 });
+
+it('accepts only the exact NVIDIA prototype models and seals them without reaching NVIDIA',async()=>{
+ const key='nvapi-synthetic-prototype-key-only';
+ const fixture={...args,provider:'nvidia',model:'nvidia/nemotron-3.5-decision-8b',key};
+ const f=vi.fn().mockResolvedValue(Response.json({success:true,id,version:1}));vi.stubGlobal('fetch',f);
+ expect((await onRequest({request:req('save',{...fixture,model:'nvidia/unknown'}),env})).status).toBe(400);
+ expect((await onRequest({request:req('save',{...fixture,key:'wrong-kind-of-key'}),env})).status).toBe(400);
+ expect(f).not.toHaveBeenCalled();
+ expect((await onRequest({request:req('save',fixture),env})).status).toBe(200);
+ expect(f).toHaveBeenCalledTimes(1);
+ const [url,options]=f.mock.calls[0];expect(url).toMatch(/\/rpc\/premier_assistant_provider_manage$/);
+ expect(options.body).not.toContain(key);
+ const sent=JSON.parse(options.body).p_args;
+ expect(await openProviderKey(env.PREMIER_ASSISTANT_VAULT_KEY,{id,provider:'nvidia',accountId:'test'},sent.envelope)).toBe(key);
+});
