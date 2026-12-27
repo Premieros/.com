@@ -125,3 +125,79 @@ test('legacy browser without AbortSignal timeout can send PIN login once', async
   expect(authAttempts).toBe(1);
   expect(await page.getByTestId('login-surface').evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(767);
 });
+
+
+for (const lang of ['ar', 'en'] as const) {
+  test(`Premier company login mobile WebKit scroll layout in ${lang}`, async ({ page }) => {
+    let mutationRequests = 0;
+    await page.route('**/*', route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname === '127.0.0.1' || hostname === 'localhost') return route.continue();
+      if (pathname.endsWith('/auth/v1/token') || pathname.endsWith('/register_trial_tenant')) mutationRequests++;
+      return route.abort();
+    });
+    await page.addInitScript(language => {
+      localStorage.setItem('pos_lang', language);
+      localStorage.setItem('pos_lang_preference_locked', '1');
+    }, lang);
+    await page.goto('/#/login');
+    const showcase = page.getByTestId('login-company-showcase');
+    await expect(page.getByTestId('login-form')).toBeVisible();
+    await expect(showcase.locator('.premier-login-solutions li')).toHaveCount(4);
+    for (const [width, height] of [[320,568],[390,844],[768,1024],[844,390],[1440,900]]) {
+      await page.setViewportSize({ width, height });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.getByTestId('login-submit').scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('login-submit')).toBeInViewport();
+      await showcase.scrollIntoViewIfNeeded();
+      await expect(showcase.getByRole('heading',{level:2})).toBeVisible();
+      if (width === 390 || width === 1440) {
+        await page.evaluate(() => scrollTo(0, 0));
+        await test.info().attach(`company-login-${lang}-${width}`, {
+          body: await page.screenshot({fullPage:true,animations:'disabled'}), contentType:'image/png'
+        });
+      }
+    }
+    await page.getByTestId('login-language-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'ltr' : 'rtl');
+    await expect(page.getByTestId('login-form')).toBeVisible();
+    await page.getByTestId('login-mode-toggle').getByRole('button').nth(1).click();
+    await expect(page.locator('#login-email')).toBeVisible();
+    await expect(page.locator('#login-password')).toBeVisible();
+    await page.getByTestId('login-register-link').click();
+    await expect(page.getByTestId('register-surface')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('login-form')).toBeVisible();
+    // No sign-in or registration was submitted; no external network calls were allowed.
+    expect(mutationRequests).toBe(0);
+  });
+}
+
+test('company login preserves email authentication submission and error handling', async ({ page }) => {
+  let attempts = 0;
+  await page.addInitScript(() => {
+    localStorage.setItem('pos_lang','en');
+    localStorage.setItem('pos_lang_preference_locked','1');
+  });
+  await page.route('**/*', async route => {
+    const {hostname,pathname} = new URL(route.request().url());
+    if(hostname==='127.0.0.1'||hostname==='localhost') return route.continue();
+    if(pathname.endsWith('/auth/v1/token')) {
+      attempts++;
+      const payload = route.request().postDataJSON();
+      expect(payload.email).toBe('fixture@example.test');
+      expect(payload.password).toBe('fixture-password');
+      return route.fulfill({status:400,json:{code:'invalid_credentials',msg:'Invalid login credentials'}});
+    }
+    if(pathname.endsWith('/record_login_failure')) return route.fulfill({json:{success:true}});
+    return route.abort();
+  });
+  await page.goto('/#/login');
+  await page.getByTestId('login-mode-toggle').getByRole('button').nth(1).click();
+  await page.locator('#login-email').fill('fixture@example.test');
+  await page.locator('#login-password').fill('fixture-password');
+  await page.getByTestId('login-submit').click();
+  await expect.poll(()=>attempts).toBe(1);
+  await expect(page.getByTestId('login-submit')).toBeEnabled();
+  await expect(page.getByTestId('login-form')).toBeVisible();
+});
