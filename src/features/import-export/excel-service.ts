@@ -12,7 +12,7 @@ export class ExcelService {
   /**
    * Parse uploaded Excel or CSV file
    */
-  public static async readSpreadsheet(file: File): Promise<ParsedSpreadsheet> {
+  public static async readSpreadsheet(file: File, strictMasterData = false): Promise<ParsedSpreadsheet> {
     const XLSX = await import('xlsx');
     const arrayBuffer = await file.arrayBuffer();
     const workbook = XLSX.read(new Uint8Array(arrayBuffer), {
@@ -42,10 +42,16 @@ export class ExcelService {
     }
 
     const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-    const headers = (rawData[0] || [])
-      .map((h) => String(h || '').trim())
-      .filter((h) => h !== '' && !DANGEROUS_KEYS.has(h));
-    const dataRows = rawData.slice(1);
+    const originalHeaders=(rawData[0]||[]).map(h=>String(h||'').trim());
+    const dataRows=rawData.slice(1);
+    const headerPositions=originalHeaders.map((header,index)=>({header,index})).filter(({header})=>header!==''&&!DANGEROUS_KEYS.has(header));
+    const headers=headerPositions.map(({header})=>header);
+    if(strictMasterData){
+      const normalized=headers.map(header=>this.normalizeHeader(header));
+      if(new Set(normalized).size!==normalized.length)throw new Error('MASTER_IMPORT_DUPLICATE_HEADER');
+      if(dataRows.some(row=>row.some((value,index)=>String(value??'').trim()!==''&&
+        (!originalHeaders[index]||DANGEROUS_KEYS.has(originalHeaders[index])))))throw new Error('MASTER_IMPORT_MISSING_HEADER');
+    }
 
     const jsonRows: Record<string, unknown>[] = [];
 
@@ -55,9 +61,8 @@ export class ExcelService {
       if (!hasAnyValue) return;
 
       const rowObj: Record<string, unknown> = Object.create(null);
-      headers.forEach((header, colIndex) => {
-        rowObj[header] = row[colIndex] ?? '';
-      });
+      if(strictMasterData)headerPositions.forEach(({header,index})=>{rowObj[header]=row[index]??'';});
+      else headers.forEach((header, colIndex) => { rowObj[header] = row[colIndex] ?? ''; });
       jsonRows.push(rowObj);
     });
 
@@ -97,13 +102,29 @@ export class ExcelService {
    */
   public static detectAndMapColumns(
     fileHeaders: string[],
-    entity: ImportExportEntity
+    entity: ImportExportEntity,
+    strictMasterData = false
   ): Record<string, string> {
     const config = ENTITY_CONFIGS[entity];
     if (!config) return {};
 
     const mapping: Record<string, string> = {}; // canonicalKey -> fileHeader
     const usedHeaders = new Set<string>();
+    if(strictMasterData){
+      // Reserve canonical keys and localized labels for every column before
+      // consulting aliases. Partial aliases can consume required fields (e.g.
+      // "price" incorrectly selected as cost through "purchase_price").
+      const assign=(col:typeof config.columns[number],matches:(header:string)=>boolean)=>{
+        const match=fileHeaders.find(header=>!usedHeaders.has(header)&&matches(header));
+        if(match){mapping[col.key]=match;usedHeaders.add(match);}
+      };
+      for(const col of config.columns)assign(col,header=>this.normalizeHeader(header)===this.normalizeHeader(col.key));
+      for(const col of config.columns)if(!mapping[col.key])assign(col,header=>
+        [col.labelAr,col.labelEn].some(label=>this.normalizeHeader(header)===this.normalizeHeader(label)));
+      for(const col of config.columns)if(!mapping[col.key])assign(col,header=>
+        col.aliases.some(alias=>this.normalizeHeader(header)===this.normalizeHeader(alias)));
+      return mapping;
+    }
 
     config.columns.forEach((col) => {
       const normalizedKey = this.normalizeHeader(col.key);
