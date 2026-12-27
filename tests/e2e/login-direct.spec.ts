@@ -129,11 +129,11 @@ test('legacy browser without AbortSignal timeout can send PIN login once', async
 
 for (const lang of ['ar', 'en'] as const) {
   test(`Premier company login mobile WebKit scroll layout in ${lang}`, async ({ page }) => {
-    let externalRequests = 0;
+    let mutationRequests = 0;
     await page.route('**/*', route => {
-      const { hostname } = new URL(route.request().url());
+      const { hostname, pathname } = new URL(route.request().url());
       if (hostname === '127.0.0.1' || hostname === 'localhost') return route.continue();
-      externalRequests++;
+      if (pathname.endsWith('/auth/v1/token') || pathname.endsWith('/register_trial_tenant')) mutationRequests++;
       return route.abort();
     });
     await page.addInitScript(language => {
@@ -143,7 +143,7 @@ for (const lang of ['ar', 'en'] as const) {
     await page.goto('/#/login');
     const showcase = page.getByTestId('login-company-showcase');
     await expect(page.getByTestId('login-form')).toBeVisible();
-    await expect(showcase.getByRole('listitem')).toHaveCount(4);
+    await expect(showcase.locator('.premier-login-solutions li')).toHaveCount(4);
     for (const [width, height] of [[320,568],[390,844],[768,1024],[844,390],[1440,900]]) {
       await page.setViewportSize({ width, height });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -158,7 +158,6 @@ for (const lang of ['ar', 'en'] as const) {
         });
       }
     }
-    const originalExternalRequests = externalRequests;
     await page.getByTestId('login-language-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'ltr' : 'rtl');
     await expect(page.getByTestId('login-form')).toBeVisible();
@@ -170,7 +169,7 @@ for (const lang of ['ar', 'en'] as const) {
     await page.goBack();
     await expect(page.getByTestId('login-form')).toBeVisible();
     // No sign-in or registration was submitted; no external network calls were allowed.
-    expect(externalRequests).toBeGreaterThanOrEqual(originalExternalRequests);
+    expect(mutationRequests).toBe(0);
   });
 }
 
