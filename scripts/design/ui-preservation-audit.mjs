@@ -108,6 +108,18 @@ if(base){
          reviewedActionMapping = fingerprint.replace('setEmployeeModalOpen(false)', 'setEmployeeModalScope(null)');
        }
      }
+     // Both original product editor cancel controls now share the close guard.
+     // Preserve both dialogs, their titles and both separate visible cancel buttons;
+     // linked-detail return and failed-save retention are behavior-tested.
+     if (baseline.file.endsWith('/ProductsPage.tsx')) {
+       if (fingerprint === "Modal onClose={() => setQuickModalOpen(false)} | title={editing ? (lang === 'ar' ? 'تعديل المنتج' : 'Edit product') : (lang === 'ar' ? 'منتج جديد' : 'New product')}" ||
+           fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? (lang === 'ar' ? `تعديل: ${editing.name}` : `Edit: ${editing.name}`) : t('add')}") {
+         reviewedActionMapping = fingerprint.replace(/onClose=\{\(\) => set(?:Quick)?ModalOpen\(false\)\}/, 'onClose={closeProductEditor}');
+       }
+       if (fingerprint === 'Button onClick={()=>setQuickModalOpen(false)}' || fingerprint === 'Button onClick={() => setModalOpen(false)}') {
+         if ((current.records['Button onClick={closeProductEditor}'] ?? 0) >= 2) reviewedActionMapping = 'Button onClick={closeProductEditor}';
+       }
+     }
      // Same guarded close behavior for supplier saves, with the title and callback intact.
      if (baseline.file.endsWith('/SuppliersPage.tsx') &&
          fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? `${t('edit')} — ${supplierLabel}` : `${t('add')} — ${supplierLabel}`}") {

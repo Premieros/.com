@@ -95,7 +95,7 @@ function BranchProductDetail({ branchId, productId }: { branchId: string; produc
     <DesignPageHeader title={(!ar && product.name_en) || product.name} subtitle={ar ? 'بطاقة المنتج' : 'Product details'}
       actions={<div className="flex flex-wrap gap-4">{back}{can('products.edit') && <Link
         className="inline-flex min-h-11 items-center font-semibold text-ui-primary hover:underline"
-        to={`${APP_ROUTES.products}?record=${encodeURIComponent(product.id)}&editProduct=1`}>{ar ? 'تعديل المنتج' : 'Edit product'}</Link>}</div>}/>
+        to={`${APP_ROUTES.products}?record=${encodeURIComponent(product.id)}&editProduct=1&returnToDetail=1`}>{ar ? 'تعديل المنتج' : 'Edit product'}</Link>}</div>}/>
     <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
       <section className={panel} aria-label={ar ? 'بيانات المنتج' : 'Product information'}>
         <div className="flex flex-wrap items-center gap-2">
