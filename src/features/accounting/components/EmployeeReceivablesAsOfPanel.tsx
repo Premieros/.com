@@ -6,7 +6,8 @@ import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { businessDateISO } from '@/lib/businessTime';
 import { formatFinancialCurrency } from '@/lib/format';
 import { useSettings } from '@/context/SettingsContext';
-import type { ArAgingRow } from '@/lib/types';
+import { useAuth } from '@/context/AuthContext';
+import { matchEmployeeBalances } from '../lib/employeeBalanceSnapshot';
 
 interface EmployeeSummaryRow {
   customer_id: string;
@@ -25,18 +26,19 @@ export function EmployeeReceivablesAsOfPanel({ branchId }: { branchId: string })
   const { lang } = useLanguage();
   const ar = lang === 'ar';
   const can = useCan();
+  const { user, session } = useAuth();
   const history = useHistoryAccess();
   const { effectiveSettings } = useSettings();
   const currency = effectiveSettings(branchId)?.currency || 'EGP';
   const today = businessDateISO();
   const [date, setDate] = useState(today);
   const [rows, setRows] = useState<EmployeeSummaryRow[]>([]);
-  const [loadedDate, setLoadedDate] = useState('');
+  const [loadedScope, setLoadedScope] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const token = useRef(0);
-  const allowed = can('accounts.view');
-  const scope = [branchId, allowed, history.minDate || ''].join('|');
+  const allowed = can('accounts.view') && !!user?.id && session?.user?.id === user.id;
+  const scope = JSON.stringify([user?.id, branchId, allowed, history.minDate || '', date]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
 
@@ -48,7 +50,7 @@ export function EmployeeReceivablesAsOfPanel({ branchId }: { branchId: string })
     const request = ++token.current;
     const currentScope = scope;
     setRows([]);
-    setLoadedDate('');
+    setLoadedScope('');
     setError('');
     if (!allowed || !branchId || !valid) return;
     setLoading(true);
@@ -60,19 +62,11 @@ export function EmployeeReceivablesAsOfPanel({ branchId }: { branchId: string })
       if (customersError || balanceError) throw customersError || balanceError;
       if (!Array.isArray(customers) || !Array.isArray(balances)) throw new Error('INVALID_EMPLOYEE_BALANCES');
       if (request !== token.current || scopeRef.current !== currentScope) return;
-      const byId = new Map((balances as ArAgingRow[]).map(row => [row.customer_id, row]));
-      setRows((customers as { id: string; name: string }[]).map(person => {
-        const row = byId.get(person.id);
-        return {
-          customer_id: person.id, name: person.name,
-          open_amount: Number(row?.open_amount || 0),
-          bucket_0_30: Number(row?.bucket_0_30 || 0),
-          bucket_31_60: Number(row?.bucket_31_60 || 0),
-          bucket_61_90: Number(row?.bucket_61_90 || 0),
-          bucket_90_plus: Number(row?.bucket_90_plus || 0),
-        };
-      }));
-      setLoadedDate(date);
+      const people = customers as { id: string; name: string }[];
+      if (people.some(person => !person || typeof person.name !== 'string')) throw new Error('INVALID_EMPLOYEE_ROSTER');
+      const confirmed = matchEmployeeBalances(people, balances);
+      setRows(people.map((person, index) => ({ ...confirmed[index], name: person.name })));
+      setLoadedScope(currentScope);
     } catch {
       if (request === token.current && scopeRef.current === currentScope) {
         setError(ar ? 'تعذر تحميل أرصدة ذمم الموظفين لهذا التاريخ.' : 'Could not load employee receivable balances for this date.');
@@ -85,7 +79,7 @@ export function EmployeeReceivablesAsOfPanel({ branchId }: { branchId: string })
   useEffect(() => {
     token.current += 1;
     setRows([]);
-    setLoadedDate('');
+    setLoadedScope('');
     setLoading(false);
     setError('');
     return () => { token.current += 1; };
@@ -94,6 +88,7 @@ export function EmployeeReceivablesAsOfPanel({ branchId }: { branchId: string })
   const total = rows.reduce((sum, row) => sum + row.open_amount, 0);
   const money = (value: number) => formatFinancialCurrency(value, currency, lang);
 
+  if (!allowed) return null;
   return <section data-testid="employee-receivables-as-of" className="space-y-3 rounded-xl border border-ui-border bg-ui-surface p-4">
     <h3 className="text-base font-bold">{ar ? 'أرصدة ذمم الموظفين حتى تاريخ' : 'Employee receivables as of date'}</h3>
     <p className="text-xs text-ui-muted">{ar
@@ -103,7 +98,7 @@ export function EmployeeReceivablesAsOfPanel({ branchId }: { branchId: string })
       <label className="text-sm font-semibold">{ar ? 'تاريخ الرصيد' : 'Balance date'}
         <input type="date" dir="ltr" lang="en-GB-u-ca-gregory" value={date}
           max={today} min={history.minDate || undefined}
-          onChange={event => { setDate(event.target.value); setLoadedDate(''); setRows([]); }}
+          onChange={event => { setDate(event.target.value); setLoadedScope(''); setRows([]); }}
           className="mt-1 block rounded-lg border border-ui-border bg-ui-page p-2" />
       </label>
       <button type="button" disabled={!valid || !branchId || !allowed || loading}
@@ -113,7 +108,7 @@ export function EmployeeReceivablesAsOfPanel({ branchId }: { branchId: string })
     </div>
     {!valid && <p role="alert" className="text-xs text-ui-warning">{ar ? 'التاريخ غير صحيح أو خارج نطاق صلاحية الاطلاع.' : 'Invalid date or outside permitted history.'}</p>}
     {error && <p role="alert" className="text-xs text-ui-danger">{error}</p>}
-    {loadedDate === date && !loading && <>
+    {allowed && loadedScope === scope && !loading && <>
       <p className="text-sm font-bold">{ar ? 'إجمالي الرصيد المستحق' : 'Total outstanding'}: {money(total)} · {rows.length} {ar ? 'موظف' : 'employees'}</p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[660px] text-sm">

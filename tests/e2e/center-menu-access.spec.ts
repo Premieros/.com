@@ -18,6 +18,11 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
  const overviewReads:string[]=[];
  const reconciliationReads:string[]=[];
  const openingReads:string[]=[];
+ const employeeId='00000000-0000-4000-8000-000000008106';
+ let employeeBalanceReady=false;
+ let employeeStatementReady=false;
+ const employeeCalls:string[]=[];
+ let employeeWrites=0;
  let openingWrites=0;
  await page.addInitScript(()=>{
   localStorage.setItem('pos_lang','en');localStorage.setItem('pos_lang_preference_locked','1');
@@ -58,6 +63,17 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
    return json({success:true,branch_id:body.p_branch_id,finished:84,raw:15,total:99,has_opening:false,can_post:true});
   }
   if(url.pathname.endsWith('/seed_opening_balances')){openingWrites++;return json({success:true,total:99});}
+  if(url.pathname.endsWith('/customers')&&url.searchParams.get('customer_type')==='eq.employee'){
+   if(route.request().method()!=='GET')employeeWrites++;
+   return json([{id:employeeId,name:'Fixture employee',name_en:null,phone:null,email:null,address:null,notes:null,branch_id:primary,customer_type:'employee'}]);
+  }
+  if(url.pathname.endsWith('/get_employee_receivable_balances')){
+   const body=route.request().postDataJSON() as {p_branch_id:string};
+   employeeCalls.push(body.p_branch_id);
+   return json(employeeBalanceReady?[{customer_id:employeeId,open_amount:125,bucket_0_30:125,bucket_31_60:0,bucket_61_90:0,bucket_90_plus:0}]:[]);
+  }
+  if(url.pathname.endsWith('/get_party_statement'))return json(employeeStatementReady?{party_id:employeeId,side:'ar',rows:[]}:{party_id:employeeId,side:'ar'});
+  if(url.pathname.endsWith('/receive_employee_receivable_payment')){employeeWrites++;return json({success:false});}
   if(url.pathname.endsWith('/get_bank_reconciliation')) return json({success:true,header:mockHeader,statement_lines:[{id:'line-1',statement_date:'2026-12-01',description:'Fixture line',reference:'CI',amount:10,matched_journal_entry_id:null}],book_candidates:[]});
   return json([]);
  });
@@ -66,7 +82,7 @@ async function fixture(page:Page, role:'owner'|'cashier', permissions?:Permissio
  await page.locator('#login-pin').fill('1234');
  await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();
  await expect(page).toHaveURL(/#\/dashboard$/);
- return {accountReads,overviewReads,reconciliationReads,openingReads,openingWrites:()=>openingWrites};
+ return {accountReads,overviewReads,reconciliationReads,openingReads,openingWrites:()=>openingWrites,employeeCalls,employeeWrites:()=>employeeWrites,readyEmployeeBalance:()=>{employeeBalanceReady=true;},readyEmployeeStatement:()=>{employeeStatementReady=true;}};
 }
 test('reconciliation-only user reaches the finance center without exposing other financial screens',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
@@ -125,4 +141,32 @@ test('legacy accounts grants alone do not expose the opening balance route',asyn
  await expect(page.getByTestId('opening-balances-page')).toHaveCount(0);
  expect(openingReads).toHaveLength(0);
  expect(openingWrites()).toBe(0);
+});
+
+
+test('employee receivables distinguish a missing balance and malformed statement from verified data',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ const f=await fixture(page,'owner',['dashboard.view','accounts.view','customers.view']);
+ await page.goto('/#/employee-receivables');
+ const surface=page.getByTestId('employee-receivables-page');
+ await expect(surface).toBeVisible();
+ const branch=surface.getByRole('combobox',{name:'Branch',exact:true});
+ if(await branch.count())await branch.selectOption(primary);
+ await expect(surface.getByRole('alert')).toContainText('Employee receivables unavailable');
+ await expect(surface.getByText('Fixture employee',{exact:true})).toHaveCount(0);
+ await expect(page.getByRole('group',{name:'Page tools'}).getByText('—',{exact:true})).toBeVisible();
+ f.readyEmployeeBalance();
+ await surface.getByRole('button',{name:'Retry',exact:true}).click();
+ await expect(surface.getByRole('button',{name:/Fixture employee/})).toBeVisible();
+ await expect(surface.getByRole('alert')).toHaveCount(0);
+ await surface.getByRole('button',{name:'Statement',exact:true}).click();
+ const detail=page.getByTestId('employee-receivable-detail-page');
+ await expect(detail.getByRole('alert')).toContainText('Verified statement unavailable');
+ await expect(detail.getByText('Approved opening balance',{exact:true})).toHaveCount(0);
+ f.readyEmployeeStatement();
+ await detail.getByRole('button',{name:'Retry',exact:true}).click();
+ await expect(detail.getByText('Approved opening balance',{exact:true}).filter({visible:true})).toBeVisible();
+ expect(f.employeeCalls.every(id=>id===primary)).toBeTruthy();
+ expect(f.employeeCalls.length).toBeGreaterThanOrEqual(3);
+ expect(f.employeeWrites()).toBe(0);
 });
