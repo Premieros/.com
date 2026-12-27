@@ -25,7 +25,7 @@ export const BRAND_PRESETS: BrandPreset[] = [
   { key: 'red', ar: 'أحمر', en: 'Red', hue: 0, sat: 72 },
 ];
 
-export const DEFAULT_BRAND = { hue: 19, sat: 72 };
+export const DEFAULT_BRAND = { hue: 228, sat: 67 };
 
 const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
 const LADDER: Record<number, { l: number; s: number }> = {
@@ -164,8 +164,8 @@ export function brandFromSettingsValue(value: string | null | undefined): BrandV
 }
 
 const BRAND_SHADE_FALLBACK: Record<string, string> = {
-  600: '5 150 105',
-  500: '16 185 129',
+  600: '39 71 196',
+  500: '59 91 219',
 };
 
 function readBrandRgb(shade: number): string {
@@ -173,15 +173,15 @@ function readBrandRgb(shade: number): string {
     .getPropertyValue(`--brand-${shade}`)
     .trim();
   if (v) return v;
-  return BRAND_SHADE_FALLBACK[String(shade)] || '5 150 105';
+  return BRAND_SHADE_FALLBACK[String(shade)] || '39 71 196';
 }
 
-/** CSS color string for SVG / chart usage, e.g. "rgb(5 150 105)". */
+/** CSS color string for SVG / chart usage, e.g. "rgb(39 71 196)". */
 export function getBrandColor(shade: number): string {
   return `rgb(${readBrandRgb(shade)})`;
 }
 
-/** Hex string for use inside generated/printed HTML, e.g. "#059669". */
+/** Hex string for use inside generated/printed HTML, e.g. "#2747c4". */
 export function getBrandHex(shade: number): string {
   const [r, g, b] = readBrandRgb(shade).split(/\s+/).map(Number);
   return '#' + [r, g, b].map((n) => Math.max(0, Math.min(255, n || 0)).toString(16).padStart(2, '0')).join('');

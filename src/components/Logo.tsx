@@ -18,7 +18,7 @@ export function PremierMark({ size = 36, tone = 'navy' }: { size?: number; tone?
     return (
       <svg width={size} height={size} viewBox="0 0 100 100" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
         <path fill="#F7F5F1" fillRule="evenodd" d="M20 69V27C20 11.54 32.54 0 48 0H65C80.46 0 93 12.54 93 28V36C93 51.46 80.46 64 65 64H50C44.48 64 40 68.48 40 74V79C40 84.52 35.52 89 30 89C24.48 89 20 84.52 20 79V69ZM40 27V59C43.89 50.46 52.5 45 62 45H65C69.97 45 74 40.97 74 36V28C74 23.03 69.97 19 65 19H48C43.58 19 40 22.58 40 27Z"/>
-        <circle cx="84" cy="77" r="9" fill="#ffa77a" />
+        <circle cx="84" cy="77" r="9" fill="#9bb1ff" />
       </svg>
     );
   }

@@ -50,14 +50,14 @@ export function LoginPage() {
     } finally { submitting.current = false; setLoading(false); }
   };
 
-  const focusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a8481c]';
+  const focusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2747c4]';
   const inputClass = '!border-[#c7cec5] !bg-white !text-[#18201b] !rounded-lg !min-h-12 placeholder:!text-[#657169]';
 
   return (
     <DesignSurface testId="login-surface" className="min-h-screen supports-[height:100dvh]:min-h-[100dvh] !space-y-0">
       <div className="premier-company-login" dir={isAr ? 'rtl' : 'ltr'} lang={lang}>
         <header className="premier-company-header">
-            <div className="premier-company-brand"><Logo variant="horizontal" size={44} tone="navy" showTagline={false} />
+            <div className="premier-company-brand"><Link to="/" aria-label={isAr ? 'صفحة بريمير الرئيسية' : 'Premier home'}><Logo variant="horizontal" size={44} tone="navy" showTagline={false} /></Link>
               <span>{isAr ? 'حلول تقنية للأعمال' : 'Business technology solutions'}</span>
             </div>
             <button data-testid="login-language-toggle" type="button" onClick={() => setLang(isAr ? 'en' : 'ar')}
@@ -102,7 +102,7 @@ export function LoginPage() {
                 </>
               )}
               <Button data-testid="login-submit" type="submit" size="lg"
-                className="premier-company-submit !mt-4 !min-h-12 w-full !rounded-lg !bg-[#a8481c] hover:!bg-[#923d17] !text-base !font-semibold !text-white"
+                className="premier-company-submit !mt-4 !min-h-12 w-full !rounded-lg !bg-[#2747c4] hover:!bg-[#203ba6] !text-base !font-semibold !text-white"
                 disabled={loading} aria-busy={loading}>
                 {loading ? <Loader2 aria-label={isAr ? 'جارٍ تسجيل الدخول' : 'Signing in'} className="h-5 w-5 animate-spin" /> :
                   <span className="inline-flex items-center gap-2">{t('signIn')}

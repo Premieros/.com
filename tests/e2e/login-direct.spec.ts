@@ -147,7 +147,7 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(showcase.locator('.premier-login-solutions li')).toHaveCount(4);
     const company = page.locator('.premier-company-login');
     await expect(company).toHaveCSS('background-color','rgb(246, 247, 244)');
-    await expect(page.getByTestId('login-submit')).toHaveCSS('background-color','rgb(168, 72, 28)');
+    await expect(page.getByTestId('login-submit')).toHaveCSS('background-color','rgb(39, 71, 196)');
     await expect(showcase).not.toContainText(/الذكاء الاصطناعي|حلول.{0,2}ذكية|\bAI\b|intelligent solutions/i);
     await expect(showcase.locator('svg.lucide-bot')).toHaveCount(0);
     await expect(showcase.getByRole('heading',{name:lang==='ar'?'ربط الأنظمة وتطوير العمليات':'Business integrations'})).toBeVisible();

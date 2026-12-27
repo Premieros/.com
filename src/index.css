@@ -3,16 +3,16 @@
 @tailwind utilities;
 
 :root {
-  --brand-50: 253 245 240;
-  --brand-100: 250 232 222;
-  --brand-200: 245 206 186;
-  --brand-300: 235 169 138;
-  --brand-400: 217 122 79;
-  --brand-500: 185 83 31;
-  --brand-600: 168 72 28;
-  --brand-700: 140 58 21;
-  --brand-800: 112 46 17;
-  --brand-900: 84 34 13;
+  --brand-50: 242 245 253;
+  --brand-100: 229 235 252;
+  --brand-200: 202 214 249;
+  --brand-300: 159 180 242;
+  --brand-400: 109 137 231;
+  --brand-500: 59 91 219;
+  --brand-600: 39 71 196;
+  --brand-700: 32 59 166;
+  --brand-800: 26 48 138;
+  --brand-900: 21 36 104;
 
   --navy-50: 243 245 242;
   --navy-100: 230 234 228;
@@ -38,16 +38,16 @@
   --gold-900: 74 47 5;
 
   /* Premier Design Tokens mapped to Premier unified design system */
-  /* === Identity (Default Copper #a8481c) === */
-  --ui-primary: 168 72 28;
-  --ui-primary-hover: 146 61 23;
-  --ui-primary-active: 126 52 19;
-  --ui-primary-soft: 250 239 233;
-  --ui-primary-fg: 255 247 242;
-  --ui-accent: 185 83 31;
+  /* === Identity (fixed Premier Cobalt #2747c4) === */
+  --ui-primary: 39 71 196;
+  --ui-primary-hover: 32 59 166;
+  --ui-primary-active: 26 48 138;
+  --ui-primary-soft: 235 240 253;
+  --ui-primary-fg: 255 255 255;
+  --ui-accent: 59 91 219;
 
   /* === Premier Semantic & Chart Palette === */
-  --premier-refresh-pine: #b9531f;
+  --premier-refresh-pine: #3b5bdb;
   --premier-refresh-ochre: #c88a12;
   --premier-refresh-teal: #1d8a7b;
   --premier-refresh-sky: #3a72c8;
@@ -56,7 +56,7 @@
   --premier-refresh-slate: #6b7380;
   --premier-refresh-ocean: #1f7f99;
   --premier-refresh-glow-a: color-mix(in srgb, var(--premier-refresh-pine) 14%, #f8faf7);
-  --premier-refresh-glow-b: #f1ead6;
+  --premier-refresh-glow-b: #e9eefb;
 
   /* === Surfaces (Premier warm organic sage-ivory & pure paper cards) === */
   --ui-surface: 252 253 252;
@@ -68,7 +68,7 @@
   --ui-strip-blue: 58 114 200;
   --ui-strip-amber: 200 138 18;
   --ui-strip-emerald: 35 128 77;
-  --ui-strip-violet: 168 72 28;
+  --ui-strip-violet: 39 71 196;
   --ui-strip-rose: 207 74 92;
   --ui-strip-cyan: 31 127 153;
   --ui-strip-neutral: 107 115 128;
@@ -118,7 +118,7 @@
   --ui-shadow-xl: 0 26px 60px -20px rgba(20, 36, 28, 0.34), 0 2px 6px rgba(20, 36, 28, 0.08);
 
   /* === Focus ring === */
-  --ui-ring: 168 72 28;
+  --ui-ring: 39 71 196;
 
   /* === Spacing scale (logical) === */
   --ui-space-1: 4px;
@@ -155,50 +155,6 @@
   --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-:root[data-accent='cobalt'] {
-  --ui-primary: 39 71 196;
-  --ui-primary-hover: 32 59 166;
-  --ui-primary-active: 26 48 138;
-  --ui-primary-soft: 235 240 253;
-  --ui-primary-fg: 255 255 255;
-  --ui-accent: 59 91 219;
-  --ui-ring: 59 91 219;
-  --premier-refresh-pine: #3b5bdb;
-}
-
-:root[data-accent='ocean'] {
-  --ui-primary: 22 98 122;
-  --ui-primary-hover: 18 82 103;
-  --ui-primary-active: 14 67 84;
-  --ui-primary-soft: 231 244 248;
-  --ui-primary-fg: 255 255 255;
-  --ui-accent: 31 127 153;
-  --ui-ring: 31 127 153;
-  --premier-refresh-pine: #1f7f99;
-}
-
-:root[data-accent='pine'] {
-  --ui-primary: 23 112 75;
-  --ui-primary-hover: 19 94 63;
-  --ui-primary-active: 15 76 51;
-  --ui-primary-soft: 232 246 239;
-  --ui-primary-fg: 255 255 255;
-  --ui-accent: 31 138 92;
-  --ui-ring: 31 138 92;
-  --premier-refresh-pine: #1f8a5c;
-}
-
-:root[data-accent='graphite'] {
-  --ui-primary: 44 44 51;
-  --ui-primary-hover: 31 31 37;
-  --ui-primary-active: 20 20 25;
-  --ui-primary-soft: 238 238 242;
-  --ui-primary-fg: 255 255 255;
-  --ui-accent: 80 80 92;
-  --ui-ring: 80 80 92;
-  --premier-refresh-pine: #50505c;
-}
-
 .dark {
   /* Premier Dark Forest-Charcoal mode */
   --ui-surface: 23 29 26;
@@ -213,21 +169,21 @@
   --ui-muted: 168 180 173;
   --ui-subtle: 136 148 141;
 
-  --ui-primary: 255 167 122;
-  --ui-primary-hover: 255 184 148;
-  --ui-primary-active: 245 148 100;
-  --ui-primary-fg: 43 15 3;
-  --ui-primary-soft: 58 34 23;
-  --ui-accent: 255 167 122;
+  --ui-primary: 155 177 255;
+  --ui-primary-hover: 179 196 255;
+  --ui-primary-active: 135 161 248;
+  --ui-primary-fg: 15 24 61;
+  --ui-primary-soft: 29 41 87;
+  --ui-accent: 155 177 255;
 
-  --premier-refresh-pine: #ffa77a;
+  --premier-refresh-pine: #9bb1ff;
   --premier-refresh-ochre: #f2c056;
   --premier-refresh-teal: #4fcab8;
   --premier-refresh-sky: #7eacf2;
   --premier-refresh-rose: #f2828f;
   --premier-refresh-sage: #b4d66a;
   --premier-refresh-glow-a: color-mix(in srgb, var(--premier-refresh-pine) 10%, #141c18);
-  --premier-refresh-glow-b: #1e1915;
+  --premier-refresh-glow-b: #191f36;
 
   --ui-success: 111 211 142;
   --ui-success-fg: 15 20 18;
@@ -246,53 +202,13 @@
   --ui-danger-active: 227 121 109;
   --ui-info: 126 172 242;
   --ui-info-soft: 24 41 69;
-  --ui-ring: 255 167 122;
+  --ui-ring: 155 177 255;
 
   --ui-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.03);
   --ui-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --ui-shadow-md: 0 14px 32px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.05);
   --ui-shadow-lg: 0 22px 48px -16px rgba(0, 0, 0, 0.76), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --ui-shadow-xl: 0 30px 64px -18px rgba(0, 0, 0, 0.82), 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-
-.dark[data-accent='cobalt'] {
-  --ui-primary: 155 177 255;
-  --ui-primary-hover: 179 196 255;
-  --ui-primary-fg: 15 24 61;
-  --ui-primary-soft: 29 41 87;
-  --ui-accent: 155 177 255;
-  --ui-ring: 155 177 255;
-  --premier-refresh-pine: #9bb1ff;
-}
-
-.dark[data-accent='ocean'] {
-  --ui-primary: 127 208 230;
-  --ui-primary-hover: 158 221 238;
-  --ui-primary-fg: 10 38 48;
-  --ui-primary-soft: 21 53 64;
-  --ui-accent: 127 208 230;
-  --ui-ring: 127 208 230;
-  --premier-refresh-pine: #7fd0e6;
-}
-
-.dark[data-accent='pine'] {
-  --ui-primary: 111 214 161;
-  --ui-primary-hover: 143 226 183;
-  --ui-primary-fg: 9 43 25;
-  --ui-primary-soft: 19 56 38;
-  --ui-accent: 111 214 161;
-  --ui-ring: 111 214 161;
-  --premier-refresh-pine: #6fd6a1;
-}
-
-.dark[data-accent='graphite'] {
-  --ui-primary: 228 228 234;
-  --ui-primary-hover: 242 242 246;
-  --ui-primary-fg: 22 22 26;
-  --ui-primary-soft: 48 48 54;
-  --ui-accent: 228 228 234;
-  --ui-ring: 228 228 234;
-  --premier-refresh-pine: #e4e4ea;
 }
 
 @layer base {
