@@ -4,8 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 3000",
-    "build": "vite build && node scripts/offline/prepare-sw.mjs && node --test scripts/offline/prepare-sw.test.mjs",
+    "dev": "node scripts/build/prepare-purchase-ocr.mjs && vite --host 0.0.0.0 --port 3000",
+    "build": "node scripts/build/prepare-purchase-ocr.mjs && vite build && node scripts/offline/prepare-sw.mjs && node --test scripts/offline/prepare-sw.test.mjs",
     "lint": "eslint . --cache",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
@@ -21,6 +21,8 @@
   "dependencies": {
     "@sentry/browser": "11.28.0",
     "@supabase/supabase-js": "^2.57.4",
+    "@tesseract.js-data/ara": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
     "antd": "6.7.4",
     "jsbarcode": "^3.12.3",
     "lucide-react": "^0.344.0",
@@ -30,6 +32,7 @@
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.1",
     "recharts": "^3.9.2",
+    "tesseract.js": "7.0.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

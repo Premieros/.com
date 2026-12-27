@@ -42,3 +42,6 @@ electron/release/
 # Supabase temp
 .temp/
 supabase/.temp/
+
+# Generated self-hosted OCR worker/model files
+/public/ocr/
