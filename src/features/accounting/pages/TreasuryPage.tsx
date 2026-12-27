@@ -283,30 +283,50 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
     }
   };
 
-  const localAccounts = balances.filter(
+  const localAccounts = useMemo(() => balances.filter(
     (a) => a.scope === 'branch' && branchScope.selectedBranchSet.has(a.branch_id),
-  );
+  ), [balances, branchScope.selectedBranchSet]);
   const totalCash = localAccounts.filter((b) => b.account_type === 'cash').reduce((s, b) => s + Number(b.balance), 0);
   const totalBank = localAccounts.filter((b) => b.account_type === 'bank').reduce((s, b) => s + Number(b.balance), 0);
-  const dailyRows = useMemo<TreasuryDailyDisplayRow[]>(() => dayCloses.map((row, index) => {
-    const previousClose = dayCloses[index + 1];
-    const dayNet = Number(row.net_sales || 0)
-      - Number(row.credit_sales || 0)
-      - Number(row.expenses || 0)
-      - Number(row.cash_purchases || 0);
-    const openingBalance = previousClose
-      ? Number(previousClose.total_balance_after_close || 0)
-      : Number(row.total_balance_after_close || 0) - dayNet;
-    const closingBalance = row.is_latest
-      ? totalCash + totalBank
-      : Number(row.total_balance_after_close || 0);
-    return {
-      ...row,
-      opening_balance: openingBalance,
-      day_net: dayNet,
-      closing_balance: closingBalance,
-    };
-  }), [dayCloses, totalCash, totalBank]);
+  const dailyRows = useMemo<TreasuryDailyDisplayRow[]>(() => {
+    // The overall cards are aggregate totals; each daily row belongs to a
+    // specific branch. A previous day and latest live balance must use that
+    // same branch, even when the displayed dates interleave.
+    const liveByBranch = new Map<string, { cash: number; bank: number }>();
+    for (const account of localAccounts) {
+      const totals = liveByBranch.get(account.branch_id) ?? { cash: 0, bank: 0 };
+      if (account.account_type === 'cash') totals.cash += Number(account.balance);
+      if (account.account_type === 'bank') totals.bank += Number(account.balance);
+      liveByBranch.set(account.branch_id, totals);
+    }
+    const previousByRow = new Map<ScopedTreasuryDayCloseRow, ScopedTreasuryDayCloseRow>();
+    const latestByBranch = new Map<string, ScopedTreasuryDayCloseRow>();
+    for (const row of [...dayCloses].sort((a, b) => a.business_date.localeCompare(b.business_date))) {
+      const previous = latestByBranch.get(row.branch_id);
+      if (previous) previousByRow.set(row, previous);
+      latestByBranch.set(row.branch_id, row);
+    }
+    return dayCloses.map(row => {
+      const previousClose = previousByRow.get(row);
+      const dayNet = Number(row.net_sales || 0)
+        - Number(row.credit_sales || 0)
+        - Number(row.expenses || 0)
+        - Number(row.cash_purchases || 0);
+      const openingBalance = previousClose
+        ? Number(previousClose.total_balance_after_close || 0)
+        : Number(row.total_balance_after_close || 0) - dayNet;
+      const live = liveByBranch.get(row.branch_id);
+      const closingBalance = row.is_latest
+        ? (live?.cash ?? 0) + (live?.bank ?? 0)
+        : Number(row.total_balance_after_close || 0);
+      return {
+        ...row,
+        opening_balance: openingBalance,
+        day_net: dayNet,
+        closing_balance: closingBalance,
+      };
+    });
+  }, [dayCloses, localAccounts]);
   const unavailable = isAr ? 'غير متاح' : 'Unavailable';
   const accountsDisplayError = overviewFailed.accounts ? unavailable : null;
   const closeDisplayError = overviewFailed.accounts || overviewFailed.closes ? unavailable : null;
@@ -342,6 +362,13 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
   ];
   const dailyColumns: Column<TreasuryDailyDisplayRow>[] = [
     { key: 'business_date', header: isAr ? 'التاريخ' : 'Date', render: (row) => <span className="font-bold text-ui-text">{row.business_date}</span> },
+    ...(branchScope.isAggregate ? [{
+      key: 'branch_id' as const, header: isAr ? 'الفرع' : 'Branch',
+      render: (row: TreasuryDailyDisplayRow) => {
+        const branch = branches.find(b => b.id === row.branch_id);
+        return (isAr ? branch?.name : branch?.name_en || branch?.name) || row.branch_id;
+      },
+    }] : []),
     { key: 'opening_balance', header: isAr ? 'رصيد أول' : 'Opening', render: (row) => formatCurrency(row.opening_balance, currency, lang) },
     { key: 'net_sales', header: isAr ? 'المبيعات' : 'Sales', render: (row) => formatCurrency(row.net_sales, currency, lang) },
     { key: 'credit_sales', header: isAr ? 'الآجل' : 'Credit', render: (row) => formatCurrency(row.credit_sales, currency, lang) },
