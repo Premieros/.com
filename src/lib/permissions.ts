@@ -16,7 +16,7 @@ export function useCan(): (permission: Permission) => boolean {
   return useCallback(
     (permission: Permission) => {
       const role = user?.role;
-      if (!role || user?.is_active === false || (session?.user?.id && session.user.id !== user?.id)) return false;
+      if (!role || user?.is_active === false || !session?.user?.id || session.user.id !== user?.id) return false;
       if (role === 'super_admin') return true;
       return (rolePermissionsMap[role] ?? []).includes(permission);
     },

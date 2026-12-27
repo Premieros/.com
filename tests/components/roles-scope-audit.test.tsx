@@ -5,7 +5,7 @@ import {RolesProvider,useRoles} from '@/context/RolesContext';
 import {useCan} from '@/lib/permissions';
 import {RolesTab} from '@/features/admin/pages/RolesTab';
 const m=vi.hoisted(()=>({actor:'a' as string|null,profileActor:null as string|null,role:'cashier',branches:['a'] as string[],requests:[] as Array<(v:unknown)=>void>,writes:[] as Array<(v:unknown)=>void>,saves:[] as boolean[]}));
-vi.mock('@/context/AuthContext',()=>({useAuth:()=>({session:m.actor?{user:{id:m.actor}}:null,user:m.actor?{id:m.profileActor??m.actor,role:m.role,is_active:true,branch_id:'a'}:null})}));
+vi.mock('@/context/AuthContext',()=>({useAuth:()=>({session:m.actor?{user:{id:m.actor}}:null,user:(m.profileActor??m.actor)?{id:m.profileActor??m.actor,role:m.role,is_active:true,branch_id:'a'}:null})}));
 vi.mock('@/lib/supabase',()=>({supabase:{from:()=>({select:()=>new Promise(resolve=>m.requests.push(resolve)),update:()=>({eq:()=>({select:()=>new Promise(resolve=>m.writes.push(resolve))})})})}}));
 vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'en',t:(k:string)=>k})}));
 vi.mock('@/components/Toast',()=>({useToast:()=>({show:vi.fn()})}));
@@ -41,3 +41,5 @@ it('does not refresh after a retired role write and does not send unverified cat
 
 it('does not grant stale platform admin privileges while the session and verified profile disagree',async()=>{m.role='super_admin';const root=render(workspace());await allow(0,[role('super_admin',[])]);expect(screen.getByText('Accounts authorized')).toBeInTheDocument();m.actor='b';m.profileActor='a';root.rerender(workspace());expect(screen.queryByText('Accounts authorized')).not.toBeInTheDocument();expect(screen.getByText('Loading')).toBeInTheDocument();expect(m.requests).toHaveLength(1);});
 it('shows local roles from both explicitly authorized branches but does not list another branch',async()=>{m.role='owner';m.branches=['a','b'];render(<RolesProvider><RolesTab/></RolesProvider>);await allow(0,[role('owner',['roles.permissions.manage','accounts.view']),role('Local-A',['accounts.view'],'a'),role('Local-B',['accounts.view'],'b'),role('Local-C',['accounts.view'],'c')]);expect(screen.getAllByText('Local-A').length).toBeGreaterThan(0);expect(screen.getByRole('option',{name:'Local-B · Branch b'})).toBeInTheDocument();expect(screen.queryByText('Local-C')).not.toBeInTheDocument();});
+
+it('does not grant a retained platform profile any UI permission with no authenticated session',async()=>{m.role='super_admin';const root=render(workspace());await allow(0,[role('super_admin',[])]);expect(screen.getByText('Accounts authorized')).toBeInTheDocument();m.profileActor='a';m.actor=null;root.rerender(workspace());expect(screen.queryByText('Accounts authorized')).not.toBeInTheDocument();expect(m.requests).toHaveLength(1);expect(screen.getByText('Catalog unavailable')).toBeInTheDocument();});

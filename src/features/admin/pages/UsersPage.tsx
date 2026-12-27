@@ -136,6 +136,7 @@ export function UsersPage() {
   const createNewUser = async () => {
     if (createInFlight.current) return;
     if (!canCreateUsers) { show(t('noPermissionToCreateUser'), 'error'); return; }
+    if (rolesLoading || catalogAvailable === false) { show(isAr ? 'تعذر التحقق من قائمة الأدوار. أعد الاتصال قبل إنشاء المستخدم.' : 'Role catalog unavailable. Reconnect before creating a user.', 'error'); return; }
     const email = addForm.email.trim();
     const username = addForm.username.trim().toLowerCase();
     if (!addForm.full_name || !email || !username || !addForm.password || !addForm.branch_id || !addForm.role) { show(t('required'), 'error'); return; }
@@ -264,7 +265,12 @@ export function UsersPage() {
       }
       if (!username || !/^[a-z0-9][a-z0-9._-]*$/.test(username)) { show(t('usernameInvalid'), 'error'); return; }
       if (form.role !== 'super_admin' && !desiredBranch) { show(t('required'), 'error'); return; }
-      if (profileChanged && !self && !editRoleOptions(form.branch_id).includes(form.role)) {
+      if (profileChanged && !self && roleOrBranchChanged && (rolesLoading || catalogAvailable === false)) {
+        show(isAr ? 'تعذر التحقق من قائمة الأدوار. أعد الاتصال قبل تغيير الدور أو الفرع الأساسي.' : 'Role catalog unavailable. Reconnect before changing the role or primary branch.', 'error'); return;
+      }
+      // Only an unchanged role/primary pairing can proceed without the catalog.
+      // The native user guard and confirmed-row check still validate that identity.
+      if (profileChanged && !self && (roleOrBranchChanged || (!rolesLoading && catalogAvailable !== false)) && !editRoleOptions(form.branch_id).includes(form.role)) {
         show(isAr ? 'اختر دورًا مسموحًا به في الفرع المحدد.' : 'Choose an authorized role for the selected branch.', 'error'); return;
       }
       if (passwordChanged && !/^\d{4}$/.test(newPassword)) { show(t('weakPassword'), 'error'); return; }
