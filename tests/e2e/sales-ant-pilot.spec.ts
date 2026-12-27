@@ -37,7 +37,7 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
     if(url.pathname.endsWith('/record_login_success'))return json({success:true});
     if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role,is_active:true,branch_id:branch}]);
-    if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,scope:'branch',permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
+    if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,scope:'global',branch_id:null,permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
     if(restaurant&&url.pathname.endsWith('/organizations'))return route.fulfill({status:403,json:{message:'Direct organization read is denied for this branch-only fixture'}});
     if(restaurant&&url.pathname.endsWith('/get_active_shift'))return json({open:true,shift:{id:'00000000-0000-4000-8000-000000009099',opening_amount:0,expected:0,opened_at:new Date().toISOString()}});
     if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})}]);
