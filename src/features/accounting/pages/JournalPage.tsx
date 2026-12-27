@@ -229,7 +229,8 @@ function ScopedJournalPage({ scopeKey, branchScope, effectiveBranchFilter, can, 
         .eq('id', entry.id)
         .eq('branch_id', entry.branch_id)
         .maybeSingle();
-      if (!mounted.current || request !== viewRequest.current) return;
+      if (request !== viewRequest.current) return;
+      if (!mounted.current) return;
       // Never offer a reversal when the status cannot be verified.
       if (error || !data) {
         setViewStatus(null);
