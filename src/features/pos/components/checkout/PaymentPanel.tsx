@@ -18,6 +18,7 @@ import { orderTypeLabel } from '../../utils/format';
 import { parseCarNotes, parseDeliveryNotes } from '../../utils/orderLabels';
 import { CashierDiscountApprovalCard } from './CashierDiscountApprovalCard';
 import { cartToItems } from '../../utils/cart';
+import { nearestCashTenderAmounts } from '../../utils/cashTenderSuggestions';
 import type { ReceiptData } from '../../utils/printing';
 
 interface PaymentPanelProps {
@@ -77,6 +78,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const isAr = lang === 'ar';
   const round = Math.ceil((p.total || 0) / 50) * 50;
   const quick = [50, 100, 200, 500];
+  const nearbyCash = nearestCashTenderAmounts(p.total);
   const selectedCustomer = p.customerId ? p.customers.find((c) => c.id === p.customerId) || null : null;
   const customerName = selectedCustomer?.name || '';
   const creditAllowed = selectedCustomer?.customer_type === 'employee';
@@ -599,7 +601,10 @@ export function PaymentPanel(p: PaymentPanelProps) {
                   />
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button onClick={() => p.onPaidAmountChange(p.total)} className="rounded-xl bg-ui-success/10 px-4 py-2.5 text-xs font-black text-ui-success">{isAr ? 'بالضبط' : 'Exact'}</button>
-                    <button onClick={() => p.onPaidAmountChange(round)} className="rounded-xl bg-ui-page-alt px-4 py-2.5 text-xs font-black text-ui-muted">{formatFinancialCurrency(round, p.currency, lang)}</button>
+                    {p.paymentMethod === 'cash' ? nearbyCash.map(value => <button type="button" key={value} data-testid="pos-payment-cash-suggested"
+                      aria-label={isAr ? 'استلام ' + formatFinancialCurrency(value, p.currency, lang) : 'Receive ' + formatFinancialCurrency(value, p.currency, lang)}
+                      onClick={() => p.onPaidAmountChange(value)} className="rounded-xl bg-ui-page-alt px-4 py-2.5 text-xs font-black text-ui-muted">{formatFinancialCurrency(value, p.currency, lang)}</button>)
+                      : <button onClick={() => p.onPaidAmountChange(round)} className="rounded-xl bg-ui-page-alt px-4 py-2.5 text-xs font-black text-ui-muted">{formatFinancialCurrency(round, p.currency, lang)}</button>}
                     {quick.map((v) => <button key={v} onClick={() => p.onPaidAmountChange(p.paidAmount + v)} className="rounded-xl bg-ui-page-alt px-4 py-2.5 text-xs font-black text-ui-muted">+{v}</button>)}
                   </div>
                   {p.change > 0 && <div className="mt-3 flex justify-between rounded-2xl bg-ui-success/10 p-4 text-sm font-black text-ui-success"><span>{t('change')}</span><span>{formatFinancialCurrency(p.change, p.currency, lang)}</span></div>}

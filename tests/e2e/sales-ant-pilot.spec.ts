@@ -14,7 +14,7 @@ const rows = Array.from({ length: 21 }, (_, i) => ({
   customer:{name:`Synthetic customer ${i+1}`}, source_order:null, sale_items:[],
 }));
 
-async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false, role:'super_admin'|'owner'|'cashier'='super_admin') {
+async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false, role:'super_admin'|'owner'|'cashier'='super_admin',cashPreview=false) {
   const email='sales-ui-fixture@example.test';
   const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
   const base64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -36,6 +36,21 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(url.pathname.endsWith('/auth/v1/user'))return json(user);
     if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
     if(url.pathname.endsWith('/record_login_success'))return json({success:true});
+    if(cashPreview&&/\/(?:process_sale[^/]*|create_order|update_order|send_to_kitchen|guard_sale[^/]*)$/.test(url.pathname)){
+      writes.push(url.pathname);return route.fulfill({status:403,json:{message:'No writes permitted in checkout preview'}});
+    }
+    if(cashPreview&&url.pathname.endsWith('/products'))return json([{id:'cash-preview-product',name:'Synthetic 153.25 item',name_en:'Synthetic 153.25 item',sale_price:153.25,barcode:'123456',product_type:'ready',branch_id:branch,is_active:true,category_id:null}]);
+    if(cashPreview&&url.pathname.endsWith('/v_current_stock_position')){
+      if(url.searchParams.get('branch_id')!=='eq.'+branch||url.searchParams.get('warehouse_id')!=='eq.'+warehouse)return json([]);
+      return json([{item_type:'product',item_id:'cash-preview-product',quantity:7}]);
+    }
+    if(cashPreview&&url.pathname.endsWith('/rpc/get_pos_cart_product_availability')){
+      const args=route.request().postDataJSON();
+      if(args.p_branch_id!==branch||args.p_warehouse_id!==warehouse)return json([]);
+      return json([{product_id:'cash-preview-product',available_quantity:6}]);
+    }
+    if(cashPreview&&url.pathname.endsWith('/settings'))return json({id:1,currency:'EGP',tax_enabled:false,tax_rate:0,language:'en'});
+    if(cashPreview&&url.pathname.endsWith('/branch_settings'))return json([{branch_id:branch,tax_enabled:false,tax_rate:0}]);
     if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role,is_active:true,branch_id:branch}]);
     if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,scope:'global',branch_id:null,permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
     if(restaurant&&url.pathname.endsWith('/organizations'))return route.fulfill({status:403,json:{message:'Direct organization read is denied for this branch-only fixture'}});
@@ -43,7 +58,7 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})}]);
     if(restaurant&&url.pathname.endsWith('/rpc/get_branch_business_runtime')){
       expect(route.request().postDataJSON()).toEqual({p_branch_id:branch});
-      return json({name:'Synthetic Restaurant',business_type:'restaurant',business_profile:{}});
+      return json({name:cashPreview?'Synthetic Retail':'Synthetic Restaurant',business_type:cashPreview?'retail':'restaurant',business_profile:{}});
     }
     if(url.pathname.endsWith('/warehouses'))return json([{id:warehouse,branch_id:branch,name:'Synthetic warehouse',is_active:true}]);
     if(url.pathname.endsWith('/get_trial_balance')){
@@ -429,3 +444,36 @@ for(const role of ['owner','cashier','super_admin'] as const){
    // Do not perform a sale: hold/send/payment/receipt have cart and saved-order prerequisites.
  });
 }
+
+test('mobile WebKit scroll layout: nearby cash tender shortcuts change input only and preserve invoice totals',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ const {writes}=await fixture(page,'en','light',true,'owner',true);
+ await page.goto('/#/pos');
+ // Retail has no kitchen-send prerequisite; the restaurant guard remains intact.
+ await expect(page.getByTestId('pos-business-sale-header')).toBeVisible();
+ const product=page.getByTestId('pos-product-card-cash-preview-product');
+ await expect(product).toBeVisible();
+ await expect(product.getByTestId('pos-product-available-cash-preview-product')).toHaveAttribute('aria-label','Available to sell: 7');
+ await product.getByRole('button',{name:'Add',exact:true}).click();
+ await expect(page.getByText('Cart is empty',{exact:true})).toHaveCount(0);
+ const pay=page.getByTestId('pos-panel-pay').or(page.getByTestId('pos-action-pay')).filter({visible:true}).first();
+ await expect(pay).toBeEnabled();
+ await pay.click();
+ const panel=page.getByTestId('pos-payment-panel');
+ await expect(panel).toBeVisible();
+ const input=panel.getByRole('spinbutton',{name:'Amount entered'});
+ await expect(input).toHaveValue('153.25');
+ const suggestions=panel.getByTestId('pos-payment-cash-suggested');
+ await expect(suggestions).toHaveCount(3);
+ await expect(suggestions).toHaveText(['155.00 EGP','160.00 EGP','200.00 EGP']);
+ await suggestions.first().click();
+ await expect(input).toHaveValue('155');
+ await expect(panel.getByTestId('pos-payment-allocation').getByText('Invoice total').locator('..')).toContainText('153.25 EGP');
+ await page.setViewportSize({width:390,height:844});
+ await suggestions.nth(1).click();
+ await expect(input).toHaveValue('160');
+ await panel.getByRole('button',{name:'Exact',exact:true}).click();
+ await expect(input).toHaveValue('153.25');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ expect(writes).toHaveLength(0);
+});
