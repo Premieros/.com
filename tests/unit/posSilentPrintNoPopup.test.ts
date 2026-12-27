@@ -36,6 +36,14 @@ describe('automated POS actions in the browser', () => {
     await printPosKitchenTicket(kitchenParams);
     expect(popup).toHaveBeenCalledOnce();
   });
+  it('does not treat plain Windows Chrome as a native printer for automatic receipts', async () => {
+    const ua=vi.spyOn(window.navigator,'userAgent','get').mockReturnValue('Mozilla/5.0 Windows NT 10.0 Chrome/131');
+    const popup=vi.spyOn(window,'open').mockReturnValue(null);
+    try {
+      expect(await enqueueAutomaticReceiptPrint({saleId:'sale-win',branchId:'branch-1',receipt:{...receipt,isOpenOrder:false,saleId:'sale-win'},settings,lang:'en',isAr:false})).toEqual({accepted:false,error:'EXPLICIT_PRINT_REQUIRED'});
+      expect(popup).not.toHaveBeenCalled();
+    } finally {ua.mockRestore();}
+  });
   it('does not reserve or open a browser receipt when automatic payment has no silent route', async () => {
     const popup = vi.spyOn(window, 'open').mockReturnValue(null);
     expect(await enqueueAutomaticReceiptPrint({
