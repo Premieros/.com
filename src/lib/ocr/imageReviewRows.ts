@@ -15,7 +15,7 @@ export function normalizeInvoiceText(value: string) {
 }
 
 const num = /^\d+(?:\.\d+)?$/;
-const knownUnit = /^(?:kg|g|mg|l|ml|pc|pcs|piece|pieces|box|pack|carton|كجم|كيلو|جم|جرام|لتر|مل|قطعة|قطعه|علبة|علبه|كرتونة|كرتونه|كرتون|عبوة|عبوه)$/i;
+const knownUnit = /^(?:kg|g|mg|l|ml|pc|pcs|piece|pieces|box|pack|carton|liter|meter|gram|m|كجم|كيلو|كيلوجرام|جم|جرام|لتر|متر|مل|قطعة|قطعه|علبة|علبه|كرتونة|كرتونه|كرتون|عبوة|عبوه)$/i;
 const summary = /^(?:total|subtotal|tax|vat|invoice|purchase invoice|date|discount|amount due|balance|supplier|customer|grand total)(?:\b|\s|:)|^(?:اجمالي|المجموع|الضريبه|ضريبة|فاتورة|تاريخ|خصم|المورد|العميل|صافي)(?:\s|:|$)/i;
 const header = /^(?:item|product|description|name|sku|barcode|code|الصنف|البيان|الوصف|اسم الصنف|كود|باركود)\s+(?:qty|quantity|price|unit|الكميه|الكمية|السعر|الوحدة|الوحده)(?:\s|$)/i;
 const explicitCode = /^(?:sku|barcode|code|كود|باركود)\s*[:#]?\s*([\p{L}\p{N}._/-]{1,64})(?:\s+|$)/iu;
@@ -30,9 +30,14 @@ function parseLine(source: string,profile: ImageReviewProfile): ImageReviewLine 
   const empty:ImageReviewLine={source,name:'',code:'',quantity:'',price:'',unit:'',kind:'unresolved'};
   if(summary.test(normalized)||header.test(normalized))return {...empty,kind:'summary'};
   const mark=normalized.match(explicitCode);
-  const code=mark?.[1]??'';
+  let code=mark?.[1]??'';
   if(mark)normalized=normalized.slice(mark[0].length).trim();
   let tokens=normalized.split(' ').filter(Boolean);
+  // In written catalogue lists a leading multi-digit field is a visible
+  // code suggestion; the user must review it before any save.
+  if(profile==='catalog'&&!code&&/^\d{4,40}$/.test(tokens[0]??'')&&textHasName(tokens.slice(1).join(' '))){
+    code=tokens[0];tokens=tokens.slice(1);
+  }
   const result={...empty,code};
   if(profile==='purchase'){
     // A third trailing number is accepted only if it is a matching line
@@ -70,6 +75,9 @@ function parseLine(source: string,profile: ImageReviewProfile): ImageReviewLine 
     if(finite(qty)&&(textHasName(name)||code)&&!num.test(tokens[tokens.length-2]??''))return {...result,name,quantity:qty,kind:'item'};
   }else{
     if(knownUnit.test(tokens[tokens.length-1]??'')){result.unit=tokens[tokens.length-1]!;tokens=tokens.slice(0,-1);}
+    else if(tokens.length>=3&&knownUnit.test(tokens[tokens.length-2]??'')&&finite(tokens[tokens.length-1])){
+      result.unit=tokens[tokens.length-2]!;tokens=[...tokens.slice(0,-2),tokens[tokens.length-1]];
+    }
     const price=tokens[tokens.length-1]??'',name=tokens.slice(0,-1).join(' ');
     if(finite(price)&&(textHasName(name)||code)&&!num.test(tokens[tokens.length-2]??''))return {...result,name,price,kind:'item'};
     if(textHasName(tokens.join(' '))&&!tokens.some(t=>num.test(t)))return {...result,name:tokens.join(' '),kind:'item'};

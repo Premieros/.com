@@ -155,6 +155,12 @@ export const catalog = {
   editProductOperational(p: { p_product_id: string; p_branch_id: string; p_expected_version: number | null; p_expected_links: { unit_id: string; quantity: number }[]; p_product: object; p_units: unknown; p_items: DirectRawComponentInput[] | null; p_links: { unit_id: string; quantity: number }[] | null; p_expected_legacy: { component_product_id: string; quantity: number }[] | null; p_legacy: { component_product_id: string; quantity: number }[] | null }): ApiResult<{ success?: boolean; error?: string; detail?: string; product_id?: string }> { return rpc('edit_product_operational_composition', p); },
   replaceProductUnits(p: { p_product_id: string; p_units: unknown }): ApiResult<{ success?: boolean; error?: string; detail?: string }> { return rpc('replace_product_units', p); },
   createRawMaterial(p: CreateRawMaterialInput): ApiResult<CreateRawMaterialResult> { return rpc('create_raw_material', p); },
+  createCatalogImageProductBatch(p: {
+    p_branch_id:string;p_category_id:string|null;
+    p_rows:{name:string;code:string;unit:string;price:number}[];
+  }):ApiResult<{code:string;status:'added'|'existing';product_id?:string}[]> {
+    return rpc('create_catalog_image_product_batch',p);
+  },
   createBarcodeProductBatch(p: {
     p_branch_id: string; p_category_id: string;
     p_rows: { name: string; barcode: string; price: number; cost: number }[];

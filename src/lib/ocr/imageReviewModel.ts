@@ -1,3 +1,4 @@
+import {catalogImageUnit} from './catalogImageUnits';
 import {normalizeInvoiceText,type ImageReviewLine,type ImageReviewProfile} from './imageReviewRows';
 export type ImageCatalogItem={key:string;id:string;type:'product'|'raw';name:string;units:readonly string[];code?:string|null;barcode?:string|null};
 export type ImageReviewRow=ImageReviewLine&{id:string;included:boolean;matchKey:string;query:string};
@@ -23,7 +24,7 @@ export function makeImageReviewRows(lines:readonly ImageReviewLine[],catalog:rea
 const validNumber=(value:string,positive=false)=>/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim())&&Number.isFinite(Number(value))&&(positive?Number(value)>0:Number(value)>=0);
 export function isReviewRowValid(row:ImageReviewRow,catalog:readonly ImageCatalogItem[],profile:ImageReviewProfile){
   if(!row.included||row.kind==='summary')return false;
-  if(profile==='catalog')return !!row.name.trim()&&!!row.code.trim()&&validNumber(row.price)&&!!row.unit.trim();
+  if(profile==='catalog')return !!row.name.trim()&&row.name.trim().length<=200&&/^[\p{L}\p{N}._/-]{1,64}$/u.test(row.code.trim())&&validNumber(row.price)&&Number(row.price)<=999999999999&&!!catalogImageUnit(row.unit);
   const match=catalog.find(item=>item.key===row.matchKey);
   if(!match||!validNumber(row.quantity,profile!=='stock_count')||!row.unit.trim()||row.unit.length>50)return false;
   if(match.type==='raw'&&!match.units.includes(row.unit))return false;
