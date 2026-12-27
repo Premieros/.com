@@ -6,7 +6,7 @@ const trader = '00000000-0000-0000-0000-000000000003';
 const stock = '00000000-0000-0000-0000-000000000004';
 const uid = '00000000-0000-0000-0000-000000000001';
 
-async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPurchase = false) {
+async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPurchase = false, scanInvoice = false) {
   await page.addInitScript(lang => {
     localStorage.setItem('pos_lang', lang);
     localStorage.setItem('pos_lang_preference_locked', '1');
@@ -35,10 +35,14 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
     raw_materials: [
       { id: 'rice-a', code: 'RICE-01', name: 'Rice', unit_id: 'kg-unit', unit: { symbol: 'kg' }, default_cost: 99, branch_id: branch, is_active: true },
       { id: 'salt-a', code: 'SALT-02', name: 'Salt', unit_id: 'g-unit', unit: { symbol: 'g' }, default_cost: 99, branch_id: branch, is_active: true },
+      ...(scanInvoice ? [{ id: 'sugar-a', code: 'SUGAR-03', name: 'سكر', unit_id: 'kg-unit', unit: { symbol: 'kg' }, default_cost: 99, branch_id: branch, is_active: true }] : []),
     ],
   };
   await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => { ws.onMessage(() => {}); });
-  await page.route('**/*', async (route) => {
+  // Intercept HTTP(S) only: a same-origin blob: URL is an in-memory local
+  // image, not an outgoing network request; WebKit needs to load it normally.
+  // All external HTTP(S) requests remain trapped in this isolated fixture.
+  await page.route(/^https?:\/\//, async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname === '127.0.0.1') return route.continue();
     const json = (value: unknown) => route.fulfill({ json: value });
@@ -115,6 +119,39 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
   await expect(addPurchase).toBeVisible();
   await addPurchase.click();
   const dialog = page.getByRole('dialog');
+  if (scanInvoice) {
+    await page.setViewportSize({width:390,height:844});
+    const scanPanel=dialog.getByTestId('purchase-invoice-image-draft');
+    await scanPanel.getByRole('button',{name:'قراءة فاتورة من صورة'}).click();
+    const localOcrRequests:string[]=[];
+    page.context().on('request', request => {
+      if (request.url().includes('/ocr/v7/')) localOcrRequests.push(request.url());
+    });
+    await scanPanel.getByLabel('صورة الفاتورة').setInputFiles('tests/fixtures/purchase-ocr-synthetic.png');
+    await scanPanel.getByRole('button',{name:'اقرأ الصورة'}).click();
+    const text=scanPanel.getByLabel('النص المستخرج (قابل للتصحيح)');
+    await expect(text).toHaveValue(/PURCHASE INVOICE|SKU/,{timeout:90_000});
+    await expect(text).toHaveValue(/سكر/);
+    await expect(scanPanel.getByRole('button',{name:/سكر.*25/})).toBeVisible();
+    const approve=scanPanel.getByRole('button',{name:'اعتماد البند وإضافته للمسودة فقط'});
+    await expect(approve).toBeDisabled();
+    await scanPanel.getByRole('button',{name:/سكر.*25/}).click();
+    await expect(scanPanel.getByLabel('اختر الصنف المطابق')).toHaveValue('');
+    await expect(scanPanel.getByLabel('الكمية')).toHaveValue('2');
+    await expect(scanPanel.getByLabel('سعر الوحدة')).toHaveValue('25.00');
+    await scanPanel.getByLabel('اختر الصنف المطابق').selectOption('raw:sugar-a');
+    await scanPanel.getByLabel('الوحدة المؤكدة').selectOption('kg');
+    await expect(approve).toBeEnabled();
+    await approve.click();
+    await expect(dialog.getByRole('combobox',{name:/مادة خام.*1/})).toHaveValue('sugar-a');
+    await expect(dialog.locator('[data-purchase-raw-quantity]')).toHaveValue('2');
+    expect(outboundWrites).toHaveLength(0);
+    expect(priceReads).toHaveLength(0);
+    expect(localOcrRequests.length).toBeGreaterThan(0);
+    expect(localOcrRequests.every(url=>url.startsWith('http://127.0.0.1:4173/ocr/v7/'))).toBeTruthy();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    return;
+  }
   const search = dialog.getByRole('searchbox');
   await search.fill('RICE-01');
   await expect(dialog.getByRole('button', { name: /RICE-01/ })).toBeVisible();
@@ -175,3 +212,9 @@ for (const language of ['ar', 'en'] as const) {
 }
 
 test('Premier recovers a saved purchase after a lost response and browser reload', ({ page }) => verifyPurchaseLayout(page, 'ar', true));
+
+test('mobile WebKit scroll layout: actual local Arabic invoice OCR adds only an explicitly reviewed draft line',async({page})=>{
+  test.setTimeout(150_000);
+  await page.setViewportSize({width:1440,height:900});
+  await verifyPurchaseLayout(page,'ar',false,true);
+});

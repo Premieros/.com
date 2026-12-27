@@ -18,6 +18,7 @@ import { convertPurchaseLineUnit } from '../services/purchasePriceUnits';
 import { createPurchasePriceLookup } from '../services/purchaseRawApprovedPrice';
 import { forgetPurchaseSave, purchaseSaveKey, readPurchaseSave, rememberPurchaseSave } from '../services/purchaseSaveAttempt';
 import { PurchaseRawQuickPicker } from '../components/PurchaseRawQuickPicker';
+import { PurchaseInvoiceImageDraft } from '../components/PurchaseInvoiceImageDraft';
 import { DesignSurface, DesignPageHeader, DesignSearch, DesignPagination } from '@/components/design';
 import { DesignListPanel } from '@/components/design/DesignListPanel';
 import { DataTable, type Column } from '@/components/DataTable';
@@ -1049,6 +1050,31 @@ export function PurchasesPage() {
             {!editingPurchase && branchScope.isAggregate && hasSelectedLines && <p className="mb-2 text-xs text-ui-muted">
               {lang === 'ar' ? 'لتغيير فرع الفاتورة، احذف البنود المختارة أولًا.' : 'To change the invoice branch, remove the selected items first.'}
             </p>}
+            {!editingPurchase && formMetaReady && can('purchases.manage') && !purchaseSaving && !unresolvedPurchase && !pendingCreate && !purchaseStorageUnavailable && <PurchaseInvoiceImageDraft
+              key={metaKey!}
+              lang={lang}
+              catalog={[
+                ...products.map(item => ({ key: 'product:' + item.id, type: 'product' as const, id: item.id, name: item.name, units: [] })),
+                ...formRawMaterials.map(item => ({ key: 'raw:' + item.id, type: 'raw' as const, id: item.id, name: item.name,
+                  units: purchaseUnitOptions(item.id).map(option => option.value) })),
+              ]}
+              onAppend={line => {
+                if (!formMetaReady || !metaKey || !branchScope.selectedBranchSet.has(form.branch_id) || !can('purchases.manage') ||
+                    purchaseSaving || editingPurchase || unresolvedPurchase || pendingCreate || purchaseStorageUnavailable) return false;
+                if (line.line_type === 'product' ? !products.some(item => item.id === line.product_id) :
+                    !formRawMaterials.some(item => item.id === line.raw_material_id) ||
+                    !purchaseUnitOptions(line.raw_material_id).some(option => option.value === line.unit_name)) return false;
+                if (!Number.isFinite(line.quantity) || line.quantity <= 0 || !Number.isFinite(line.unit_cost) || line.unit_cost < 0 ||
+                    !Number.isFinite(line.quantity * line.unit_cost) || !line.unit_name.trim()) return false;
+                setLineItems(current => {
+                  const onlyDefault = current.length === 1 && !current[0].product_id && !current[0].raw_material_id &&
+                    current[0].quantity === EMPTY_LINE.quantity && current[0].unit_cost === EMPTY_LINE.unit_cost &&
+                    current[0].unit_name === EMPTY_LINE.unit_name && current[0].line_type === EMPTY_LINE.line_type;
+                  return [...(onlyDefault ? [] : current), line];
+                });
+                return true;
+              }}
+            />}
             <PurchaseRawQuickPicker
               materials={formRawMaterials}
               selectedIds={selectedRawIds}
