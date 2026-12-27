@@ -44,6 +44,7 @@ import { OrganizationDeleteDialog } from '@/features/admin/components/Organizati
 import { SubscriptionManagementTab } from './SubscriptionManagementTab';
 import { SupportInboxTab } from './SupportInboxTab';
 import { FinancialVisibilityAdminControl } from '../components/FinancialVisibilityAdminControl';
+import { LandingContentPanel } from './LandingContentPanel';
 
 interface TenantStats {
   organization_id: string;
@@ -94,6 +95,7 @@ type SuperTab =
   | 'support'
   | 'system_controls'
   | 'general'
+  | 'landing_content'
   | 'branches_override'
   | 'roles'
   | 'users_audit'
@@ -543,6 +545,7 @@ export function SuperAdminConsolePage({ defaultTab }: SuperAdminConsoleProps = {
     { key: 'support', label: ar ? 'دعم العملاء' : 'Customer Support', icon: <MessageCircle className="w-4 h-4" /> },
     { key: 'system_controls', label: ar ? 'التحكم في النظام ومستخدمي المنصة' : 'System Controls & Users', icon: <Sliders className="w-4 h-4" /> },
     { key: 'general', label: ar ? 'إعدادات المنشأة والمتجر المركزية' : 'Enterprise Settings', icon: <Store className="w-4 h-4" /> },
+    { key: 'landing_content', label: ar ? 'صفحة الهبوط' : 'Homepage content', icon: <Edit2 className="w-4 h-4" /> },
     { key: 'branches_override', label: ar ? 'تخصيصات الفروع' : 'Branch Overrides', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { key: 'roles', label: ar ? 'مصفوفة الأدوار والصلاحيات' : 'RBAC Roles & Matrix', icon: <ShieldCheck className="w-4 h-4" /> },
     { key: 'users_audit', label: ar ? 'المستخدمون وسجل التدقيق' : 'Users & Audit Log', icon: <Users className="w-4 h-4" /> },
@@ -724,6 +727,7 @@ export function SuperAdminConsolePage({ defaultTab }: SuperAdminConsoleProps = {
       {activeTab === 'support' && (
         <SupportInboxTab />
       )}
+      {activeTab === 'landing_content' && <LandingContentPanel />}
 
       {/* ───────────────────────────────────────────────────────────── */}
       {/* TAB 2: التحكم في النظام ومستخدمي المنصة (System Controls)      */}
