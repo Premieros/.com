@@ -14,7 +14,7 @@ vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'en',t:(key:str
 vi.mock('@/context/SettingsContext',()=>({useSettings:()=>({effectiveSettings:()=>({currency:'EGP'})})}));
 vi.mock('@/components/Toast',()=>({useToast:()=>({show:vi.fn()})}));
 vi.mock('@/lib/useBranchFilter',()=>({useBranchFilter:()=>m.action}));
-vi.mock('@/lib/branchScope',()=>({useBranchScope:()=>({selectedBranchIds:m.selected,scopeKey:m.selected.join(','),actionBranchId:m.action,loading:false,branches:[{id:'a'},{id:'b'}]})}));
+vi.mock('@/lib/branchScope',()=>({useBranchScope:()=>({selectedBranchIds:m.selected,scopeKey:m.selected.join(','),actionBranchId:m.action,loading:false,branches:[{id:'a',name:'Branch A'},{id:'b',name:'Branch B'}]})}));
 vi.mock('@/lib/permissions',()=>({useCan:()=>((p:string)=>p==='accounts.view'?m.canView:false)}));
 vi.mock('@/hooks/usePaginatedRows',()=>({usePaginatedRows:()=>({rows:m.rows.filter(r=>m.selected.includes(r.branch_id)),loading:false,error:null,hasMore:false,refresh:vi.fn()})}));
 vi.mock('react-router-dom',()=>({useNavigate:()=>vi.fn()}));
@@ -46,6 +46,8 @@ it('shows each branch account balance once, not the combined balance repeated on
  expect(m.requests.map(r=>r.branch)).toEqual(['a','b']);
  await finish(0,10);await finish(1,25);
  expect(record('Account A').getByText('10')).toBeInTheDocument();
+ expect(record('Account A').getByText('Branch A')).toBeInTheDocument();
+ expect(record('Account B').getByText('Branch B')).toBeInTheDocument();
  expect(record('Account B').getByText('25')).toBeInTheDocument();
  expect(screen.queryByText('35')).not.toBeInTheDocument();
 });
