@@ -110,7 +110,7 @@ test('each branch settings save sends only the fields displayed by that section'
  await expect(selector).toHaveValue(primary);
  await selector.selectOption(assigned);
  const sections=[
-  {tab:'Branch Profile & Receipts',save:'Save Branch Profile',keys:['customer_receipt_width_mm','customer_receipt_layout','kitchen_receipt_width_mm','kitchen_receipt_heading','receipt_header','receipt_footer','logo_url']},
+  {tab:'Branch Profile & Receipts',save:'Save Branch Profile',keys:['customer_receipt_width_mm','customer_receipt_layout','kitchen_receipt_print_enabled','kitchen_receipt_width_mm','kitchen_receipt_heading','receipt_header','receipt_footer','logo_url']},
   {tab:'Tax',save:'Save Tax Settings',keys:['tax_rate','tax_enabled']},
   {tab:'Business Day & Shifts',save:'Save Business Day Settings',keys:['business_day_mode','business_day_start','business_day_end','auto_close_shift_at_day_end']},
   {tab:'Inventory & Negative Stock',save:'Save Inventory Settings',keys:['low_stock_threshold','allow_negative_stock']},
@@ -120,11 +120,13 @@ test('each branch settings save sends only the fields displayed by that section'
   await rail.getByRole('button',{name:section.tab,exact:true}).click();
   const save=page.getByRole('button',{name:section.save,exact:true});
   await expect(save).toBeEnabled();
+  if(i===0){const kitchen=page.getByRole('switch',{name:'Automatically print kitchen tickets'});await expect(kitchen).toBeChecked();await kitchen.uncheck();}
   await save.click();
   await expect.poll(()=>writes.length).toBe(i+1);
   await expect(save).toBeEnabled();
   expect(writes[i].branch).toBe('eq.'+assigned);
   expect(Object.keys(writes[i].body).sort()).toEqual([...section.keys,'updated_at'].sort());
+  if(i===0)expect(writes[i].body.kitchen_receipt_print_enabled).toBe(false);
  }
  expect(writes.every(w=>w.branch==='eq.'+assigned)).toBeTruthy();
 });
