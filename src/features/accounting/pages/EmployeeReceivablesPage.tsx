@@ -69,6 +69,9 @@ export function EmployeeReceivablesPage() {
   const [revision, setRevision] = useState(0);
   const canView = can('accounts.view') && !!user?.id && session?.user?.id === user.id;
   const scope = canView && effectiveBranchId ? JSON.stringify([user.id, effectiveBranchId]) : '';
+  const actionScope = canView ? JSON.stringify([user.id, effectiveBranchId]) : '';
+  const canManageEmployees = canView && can('customers.manage');
+  const canReceivePayments = canView && can('sales.payment.receive');
   const current = scope && loaded?.scope === scope && loaded.revision === revision ? loaded : undefined;
   const failed = scope && loadError?.scope === scope && loadError.revision === revision;
   const rows = useMemo(() => current?.rows ?? [], [current]);
@@ -79,9 +82,12 @@ export function EmployeeReceivablesPage() {
   const [selectedEmployee, setSelectedEmployee] = useState<{ scope: string; id: string } | null>(null);
   const selectedEmployeeId = scope && selectedEmployee?.scope === scope ? selectedEmployee.id : null;
   const setSelectedEmployeeId = (id: string | null) => setSelectedEmployee(id && scope ? { scope, id } : null);
-  const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
+  const [employeeModalScope, setEmployeeModalScope] = useState<string | null>(null);
+  const employeeModalOpen = canManageEmployees && !!actionScope && employeeModalScope === actionScope;
   const [form, setForm] = useState(emptyForm);
   const [settling, setSettling] = useState<EmployeeReceivableRow | null>(null);
+  const [settlementScope, setSettlementScope] = useState<string | null>(null);
+  const settlementModalOpen = canReceivePayments && !!scope && settlementScope === scope && !!settling && settling.branch_id === effectiveBranchId;
   const [settleForm, setSettleForm] = useState({ amount: '', payment_method: 'cash', notes: '' });
   const [saving, setSaving] = useState(false);
 
@@ -90,10 +96,21 @@ export function EmployeeReceivablesPage() {
   }, [branchFilter]);
 
   useEffect(() => {
-    setSettling(null);
     setSelectedEmployee(null);
-    setEmployeeModalOpen(false);
   }, [scope]);
+
+  // An open draft belongs to the action's current actor and branch. Losing
+  // the action permission retires the draft even if the read screen stays open.
+  useEffect(() => {
+    setEmployeeModalScope(null);
+    setForm(emptyForm);
+  }, [actionScope, canManageEmployees]);
+
+  useEffect(() => {
+    setSettling(null);
+    setSettlementScope(null);
+    setSettleForm({ amount: '', payment_method: 'cash', notes: '' });
+  }, [scope, canReceivePayments]);
 
   useEffect(() => {
     let cancelled = false;
@@ -146,13 +163,13 @@ export function EmployeeReceivablesPage() {
   const totalOpen = useMemo(() => rows.reduce((sum, row) => sum + row.open_amount, 0), [rows]);
 
   const openAdd = () => {
-    if (!canView || !can('customers.manage')) return;
+    if (!canManageEmployees || !actionScope) return;
     setForm({ ...emptyForm, branch_id: effectiveBranchId || '' });
-    setEmployeeModalOpen(true);
+    setEmployeeModalScope(actionScope);
   };
 
   const saveEmployee = async () => {
-    if (!canView || !can('customers.manage') || !form.name.trim() || !(effectiveBranchId || form.branch_id)) return;
+    if (!employeeModalOpen || saving || !form.name.trim() || !(effectiveBranchId || form.branch_id)) return;
     setSaving(true);
     const { error } = await supabase.from('customers').insert({
       name: form.name.trim(),
@@ -172,12 +189,12 @@ export function EmployeeReceivablesPage() {
       return;
     }
     show(ar ? 'تم إنشاء حساب الموظف كعميل مصنف «موظف»' : 'Employee customer account created', 'success');
-    setEmployeeModalOpen(false);
+    setEmployeeModalScope(null);
     setRevision((n) => n + 1);
   };
 
   const settle = async () => {
-    if (!settling || !effectiveBranchId || !current || settling.branch_id !== effectiveBranchId || !can('sales.payment.receive')) return;
+    if (!settlementModalOpen || saving || !settling || !effectiveBranchId || !current) return;
     const fresh = current.rows.find((row) => row.id === settling.id);
     if (!fresh) return;
     const amount = Number(settleForm.amount);
@@ -212,7 +229,7 @@ export function EmployeeReceivablesPage() {
     { key: '31_60', header: '31–60', render: (row) => formatCurrency(row.bucket_31_60, currency, lang) },
     { key: '61_90', header: '61–90', render: (row) => formatCurrency(row.bucket_61_90, currency, lang) },
     { key: '90_plus', header: '90+', render: (row) => formatCurrency(row.bucket_90_plus, currency, lang) },
-    { key: 'actions', header: ar ? 'إجراء' : 'Action', render: (row) => <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => setSelectedEmployeeId(row.id)}><FileText className="h-4 w-4" />{ar ? 'كشف الحساب' : 'Statement'}</Button>{row.open_amount > 0 && can('sales.payment.receive') ? <Button size="sm" onClick={() => { setSettling(row); setSettleForm({ amount: String(row.open_amount), payment_method: 'cash', notes: '' }); }}><HandCoins className="h-4 w-4" />{ar ? 'سداد' : 'Settle'}</Button> : null}</div> },
+    { key: 'actions', header: ar ? 'إجراء' : 'Action', render: (row) => <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => setSelectedEmployeeId(row.id)}><FileText className="h-4 w-4" />{ar ? 'كشف الحساب' : 'Statement'}</Button>{row.open_amount > 0 && canReceivePayments ? <Button size="sm" onClick={() => { setSettling(row); setSettlementScope(scope); setSettleForm({ amount: String(row.open_amount), payment_method: 'cash', notes: '' }); }}><HandCoins className="h-4 w-4" />{ar ? 'سداد' : 'Settle'}</Button> : null}</div> },
   ];
 
   if (selectedEmployeeId) {
@@ -235,7 +252,7 @@ export function EmployeeReceivablesPage() {
       <DesignPageHeader
         title={ar ? 'ذمم الموظفين' : 'Employee Receivables'}
         subtitle={ar ? 'الموظف حساب عميل مصنف «موظف» ومستقل عن مستخدمي النظام.' : 'Employees are customer accounts classified independently from system users.'}
-        actions={canView && can('customers.manage') ? <Button size="sm" onClick={openAdd}><Plus className="h-4 w-4" />{ar ? 'إضافة موظف' : 'Add Employee'}</Button> : undefined}
+        actions={canManageEmployees ? <Button size="sm" onClick={openAdd}><Plus className="h-4 w-4" />{ar ? 'إضافة موظف' : 'Add Employee'}</Button> : undefined}
       />
 
       <WorkspaceControls>
@@ -264,18 +281,18 @@ export function EmployeeReceivablesPage() {
       </>}
       {!effectiveBranchId ? <DesignPanel><div className="py-8 text-center text-sm text-ui-muted">{ar ? 'اختر الفرع لعرض ذمم الموظفين.' : 'Select a branch to view employee receivables.'}</div></DesignPanel> : failed ? <DesignPanel><div role="alert" className="flex flex-wrap items-center gap-3 py-4"><span>{ar ? 'تعذر تحميل ذمم الموظفين' : 'Employee receivables unavailable'}</span><Button onClick={() => setRevision(n => n + 1)}>{ar ? 'إعادة المحاولة' : 'Retry'}</Button></div></DesignPanel> : <DesignPanel><DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} columnTotals={receivableTotals} loading={loading || (canView && !current)} emptyMessage={ar ? 'لا توجد حسابات موظفين' : 'No employee accounts'} /></DesignPanel>}
 
-      <Modal open={employeeModalOpen} onClose={() => setEmployeeModalOpen(false)} title={ar ? 'إضافة موظف' : 'Add Employee'}>
+      <Modal open={employeeModalOpen} onClose={() => setEmployeeModalScope(null)} title={ar ? 'إضافة موظف' : 'Add Employee'}>
         <div className="space-y-4">
           <div className="rounded-xl bg-ui-info-soft p-3 text-xs text-ui-info"><UserRound className="mb-1 h-4 w-4" />{ar ? 'هذا السجل عميل مصنف «موظف» ولا ينشئ مستخدم دخول ولا صلاحيات.' : 'This creates an employee-classified customer only; no login user or permissions are created.'}</div>
           <div className="grid grid-cols-2 gap-4"><Input label={ar ? 'الاسم' : 'Name'} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /><Input label={ar ? 'الاسم بالإنجليزية' : 'English Name'} value={form.name_en} onChange={(e) => setForm({ ...form, name_en: e.target.value })} /><Input label={ar ? 'الهاتف' : 'Phone'} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /><Input label={ar ? 'البريد الإلكتروني' : 'Email'} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
           {!branchFilter && <Select label={ar ? 'الفرع' : 'Branch'} value={form.branch_id} onChange={(e) => setForm({ ...form, branch_id: e.target.value })}><option value="">--</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select>}
           <Input label={ar ? 'العنوان' : 'Address'} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
           <Textarea label={ar ? 'ملاحظات' : 'Notes'} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} />
-          <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setEmployeeModalOpen(false)}>{ar ? 'إلغاء' : 'Cancel'}</Button><Button onClick={() => void saveEmployee()} disabled={saving || !form.name.trim()}>{saving ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'حفظ' : 'Save')}</Button></div>
+          <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setEmployeeModalScope(null)}>{ar ? 'إلغاء' : 'Cancel'}</Button><Button onClick={() => void saveEmployee()} disabled={saving || !form.name.trim()}>{saving ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'حفظ' : 'Save')}</Button></div>
         </div>
       </Modal>
 
-      <Modal open={!!settling && canView && settling.branch_id === effectiveBranchId} onClose={() => setSettling(null)} title={settling ? `${ar ? 'سداد ذمة' : 'Settle'} - ${settling.name}` : ''}>
+      <Modal open={settlementModalOpen} onClose={() => setSettling(null)} title={settling ? `${ar ? 'سداد ذمة' : 'Settle'} - ${settling.name}` : ''}>
         <div className="space-y-4"><Input label={ar ? 'المبلغ' : 'Amount'} type="number" min={0.01} step="0.01" value={settleForm.amount} onChange={(e) => setSettleForm({ ...settleForm, amount: e.target.value })} /><Select label={ar ? 'طريقة السداد' : 'Payment Method'} value={settleForm.payment_method} onChange={(e) => setSettleForm({ ...settleForm, payment_method: e.target.value })}><option value="cash">{ar ? 'كاش' : 'Cash'}</option><option value="card">{ar ? 'بطاقة' : 'Card'}</option><option value="transfer">{ar ? 'تحويل' : 'Transfer'}</option></Select><Textarea label={ar ? 'ملاحظات' : 'Notes'} value={settleForm.notes} onChange={(e) => setSettleForm({ ...settleForm, notes: e.target.value })} rows={2} /><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setSettling(null)}>{ar ? 'إلغاء' : 'Cancel'}</Button><Button onClick={() => void settle()} disabled={saving || !current}>{saving ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'تسجيل السداد' : 'Record Payment')}</Button></div></div>
       </Modal>
     </DesignSurface>
