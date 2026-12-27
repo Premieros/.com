@@ -3,6 +3,9 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve, sep, extname } from 'node:path';
 
+// This test intentionally exercises the actual offline service worker.
+test.use({ serviceWorkers: 'allow' });
+
 test('Pages project path loads assets and its offline shell within its own scope', async ({ page, context }) => {
   const dist = resolve('dist');
   const missing: string[] = [];
@@ -20,7 +23,7 @@ test('Pages project path loads assets and its offline shell within its own scope
   const address = server.address() as { port: number };
   const url = `http://127.0.0.1:${address.port}/.com/`;
   try {
-    await page.route('https://hvqlkapynjfjikqithvd.supabase.co/**', route => route.abort('failed'));
+    await page.route((process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co') + '/**', route => route.abort('failed'));
     await page.goto(url);
     await expect(page.locator('#root')).not.toBeEmpty();
     await page.waitForFunction(async () => {

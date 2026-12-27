@@ -1,5 +1,14 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// CI must never run synthetic login or accounting scenarios against the live
+// API. Keep the fixture hostname non-resolving and its key non-production.
+if (process.env.CI && (
+  process.env.VITE_SUPABASE_URL !== 'https://premier-browser-fixture.invalid' ||
+  process.env.VITE_SUPABASE_ANON_KEY !== 'browser_fixture_only'
+)) {
+  throw new Error('Playwright CI requires isolated browser fixture credentials.');
+}
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -9,6 +18,8 @@ export default defineConfig({
   reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
   use: {
     baseURL: 'http://127.0.0.1:4173',
+    // Network-mocked tests must not be intercepted by a service worker.
+    serviceWorkers: 'block',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

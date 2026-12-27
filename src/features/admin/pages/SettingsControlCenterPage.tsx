@@ -22,6 +22,7 @@ import {
   AlertTriangle,
   Landmark,
   Smartphone,
+  X,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/api';
@@ -45,6 +46,17 @@ import { ThermalPrintDesignPreview } from '@/features/pos/components/settings/Th
 import { PrinterSettingsLauncher } from '@/features/pos/components/settings/PrinterSettingsLauncher';
 
 type SettingsTab = 'website_social' | 'customer_orders' | 'branch_profile' | 'tax' | 'business_day' | 'inventory' | 'payments' | 'branch_staff' | 'appearance' | 'language';
+
+// Match section labels only. Search is navigation, never a permission check,
+// data query, or automatic selection of a settings workspace.
+function normalizeSectionSearch(value: string): string {
+  return value.normalize('NFKC').toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .trim();
+}
 
 async function encodeReceiptLogo(file: File): Promise<string> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
@@ -100,6 +112,7 @@ export function SettingsControlCenterPage() {
   const canOpenIntegrations = can('settings.manage') && canAccessPath(APP_ROUTES.integrations);
 
   const [active, setActive] = useState<SettingsTab>('branch_profile');
+  const [sectionSearch, setSectionSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const branchSaveLock = useRef(false);
   const [convertingLogo, setConvertingLogo] = useState(false);
@@ -328,6 +341,10 @@ export function SettingsControlCenterPage() {
     { key: 'appearance', label: isAr ? 'المظهر والثيم' : 'Appearance & Theme', icon: <Palette className="w-4 h-4" /> },
     { key: 'language', label: isAr ? 'اللغة والتوطين' : 'Language', icon: <Languages className="w-4 h-4" /> },
   ];
+  const searchWords = normalizeSectionSearch(sectionSearch).split(/\s+/).filter(Boolean);
+  const visibleSections = SECTIONS
+    .filter(sec => sec.key !== 'website_social' || websiteOrigin)
+    .filter(sec => searchWords.every(word => normalizeSectionSearch(sec.label).includes(word)));
 
   return (
     <div className="space-y-6">
@@ -395,21 +412,35 @@ export function SettingsControlCenterPage() {
       )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4 md:gap-6">
-        <div data-testid="settings-section-rail" className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:col-span-1 md:block md:space-y-1 md:overflow-visible md:pb-0">
-          {SECTIONS.filter(sec => sec.key !== 'website_social' || websiteOrigin).map((sec) => (
-            <button
-              key={sec.key}
-              onClick={() => setActive(sec.key)}
-              className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition text-start md:w-full md:gap-3 md:py-3 ${
-                section === sec.key
-                  ? 'bg-brand-600 text-white shadow-sm shadow-brand-500/20'
-                  : 'bg-ui-surface hover:bg-ui-page-alt text-ui-muted hover:text-ui-text border border-ui-border/50'
-              }`}
-            >
-              {sec.icon}
-              <span>{sec.label}</span>
-            </button>
-          ))}
+        <div className="min-w-0 space-y-3 md:col-span-1">
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <Input type="search" label={isAr ? 'البحث في أقسام الإعدادات' : 'Search settings sections'}
+                placeholder={isAr ? 'اسم القسم' : 'Section name'}
+                value={sectionSearch} onChange={event => setSectionSearch(event.target.value)}
+                className="[&::-webkit-search-cancel-button]:appearance-none" />
+            </div>
+            {sectionSearch && <Button variant="outline" size="sm" className="shrink-0 min-h-11 px-3"
+              aria-label={isAr ? 'مسح بحث الإعدادات' : 'Clear settings search'}
+              onClick={() => setSectionSearch('')}><X className="h-4 w-4" aria-hidden="true" /></Button>}
+          </div>
+          <div data-testid="settings-section-rail" className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:block md:space-y-1 md:overflow-visible md:pb-0">
+            {visibleSections.map((sec) => (
+              <button
+                key={sec.key}
+                onClick={() => setActive(sec.key)}
+                className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition text-start md:w-full md:gap-3 md:py-3 ${
+                  section === sec.key
+                    ? 'bg-brand-600 text-white shadow-sm shadow-brand-500/20'
+                    : 'bg-ui-surface hover:bg-ui-page-alt text-ui-muted hover:text-ui-text border border-ui-border/50'
+                }`}
+              >
+                {sec.icon}
+                <span>{sec.label}</span>
+              </button>
+            ))}
+            {visibleSections.length === 0 && <p role="status" className="text-xs text-ui-subtle py-2">{isAr ? 'لا توجد أقسام إعدادات مطابقة' : 'No matching settings sections'}</p>}
+          </div>
         </div>
 
         <div className="md:col-span-3 space-y-6">

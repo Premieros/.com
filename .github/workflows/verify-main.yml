@@ -161,9 +161,18 @@ jobs:
         run: node scripts/db/verify-project-references.js
       - name: Install Playwright Chromium and WebKit
         run: npx playwright install --with-deps chromium webkit
+      # The browser suite uses only synthetic responses. Even if a service
+      # worker bypasses Playwright interception, a test must never reach the
+      # production Supabase project or send its credentials.
       - name: Build application
+        env:
+          VITE_SUPABASE_URL: https://premier-browser-fixture.invalid
+          VITE_SUPABASE_ANON_KEY: browser_fixture_only
         run: npm run build
       - name: Run Playwright smoke tests
+        env:
+          VITE_SUPABASE_URL: https://premier-browser-fixture.invalid
+          VITE_SUPABASE_ANON_KEY: browser_fixture_only
         run: npx playwright test --project=chromium --project=webkit-mobile-scroll
       - uses: actions/upload-artifact@v4
         if: always()
