@@ -31,7 +31,7 @@ async function fixture(page:Page, role:'owner'|'cashier') {
   if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
   if(url.pathname.endsWith('/record_login_success'))return json({success:true});
   if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Scope fixture',role,is_active:true,branch_id:primary,username:'scope-fixture'}]);
-  if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
+  if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active: true, scope: 'global', branch_id: null,permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
   if(url.pathname.endsWith('/branches'))return json([{id:primary,name:'Primary Branch',is_active:true,organization_id:org},{id:assigned,name:'Explicitly Assigned Branch',is_active:true,organization_id:org}]);
   if(url.pathname.endsWith('/organizations')||url.pathname.endsWith('/rpc/get_branch_business_runtime'))return json({name:'Synthetic restaurant',business_type:'restaurant',business_profile:{}});
   if(url.pathname.endsWith('/subscription_status'))return json({expired:false});

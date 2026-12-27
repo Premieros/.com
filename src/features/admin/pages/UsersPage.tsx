@@ -30,7 +30,7 @@ export function UsersPage() {
   const isAr = lang === 'ar';
   const { show } = useToast();
   const { user: me } = useAuth();
-  const { roleMeta, rolesList, loading: rolesLoading } = useRoles();
+  const { roleMeta, rolesList, loading: rolesLoading, catalogAvailable } = useRoles();
   const can = useCan();
   const canManageUsers = can('users.manage');
   const canCreateUsers = can('users.create');
@@ -114,7 +114,7 @@ export function UsersPage() {
   // The native trigger checks the role against the *target* primary branch
   // and against the caller's own effective permissions, not all visible branches.
   const createRoleOptions = (branchId: string) => {
-    if (!branchId || branchesLoading || rolesLoading || !branches.some((b) => b.id === branchId)) return [];
+    if (!branchId || branchesLoading || rolesLoading || catalogAvailable === false || !branches.some((b) => b.id === branchId)) return [];
     return rolesList.filter((def) => def.is_active
       && (def.scope === 'global' || def.branch_id === branchId)
       && (isPlatformAdmin || (def.role !== 'super_admin' && def.permissions.every((permission) => can(permission)))))
@@ -126,7 +126,7 @@ export function UsersPage() {
   };
 
   const openAdd = () => {
-    if (!canCreateUsers || createInFlight.current || editInFlight.current) return;
+    if (!canCreateUsers || catalogAvailable === false || createInFlight.current || editInFlight.current) return;
     const defaultBranchId = branches.find((branch) => branch.id === actionBranchId)?.id || (branches.length === 1 ? branches[0].id : '');
     setAddForm({ full_name: '', username: '', email: '', password: '', role: defaultCreateRole(defaultBranchId), branch_id: defaultBranchId, is_active: true });
     setBranchAccessIds(defaultBranchId ? [defaultBranchId] : []);
@@ -136,6 +136,7 @@ export function UsersPage() {
   const createNewUser = async () => {
     if (createInFlight.current) return;
     if (!canCreateUsers) { show(t('noPermissionToCreateUser'), 'error'); return; }
+    if (rolesLoading || catalogAvailable === false) { show(isAr ? 'تعذر التحقق من قائمة الأدوار. أعد الاتصال قبل إنشاء المستخدم.' : 'Role catalog unavailable. Reconnect before creating a user.', 'error'); return; }
     const email = addForm.email.trim();
     const username = addForm.username.trim().toLowerCase();
     if (!addForm.full_name || !email || !username || !addForm.password || !addForm.branch_id || !addForm.role) { show(t('required'), 'error'); return; }
@@ -236,7 +237,7 @@ export function UsersPage() {
 
   const editRoleOptions = (branchId: string) => {
     const options = createRoleOptions(branchId);
-    if (isPlatformAdmin && !rolesLoading && rolesList.some((r) => r.role === 'super_admin' && r.is_active)) return [...new Set([...options, 'super_admin'])];
+    if (isPlatformAdmin && !rolesLoading && catalogAvailable !== false && rolesList.some((r) => r.role === 'super_admin' && r.is_active)) return [...new Set([...options, 'super_admin'])];
     return options;
   };
 
@@ -264,7 +265,12 @@ export function UsersPage() {
       }
       if (!username || !/^[a-z0-9][a-z0-9._-]*$/.test(username)) { show(t('usernameInvalid'), 'error'); return; }
       if (form.role !== 'super_admin' && !desiredBranch) { show(t('required'), 'error'); return; }
-      if (profileChanged && !self && !editRoleOptions(form.branch_id).includes(form.role)) {
+      if (profileChanged && !self && roleOrBranchChanged && (rolesLoading || catalogAvailable === false)) {
+        show(isAr ? 'تعذر التحقق من قائمة الأدوار. أعد الاتصال قبل تغيير الدور أو الفرع الأساسي.' : 'Role catalog unavailable. Reconnect before changing the role or primary branch.', 'error'); return;
+      }
+      // Only an unchanged role/primary pairing can proceed without the catalog.
+      // The native user guard and confirmed-row check still validate that identity.
+      if (profileChanged && !self && (roleOrBranchChanged || (!rolesLoading && catalogAvailable !== false)) && !editRoleOptions(form.branch_id).includes(form.role)) {
         show(isAr ? 'اختر دورًا مسموحًا به في الفرع المحدد.' : 'Choose an authorized role for the selected branch.', 'error'); return;
       }
       if (passwordChanged && !/^\d{4}$/.test(newPassword)) { show(t('weakPassword'), 'error'); return; }
@@ -404,8 +410,9 @@ export function UsersPage() {
   return (
     <DesignSurface testId="users-page">
       <DesignPageHeader title={t('users')} primaryAction={
-        canCreateUsers ? <Button size="sm" onClick={openAdd} data-testid="users-add"><Plus className="w-4 h-4" /> {t('addUser')}</Button> : undefined
+        canCreateUsers ? <Button size="sm" disabled={catalogAvailable === false} onClick={openAdd} data-testid="users-add"><Plus className="w-4 h-4" /> {t('addUser')}</Button> : undefined
       } />
+      {catalogAvailable === false && <p role="status" className="text-sm text-ui-muted">{isAr ? 'تعذر التحقق من قائمة الأدوار. أعد الاتصال لإضافة مستخدم أو تغيير دوره أو فرعه.' : 'Role catalog unavailable. Reconnect before adding a user or changing their role or branch.'}</p>}
       <DesignPanel testId="users-table-panel" className="ui-accent-system">
         <div data-testid="users-search-panel" className="mb-3">
           <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="users-search" />
@@ -423,12 +430,12 @@ export function UsersPage() {
             </div>
             <Input disabled={!canManageUsers || editSaving} label={t('fullName')} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
             <Input disabled={!canManageUsers || editSaving} label={t('username')} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" />
-            <Select disabled={editIdentityDisabled || rolesLoading || branchesLoading} label={t('role')} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+            <Select disabled={editIdentityDisabled || rolesLoading || branchesLoading || catalogAvailable === false} label={t('role')} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
               <option value="">--</option>
               {form.role && !editRoleOptions(form.branch_id).includes(form.role) && <option disabled value={form.role}>{roleMeta[form.role]?.[lang] || form.role}</option>}
               {editRoleOptions(form.branch_id).map((role) => <option key={role} value={role}>{roleMeta[role]?.[lang] || role}</option>)}
             </Select>
-            <Select disabled={editIdentityDisabled || editGrantsLoading} label={t('branch')} value={form.branch_id} onChange={(e) => {
+            <Select disabled={editIdentityDisabled || editGrantsLoading || catalogAvailable === false} label={t('branch')} value={form.branch_id} onChange={(e) => {
               const branchId = e.target.value;
               setForm({ ...form, branch_id: branchId, role: editRoleOptions(branchId).includes(form.role) ? form.role : '' });
               setBranchAccessIds((ids) => ensurePrimaryBranch(ids, branchId));

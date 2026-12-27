@@ -31,7 +31,7 @@ test('an aggregated branch edit preserves the record branch and party balances; 
   if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
   if(url.pathname.endsWith('/record_login_success'))return json({success:true});
   if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'CI owner',role:'owner',is_active:true,branch_id:primary,username:'master-scope-fixture'}]);
-  if(url.pathname.endsWith('/roles'))return json([{role:'owner',name_ar:'Owner',name_en:'Owner',is_active:true,permissions:ALL_PERMISSIONS}]);
+  if(url.pathname.endsWith('/roles'))return json([{role:'owner',name_ar:'Owner',name_en:'Owner',is_active: true, scope: 'global', branch_id: null,permissions:ALL_PERMISSIONS}]);
   if(url.pathname.endsWith('/branches'))return json([{id:primary,name:'Primary branch',organization_id:org,is_active:true},{id:secondary,name:'Secondary branch',organization_id:org,is_active:true}]);
   if(url.pathname.endsWith('/organizations')||url.pathname.endsWith('/rpc/get_branch_business_runtime'))return json({id:org,name:'CI organization',business_type:'restaurant',business_profile:{}});
   if(url.pathname.endsWith('/subscription_status'))return json({expired:false});

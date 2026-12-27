@@ -48,7 +48,7 @@ const appMocks = vi.hoisted(() => {
   };
 
   const auth = {
-    session: null,
+    session: { user: { id: '00000000-0000-0000-0000-000000000001' } },
     user: {
       id: '00000000-0000-0000-0000-000000000001',
       email: 'admin@test.local',

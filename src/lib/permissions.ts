@@ -11,15 +11,15 @@ export * from './permissionDefs';
  * including owner, resolves permissions from the DB-backed role matrix.
  */
 export function useCan(): (permission: Permission) => boolean {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const { rolePermissionsMap } = useRoles();
   return useCallback(
     (permission: Permission) => {
       const role = user?.role;
-      if (!role) return false;
+      if (!role || user?.is_active === false || !session?.user?.id || session.user.id !== user?.id) return false;
       if (role === 'super_admin') return true;
       return (rolePermissionsMap[role] ?? []).includes(permission);
     },
-    [user?.role, rolePermissionsMap]
+    [user?.role, user?.id, user?.is_active, session?.user?.id, rolePermissionsMap]
   );
 }
