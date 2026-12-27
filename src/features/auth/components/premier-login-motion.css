@@ -1,12 +1,14 @@
-/* Premier corporate entry: graphite, warm ivory and the official copper mark.
+/* Premier company entry: paper, warm sage and the official copper mark.
    Responsive, logical properties mirror the whole page without altering auth. */
 .premier-company-login {
-  --pl-bg:#151413; --pl-panel:#211f1d; --pl-surface:#252321;
-  --pl-text:#f7f3ed; --pl-muted:#c4bbb0; --pl-border:#49423c; --pl-accent:#e4ae8a;
+  --pl-bg:#f6f7f4; --pl-panel:#eef0ec; --pl-surface:#ffffff;
+  --pl-text:#18201b; --pl-muted:#56615a; --pl-border:#dfe3dd; --pl-accent:#a8481c;
+  --ui-text:24 32 27; --ui-primary:168 72 28;
   min-height:100vh; min-height:100dvh; background:var(--pl-bg); color:var(--pl-text);
   display:flex; flex-direction:column; font-variant-numeric:tabular-nums; min-width:0;
-  color-scheme:dark;
+  color-scheme:light;
 }
+.premier-company-login .premier-refresh-brand-mark{background:#a8481c;color:#fff;box-shadow:none;border:none}
 .premier-company-login[dir="rtl"] {font-family:Cairo,system-ui,sans-serif;letter-spacing:0}
 .premier-company-header {
   display:flex; align-items:center; justify-content:space-between; gap:12px;
@@ -17,10 +19,10 @@
 .premier-company-brand>span{font-size:13px;color:var(--pl-muted);border-inline-start:1px solid var(--pl-border);padding-inline-start:20px;line-height:1.5}
 .premier-company-language {
   min-height:44px;padding:8px 16px;border:1px solid var(--pl-border);
-  border-radius:12px;font-size:14px;font-weight:700;white-space:nowrap;
+  border-radius:8px;font-size:14px;font-weight:600;white-space:nowrap;
   color:var(--pl-text);background:transparent;flex-shrink:0
 }
-.premier-company-language:hover {background:var(--pl-panel)}
+.premier-company-language:hover {background:var(--pl-surface)}
 .premier-company-workspace {
   display:grid; flex:1; align-items:stretch;
   grid-template-columns:minmax(0,1fr); margin-inline:auto; width:min(100%,1440px)
@@ -28,25 +30,25 @@
 .premier-company-auth {min-width:0;display:grid;align-content:center;padding:28px 20px 36px}
 .premier-company-form {width:min(100%,410px);margin-inline:auto;min-width:0}
 .premier-company-kicker {font-size:13px;font-weight:700;color:var(--pl-accent);margin:0 0 8px}
-.premier-company-form h1 {font-size:clamp(24px,3vw,34px);font-weight:800;line-height:1.35;margin:0}
+.premier-company-form h1 {font-size:clamp(24px,3vw,34px);font-weight:700;line-height:1.35;margin:0}
 .premier-company-description {color:var(--pl-muted);font-size:14px;line-height:1.7;margin:8px 0 20px}
 .premier-company-login-modes {
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
-  border-radius:14px;padding:4px;margin-block-end:16px;border:1px solid var(--pl-border);background:var(--pl-panel)
+  border-radius:10px;padding:4px;margin-block-end:16px;border:1px solid var(--pl-border);background:var(--pl-panel)
 }
 .premier-company-mode {
-  min-height:44px;min-width:0;padding:8px 4px;border-radius:10px;
-  font-size:14px;line-height:1.5;font-weight:700;color:var(--pl-muted);overflow-wrap:anywhere;
+  min-height:44px;min-width:0;padding:8px 4px;border-radius:8px;
+  font-size:14px;line-height:1.5;font-weight:600;color:var(--pl-muted);overflow-wrap:anywhere;
   border:1px solid transparent
 }
-.premier-company-mode[aria-pressed="true"] {border-color:#88634b;background:#3a2d24;color:#f5c9a8}
+.premier-company-mode[aria-pressed="true"] {border-color:#dfc9bb;background:#fff;color:#923d17}
 .premier-company-mode:hover:not([aria-pressed="true"]){color:var(--pl-text);background:var(--pl-surface)}
 .premier-company-form label {font-size:14px;line-height:1.6}
 .premier-company-form input {font-size:16px}
 .premier-company-form input[dir="ltr"] {text-align:start}
 .premier-company-submit{box-shadow:none!important}
 .premier-company-submit:focus-visible{outline:2px solid var(--pl-accent);outline-offset:3px}
-.premier-company-register {display:flex;align-items:center;gap:8px;min-height:44px;margin-block-start:12px;color:#f3c7a8;font-size:14px;font-weight:700;line-height:1.6;text-decoration:none}
+.premier-company-register {display:flex;align-items:center;gap:8px;min-height:44px;margin-block-start:12px;color:#923d17;font-size:14px;font-weight:600;line-height:1.6;text-decoration:none}
 .premier-company-register:hover {text-decoration:underline;text-underline-offset:4px}
 .premier-company-register svg{flex:none}
 .premier-login-showcase {
@@ -60,39 +62,39 @@
 }
 .premier-login-eyebrow::before {content:"";display:block;flex:0 0 28px;height:2px;background:var(--pl-accent)}
 .premier-login-showcase h2 {
-  max-width:22ch;font-size:clamp(30px,3.8vw,54px);line-height:1.12;font-weight:800;
-  color:var(--pl-text);letter-spacing:-.025em;margin:0
+  max-width:22ch;font-size:clamp(28px,3.2vw,44px);line-height:1.25;font-weight:700;
+  color:var(--pl-text);letter-spacing:0;margin:0
 }
 .premier-company-login[dir="rtl"] .premier-login-showcase h2{line-height:1.35;letter-spacing:0;max-width:20ch}
 .premier-login-intro {margin-block:14px 24px;max-width:60ch;color:var(--pl-muted);font-size:16px;line-height:1.7}
 .premier-login-solutions {
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;list-style:none;padding:0;margin:0
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;list-style:none;padding:0;margin:0;border-block-start:1px solid var(--pl-border)
 }
 .premier-login-solution {
-  display:flex;align-items:flex-start;gap:12px;min-width:0;min-height:108px;padding:16px;
-  background:var(--pl-bg);border:1px solid var(--pl-border);border-radius:14px
+  display:flex;align-items:flex-start;gap:12px;min-width:0;min-height:96px;padding:16px 0;
+  border-block-end:1px solid var(--pl-border)
 }
 .premier-login-solution-icon{
-  width:40px;height:40px;display:grid;place-items:center;flex:none;color:var(--pl-accent);
-  border:1px solid #6e5441;border-radius:10px;background:#30251e
+  width:32px;height:32px;display:grid;place-items:center;flex:none;color:var(--pl-accent);
+  border:1px solid #e3d1c7;border-radius:8px;background:#faf0e9
 }
 .premier-login-solution>div {min-width:0}
-.premier-login-solution h3 {font-size:15px;font-weight:750;line-height:1.5;overflow-wrap:anywhere;margin:0}
+.premier-login-solution h3 {font-size:15px;font-weight:600;line-height:1.5;overflow-wrap:anywhere;margin:0}
 .premier-login-solution p {color:var(--pl-muted);font-size:13px;line-height:1.6;margin:6px 0 0;overflow-wrap:anywhere}
 .premier-login-preview {border-block-start:1px solid var(--pl-border);margin-block-start:24px;padding-block-start:16px}
 .premier-login-tour-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
 .premier-login-tour-row>div {min-width:0}
-.premier-login-tour-row strong {font-size:15px;font-weight:750}
+.premier-login-tour-row strong {font-size:15px;font-weight:600}
 .premier-login-tour-row p {color:var(--pl-muted);font-size:13px;line-height:1.6;margin:4px 0 0}
 .premier-login-tour {
   display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 12px;
-  border:1px solid var(--pl-border);border-radius:10px;color:var(--pl-accent);font-size:13px;font-weight:700;text-align:start
+  border:1px solid var(--pl-border);border-radius:8px;color:var(--pl-accent);font-size:13px;font-weight:600;text-align:start
 }
 .premier-login-tour svg {flex:none}
 .premier-login-tour:hover {background:var(--pl-surface)}
 .premier-login-tour:focus-visible {outline:2px solid var(--pl-accent);outline-offset:2px}
-.premier-login-video {width:100%;aspect-ratio:16/9;background:#090807;border-radius:12px;margin-block-end:12px}
-.premier-login-video-error {color:#f3c7a8;font-size:14px;margin-block:8px}
+.premier-login-video {width:100%;aspect-ratio:16/9;background:var(--pl-surface);border-radius:8px;margin-block-end:12px}
+.premier-login-video-error {color:#923d17;font-size:14px;margin-block:8px}
 @media (min-width:900px) {
   .premier-company-workspace{grid-template-columns:minmax(340px,.86fr) minmax(0,1.25fr)}
   .premier-company-auth{padding:40px clamp(24px,4vw,64px)}
@@ -105,7 +107,7 @@
   .premier-company-description{margin-block-end:14px}
   .premier-company-login-modes{margin-block-end:12px}
   .premier-login-showcase{padding:28px 16px 32px}
-  .premier-login-solutions{grid-template-columns:1fr;gap:8px}
-  .premier-login-solution{min-height:0;padding:12px}
+  .premier-login-solutions{grid-template-columns:1fr;gap:0}
+  .premier-login-solution{min-height:0;padding:12px 0}
 }
 @media (prefers-reduced-motion:reduce){.premier-company-login *{scroll-behavior:auto!important;transition:none!important}}

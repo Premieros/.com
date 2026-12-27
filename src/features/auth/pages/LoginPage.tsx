@@ -50,14 +50,14 @@ export function LoginPage() {
     } finally { submitting.current = false; setLoading(false); }
   };
 
-  const focusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e8ae89]';
-  const inputClass = '!border-[#514a45] !bg-[#252321] !text-[#f7f3ed] !rounded-xl !min-h-12 placeholder:!text-[#a39b92]';
+  const focusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a8481c]';
+  const inputClass = '!border-[#c7cec5] !bg-white !text-[#18201b] !rounded-lg !min-h-12 placeholder:!text-[#657169]';
 
   return (
     <DesignSurface testId="login-surface" className="min-h-screen supports-[height:100dvh]:min-h-[100dvh] !space-y-0">
       <div className="premier-company-login" dir={isAr ? 'rtl' : 'ltr'} lang={lang}>
         <header className="premier-company-header">
-            <div className="premier-company-brand"><Logo variant="horizontal" size={44} tone="white" showTagline={false} />
+            <div className="premier-company-brand"><Logo variant="horizontal" size={44} tone="navy" showTagline={false} />
               <span>{isAr ? 'حلول تقنية للأعمال' : 'Business technology solutions'}</span>
             </div>
             <button data-testid="login-language-toggle" type="button" onClick={() => setLang(isAr ? 'en' : 'ar')}
@@ -86,23 +86,23 @@ export function LoginPage() {
             <form data-testid="login-form" onSubmit={handleSubmit} className="space-y-3">
               {mode === 'pin' ? (
                 <>
-                  <div className="[&_label]:!text-slate-200"><Input id="login-username" className={inputClass} label={t('username')}
+                  <div className="[&_label]:!text-[#36403a]"><Input id="login-username" className={inputClass} label={t('username')}
                     value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="username" /></div>
-                  <div className="[&_label]:!text-slate-200"><Input id="login-pin" className={inputClass} label={t('pin')} type="password"
+                  <div className="[&_label]:!text-[#36403a]"><Input id="login-pin" className={inputClass} label={t('pin')} type="password"
                     value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                     required inputMode="numeric" dir="ltr" maxLength={4} placeholder="••••" /></div>
                 </>
               ) : (
                 <>
-                  <div className="[&_label]:!text-slate-200"><Input id="login-email" className={inputClass} label={t('email')}
+                  <div className="[&_label]:!text-[#36403a]"><Input id="login-email" className={inputClass} label={t('email')}
                     type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" /></div>
-                  <div className="[&_label]:!text-slate-200"><Input id="login-password" className={inputClass} label={t('password')}
+                  <div className="[&_label]:!text-[#36403a]"><Input id="login-password" className={inputClass} label={t('password')}
                     type="password" value={password} onChange={(e) => setPassword(e.target.value)}
                     required minLength={6} autoComplete="current-password" /></div>
                 </>
               )}
               <Button data-testid="login-submit" type="submit" size="lg"
-                className="premier-company-submit !mt-4 !min-h-12 w-full !rounded-xl !bg-[#d59b75] hover:!bg-[#e6ac86] !text-base !font-bold !text-[#241a15]"
+                className="premier-company-submit !mt-4 !min-h-12 w-full !rounded-lg !bg-[#a8481c] hover:!bg-[#923d17] !text-base !font-semibold !text-white"
                 disabled={loading} aria-busy={loading}>
                 {loading ? <Loader2 aria-label={isAr ? 'جارٍ تسجيل الدخول' : 'Signing in'} className="h-5 w-5 animate-spin" /> :
                   <span className="inline-flex items-center gap-2">{t('signIn')}
