@@ -43,7 +43,7 @@ test('login does not download the customer QR page or the showcase video on arri
   });
   let releaseVideo!: () => void;
   const videoPaused = new Promise<void>(resolve => { releaseVideo = resolve; });
-  await page.route('**/auth/premier-login-motion.mp4', async route => {
+  await page.route('**/auth/premier-company-tour.mp4', async route => {
     await videoPaused;
     await route.abort().catch(() => {});
   });
@@ -52,11 +52,12 @@ test('login does not download the customer QR page or the showcase video on arri
   const preview = page.getByTestId('login-video-frame');
   await expect(preview).toBeVisible();
   await expect(preview.locator('video')).toHaveCount(0);
-  expect(requests.some(path => /GuestEntryGate|premier-login-motion\.mp4/.test(path))).toBe(false);
+  expect(requests.some(path => /GuestEntryGate|premier-(?:login-motion|company-tour)\.mp4/.test(path))).toBe(false);
   const tour = preview.getByRole('button');
-  const videoRequest = page.waitForRequest(request => request.url().endsWith('/auth/premier-login-motion.mp4'));
+  const videoRequest = page.waitForRequest(request => request.url().endsWith('/auth/premier-company-tour.mp4'));
   await tour.click();
   await videoRequest;
+  expect(requests.some(path => path.endsWith('/auth/premier-login-motion.mp4'))).toBe(false);
   await expect(tour).toHaveAttribute('aria-expanded', 'true');
   await tour.click();
   await expect(preview.locator('video')).toHaveCount(0);
@@ -144,6 +145,13 @@ for (const lang of ['ar', 'en'] as const) {
     const showcase = page.getByTestId('login-company-showcase');
     await expect(page.getByTestId('login-form')).toBeVisible();
     await expect(showcase.locator('.premier-login-solutions li')).toHaveCount(4);
+    const company = page.locator('.premier-company-login');
+    await expect(company).toHaveCSS('background-color','rgb(246, 247, 244)');
+    await expect(page.getByTestId('login-submit')).toHaveCSS('background-color','rgb(168, 72, 28)');
+    await expect(showcase).not.toContainText(/الذكاء الاصطناعي|حلول.{0,2}ذكية|\bAI\b|intelligent solutions/i);
+    await expect(showcase.locator('svg.lucide-bot')).toHaveCount(0);
+    await expect(showcase.getByRole('heading',{name:lang==='ar'?'ربط الأنظمة وتطوير العمليات':'Business integrations'})).toBeVisible();
+
     for (const [width, height] of [[320,568],[390,844],[768,1024],[844,390],[1440,900]]) {
       await page.setViewportSize({ width, height });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
