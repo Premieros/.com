@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 // ---------------------------------------------------------------------------
@@ -214,17 +214,26 @@ const pageSurfaceCases: Array<[string, React.ComponentType, string, string]> = [
 
 describe('migrated pages expose the 6D-6G surfaces', () => {
   for (const [name, Page, surfaceId, searchId] of pageSurfaceCases) {
-    it(`${name} renders its DesignSurface with the expected panels`, () => {
-      const { container, getByTestId } = render(
-        <MemoryRouter>
-          <Page />
-        </MemoryRouter>
-      );
-      expect(getByTestId(surfaceId)).toBeDefined();
-      // Every page must render a stable data table region.
-      expect(container.querySelector('[data-testid="data-table"]')).toBeDefined();
-      if (searchId) {
-        expect(container.querySelector(`[data-testid="${searchId}"]`)).toBeDefined();
+    it(`${name} renders its DesignSurface with the expected panels`, async () => {
+      const prior = appMocks.roles.rolePermissionsMap.admin;
+      if (name === 'TreasuryPage') appMocks.roles.rolePermissionsMap.admin = ['accounts.view'];
+      try {
+        const { container, getByTestId } = render(
+          <MemoryRouter>
+            <Page />
+          </MemoryRouter>
+        );
+        await waitFor(() => expect(getByTestId(surfaceId)).toBeDefined());
+        // Every page must render a stable data table region.
+        expect(container.querySelector('[data-testid="data-table"]')).toBeDefined();
+        if (searchId) {
+          expect(container.querySelector(`[data-testid="${searchId}"]`)).toBeDefined();
+        }
+      } finally {
+        if (name === 'TreasuryPage') {
+          if (prior) appMocks.roles.rolePermissionsMap.admin = prior;
+          else delete appMocks.roles.rolePermissionsMap.admin;
+        }
       }
     });
   }
