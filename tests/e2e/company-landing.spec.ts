@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 for (const lang of ['ar','en'] as const) {
-  test(`public Premier blue homepage and direct sign-in (${lang})`, async ({page})=>{
+  test(`public Premier blue homepage and direct sign-in mobile WebKit scroll layout (${lang})`, async ({page})=>{
     await page.route('**/*',route=>{
       const {hostname}=new URL(route.request().url());
       return hostname==='127.0.0.1'||hostname==='localhost'?route.continue():route.abort();
@@ -24,6 +24,7 @@ for (const lang of ['ar','en'] as const) {
       await page.setViewportSize({width,height:850});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await expect(landing.getByTestId('landing-login')).toBeInViewport();
+      if (width===390 || width===1440) await test.info().attach(`landing-${lang}-${width}`,{body:await page.screenshot({fullPage:true,animations:'disabled'}),contentType:'image/png'});
     }
     await landing.getByRole('button',{name:lang==='ar'?'استكشف الحلول':'Explore solutions'}).click();
     await expect(landing.getByTestId('landing-features').locator('article').first()).toBeInViewport();
