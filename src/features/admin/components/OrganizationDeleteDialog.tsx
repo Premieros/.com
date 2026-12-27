@@ -35,6 +35,7 @@ const displayBlocker = (blocker: string | { code: string; table?: string; count?
     USER_WITH_CROSS_ORGANIZATION_BRANCH_ACCESS: ['توجد صلاحيات مستخدمين على فروع أخرى.', 'Some users have access to other organizations.'],
     CROSS_ORGANIZATION_STOCK_TRANSFER: ['توجد تحويلات مرتبطة بمؤسسة أخرى.', 'Cross-organization transfer detected.'],
     OPERATIONAL_HISTORY_PRESENT: ['توجد معاملات تشغيلية قديمة، ولكنها لا تمنع الحذف الشامل.', 'Operational history exists, but it does not prohibit full tenant deletion.'],
+    CROSS_ORGANIZATION_RAW_BALANCE_REFERENCE: ['يوجد رصيد مخزون مرتبط بمخزن أو خامة خارج المؤسسة. الحذف متوقف لحماية البيانات.', 'A stock balance refers to a warehouse or material outside this organization. Deletion is blocked to protect data.'],
     CROSS_ORGANIZATION_DEPENDENCIES: ['توجد بيانات متصلة بمؤسسة أخرى؛ الحذف موقوف لحمايتها.', 'Some records are linked to another organization. Deletion is stopped to protect them.'],
     CROSS_ORGANIZATION_MEMBERSHIP: ['توجد عضوية مستخدم في مؤسسة أخرى.', 'A user is also a member of another organization.'],
     CROSS_ORGANIZATION_USER_ACCESS: ['توجد صلاحيات وصول على فرع مؤسسة أخرى.', 'A user has access to a branch outside this organization.'],

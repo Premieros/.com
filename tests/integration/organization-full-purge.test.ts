@@ -121,6 +121,34 @@ describe('full tenant purge by independent Super Admin',()=>{
         [warehouseB,branchB]);
       const fifoB=await seedRawFifo(branchB,warehouseB,'B');
 
+      // Reproduce both failed production purges without using production data.
+      // The balance has independent NO ACTION branch/warehouse/material FKs.
+      await db.query(`INSERT INTO private.raw_warehouse_balances_v2(
+        branch_id,warehouse_id,raw_material_id,quantity
+      ) VALUES($1,$2,$3,5),($4,$5,$6,9)`,
+        [branchA,warehouseId,fifoA.materialId,branchB,warehouseB,fifoB.materialId]);
+      // On the old canonical function this valid populated tenant hits the
+      // raw balance branch FK and returns DELETE_BLOCKED_ATOMICALLY. The
+      // savepoint restores the synthetic tenant for subsequent guard tests.
+      await db.query('SAVEPOINT raw_balance_purge_probe');
+      const balanceProbe=await db.query("SELECT public.super_admin_delete_organization($1,$2,'DELETE') result",[orgA,name]);
+      await db.query('ROLLBACK TO SAVEPOINT raw_balance_purge_probe');
+      expect(balanceProbe.rows[0].result).toMatchObject({success:true,deleted:true});
+      // A malformed legacy reference into another tenant must block the
+      // entire purge, even when the branch of the balance itself is foreign.
+      await db.query(`INSERT INTO private.raw_warehouse_balances_v2(
+        branch_id,warehouse_id,raw_material_id,quantity
+      ) VALUES($1,$2,$3,7)`,[branchB,warehouseId,fifoA.materialId]);
+      const mixedPreview=await db.query("SELECT public.super_admin_preview_organization_deletion($1) result",[orgA]);
+      expect(mixedPreview.rows[0].result).toMatchObject({eligible:false,blockers:expect.arrayContaining(['CROSS_ORGANIZATION_RAW_BALANCE_REFERENCE'])});
+      const blocked=await db.query("SELECT public.super_admin_delete_organization($1,$2,'DELETE') result",[orgA,name]);
+      expect(blocked.rows[0].result).toMatchObject({success:false,error:'CROSS_ORGANIZATION_DEPENDENCIES'});
+      expect((await db.query("SELECT count(*)::int n FROM private.raw_warehouse_balances_v2 WHERE branch_id=ANY($1)",[[branchA,branchB]])).rows[0].n).toBe(3);
+      expect((await db.query("SELECT count(*)::int n FROM public.organizations WHERE id=$1",[orgA])).rows[0].n).toBe(1);
+      await db.query("DELETE FROM private.raw_warehouse_balances_v2 WHERE branch_id=$1 AND warehouse_id=$2 AND raw_material_id=$3",[branchB,warehouseId,fifoA.materialId]);
+      await db.query("INSERT INTO public.raw_material_batches(raw_material_id,branch_id,warehouse_id,quantity,unit_cost) VALUES($1,$2,$3,3,5),($4,$5,$6,4,6)",[fifoA.materialId,branchA,warehouseId,fifoB.materialId,branchB,warehouseB]);
+
+
       // A previously applied stock count is still linked to raw materials
       // and warehouse. RESTRICT FKs on the lines and count header previously
       // aborted deletion of the real tenant after the FIFO cleanup succeeded.
@@ -249,6 +277,13 @@ describe('full tenant purge by independent Super Admin',()=>{
          fifoB.debtId,fifoB.settlementId,fifoB.receipt]);
       expect(fifoCheck.rows[0]).toEqual({debtA:0,settlementA:0,receiptA:0,
         debtB:1,settlementB:1,receiptB:1});
+      const balanceCheck=await db.query(`SELECT
+        (SELECT count(*)::int FROM private.raw_warehouse_balances_v2 WHERE branch_id=$1) local,
+        (SELECT quantity::text FROM private.raw_warehouse_balances_v2 WHERE branch_id=$2) other,
+        (SELECT count(*)::int FROM public.raw_material_batches WHERE branch_id=$1) local_batches,
+        (SELECT count(*)::int FROM public.raw_material_batches WHERE branch_id=$2) other_batches
+      `,[branchA,branchB]);
+      expect(balanceCheck.rows[0]).toMatchObject({local:0,other:'9.0000',local_batches:0,other_batches:1});
       expect(await checkStockCount(countA)).toBe(0);
       expect(await checkStockCount(countB)).toBe(1);
       const stockLines=await db.query<{local:number;other:number}>(`
