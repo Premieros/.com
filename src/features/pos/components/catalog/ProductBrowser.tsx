@@ -16,6 +16,7 @@ import type { Category, Product, ProductModifierGroup } from '@/lib/types';
 import { MobileStationCategories } from './MobileStationCategories';
 import { ScrollableCardStrip } from '@/components/ScrollableCardStrip';
 import { createPosBarcodeBurst, findPosBarcodeProduct, isUniqueCompletePosBarcode, normalizePosBarcode } from '../../utils/posBarcode';
+import { indexCatalogDisplaySearch, searchIndexedCatalog } from '../../utils/catalogDisplaySearch';
 
 interface ProductBrowserProps {
   branchId?: string | null;
@@ -53,7 +54,9 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
   const [adjustingProduct, setAdjustingProduct] = useState<Product | null>(null);
   const [savingImageView, setSavingImageView] = useState(false);
 
-  const filteredProducts = useMemo(() => products.filter((product) => (!selectedCategory || product.category_id === selectedCategory) && (!search || [product.name, product.name_en, product.barcode, product.sku].some((value) => value?.toLocaleLowerCase().includes(search.toLocaleLowerCase())))), [products, search, selectedCategory]);
+  // Index only the already-authorized, branch-local catalogue. No new queries.
+  const searchIndex = useMemo(() => indexCatalogDisplaySearch(products), [products]);
+  const filteredProducts = useMemo(() => searchIndexedCatalog(searchIndex, search, selectedCategory), [searchIndex, search, selectedCategory]);
   const counts = useMemo(() => products.reduce<Record<string, number>>((accumulator, product) => {
     const key = product.category_id || '_none';
     accumulator[key] = (accumulator[key] || 0) + 1;

@@ -284,3 +284,17 @@ it('drops the old barcode when the catalog changes during its pending lookup but
   expect(add).toHaveBeenCalledOnce();
   expect(mocks.show).toHaveBeenCalledWith(expect.stringContaining('barcode changed'), 'warning');
 });
+
+it('shows Arabic and English catalogue suggestions without adding or configuring an item',()=>{
+  const rice={...product,id:'rice',name:'أَرُزّ بسمتى',name_en:'Basmati rice',sku:'RICE-01'};
+  const water={...other,id:'water2',name:'مياه',name_en:'Water',sku:'WATER'};
+  render(<Cashier products={[water,rice]}/>);
+  const input=screen.getAllByLabelText('Search or scan barcode')[1];
+  fireEvent.change(input,{target:{value:'ارز بسمتي'}});
+  expect(screen.getByTestId('pos-product-card-rice')).toBeInTheDocument();
+  expect(screen.queryByTestId('pos-product-card-water2')).not.toBeInTheDocument();
+  fireEvent.change(input,{target:{value:'rice basmati'}});
+  expect(screen.getByTestId('pos-product-card-rice')).toBeInTheDocument();
+  expect(add).not.toHaveBeenCalled();expect(configure).not.toHaveBeenCalled();
+  expect(mocks.readModifiers).not.toHaveBeenCalled();
+});
