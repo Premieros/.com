@@ -1,7 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { supabase } from '../lib/supabase';
-import { applyBrandColor, applyDefaultSurface, applySurfaceColor, brandFromSettingsValue } from '../lib/brandColor';
-import { findUiTheme } from '../lib/themes';
 import { hasLockedThemePreference, useTheme } from './ThemeContext';
 import { hasLockedLanguagePreference, useLanguage } from './LanguageContext';
 import { useAuth } from './AuthContext';
@@ -129,15 +127,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       const data = sRes.data as Settings | null;
       setSettings(data);
       if (data) {
-        const uiPreset = findUiTheme(data.brand_color);
-        if (uiPreset) {
-          applyBrandColor(uiPreset.brandHue, uiPreset.brandSat);
-          applySurfaceColor(uiPreset.surfaceHue, uiPreset.surfaceSat);
-        } else {
-          const brand = brandFromSettingsValue(data.brand_color);
-          applyBrandColor(brand.hue, brand.sat);
-          applyDefaultSurface();
-        }
+        // Account settings keep their stored values, but only the theme
+        // provider owns Premier's fixed blue palette. Refresh must not override it.
         if (data.theme && !hasLockedThemePreference()) applySystemTheme(data.theme as 'light' | 'dark');
         if (data.language && !hasLockedLanguagePreference()) applySystemLang(data.language as 'ar' | 'en');
       }

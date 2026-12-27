@@ -220,7 +220,7 @@ export function ReportsShowcase({
               <Tooltip formatter={(value: number) => money(Number(value))} />
               {showComparison && <Legend />}
               <Area type="monotone" dataKey="value" name={isAr ? 'الفترة الحالية' : 'Current period'}
-                stroke="#a8481c" fill="#b9531f" fillOpacity={0.18} strokeWidth={2.2} isAnimationActive={false} />
+                stroke="rgb(var(--ui-primary))" fill="rgb(var(--ui-accent))" fillOpacity={0.18} strokeWidth={2.2} isAnimationActive={false} />
               {showComparison && <Area type="monotone" dataKey="previous" name={isAr ? 'الفترة السابقة' : 'Previous period'}
                 stroke="rgb(var(--ui-muted))" strokeDasharray="5 4" fill="none" isAnimationActive={false} />}
             </AreaChart>
@@ -230,7 +230,7 @@ export function ReportsShowcase({
               <XAxis dataKey="name" tick={{ fontSize: 9 }} />
               <YAxis tick={{ fontSize: 9 }} width={45} />
               <Tooltip formatter={(value: number) => money(Number(value))} />
-              <Bar dataKey="value" fill="#a8481c" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+              <Bar dataKey="value" fill="rgb(var(--ui-primary))" radius={[6, 6, 0, 0]} isAnimationActive={false} />
             </BarChart>
           )}
         </ResponsiveContainer>

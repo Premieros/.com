@@ -19,13 +19,13 @@ function readIdentity() {
   };
   return {
     dark: root?.classList.contains('dark') ?? false,
-    primary: read('--ui-primary', '#a8481c'),
+    primary: read('--ui-primary', '#2747c4'),
     text: read('--ui-text', '#18201b'),
     muted: read('--ui-muted', '#56615a'),
     surface: read('--ui-surface', '#fcfdfc'),
     pageAlt: read('--ui-page-alt', '#f3f5f2'),
     border: read('--ui-border', '#dfe3dd'),
-    active: read('--ui-primary-soft', '#faefe9'),
+    active: read('--ui-primary-soft', '#ebf0fd'),
   };
 }
 

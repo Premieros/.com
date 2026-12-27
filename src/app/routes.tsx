@@ -12,6 +12,7 @@ import { moduleForPath, moduleForRoute, type OrganizationModuleKey } from '@/cor
 import { PageLoadFallback } from '@/components/PageProgressLoader';
 
 const DeliveryWorkspacePage = lazy(() => import('../features/operations/delivery/DeliveryWorkspacePage'));
+const CompanyLandingPage = lazy(() => import('../features/auth/pages/CompanyLandingPage').then(m => ({ default: m.CompanyLandingPage })));
 const LoginPage = lazy(() => import('../features/auth/pages/LoginPage').then(m => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('../features/auth/pages/RegisterPage').then(m => ({ default: m.RegisterPage })));
 const PublicSupportPage = lazy(() => import('../features/support/PublicSupportPage').then(m => ({ default: m.PublicSupportPage })));
@@ -198,6 +199,7 @@ export function AppRoutes() {
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes>
+        <Route path="/" element={<PublicRoute><CompanyLandingPage /></PublicRoute>} />
         <Route path={APP_ROUTES.login} element={<PublicRoute><LoginPage /></PublicRoute>} />
         <Route path={APP_ROUTES.register} element={<PublicRoute><RegisterPage /></PublicRoute>} />
         <Route path="/website-editor" element={<WebsiteEditorBridgePage />} />

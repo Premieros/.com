@@ -1032,7 +1032,7 @@ export function SettingsControlCenterPage() {
             <Card className="space-y-6 p-5 sm:p-6">
               <div>
                 <h2 className="text-lg font-bold text-ui-text">{isAr ? 'المظهر وسمات الواجهة' : 'Appearance & Themes'}</h2>
-                <p className="text-xs text-ui-subtle">{isAr ? 'اختر السمة واللون المفضل لواجهة الاستخدام' : 'Select your preferred visual style and theme mode'}</p>
+                <p className="text-xs text-ui-subtle">{isAr ? 'اللون الأزرق ثابت، ويمكنك اختيار الوضع النهاري أو الليلي' : 'Premier blue is fixed; choose light or dark mode'}</p>
               </div>
 
               <div>
@@ -1051,7 +1051,7 @@ export function SettingsControlCenterPage() {
                       <div className="grid grid-cols-3 gap-1.5">
                         <div className="h-7 rounded-md bg-[#fcfdfc]" />
                         <div className="h-7 rounded-md bg-[#fcfdfc]" />
-                        <div className="h-7 rounded-md bg-[#a8481c]/20" />
+                        <div className="h-7 rounded-md bg-[#2747c4]/20" />
                       </div>
                     </div>
                     <div className="flex items-center justify-between text-xs font-bold text-ui-text">
@@ -1069,7 +1069,7 @@ export function SettingsControlCenterPage() {
                       <div className="grid grid-cols-3 gap-1.5">
                         <div className="h-7 rounded-md bg-[#171d1a]" />
                         <div className="h-7 rounded-md bg-[#171d1a]" />
-                        <div className="h-7 rounded-md bg-[#ffa77a]/30" />
+                        <div className="h-7 rounded-md bg-[#9bb1ff]/30" />
                       </div>
                     </div>
                     <div className="flex items-center justify-between text-xs font-bold text-ui-text">
@@ -1087,14 +1087,10 @@ export function SettingsControlCenterPage() {
               </div>
 
               <div>
-                <p className="text-xs font-bold text-ui-text mb-2">{isAr ? 'لون التمييز السريع (Premier Accents):' : 'Accent colour:'}</p>
+                <p className="text-xs font-bold text-ui-text mb-2">{isAr ? 'لون بريمير الموحد:' : 'Premier brand colour:'}</p>
                 <div className="mb-5 flex flex-wrap items-center gap-3">
                   {([
-                    { accent: 'copper', color: '#a8481c', ar: 'نحاسي', en: 'Copper' },
-                    { accent: 'cobalt', color: '#2747c4', ar: 'كوبالت', en: 'Cobalt' },
-                    { accent: 'ocean', color: '#16627a', ar: 'محيطي', en: 'Ocean' },
-                    { accent: 'pine', color: '#17704b', ar: 'صنوبري', en: 'Pine' },
-                    { accent: 'graphite', color: '#2c2c33', ar: 'جرافيت', en: 'Graphite' },
+                    { accent: 'cobalt', color: '#2747c4', ar: 'أزرق بريمير (ثابت)', en: 'Premier Blue (fixed)' },
                   ] as const).map((swatch) => {
                     const isActive = accent === swatch.accent;
                     return (
@@ -1112,7 +1108,7 @@ export function SettingsControlCenterPage() {
                     );
                   })}
                 </div>
-                <p className="text-xs font-bold text-ui-text mb-2">{isAr ? 'سمات الواجهة والألوان:' : 'Curated Themes & Accents:'}</p>
+                <p className="text-xs font-bold text-ui-text mb-2">{isAr ? 'سمات الإضاءة:' : 'Theme modes:'}</p>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                   {UI_THEMES.map((th) => (
                     <button
@@ -1124,7 +1120,7 @@ export function SettingsControlCenterPage() {
                       <span className="flex min-w-0 items-center gap-2.5">
                         <span
                           className="h-4 w-4 shrink-0 rounded-full border border-black/10"
-                          style={{ backgroundColor: th.swatch || '#a8481c' }}
+                          style={{ backgroundColor: th.swatch || '#2747c4' }}
                           aria-hidden="true"
                         />
                         <span className="truncate text-xs font-bold text-ui-text">{isAr ? th.ar : th.en}</span>
