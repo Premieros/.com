@@ -57,6 +57,7 @@ for (const lang of ['ar','en'] as const) {
 
 test('homepage editor previews local changes and explicitly publishes one revision to the public page', async ({page,browser}) => {
   test.setTimeout(90_000);
+  page.setDefaultTimeout(15_000);
   const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
   const uid='00000000-0000-4000-8000-000000000961';
   const branch='00000000-0000-4000-8000-000000000962';
@@ -94,14 +95,16 @@ test('homepage editor previews local changes and explicitly publishes one revisi
   await installMock(page,true);
   const publicContext=await browser.newContext({serviceWorkers:'block',baseURL:'http://127.0.0.1:4173'});
   try {
-    const publicPage=await publicContext.newPage();await installMock(publicPage);
+    const publicPage=await publicContext.newPage();publicPage.setDefaultTimeout(15_000);await installMock(publicPage);
     await publicPage.goto('/');
     const publicLanding=publicPage.getByTestId('premier-company-landing');
     await expect(publicLanding.getByRole('heading',{level:1})).toContainText('Your business deserves');
     await page.goto('/#/login');
     await page.locator('#login-username').fill('landing-fixture');
     await page.locator('#login-pin').fill('1234');
-    await page.locator('form').getByRole('button',{name:'Sign in',exact:true}).click();
+    const signIn=page.locator('form').getByRole('button',{name:'Sign In',exact:true});
+    await expect(signIn).toBeVisible();
+    await signIn.click();
     await expect(page).toHaveURL(/#\/dashboard$/);
     await page.goto('/#/super-admin');
     await page.getByRole('button',{name:'Homepage content',exact:true}).click();
@@ -141,5 +144,5 @@ test('homepage editor previews local changes and explicitly publishes one revisi
     await expect(publicLanding).not.toContainText('Private fixture branch');
     await publicLanding.getByRole('button',{name:'التبديل إلى العربية'}).click();
     await expect(publicLanding.getByRole('heading',{level:1})).toContainText('أعمالك تستحق نظامًا');
-  } finally { await publicContext.close(); }
+  } finally { await publicContext.close().catch(()=>{/* preserve the original test failure if browser already closed */}); }
 });
