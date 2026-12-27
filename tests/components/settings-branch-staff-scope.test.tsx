@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { SettingsControlCenterPage } from '@/features/admin/pages/SettingsControlCenterPage';
 
 const m = vi.hoisted(() => ({
-  userId:'actor-a', canView:true, requests:[] as Array<{ branch:string; projection:string; resolve:(value:unknown)=>void }>,
+  userId:'actor-a', canView:true, lang:'en', requests:[] as Array<{ branch:string; projection:string; resolve:(value:unknown)=>void }>,
   branches:[{id:'a',name:'Branch A'},{id:'b',name:'Branch B'}],
   branchMap:{a:{},b:{}}, show:vi.fn(),
 }));
@@ -16,7 +16,7 @@ vi.mock('@/api',()=>({supabase:{
 }}));
 vi.mock('@/context/AuthContext',()=>({useAuth:()=>({user:{id:m.userId,branch_id:'a',role:'owner'}})}));
 vi.mock('@/lib/permissions',()=>({useCan:()=>((permission:string)=>permission==='users.view'?m.canView:permission==='settings.manage')}));
-vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({t:(key:string)=>key,lang:'en',languageLocked:false})}));
+vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({t:(key:string)=>key,lang:m.lang,languageLocked:false})}));
 vi.mock('@/context/ThemeContext',()=>({useTheme:()=>({theme:'light',uiTheme:'default',accent:'default'})}));
 vi.mock('@/context/SettingsContext',()=>({useSettings:()=>({settings:null,branchSettingsMap:m.branchMap,saveBranchSettings:vi.fn()})}));
 vi.mock('@/hooks/useBranches',()=>({useBranches:()=>({branches:m.branches})}));
@@ -38,7 +38,7 @@ const page=()=> <MemoryRouter><SettingsControlCenterPage/></MemoryRouter>;
 const person=(name:string)=>({id:name,full_name:name,email:name+'@example.invalid',role:'fixture',is_active:true});
 const enterStaff=()=>fireEvent.click(screen.getByRole('button',{name:'Branch Staff'}));
 const finish=async(index:number,name:string)=>act(async()=>{m.requests[index].resolve({data:[person(name)],error:null});});
-beforeEach(()=>{m.userId='actor-a';m.canView=true;m.requests=[];});
+beforeEach(()=>{m.userId='actor-a';m.canView=true;m.lang='en';m.requests=[];});
 afterEach(()=>cleanup());
 
 it('keeps permitted staff visible, removes both section and rows immediately on permission revoke, and rereads on grant',async()=>{
@@ -101,4 +101,49 @@ it('does not display an old staff response after permission is revoked during th
   expect(screen.queryByText('retired-staff')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading',{name:'Branch Staff'})).not.toBeInTheDocument();
   expect(m.requests).toHaveLength(1);
+});
+
+
+it('searches permitted settings sections without changing the open workspace or initiating reads',()=>{
+  render(page());
+  fireEvent.click(screen.getByRole('button',{name:'Tax'}));
+  const tax=screen.getByPlaceholderText('Blank = inherit default rate');
+  fireEvent.change(tax,{target:{value:'17'}});
+  const search=screen.getByRole('searchbox',{name:'Search settings sections'});
+  fireEvent.change(search,{target:{value:'  STOCK  '}});
+  expect(screen.getByRole('button',{name:'Inventory & Negative Stock'})).toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'Tax'})).not.toBeInTheDocument();
+  expect(tax).toHaveValue(17);
+  expect(m.requests).toHaveLength(0);
+  fireEvent.change(search,{target:{value:'no matching section'}});
+  expect(screen.getByRole('status')).toHaveTextContent('No matching settings sections');
+  fireEvent.click(screen.getByRole('button',{name:'Clear settings search'}));
+  expect(search).toHaveValue('');
+  expect(screen.getByRole('button',{name:'Tax'})).toBeInTheDocument();
+  expect(tax).toHaveValue(17);
+});
+
+it('never exposes restricted staff or unavailable website sections through search',()=>{
+  m.canView=false;const root=render(page());
+  const search=screen.getByRole('searchbox',{name:'Search settings sections'});
+  fireEvent.change(search,{target:{value:'staff'}});
+  expect(screen.queryByRole('button',{name:'Branch Staff'})).not.toBeInTheDocument();
+  expect(m.requests).toHaveLength(0);
+  m.canView=true;root.rerender(page());
+  expect(screen.getByRole('button',{name:'Branch Staff'})).toBeInTheDocument();
+  expect(m.requests).toHaveLength(0);
+  fireEvent.change(search,{target:{value:'website'}});
+  expect(screen.queryByRole('button',{name:'Website & Social Links'})).not.toBeInTheDocument();
+});
+
+it('finds Arabic settings sections with normalized spelling and opens only on selection',()=>{
+  m.lang='ar';render(page());
+  const search=screen.getByRole('searchbox',{name:'البحث في أقسام الإعدادات'});
+  fireEvent.change(search,{target:{value:'ضريبه'}});
+  const tax=screen.getByRole('button',{name:'الضريبة'});
+  expect(tax).toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'حفظ إعدادات الضريبة'})).not.toBeInTheDocument();
+  fireEvent.click(tax);
+  expect(screen.getByRole('button',{name:'حفظ إعدادات الضريبة'})).toBeInTheDocument();
+  expect(m.requests).toHaveLength(0);
 });

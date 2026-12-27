@@ -117,3 +117,32 @@ test('each branch settings save sends only the fields displayed by that section'
  }
  expect(writes.every(w=>w.branch==='eq.'+assigned)).toBeTruthy();
 });
+
+for (const width of [390, 1440]) {
+ test(`${width === 390 ? 'mobile WebKit scroll layout: ' : ''}settings section search preserves selected branch and unsaved draft at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:900});
+  const {writes}=await fixture(page,'owner');
+  await page.goto('/#/settings');
+  const selector=page.getByRole('combobox',{name:'Settings branch'});
+  await expect(selector).toHaveValue(primary);
+  await selector.selectOption(assigned);
+  const rail=page.getByTestId('settings-section-rail');
+  await rail.getByRole('button',{name:'Tax',exact:true}).click();
+  const tax=page.getByPlaceholder('Blank = inherit default rate');
+  await expect(tax).toHaveValue('15');
+  await tax.fill('17');
+  const search=page.getByRole('searchbox',{name:'Search settings sections'});
+  await search.fill('stock');
+  await expect(rail.getByRole('button',{name:'Inventory & Negative Stock'})).toBeVisible();
+  await expect(rail.getByRole('button',{name:'Tax',exact:true})).toHaveCount(0);
+  await expect(tax).toHaveValue('17');
+  await expect(selector).toHaveValue(assigned);
+  await search.fill('no matching section');
+  await expect(rail.getByRole('status')).toHaveText('No matching settings sections');
+  await page.getByRole('button',{name:'Clear settings search'}).click();
+  await expect(search).toHaveValue('');
+  await expect(rail.getByRole('button',{name:'Tax',exact:true})).toBeVisible();
+  await expect(tax).toHaveValue('17');
+  expect(writes).toHaveLength(0);
+ });
+}
