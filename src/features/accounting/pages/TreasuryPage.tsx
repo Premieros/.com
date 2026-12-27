@@ -4,6 +4,7 @@ import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Landmark, ArrowLeftRight, PiggyBank, HandCoins, Wallet, FileText } from 'lucide-react';
 import * as api from '@/api';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader, DesignPanel, DesignPagination } from '@/components/design';
@@ -71,6 +72,19 @@ interface TreasuryDailyDisplayRow extends ScopedTreasuryDayCloseRow {
 }
 
 export function TreasuryPage() {
+  const { user } = useAuth();
+  const scope = useBranchScope();
+  const can = useCan();
+  const history = useHistoryAccess();
+  if (!user?.id || scope.loading || !can('accounts.view')) return null;
+  // A treasury workspace must never retain another actor's or branch's visible balances.
+  const scopeKey = JSON.stringify([user.id, user.role, scope.scopeKey, scope.actionBranchId,
+    can('accounting.treasury.transfer'), can('accounting.treasury.main_cash.pay'),
+    can('accounting.treasury.deposit'), can('accounting.treasury.withdraw'), history.minIso ?? null]);
+  return <TreasuryWorkspace key={scopeKey} />;
+}
+
+function TreasuryWorkspace() {
   const { t, lang } = useLanguage();
   const { show } = useToast();
   const branchScope = useBranchScope();
@@ -112,7 +126,13 @@ export function TreasuryPage() {
   const [form, setForm] = useState({ from_account_id: '', to_account_id: '', account_id: '', amount: '', notes: '' });
 
   const overviewRequest = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; overviewRequest.current += 1; };
+  }, []);
   const loadOverview = useCallback(async () => {
+    if (!mounted.current) return;
     const request = ++overviewRequest.current;
     setLoading(true);
     try {
@@ -136,7 +156,7 @@ export function TreasuryPage() {
         };
       }));
 
-      if (request !== overviewRequest.current) return;
+      if (!mounted.current || request !== overviewRequest.current) return;
       const sourceMap = new Map<string, TreasurySource>();
       for (const result of overviewResults) {
         for (const source of result.sources) sourceMap.set(source.id, source);
@@ -151,15 +171,16 @@ export function TreasuryPage() {
       const actionSources = overviewResults.find((result) => result.branchId === effectiveBranchFilter)?.sources || [];
       setAccountScope({ branchId: effectiveBranchFilter, accounts: actionSources });
     } finally {
-      if (request === overviewRequest.current) setLoading(false);
+      if (mounted.current && request === overviewRequest.current) setLoading(false);
     }
-  }, [branchScope.scopeKey, branchScope.selectedBranchIds, effectiveBranchFilter]);
+  }, [branchScope.selectedBranchIds, effectiveBranchFilter]);
 
   useEffect(() => { void loadOverview(); }, [loadOverview]);
 
   const openDayCloseDetail = async (row: ScopedTreasuryDayCloseRow) => {
     try {
       const report = await fetchDayClosingReportServer(row.branch_id, row.business_date);
+      if (!mounted.current) return;
       const html = buildA4DayClosingReportHtml(report, currency, lang);
       const w = window.open('', '_blank', 'width=1000,height=850');
       if (!w) {
@@ -183,6 +204,7 @@ export function TreasuryPage() {
   };
 
   const submit = async () => {
+    if (!mounted.current) return;
     if (modal === 'transfer' && !can('accounting.treasury.transfer')) return;
     if (modal === 'deposit' && !can('accounting.treasury.deposit')) return;
     if (modal === 'withdrawal' && !can('accounting.treasury.withdraw')) return;
@@ -324,10 +346,10 @@ export function TreasuryPage() {
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatCard title={isAr ? 'إجمالي خزائن الفرع' : 'Branch treasury total'} value={formatCurrency(totalCash + totalBank, currency, lang)} icon={<Wallet className="w-5 h-5" />} color="brand" />
-        <StatCard title={isAr ? 'خزنة الفرع' : 'Branch cash'} value={formatCurrency(totalCash, currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="amber" />
-        <StatCard title={t('bank')} value={formatCurrency(totalBank, currency, lang)} icon={<Landmark className="w-5 h-5" />} color="blue" />
-        <StatCard title={isAr ? 'الخزنة الرئيسية' : 'Main Treasury'} value={formatCurrency(mainTreasuryBalance, currency, lang)} icon={<PiggyBank className="w-5 h-5" />} color="purple" />
+        <StatCard title={isAr ? 'إجمالي خزائن الفرع' : 'Branch treasury total'} value={loading ? '-' : formatCurrency(totalCash + totalBank, currency, lang)} icon={<Wallet className="w-5 h-5" />} color="brand" />
+        <StatCard title={isAr ? 'خزنة الفرع' : 'Branch cash'} value={loading ? '-' : formatCurrency(totalCash, currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="amber" />
+        <StatCard title={t('bank')} value={loading ? '-' : formatCurrency(totalBank, currency, lang)} icon={<Landmark className="w-5 h-5" />} color="blue" />
+        <StatCard title={isAr ? 'الخزنة الرئيسية' : 'Main Treasury'} value={loading ? '-' : formatCurrency(mainTreasuryBalance, currency, lang)} icon={<PiggyBank className="w-5 h-5" />} color="purple" />
       </div>
 
       {branches.length > 0 && (
