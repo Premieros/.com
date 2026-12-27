@@ -25,7 +25,7 @@ export function isReviewRowValid(row:ImageReviewRow,catalog:readonly ImageCatalo
   if(!row.included||row.kind==='summary')return false;
   if(profile==='catalog')return !!row.name.trim()&&!!row.code.trim()&&validNumber(row.price)&&!!row.unit.trim();
   const match=catalog.find(item=>item.key===row.matchKey);
-  if(!match||!validNumber(row.quantity,true)||!row.unit.trim()||row.unit.length>50)return false;
+  if(!match||!validNumber(row.quantity,profile!=='stock_count')||!row.unit.trim()||row.unit.length>50)return false;
   if(match.type==='raw'&&!match.units.includes(row.unit))return false;
   if(profile==='purchase'&&(!validNumber(row.price)||!Number.isFinite(Number(row.quantity)*Number(row.price))))return false;
   return true;

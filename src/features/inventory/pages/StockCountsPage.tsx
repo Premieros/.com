@@ -25,6 +25,8 @@ import { requireSuccessfulMutation, requireCountedQuantity } from '@/lib/operati
 import { exportToExcelAdvanced, importFromExcel } from '@/lib/excel';
 import { loadStockCountExcelSnapshot } from '../services/stockCountExcelSnapshot';
 import { buildStockCountExcelRows, parseStockCountExcelRows, stockCountExcelColumns } from '../utils/stockCountExcel';
+import { ImageReviewDialog } from '@/components/ocr/ImageReviewDialog';
+import { stockCountImageCatalog,buildStockCountImageDraft } from '../utils/stockCountImageReview';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import type { StockCount, StockCountItem, Branch, Warehouse, Product, RawMaterial } from '@/lib/types';
 
@@ -97,6 +99,11 @@ export function StockCountsPage() {
 
   const visibleBranches = branches.filter((b) => branchScope.selectedBranchSet.has(b.id));
   const formRawMaterials = form.branch_id ? rawMaterials.filter((r) => r.branch_id === form.branch_id) : [];
+  const imageScopeAllowed = createOpen && metaReady && !branchScope.loading && can('inventory.count.create') &&
+    !mutationBusy && !excelBusy && branchScope.selectedBranchSet.has(form.branch_id) &&
+    warehouses.some(w=>w.id===form.warehouse_id&&w.branch_id===form.branch_id&&w.is_active);
+  const countImageCatalog=stockCountImageCatalog(formRawMaterials,form.branch_id);
+
   const editProducts = editTarget ? products.filter((p) => p.branch_id === editTarget.branch_id) : [];
   const editRawMaterials = editTarget ? rawMaterials.filter((r) => r.branch_id === editTarget.branch_id) : [];
 
@@ -400,6 +407,15 @@ export function StockCountsPage() {
               : 'Choose branch and warehouse, export the template and fill counted quantities. Import edits the draft only; stock changes after save, submit, approve and apply.'}
           </p>
         </div>
+        {imageScopeAllowed&&<ImageReviewDialog key={branchScope.scopeKey+':'+form.branch_id+':'+form.warehouse_id} catalog={countImageCatalog} lang={lang} profile="stock_count"
+          trigger={isAr?'قراءة الجرد من صورة':'Read count from image'} title={isAr?'مراجعة كميات الجرد':'Review counted quantities'}
+          rootTestId="stock-count-image-tools" popupTestId="stock-count-image-review"
+          onCommitRows={rows=>{
+            if(!imageScopeAllowed||mutationLock.current||excelScopeRef.current.branchId!==form.branch_id||excelScopeRef.current.warehouseId!==form.warehouse_id)return false;
+            const next=buildStockCountImageDraft(rows,countImageCatalog,formItems);
+            if(!next){show(isAr?'راجع الوحدة والخامات المكررة في المسودة؛ لم تضف أي كمية.':'Check units and duplicate materials in the draft; no quantities added.','error');return false;}
+            setFormItems(next);return true;
+          }}/>}
         <Input label={t('notes')} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={isAr ? 'ملاحظات اختيارية' : 'Optional notes'} />
         <div><div className="flex items-center justify-between mb-2"><p className="text-sm font-medium text-ui-muted">{t('countItems')}</p><Button variant="outline" size="sm" onClick={addFormItem}><Plus className="w-4 h-4" /> {t('addCountItem')}</Button></div><div className="space-y-2">{formItems.map((l, idx) => <div key={idx} className="grid grid-cols-12 gap-2 items-end"><div className="col-span-6"><Select label={idx === 0 ? (isAr ? 'الخامة' : 'Raw material') : undefined} value={l.item_id} onChange={(e) => updateFormItem(idx, 'item_id', e.target.value)}><option value="">{isAr ? 'اختر الخامة' : 'Choose raw material'}</option>{createChoices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></div><div className="col-span-3"><Input label={idx === 0 ? t('countedQuantity') : undefined} type="number" step="0.0001" value={l.counted_quantity} onChange={(e) => updateFormItem(idx, 'counted_quantity', e.target.value)} placeholder="0" /></div><div className="col-span-2"><Input label={idx === 0 ? t('reason') : undefined} value={l.reason} onChange={(e) => updateFormItem(idx, 'reason', e.target.value)} placeholder={isAr ? 'سبب' : 'Reason'} /></div><div className="col-span-1 flex justify-end"><button onClick={() => removeFormItem(idx)} className="p-2 rounded-md hover:bg-ui-danger-soft text-ui-danger"><Trash2 className="w-4 h-4" /></button></div></div>)}</div></div>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setCreateOpen(false)}>{t('cancel')}</Button><Button onClick={createCount} disabled={mutationBusy || excelBusy}>{t('save')}</Button></div>

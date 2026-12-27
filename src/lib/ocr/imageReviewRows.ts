@@ -67,7 +67,7 @@ function parseLine(source: string,profile: ImageReviewProfile): ImageReviewLine 
   }else if(profile==='stock_count'){
     if(knownUnit.test(tokens[tokens.length-1]??'')){result.unit=tokens[tokens.length-1]!;tokens=tokens.slice(0,-1);}
     const qty=tokens[tokens.length-1]??'',name=tokens.slice(0,-1).join(' ');
-    if(quantityOk(qty)&&(textHasName(name)||code)&&!num.test(tokens[tokens.length-2]??''))return {...result,name,quantity:qty,kind:'item'};
+    if(finite(qty)&&(textHasName(name)||code)&&!num.test(tokens[tokens.length-2]??''))return {...result,name,quantity:qty,kind:'item'};
   }else{
     if(knownUnit.test(tokens[tokens.length-1]??'')){result.unit=tokens[tokens.length-1]!;tokens=tokens.slice(0,-1);}
     const price=tokens[tokens.length-1]??'',name=tokens.slice(0,-1).join(' ');

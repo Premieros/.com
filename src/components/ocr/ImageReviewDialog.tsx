@@ -71,7 +71,7 @@ export function ImageReviewDialog({catalog,lang,profile,onCommitRows,trigger,tit
     <Modal open={open} onClose={close} size="xl" title={title} closeDisabled={coding}>
       <div className="space-y-3 min-w-0" data-testid={popupTestId}>
         <p className="text-xs text-ui-muted">{tr('قراءة محلية فقط؛ لا رفع للصورة ولا حفظ تلقائي.','Local reading only; no image upload or automatic save.')}</p>
-        <label className="text-sm block">{tr('صورة الفاتورة','Invoice image')}<input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||coding||usedIds.length>0} className="block w-full min-w-0 text-sm" onChange={event=>{setFile(event.target.files?.[0]??null);setText('');setRows([]);setOmitted(0);setConfidence(null);setFeedback('');}}/></label>
+        <label className="text-sm block">{profile==='purchase'?tr('صورة الفاتورة','Invoice image'):profile==='stock_count'?tr('صورة الجرد','Count image'):tr('صورة الأصناف','Product image')}<input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||coding||usedIds.length>0} className="block w-full min-w-0 text-sm" onChange={event=>{setFile(event.target.files?.[0]??null);setText('');setRows([]);setOmitted(0);setConfidence(null);setFeedback('');}}/></label>
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" disabled={!file||busy||coding||usedIds.length>0} onClick={()=>void scan()}>{busy?tr('جارٍ القراءة…','Reading…'):tr('اقرأ الصورة','Read image')}</Button>
           {busy&&<Button type="button" variant="outline" size="sm" onClick={()=>controller.current?.abort()}><X size={16}/>{tr('إلغاء','Cancel')}</Button>}
