@@ -1,6 +1,7 @@
 import {useMemo,useRef,useState} from 'react';
 import {Plus,X,Search} from 'lucide-react';
 import {Button} from '@/components/Button';
+import {CATALOG_IMAGE_UNITS,catalogImageUnit} from '@/lib/ocr/catalogImageUnits';
 import {normalizeInvoiceText,type ImageReviewProfile} from '@/lib/ocr/imageReviewRows';
 
 import {isReviewRowValid,type ImageCatalogItem,type ImageReviewRow,type ImageCatalogCreateInput} from '@/lib/ocr/imageReviewModel';
@@ -93,7 +94,7 @@ export function ImageReviewGrid({rows,catalog,profile,lang,omitted,busy=false,on
           {!isUsed&&row.included&&<div className="mt-2 grid min-w-0 grid-cols-3 gap-2 sm:grid-cols-12">
             {profile==='catalog'?<>
               <label className="col-span-3 text-xs sm:col-span-5">{tr('اسم الصنف','Item')}<input className={cell} value={row.name} disabled={disabled} onChange={e=>change(row.id,{name:e.target.value})}/></label>
-              <label className="col-span-3 text-xs sm:col-span-3">{tr('الكود','Code')}<input className={cell} value={row.code} disabled={disabled} onChange={e=>change(row.id,{code:e.target.value})}/></label>
+              <label className="col-span-3 text-xs sm:col-span-3">{tr('كود الصنف (SKU)','Item code (SKU)')}<input className={cell} value={row.code} disabled={disabled} onChange={e=>change(row.id,{code:e.target.value})}/></label>
             </>:<div className="col-span-3 min-w-0 sm:col-span-5">
               {(!match||openSearch.includes(row.id))&&<>
                 <label className="sr-only" htmlFor={'ocr-search-'+row.id}>{tr('بحث الصنف','Search item')}</label>
@@ -109,8 +110,8 @@ export function ImageReviewGrid({rows,catalog,profile,lang,omitted,busy=false,on
               </div>
             </div>}
             {profile!=='catalog'&&<label className="text-xs sm:col-span-2">{tr('الكمية','Quantity')}<input type="number" step="any" min="0" className={cell} value={row.quantity} placeholder="—" disabled={disabled} onChange={e=>change(row.id,{quantity:e.target.value})}/></label>}
-            <label className="text-xs sm:col-span-2">{tr('الوحدة','Unit')}{match?.type==='raw'?<select className={cell} value={row.unit} disabled={disabled} onChange={e=>change(row.id,{unit:e.target.value})}><option value="">—</option>{match.units.map(unit=><option key={unit} value={unit}>{unit}</option>)}</select>:<input className={cell} maxLength={50} placeholder="—" value={row.unit} disabled={disabled} onChange={e=>change(row.id,{unit:e.target.value})}/>}</label>
-            {profile!=='stock_count'&&<label className="text-xs sm:col-span-3">{tr('سعر الوحدة','Unit price')}<input type="number" min="0" step="any" className={cell} placeholder="—" value={row.price} disabled={disabled} onChange={e=>change(row.id,{price:e.target.value})}/></label>}
+            <label className="text-xs sm:col-span-2">{tr('الوحدة','Unit')}{profile==='catalog'?<select className={cell} value={catalogImageUnit(row.unit)} disabled={disabled} onChange={e=>change(row.id,{unit:e.target.value})}><option value="">—</option>{CATALOG_IMAGE_UNITS.map((unit,index)=><option key={unit} value={unit}>{ar?['قطعة','كرتونة','علبة','عبوة','كيلو','لتر','متر','جرام'][index]:unit}</option>)}</select>:match?.type==='raw'?<select className={cell} value={row.unit} disabled={disabled} onChange={e=>change(row.id,{unit:e.target.value})}><option value="">—</option>{match.units.map(unit=><option key={unit} value={unit}>{unit}</option>)}</select>:<input className={cell} maxLength={50} placeholder="—" value={row.unit} disabled={disabled} onChange={e=>change(row.id,{unit:e.target.value})}/>}</label>
+            {profile!=='stock_count'&&<label className="text-xs sm:col-span-3">{profile==='catalog'?tr('سعر البيع','Selling price'):tr('سعر الوحدة','Unit price')}<input type="number" min="0" step="any" className={cell} placeholder="—" value={row.price} disabled={disabled} onChange={e=>change(row.id,{price:e.target.value})}/></label>}
           </div>}
           {creation?.rowId===row.id&&renderCreation()}
         </article>
