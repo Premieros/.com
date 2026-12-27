@@ -68,3 +68,35 @@ it('shows collections and change for this invoice and itemizes returned payment 
   expect(screen.getByText('المتبقي على الفاتورة').nextElementSibling).toHaveTextContent('12.00 ج.م');
   expect(screen.getByText('نقدي').nextElementSibling).toHaveTextContent('8.00 ج.م');
 });
+
+it('suggests nearby cash tender amounts without completing or changing the invoice; no new shortcuts for card or split', () => {
+  const onComplete = vi.fn();
+  const amount = vi.fn();
+  const props = {
+    branchId:'pilot', currentBranchName:'Pilot', orderType:'takeaway' as const, activeTable:null,
+    activeOrderNumber:'43', activeOrderId:'order', guestCount:null, onGuestCountChange:noop,
+    customerId:'', customers:[], onCustomerChange:noop, discountType:'amount' as const, discountAmount:0,
+    onDiscountTypeChange:noop, onDiscountAmountChange:noop, paymentMethod:'cash' as const,
+    onPaymentMethodChange:noop, paidAmount:0, onPaidAmountChange:amount, subtotal:153.25,
+    discountValue:0, taxAmount:0, total:153.25, change:0, completing:false, canComplete:true,
+    canEditOrder:false, onComplete, onBack:noop, currency:'EGP', orderNotes:'', cart:[],
+  };
+  const view=render(<PaymentPanel {...props}/>);
+  const choices=screen.getAllByTestId('pos-payment-cash-suggested');
+  expect(choices.map(button=>button.textContent)).toEqual(['155.00 EGP','160.00 EGP','200.00 EGP']);
+  expect(amount).not.toHaveBeenCalled();
+  fireEvent.click(choices[0]);
+  expect(amount).toHaveBeenCalledExactlyOnceWith(155);
+  expect(onComplete).not.toHaveBeenCalled();
+  expect(within(screen.getByTestId('pos-payment-allocation')).getByText('Invoice total').nextElementSibling).toHaveTextContent('153.25 EGP');
+  view.rerender(<PaymentPanel {...props} paidAmount={155} change={1.75}/>);
+  expect(screen.getByText('1.75 EGP')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Exact'}));
+  expect(amount).toHaveBeenLastCalledWith(153.25);
+  view.rerender(<PaymentPanel {...props} paymentMethod="card"/>);
+  expect(screen.queryByTestId('pos-payment-cash-suggested')).not.toBeInTheDocument();
+  view.rerender(<PaymentPanel {...props}/>);
+  fireEvent.click(screen.getByTestId('pos-payment-split-toggle'));
+  expect(screen.queryByTestId('pos-payment-cash-suggested')).not.toBeInTheDocument();
+  expect(onComplete).not.toHaveBeenCalled();
+});
