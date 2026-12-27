@@ -58,3 +58,18 @@ it('explains a fixed verification failure and leaves the provider inactive',asyn
  expect(screen.getByText('Awaiting verification')).toBeInTheDocument();
  expect(screen.queryByText('must not show')).not.toBeInTheDocument();
 });
+
+it('labels NVIDIA as encrypted prototype only and never offers activation',async()=>{
+ const row={id:'nvidia',provider:'nvidia',account_id:'acct',label:'Prototype',model:'nvidia/nemotron-3.5-decision-8b',priority:1,version:1};
+ const f=vi.fn(async(path:string)=>path==='/api/assistant/providers'?
+   Response.json({success:true,rows:[row]}):
+   Response.json({success:true,states:[{id:row.id,version:1,active:true}]})); // malformed state must not show active
+ vi.stubGlobal('fetch',f);render(<AssistantProvidersPanel ar={false}/>);
+ await screen.findByText('Encrypted prototype storage only; inactive');
+ expect(screen.queryByText('Active - free')).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Verify free connection'})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'New key'}));
+ fireEvent.change(screen.getByLabelText('Provider'),{target:{value:'nvidia'}});
+ expect(screen.getByLabelText('Model')).toHaveValue('nvidia/nemotron-3-ultra-550b-a55b');
+ expect(screen.getByText(/Encrypted storage only; no activation or data transfer/)).toBeInTheDocument();
+});
