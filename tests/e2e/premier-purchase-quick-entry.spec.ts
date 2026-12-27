@@ -16,6 +16,9 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
   const productCreations: unknown[] = [];
   const codedId='00000000-0000-4000-8000-000000000005';
   let coded=false;
+  let releaseCoding!:()=>void;
+  const codingGate=new Promise<void>(resolve=>{releaseCoding=resolve;});
+
   const codedProduct={id:codedId,branch_id:branch,name:'Synthetic Box',sku:'12345',barcode:null,is_active:true};
   const knownProduct={id:'00000000-0000-4000-8000-000000000006',branch_id:branch,name:'Synthetic known product',sku:'67890',barcode:null,is_active:true};
 
@@ -63,7 +66,7 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
       productCreations.push(route.request().postDataJSON());
       const args=route.request().postDataJSON();
       if(args.p_product?.p_branch_id!==branch||args.p_product?.p_sku!=='12345'||coded)return route.fulfill({status:403,json:{message:'Unexpected or duplicate fixture creation'}});
-      coded=true;return json({success:true,product_id:codedId,branch_id:branch});
+      coded=true;await codingGate;return json({success:true,product_id:codedId,branch_id:branch});
     }
     if(scanInvoice&&url.pathname.endsWith('/products')){
       const inBranch=url.searchParams.get('branch_id')==='eq.'+branch;
@@ -177,6 +180,12 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
     await create.getByLabel('وحدة المنتج').fill('piece');
     await create.getByLabel('سعر البيع (وليس الشراء)').fill('30');
     await create.getByRole('button',{name:'إنشاء الصنف وربطه'}).click();
+    try {
+      await expect.poll(()=>productCreations.length).toBe(1);
+      await expect(dialog.getByRole('button',{name:'Close'})).toBeDisabled();
+      await expect(page.getByRole('dialog',{name:'مراجعة بنود الصورة'}).getByRole('button',{name:'Close'})).toBeDisabled();
+      await expect(create.getByRole('button',{name:'إنشاء الصنف وربطه'})).toBeDisabled();
+    } finally {releaseCoding();}
     await expect(scanPanel.getByTestId(skuRowId!).getByLabel('اختر الصنف المطابق')).toHaveValue('product:'+codedId);
     expect(productCreations).toHaveLength(1);
     expect(productCreations[0]).toMatchObject({p_product:{p_branch_id:branch,p_sku:'12345',p_sale_price:30},p_items:[]});

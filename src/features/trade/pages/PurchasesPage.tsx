@@ -1098,6 +1098,7 @@ export function PurchasesPage() {
       <Modal
         open={modalOpen}
         onClose={() => { if (!purchaseSaveLock.current && !scanCreateLock.current) { setModalOpen(false); setEditingPurchase(null); } }}
+        closeDisabled={purchaseSaving || scanCreating}
         title={editingPurchase ? (lang === 'ar' ? `تعديل فاتورة ${editingPurchase.invoice_number}` : `Edit ${editingPurchase.invoice_number}`) : t('purchaseInvoice')}
         size="xl"
       >
