@@ -9,7 +9,7 @@ class FakeAudio {
  createOscillator(){audio.oscillators();return {type:'sine',frequency:{value:0},connect:vi.fn(),start:audio.start,stop:audio.stop,disconnect:vi.fn(),onended:null};}
  createGain(){return {gain:{setValueAtTime:vi.fn(),linearRampToValueAtTime:audio.ramp,exponentialRampToValueAtTime:vi.fn()},connect:vi.fn(),disconnect:vi.fn()};}
 }
-function TestTone({count,mode='repeat'}:{count:number;mode?:'repeat'|'once'}){const tone=useQrNotificationTone(count,true,mode);return <span>{tone.ready?'ready':'gesture needed'}</span>;}
+function TestTone({count,mode='repeat'}:{count:number;mode?:'repeat'|'once'}){const tone=useQrNotificationTone(count,true,mode);return <><span>{tone.ready?'ready':'gesture needed'}</span><button type="button" onClick={()=>void tone.preview()}>Preview sound</button></>;}
 describe('customer order notification audio',()=>{
  beforeEach(()=>{vi.useFakeTimers();vi.stubGlobal('AudioContext',FakeAudio);audio.oscillators.mockClear();audio.ramp.mockClear();audio.resume.mockClear();audio.close.mockClear();audio.start.mockClear();audio.stop.mockClear();});
  afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
@@ -20,6 +20,15 @@ describe('customer order notification audio',()=>{
   act(()=>vi.advanceTimersByTime(7000));expect(audio.oscillators).toHaveBeenCalledTimes(4);
   view.rerender(<TestTone count={0}/>);act(()=>vi.advanceTimersByTime(20000));expect(audio.oscillators).toHaveBeenCalledTimes(4);
   view.unmount();expect(audio.close).toHaveBeenCalledTimes(1);
+ });
+ it('plays one sample only on explicit preview without a pending order or later repeat',async()=>{
+  render(<TestTone count={0}/>);
+  await act(async()=>{fireEvent.pointerDown(window);});
+  expect(audio.oscillators).not.toHaveBeenCalled();
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Preview sound'}));});
+  expect(audio.oscillators).toHaveBeenCalledTimes(2);
+  act(()=>vi.advanceTimersByTime(21000));
+  expect(audio.oscillators).toHaveBeenCalledTimes(2);
  });
  it('rings three nonoverlapping times for a new kitchen order and never repeats on polls',async()=>{
   const view=render(<TestTone count={0} mode="once"/>);

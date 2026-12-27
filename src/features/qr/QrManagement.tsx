@@ -4,20 +4,25 @@ import { qr } from '@/api/domains/qr';
 import { qrError } from './service';
 import { printCustomerOrderQr } from './printCustomerOrderQr';
 import { customerOrderQrUrl } from './customerOrderQrUrl';
+import { CustomerOrderShareActions } from './CustomerOrderShareActions';
+import { useQrNotificationTone } from './useQrNotificationTone';
 
 interface MenuChoice { id: string; name: string; sale_price: number; is_demo?: boolean }
 export function QrManagement({ branchId, brandName, onMenuUpdated }: { branchId: string; brandName?: string; onMenuUpdated?: () => void }) {
   const [products, setProducts] = useState<MenuChoice[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
-  const [image, setImage] = useState('');
-  const [link, setLink] = useState('');
+  const [generated, setGenerated] = useState<{ branchId: string; image: string; link: string } | null>(null);
+  const image = generated?.branchId === branchId ? generated.image : '';
+  const link = generated?.branchId === branchId ? generated.link : '';
   const [message, setMessage] = useState('');
+  const [soundCheck, setSoundCheck] = useState<{ branchId: string; message: string } | null>(null);
+  const tone = useQrNotificationTone(0, Boolean(link));
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    setSelected([]); setImage(''); setLink(''); setProducts([]); setMessage('');
+    setSelected([]); setGenerated(null); setProducts([]); setMessage('');
     void Promise.all([
       supabase.from('products').select('id,name,sale_price,is_demo').eq('branch_id', branchId).eq('is_active', true).order('name'),
       qr.configuration({ p_branch: branchId }),
@@ -46,8 +51,8 @@ export function QrManagement({ branchId, brandName, onMenuUpdated }: { branchId:
       if (!data) throw new Error('QR_LINK_INVALID');
       const url = customerOrderQrUrl(branchId, data);
       const qrCode = await import('qrcode');
-      setImage(await qrCode.toDataURL(url, { width: 400, margin: 3 }));
-      setLink(url);
+      const qrImage = await qrCode.toDataURL(url, { width: 400, margin: 3 });
+      setGenerated({ branchId, image: qrImage, link: url });
       setMessage('هذا رمز الفرع الثابت. لن يتغير عند إعادة عرضه أو طباعته. يختار العميل الطاولة من هاتفه.');
     } catch (failure) { setMessage(qrError(failure)); } finally { setBusy(false); }
   }
@@ -78,7 +83,16 @@ export function QrManagement({ branchId, brandName, onMenuUpdated }: { branchId:
         <div className="flex flex-wrap items-center gap-4">
           <button type="button" className="rounded-xl bg-ui-primary px-5 py-3 text-white" onClick={printQr}>طباعة رمز QR</button>
           <a download={`premier-branch-${branchId}.png`} href={image} className="underline">تحميل الرمز PNG</a>
-          <a href={link} target="_blank" rel="noreferrer" className="underline">تجربة رابط طلب العملاء</a>
+        </div>
+        <CustomerOrderShareActions key={link} link={link} />
+        <div className="space-y-2">
+          <button type="button" className="min-h-11 rounded-lg border border-ui-border px-3 py-2 text-sm font-semibold"
+            onClick={async () => {
+              const played = await tone.preview();
+              setSoundCheck({ branchId, message: played ? 'تم تشغيل نغمة التنبيه تجريبيًا. تحقق من سماعها على هذا الجهاز.' : 'تعذر تشغيل الصوت. تحقق من إذن الصوت ومستوى صوت جهازك.' });
+            }}>جرّب صوت الطلب الجديد</button>
+          {soundCheck?.branchId === branchId && <p role="status" className="text-sm text-ui-subtle">{soundCheck.message}</p>}
+          <p className="text-xs text-ui-subtle">اختبار صوت محلي فقط؛ لا ينشئ طلبًا أو يغيّر إعدادات الفرع.</p>
         </div>
         <p className="text-sm text-ui-subtle">يمكنك طباعة نسخ إضافية من الرمز نفسه. لا حاجة إلى إنشاء رمز جديد بعد أي تعديل على المنيو أو الطاولات.</p>
       </div>}
