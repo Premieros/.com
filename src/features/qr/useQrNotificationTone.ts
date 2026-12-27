@@ -11,9 +11,9 @@ export function useQrNotificationTone(count: number, enabled: boolean, mode: Kit
   const pending = useRef(count); pending.current = count;
   const lastPlayed = useRef(0);
   const [ready, setReady] = useState(false);
-  const pulse = useCallback(() => {
+  const pulse = useCallback((preview = false) => {
     const audio = context.current;
-    if (!audio || audio.state !== 'running' || pending.current < 1) return false;
+    if (!audio || audio.state !== 'running' || (!preview && pending.current < 1)) return false;
     const kitchen = mode === 'once';
     // Leave a short silent gap between the three KDS rings so they stay
     // distinguishable in a noisy kitchen. Keep the POS alert unchanged.
@@ -79,5 +79,12 @@ export function useQrNotificationTone(count: number, enabled: boolean, mode: Kit
       void audio.close().catch(() => {});
     }
   }, []);
-  return { ready, unlock };
+  const preview = useCallback(async () => {
+    if (!enabled) return false;
+    try {
+      await unlock();
+      return pulse(true);
+    } catch { return false; }
+  }, [enabled, unlock, pulse]);
+  return { ready, unlock, preview };
 }

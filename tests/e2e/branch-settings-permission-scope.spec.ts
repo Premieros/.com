@@ -15,6 +15,7 @@ async function fixture(page:Page, role:'owner'|'cashier') {
  const writes:Array<{branch:string|null;body:Record<string,unknown>}>=[];
  let confirmWrite=true;
  let loginLookups=0, tokenExchanges=0;
+ const issuedQrBranches:string[]=[];
  const rows=[{branch_id:primary,tax_rate:14,tax_enabled:true,auto_close_shift_at_day_end:false},{branch_id:assigned,tax_rate:15,tax_enabled:true,auto_close_shift_at_day_end:false}];
  await page.addInitScript(()=>{
   localStorage.setItem('pos_lang','en');localStorage.setItem('pos_lang_preference_locked','1');
@@ -34,6 +35,13 @@ async function fixture(page:Page, role:'owner'|'cashier') {
   if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active: true, scope: 'global', branch_id: null,permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
   if(url.pathname.endsWith('/branches'))return json([{id:primary,name:'Primary Branch',is_active:true,organization_id:org},{id:assigned,name:'Explicitly Assigned Branch',is_active:true,organization_id:org}]);
   if(url.pathname.endsWith('/organizations')||url.pathname.endsWith('/rpc/get_branch_business_runtime'))return json({name:'Synthetic restaurant',business_type:'restaurant',business_profile:{}});
+  if(url.pathname.endsWith('/qr_settings'))return json({enabled:true,appearance:{brand_name:'Synthetic restaurant'},reviewer_roles:[],checkin_enabled:false,recovery_pin_enabled:false});
+  if(url.pathname.endsWith('/qr_configuration'))return json([]);
+  if(url.pathname.endsWith('/qr_branch_code')){
+    const b=route.request().postDataJSON().p_branch as string;
+    issuedQrBranches.push(b);
+    return json(b===assigned?'public-assigned-fixture':'public-primary-fixture');
+  }
   if(url.pathname.endsWith('/subscription_status'))return json({expired:false});
   if(url.pathname.endsWith('/settings'))return json({id:1,tax_rate:14,tax_enabled:true,currency:'EGP',language:'en',theme:'light'});
   if(url.pathname.endsWith('/branch_settings')){
@@ -57,7 +65,7 @@ async function fixture(page:Page, role:'owner'|'cashier') {
  await expect(page).toHaveURL(/#\/dashboard$/);
  expect(loginLookups).toBe(1);
  expect(tokenExchanges).toBe(1);
- return {writes,denyFutureWrite(){confirmWrite=false;}};
+ return {writes,issuedQrBranches,denyFutureWrite(){confirmWrite=false;}};
 }
 test('permission-authorized ordinary owner selects and saves the explicitly assigned settings branch',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
@@ -149,3 +157,35 @@ for (const width of [390, 1440]) {
   expect(writes).toHaveLength(0);
  });
 }
+
+test('mobile WebKit scroll layout: public ordering links follow selected branch without saving settings',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ const {writes,issuedQrBranches}=await fixture(page,'owner');
+ await page.goto('/#/settings');
+ const selector=page.getByRole('combobox',{name:'Settings branch'});
+ await expect(selector).toHaveValue(primary);
+ await selector.selectOption(assigned);
+ await page.getByTestId('settings-section-rail').getByRole('button',{name:'Customer Orders & Menu',exact:true}).click();
+ await page.getByText('إعداد المنيو وإنشاء رموز QR للطباعة',{exact:true}).click();
+ const generate=page.getByRole('button',{name:'إنشاء / عرض رمز الفرع الثابت'});
+ await expect(generate).toBeEnabled();
+ await generate.click();
+ const field=page.getByLabel('رابط طلب العملاء');
+ const expected='https://premieros.pages.dev/#/qr/public-assigned-fixture';
+ await expect(field).toHaveValue(expected);
+ await expect(page.getByRole('link',{name:'فتح المتجر'})).toHaveAttribute('href',expected);
+ await expect(page.getByRole('link',{name:'مشاركة واتساب'})).toHaveAttribute('href','https://wa.me/?text='+encodeURIComponent(expected));
+ await expect(page.getByRole('link',{name:'مشاركة فيسبوك'})).toHaveAttribute('href','https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(expected));
+ await expect(page.getByText('تحميل الرمز PNG',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'طباعة رمز QR',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'جرّب صوت الطلب الجديد'})).toBeVisible();
+ await selector.selectOption(primary);
+ await expect(field).toHaveCount(0);
+ await page.getByText('إعداد المنيو وإنشاء رموز QR للطباعة',{exact:true}).click();
+ await expect(generate).toBeEnabled();
+ await generate.click();
+ await expect(field).toHaveValue('https://premieros.pages.dev/#/qr/public-primary-fixture');
+ expect(issuedQrBranches).toEqual([assigned,primary]);
+ expect(writes).toHaveLength(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
