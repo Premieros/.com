@@ -1,5 +1,6 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
+import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { Plus, Edit2, Trash2, Coins, Landmark, ShieldCheck } from 'lucide-react';
@@ -34,13 +35,17 @@ const ACCOUNT_TYPES: { value: AccountType; labelKey: 'typeAsset' | 'typeLiabilit
 
 export function AccountsPage() {
   const { t, lang } = useLanguage();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const { show } = useToast();
   const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
   const can = useCan();
   const { effectiveSettings } = useSettings();
-  const [balances, setBalances] = useState<Record<string, number>>({});
+  const canRead = !!user?.id && can('accounts.view') && !branchScope.loading;
+  const unlimitedHistory = can('history.unlimited');
+  const balanceScope = useMemo(() => ({userId: user?.id, branchIds: branchScope.selectedBranchIds, canRead, unlimitedHistory}), [user?.id, branchScope.selectedBranchIds, canRead, unlimitedHistory]);
+  const [balanceState, setBalanceState] = useState<{scope: typeof balanceScope; byBranch: Map<string, Map<string, number>>; failed: Set<string>} | null>(null);
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ChartOfAccount | null>(null);
@@ -53,37 +58,50 @@ export function AccountsPage() {
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const isAr = lang === 'ar';
   const canManage = can('accounts.manage');
-  const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadAccounts } = usePaginatedRows<ChartOfAccount>({
+  const { rows: loadedItems, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadAccounts } = usePaginatedRows<ChartOfAccount>({
     table: 'chart_of_accounts',
     select: '*',
     order: { column: 'code', ascending: true },
     branch_ids: branchScope.selectedBranchIds,
     pageSize: 100,
-    enabled: branchScope.selectedBranchIds.length > 0,
+    enabled: canRead && branchScope.selectedBranchIds.length > 0,
   });
 
-  const loadBalances = useCallback(async () => {
-    if (branchScope.selectedBranchIds.length === 0) {
-      setBalances({});
+  const items = canRead ? loadedItems.filter(row => branchScope.selectedBranchIds.includes(row.branch_id)) : [];
+  const currentBalances = balanceState?.scope === balanceScope ? balanceState : null;
+
+  useEffect(() => {
+    if (!balanceScope.canRead || balanceScope.branchIds.length === 0) {
+      setBalanceState(null);
       return;
     }
+    let alive = true;
     const toDate = new Date().toISOString().slice(0, 10);
-    const results = await Promise.all(
-      branchScope.selectedBranchIds.map((branchId) => api.accounting.getTrialBalance({
-        p_branch_id: branchId,
-        p_to_date: toDate,
-      })),
-    );
-    const map: Record<string, number> = {};
-    for (const result of results) {
-      if (!Array.isArray(result.data)) continue;
-      (result.data as TrialBalanceRow[]).forEach((row) => {
-        map[row.code] = Number(map[row.code] || 0) + Number(row.balance || 0);
-      });
-    }
-    setBalances(map);
-  }, [branchScope.scopeKey, branchScope.selectedBranchIds]);
-  useEffect(() => { loadBalances(); }, [loadBalances]);
+    // The RPC returns the authoritative balance per branch and account code.
+    // Keep that provenance: chart rows are individual accounts, not combined
+    // totals across unrelated branches with the same code.
+    void Promise.all(balanceScope.branchIds.map(async branchId => {
+      try {
+        const result = await api.accounting.getTrialBalance({p_branch_id: branchId, p_to_date: toDate});
+        if (result.error || !Array.isArray(result.data)) return {branchId, balances: null};
+        const balances = new Map<string, number>();
+        for (const row of result.data as TrialBalanceRow[]) {
+          if (row.balance != null && Number.isFinite(Number(row.balance))) balances.set(row.code, Number(row.balance));
+        }
+        return {branchId, balances};
+      } catch { return {branchId, balances: null}; }
+    })).then(results => {
+      if (!alive) return;
+      const byBranch = new Map<string, Map<string, number>>();
+      const failed = new Set<string>();
+      for (const result of results) {
+        if (result.balances) byBranch.set(result.branchId, result.balances);
+        else failed.add(result.branchId);
+      }
+      setBalanceState({scope: balanceScope, byBranch, failed});
+    });
+    return () => { alive = false; };
+  }, [balanceScope]);
 
   const filtered = items.filter((a) => !search || a.name.toLowerCase().includes(search.toLowerCase()) || a.name_en?.toLowerCase().includes(search.toLowerCase()) || a.code.toLowerCase().includes(search.toLowerCase()));
 
@@ -137,9 +155,13 @@ export function AccountsPage() {
       </div>
     ) },
     { key: 'account_type', header: t('accountType'), render: (a) => typeLabel(a.account_type) },
+    ...(branchScope.selectedBranchIds.length > 1 ? [{ key: 'branch_id' as const, header: isAr ? 'الفرع' : 'Branch', render: (a: ChartOfAccount) => branchScope.branches.find(branch => branch.id === a.branch_id)?.name || a.branch_id }] : []),
     { key: 'balance', header: t('balance'), render: (a) => {
-      const b = balances[a.code];
-      return <span className={b !== undefined && b < 0 ? 'text-ui-danger' : 'text-ui-text'}>{b !== undefined ? formatCurrency(Math.abs(b), currency, lang) : '-'}</span>;
+      const b = currentBalances?.byBranch.get(a.branch_id)?.get(a.code);
+      const failed = currentBalances?.failed.has(a.branch_id);
+      if (failed) return <span className="text-ui-danger">{isAr ? 'غير متاح' : 'Unavailable'}</span>;
+      const rowCurrency = effectiveSettings(a.branch_id)?.currency || currency;
+      return <span className={b !== undefined && b < 0 ? 'text-ui-danger' : 'text-ui-text'}>{b !== undefined ? formatCurrency(Math.abs(b), rowCurrency, lang) : '-'}</span>;
     } },
     { key: 'is_active', header: t('status'), render: (a) => <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${a.is_active ? 'bg-ui-success-soft text-ui-success dark:text-ui-success' : 'bg-ui-page-alt text-ui-subtle dark:bg-ui-page-alt dark:text-ui-subtle'}`}>{a.is_active ? t('active') : t('inactive')}</span> },
     { key: 'actions', header: t('actions'), render: (a) => (
