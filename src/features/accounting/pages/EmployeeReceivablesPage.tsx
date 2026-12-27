@@ -18,7 +18,8 @@ import { formatFinancialCurrency, formatCurrency } from '@/lib/format';
 import { businessDateISO } from '@/lib/businessTime';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useCan } from '@/lib/permissions';
-import type { ArAgingRow } from '@/lib/types';
+import { useAuth } from '@/context/AuthContext';
+import { matchEmployeeBalances } from '../lib/employeeBalanceSnapshot';
 import { EmployeeReceivableDetailPage } from './EmployeeReceivableDetailPage';
 import { EmployeeReceivablesPeriodPanel } from '../components/EmployeeReceivablesPeriodPanel';
 import { EmployeeReceivablesAsOfPanel } from '../components/EmployeeReceivablesAsOfPanel';
@@ -55,6 +56,7 @@ export function EmployeeReceivablesPage() {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
   const can = useCan();
+  const { user, session } = useAuth();
   const branchFilter = useBranchFilter();
   const { branches } = useBranches();
   const { effectiveSettings } = useSettings();
@@ -62,20 +64,21 @@ export function EmployeeReceivablesPage() {
   const [selectedBranchId, setSelectedBranchId] = useState(branchFilter || '');
   const effectiveBranchId = branchFilter || selectedBranchId;
   const currency = effectiveSettings(effectiveBranchId || null)?.currency || 'EGP';
-  const [loaded, setLoaded] = useState<{ branch: string; revision: number; rows: EmployeeReceivableRow[] }>();
-  const [loadError, setLoadError] = useState<{ branch: string; revision: number }>();
+  const [loaded, setLoaded] = useState<{ scope: string; revision: number; rows: EmployeeReceivableRow[] }>();
+  const [loadError, setLoadError] = useState<{ scope: string; revision: number }>();
   const [revision, setRevision] = useState(0);
-  const canView = can('accounts.view');
-  const current = canView && loaded?.branch === effectiveBranchId && loaded.revision === revision ? loaded : undefined;
-  const failed = canView && loadError?.branch === effectiveBranchId && loadError.revision === revision;
+  const canView = can('accounts.view') && !!user?.id && session?.user?.id === user.id;
+  const scope = canView && effectiveBranchId ? JSON.stringify([user.id, effectiveBranchId]) : '';
+  const current = scope && loaded?.scope === scope && loaded.revision === revision ? loaded : undefined;
+  const failed = scope && loadError?.scope === scope && loadError.revision === revision;
   const rows = useMemo(() => current?.rows ?? [], [current]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [showHistoricalBalances, setShowHistoricalBalances] = useState(false);
   const [showPeriod, setShowPeriod] = useState(false);
-  const [selectedEmployee, setSelectedEmployee] = useState<{ branch: string; id: string } | null>(null);
-  const selectedEmployeeId = canView && selectedEmployee?.branch === effectiveBranchId ? selectedEmployee.id : null;
-  const setSelectedEmployeeId = (id: string | null) => setSelectedEmployee(id ? { branch: effectiveBranchId, id } : null);
+  const [selectedEmployee, setSelectedEmployee] = useState<{ scope: string; id: string } | null>(null);
+  const selectedEmployeeId = scope && selectedEmployee?.scope === scope ? selectedEmployee.id : null;
+  const setSelectedEmployeeId = (id: string | null) => setSelectedEmployee(id && scope ? { scope, id } : null);
   const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [settling, setSettling] = useState<EmployeeReceivableRow | null>(null);
@@ -90,13 +93,13 @@ export function EmployeeReceivablesPage() {
     setSettling(null);
     setSelectedEmployee(null);
     setEmployeeModalOpen(false);
-  }, [effectiveBranchId, canView]);
+  }, [scope]);
 
   useEffect(() => {
     let cancelled = false;
     setLoaded(undefined);
     setLoadError(undefined);
-    if (!effectiveBranchId || !canView) {
+    if (!effectiveBranchId || !scope) {
       setLoading(false);
       return;
     }
@@ -117,31 +120,22 @@ export function EmployeeReceivablesPage() {
       if (customersRes.error) throw customersRes.error;
       if (agingRes.error) throw agingRes.error;
       if (!Array.isArray(customersRes.data) || !Array.isArray(agingRes.data)) throw new Error();
-      const agingRows = (agingRes.data || []) as ArAgingRow[];
-      const agingByCustomer = new Map(agingRows.map((row) => [row.customer_id, row]));
-      const employeeRows = ((customersRes.data || []) as EmployeeCustomer[]).map((customer) => {
-        const aging = agingByCustomer.get(customer.id);
-        return {
-          ...customer,
-          open_amount: Number(aging?.open_amount || 0),
-          bucket_0_30: Number(aging?.bucket_0_30 || 0),
-          bucket_31_60: Number(aging?.bucket_31_60 || 0),
-          bucket_61_90: Number(aging?.bucket_61_90 || 0),
-          bucket_90_plus: Number(aging?.bucket_90_plus || 0),
-        };
-      });
-      if (!cancelled) setLoaded({ branch: effectiveBranchId, revision, rows: employeeRows });
+      const customers = customersRes.data as EmployeeCustomer[];
+      if (customers.some(customer => !customer || customer.branch_id !== effectiveBranchId || customer.customer_type !== 'employee')) throw new Error('INVALID_EMPLOYEE_ROSTER');
+      const balances = matchEmployeeBalances(customers, agingRes.data);
+      const employeeRows = customers.map((customer, index) => ({ ...customer, ...balances[index] }));
+      if (!cancelled) setLoaded({ scope, revision, rows: employeeRows });
     };
     void load().catch(() => {
       if (!cancelled) {
-        setLoadError({ branch: effectiveBranchId, revision });
+        setLoadError({ scope, revision });
         show(ar ? 'تعذر تحميل ذمم الموظفين' : 'Could not load employee receivables', 'error');
       }
     }).finally(() => {
       if (!cancelled) setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [effectiveBranchId, canView, revision, show, ar]);
+  }, [effectiveBranchId, scope, revision, show, ar]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -152,13 +146,13 @@ export function EmployeeReceivablesPage() {
   const totalOpen = useMemo(() => rows.reduce((sum, row) => sum + row.open_amount, 0), [rows]);
 
   const openAdd = () => {
-    if (!can('customers.manage')) return;
+    if (!canView || !can('customers.manage')) return;
     setForm({ ...emptyForm, branch_id: effectiveBranchId || '' });
     setEmployeeModalOpen(true);
   };
 
   const saveEmployee = async () => {
-    if (!can('customers.manage') || !form.name.trim() || !(effectiveBranchId || form.branch_id)) return;
+    if (!canView || !can('customers.manage') || !form.name.trim() || !(effectiveBranchId || form.branch_id)) return;
     setSaving(true);
     const { error } = await supabase.from('customers').insert({
       name: form.name.trim(),
@@ -222,7 +216,7 @@ export function EmployeeReceivablesPage() {
   ];
 
   if (selectedEmployeeId) {
-    return <EmployeeReceivableDetailPage customerId={selectedEmployeeId} onBack={() => setSelectedEmployeeId(null)} />;
+    return <EmployeeReceivableDetailPage key={scope + ':' + selectedEmployeeId} customerId={selectedEmployeeId} branchId={effectiveBranchId} onBack={() => setSelectedEmployeeId(null)} />;
   }
 
   const receivableTotals = ([
@@ -241,7 +235,7 @@ export function EmployeeReceivablesPage() {
       <DesignPageHeader
         title={ar ? 'ذمم الموظفين' : 'Employee Receivables'}
         subtitle={ar ? 'الموظف حساب عميل مصنف «موظف» ومستقل عن مستخدمي النظام.' : 'Employees are customer accounts classified independently from system users.'}
-        actions={can('customers.manage') ? <Button size="sm" onClick={openAdd}><Plus className="h-4 w-4" />{ar ? 'إضافة موظف' : 'Add Employee'}</Button> : undefined}
+        actions={canView && can('customers.manage') ? <Button size="sm" onClick={openAdd}><Plus className="h-4 w-4" />{ar ? 'إضافة موظف' : 'Add Employee'}</Button> : undefined}
       />
 
       <WorkspaceControls>
@@ -252,20 +246,20 @@ export function EmployeeReceivablesPage() {
         </div>
       </WorkspaceControls>
 
-      {effectiveBranchId && can('accounts.view') && <>
+      {effectiveBranchId && canView && <>
         <button type="button" onClick={() => setShowHistoricalBalances(value => !value)}
           aria-expanded={showHistoricalBalances}
           className="rounded-lg border border-ui-border bg-ui-surface px-4 py-2 text-sm font-semibold text-ui-primary">
           {ar ? (showHistoricalBalances ? 'إخفاء أرصدة الموظفين التاريخية' : 'أرصدة الموظفين بتاريخ محدد')
             : (showHistoricalBalances ? 'Hide historical balances' : 'Employee balances as of date')}
         </button>
-        {showHistoricalBalances && <EmployeeReceivablesAsOfPanel key={effectiveBranchId} branchId={effectiveBranchId} />}
+        {showHistoricalBalances && <EmployeeReceivablesAsOfPanel key={scope} branchId={effectiveBranchId} />}
         {can('history.unlimited') && <>
           <button type="button" aria-expanded={showPeriod} onClick={() => setShowPeriod(value => !value)}
             className="rounded-lg border border-ui-border bg-ui-surface px-4 py-2 text-sm font-semibold text-ui-primary">
             {ar ? 'حركة ذمم الموظفين خلال فترة' : 'Employee receivables by period'}
           </button>
-          {showPeriod && <EmployeeReceivablesPeriodPanel key={effectiveBranchId} branchId={effectiveBranchId} currency={currency} onStatement={setSelectedEmployeeId} />}
+          {showPeriod && <EmployeeReceivablesPeriodPanel key={scope} branchId={effectiveBranchId} currency={currency} onStatement={setSelectedEmployeeId} />}
         </>}
       </>}
       {!effectiveBranchId ? <DesignPanel><div className="py-8 text-center text-sm text-ui-muted">{ar ? 'اختر الفرع لعرض ذمم الموظفين.' : 'Select a branch to view employee receivables.'}</div></DesignPanel> : failed ? <DesignPanel><div role="alert" className="flex flex-wrap items-center gap-3 py-4"><span>{ar ? 'تعذر تحميل ذمم الموظفين' : 'Employee receivables unavailable'}</span><Button onClick={() => setRevision(n => n + 1)}>{ar ? 'إعادة المحاولة' : 'Retry'}</Button></div></DesignPanel> : <DesignPanel><DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} columnTotals={receivableTotals} loading={loading || (canView && !current)} emptyMessage={ar ? 'لا توجد حسابات موظفين' : 'No employee accounts'} /></DesignPanel>}
