@@ -8,8 +8,9 @@ import { QrManagement } from './QrManagement';
 
 interface PublishedThemeControl { mode: 'light' | 'dark'; saving: boolean; message: string; publish: (mode: 'light' | 'dark') => Promise<void> }
 export function CustomerOrderSettings({ branchId, publishedTheme }: { branchId: string; publishedTheme?: PublishedThemeControl }) {
-  const { rolesList } = useRoles();
+  const { rolesList, catalogAvailable, loading: rolesLoading } = useRoles();
   const [settings, setSettings] = useState<QrSettings | null>(null);
+  const [reviewerBaseline, setReviewerBaseline] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [readiness, setReadiness] = useState<{
     bunker: boolean; ready?: boolean; real_products?: number; demo_products?: number;
@@ -22,12 +23,12 @@ export function CustomerOrderSettings({ branchId, publishedTheme }: { branchId: 
   const [message, setMessage] = useState('');
   useEffect(() => {
     let alive = true;
-    setSettings(null); setMessage('');
+    setSettings(null); setReviewerBaseline(null); setMessage('');
     if (!branchId) return;
     void qr.settings({ p_branch: branchId }).then(config => {
       if (!alive) return;
       if (config.error) setMessage(qrError(config.error));
-      else setSettings(config.data);
+      else { setSettings(config.data); setReviewerBaseline(config.data?.reviewer_roles ?? null); }
     }).catch(failure => { if (alive) setMessage(qrError(failure)); });
     return () => { alive = false; };
   }, [branchId]);
@@ -49,6 +50,7 @@ export function CustomerOrderSettings({ branchId, publishedTheme }: { branchId: 
   }, [branchId]);
   async function save() {
     if (!settings) return;
+    if ((rolesLoading || catalogAvailable === false) && (!reviewerBaseline || JSON.stringify([...settings.reviewer_roles].sort()) !== JSON.stringify([...reviewerBaseline].sort()))) { setMessage('تعذر التحقق من الأدوار. أعد الاتصال قبل حفظ تغيير أدوار الاعتماد.'); return; }
     setBusy(true); setMessage('');
     try {
       const { error } = await qr.saveSettingsWithRecovery({
@@ -57,11 +59,12 @@ export function CustomerOrderSettings({ branchId, publishedTheme }: { branchId: 
         p_recovery: !!settings.recovery_pin_enabled,
       });
       if (error) throw error;
+      setReviewerBaseline([...settings.reviewer_roles]);
       setMessage('تم حفظ إعدادات طلبات العملاء لهذا الفرع فقط.');
       void loadReadiness();
     } catch (failure) { const message = failure instanceof Error ? failure.message : String(failure); setMessage((message.includes('BUNKER_LIVE_NOT_READY') || message.includes('QR_DEMO_PRODUCTS_NOT_APPROVED')) ? 'لا يمكن تفعيل طلبات BUNKER قبل إكمال التكاليف والمخزون أو الوصفات وصلاحيات الموظفين والمخزن والطاولات وربط المطبخ. راجع بطاقة الجاهزية أعلاه.' : qrError(failure)); } finally { setBusy(false); }
   }
-  const roles = rolesList.filter(r => r.is_active && r.role !== 'super_admin' && (!r.branch_id || r.branch_id === branchId) && r.permissions.includes('pos.order.edit'));
+  const roles = catalogAvailable === false || rolesLoading ? [] : rolesList.filter(r => r.is_active && r.role !== 'super_admin' && (!r.branch_id || r.branch_id === branchId) && r.permissions.includes('pos.order.edit'));
   return <section dir="rtl" className="space-y-5 rounded-2xl border border-ui-border bg-ui-surface p-5">
     <div><h2 className="text-xl font-bold">طلبات العملاء</h2><p className="mt-2 text-sm text-ui-subtle">هذه الإعدادات خاصة بالفرع المحدد بالأعلى. العميل يختار الطاولة، والموظف يعتمدها أو يختار بديلًا متاحًا.</p></div>
     {message && <p role="status" className="rounded border p-3">{message}</p>}
@@ -103,8 +106,9 @@ export function CustomerOrderSettings({ branchId, publishedTheme }: { branchId: 
       ] as const).map(([key,label]) => <label key={key} className="space-y-2 text-sm"><span>{label}</span><input className="block w-full rounded-xl border border-ui-border bg-ui-bg p-3" maxLength={key.includes('url') ? 1500 : 160} type={key.includes('url') ? 'url' : 'text'} value={settings.appearance[key] || ''} disabled={busy} onChange={e => setSettings(s => s && ({ ...s, appearance: { ...s.appearance, [key]: e.target.value } }))} /></label>)}</div>
       <fieldset className="space-y-3 rounded-xl border border-ui-border p-4"><legend className="px-2 font-bold">من يعتمد طلبات العملاء؟</legend>
         <p className="text-sm text-ui-subtle">بدون تحديد: كل موظف لديه صلاحية تعديل طلبات البيع. عند التحديد: الأدوار المختارة فقط، مع احتفاظ المدير العام بالاعتماد. صلاحيات إنشاء الفاتورة والوصول للفرع مطلوبة دائمًا.</p>
+        {(catalogAvailable === false || rolesLoading) && <p role="status" className="text-sm text-ui-muted">{rolesLoading ? 'جارٍ تحميل الأدوار…' : 'تعذر التحقق من قائمة الأدوار. أعد الاتصال لتغيير أدوار الاعتماد.'}</p>}
         <div className="flex flex-wrap gap-4">{roles.map(r => <label key={r.role} className="flex gap-2"><input type="checkbox" disabled={busy} checked={settings.reviewer_roles.includes(r.role)} onChange={e => setSettings(s => s && ({ ...s, reviewer_roles: e.target.checked ? [...s.reviewer_roles,r.role] : s.reviewer_roles.filter(role => role !== r.role) }))} />{r.name_ar || r.role}</label>)}</div>
-        {settings.reviewer_roles.length > 0 && <button className="text-sm underline" disabled={busy} onClick={() => setSettings(s => s && ({ ...s, reviewer_roles: [] }))}>السماح لكل من لديه صلاحية تعديل الطلبات</button>}
+        {settings.reviewer_roles.length > 0 && <button className="text-sm underline" disabled={busy || rolesLoading || catalogAvailable === false} onClick={() => setSettings(s => s && ({ ...s, reviewer_roles: [] }))}>السماح لكل من لديه صلاحية تعديل الطلبات</button>}
       </fieldset>
       <button className="rounded-xl bg-ui-primary px-5 py-3 text-white" disabled={busy} onClick={() => void save()}>{busy ? 'جارٍ الحفظ…' : 'حفظ إعدادات طلبات العملاء'}</button>
       <QrManagement key={branchId} branchId={branchId} brandName={settings.appearance.brand_name} onMenuUpdated={() => void loadReadiness()} />

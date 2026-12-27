@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCheck,
@@ -84,6 +84,16 @@ function kindLabel(
 }
 
 export function RolesTab() {
+  const { user } = useAuth();
+  const { branches, loading: branchesLoading } = useBranches();
+  const { loading } = useRoles();
+  const { lang } = useLanguage();
+  if (loading || branchesLoading) return <Card className="p-10 text-center text-ui-subtle">{lang === 'ar' ? 'جارٍ تحميل الأدوار والفروع...' : 'Loading roles and branches...'}</Card>;
+  const scopeKey = JSON.stringify([user?.id, user?.role, branches.map(branch => branch.id).sort()]);
+  return <RolesWorkspace key={scopeKey} branches={branches} />;
+}
+
+function RolesWorkspace({ branches }: { branches: ReturnType<typeof useBranches>['branches'] }) {
   const { t, lang } = useLanguage();
   const { show } = useToast();
   const { user } = useAuth();
@@ -95,16 +105,18 @@ export function RolesTab() {
     roleMeta,
     rolesList,
     loading,
+    catalogAvailable,
     saveRole,
     createRole,
     deleteRole,
   } = useRoles();
-  const { branches } = useBranches();
   const isAr = lang === 'ar';
 
   const [drafts, setDrafts] = useState<Record<string, Permission[]>>({});
   const [savingRole, setSavingRole] = useState<string | null>(null);
   const savingRoleRef = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [creating, setCreating] = useState(false);
   const [createForm, setCreateForm] = useState({
     role: '',
@@ -122,19 +134,8 @@ export function RolesTab() {
   const [permissionsView, setPermissionsView] = useState<'matrix' | 'details'>('matrix');
   const [rolePickerView, setRolePickerView] = useState<'select' | 'cards'>('select');
 
-  useEffect(() => {
-    if (loading || Object.keys(rolePermissionsMap).length === 0) return;
-    setDrafts((prev) => {
-      const merged = { ...prev };
-      for (const role of Object.keys(rolePermissionsMap)) {
-        if (!merged[role]) merged[role] = [...rolePermissionsMap[role]];
-      }
-      return merged;
-    });
-  }, [loading, rolePermissionsMap]);
-
   const branchIsVisible = (branchId: string | null | undefined) =>
-    !branchId || branches.some((branch) => branch.id === branchId);
+    !!branchId && branches.some((branch) => branch.id === branchId);
 
   const roles: string[] = rolesList.length > 0
     ? rolesList
@@ -144,21 +145,17 @@ export function RolesTab() {
         .map((role) => role.role)
     : (isPlatformAdmin ? Object.keys(ROLE_META) : []);
 
-  useEffect(() => {
-    if (roles.length === 0) return;
-    if (!selectedRole || !roles.includes(selectedRole)) setSelectedRole(roles[0]);
-  }, [roles, selectedRole]);
-
-  const currentRole = selectedRole || roles[0] || '';
+  const currentRole = roles.includes(selectedRole) ? selectedRole : roles[0] || '';
   const currentDef = rolesList.find((role) => role.role === currentRole);
   const currentSystem = !!ROLE_META[currentRole as Role];
   const currentPlatformAdmin = currentRole === 'super_admin';
   const currentCustom = !!currentRole && !currentSystem;
-  const currentPermissions = drafts[currentRole] ?? rolePermissionsMap[currentRole] ?? [];
-  const persistedPermissions = rolePermissionsMap[currentRole] ?? [];
+  const persistedFor = (role: string) => rolesList.find(def => def.role === role)?.permissions ?? rolePermissionsMap[role] ?? [];
+  const persistedPermissions = persistedFor(currentRole);
+  const currentPermissions = drafts[currentRole] ?? persistedPermissions;
 
   const mayEditRole = (role: string) => {
-    if (!canManageRoles || role === 'super_admin') return false;
+    if (!canManageRoles || catalogAvailable === false || role === 'super_admin') return false;
     if (isPlatformAdmin) return true;
     const def = rolesList.find((candidate) => candidate.role === role);
     return def?.scope === 'branch' && branchIsVisible(def.branch_id);
@@ -203,7 +200,7 @@ export function RolesTab() {
 
   const toggle = (role: string, permission: Permission) => {
     if (!mayEditRole(role)) return;
-    const list = drafts[role] ?? rolePermissionsMap[role] ?? [];
+    const list = drafts[role] ?? persistedFor(role);
     const has = list.includes(permission);
 
     if (has) {
@@ -244,7 +241,7 @@ export function RolesTab() {
 
   const setGroup = (role: string, permissions: Permission[], value: boolean) => {
     if (!mayEditRole(role)) return;
-    let next = drafts[role] ?? rolePermissionsMap[role] ?? [];
+    let next = drafts[role] ?? persistedFor(role);
 
     if (!value) {
       for (const permission of permissions) {
@@ -309,7 +306,7 @@ export function RolesTab() {
 
   const save = async (role: string) => {
     if (savingRoleRef.current || !mayEditRole(role)) return;
-    const draft = drafts[role] ?? [];
+    const draft = drafts[role] ?? persistedFor(role);
 
     const missing = missingPermissionDependencies(draft);
     if (missing.length > 0) {
@@ -340,7 +337,11 @@ export function RolesTab() {
     setSavingRole(role);
     try {
       const ok = await saveRole(role, draft);
-      if (ok) show(t('saveSuccess'), 'success');
+      if (!mounted.current) return;
+      if (ok) {
+        setDrafts(previous => { const next = { ...previous }; delete next[role]; return next; });
+        show(t('saveSuccess'), 'success');
+      }
       else {
         show(
           isAr
@@ -356,7 +357,7 @@ export function RolesTab() {
   };
 
   const openCreate = () => {
-    if (!canManageRoles) return;
+    if (!canManageRoles || catalogAvailable === false) return;
     setCreateForm({
       role: '',
       name_ar: '',
@@ -370,14 +371,14 @@ export function RolesTab() {
   };
 
   const submitCreate = async () => {
-    if (!canManageRoles) return;
+    if (!canManageRoles || catalogAvailable === false || !mounted.current) return;
     if (!createForm.role.trim() || !createForm.name_ar.trim()) {
       show(t('required'), 'error');
       return;
     }
     const scope: RoleScope = isPlatformAdmin ? createForm.scope : 'branch';
     const branchId = scope === 'branch' ? (createForm.branch_id || null) : null;
-    if (scope === 'branch' && !branchId) {
+    if (scope === 'branch' && (!branchId || !branchIsVisible(branchId))) {
       show(t('required'), 'error');
       return;
     }
@@ -393,6 +394,7 @@ export function RolesTab() {
       permissions: [],
     });
 
+    if (!mounted.current) return;
     if (!res.success) {
       if (res.error === 'ROLE_EXISTS') {
         show(isAr ? 'الدور موجود بالفعل' : 'Role already exists', 'error');
@@ -407,11 +409,12 @@ export function RolesTab() {
       return;
     }
 
-    await logAudit('create', 'roles', res.role, {
+    if (user?.id) await logAudit('create', 'roles', res.role, {
       role: createForm.role,
       scope,
       branch_id: branchId,
-    });
+    }, { actorId: user.id, isCurrent: () => mounted.current });
+    if (!mounted.current) return;
     show(t('saveSuccess'), 'success');
     setCreating(false);
     setSelectedRole(res.role || createForm.role);
@@ -447,7 +450,8 @@ export function RolesTab() {
       }
       return;
     }
-    await logAudit('delete', 'roles', roleToDelete, { role: roleToDelete });
+    if (user?.id) await logAudit('delete', 'roles', roleToDelete, { role: roleToDelete }, { actorId: user.id, isCurrent: () => mounted.current });
+    if (!mounted.current) return;
     show(t('deleteSuccess'), 'success');
     setDeleting(null);
     setSelectedRole('');
@@ -472,6 +476,8 @@ export function RolesTab() {
         );
       }),
   })).filter((group) => group.permissions.length > 0);
+
+  if (catalogAvailable === false) return <Card className="p-10 text-center text-ui-subtle"><p role="status">{isAr ? 'تعذر التحقق من قائمة الأدوار. أعد الاتصال لتعديل الصلاحيات.' : 'Role catalog unavailable. Reconnect before editing permissions.'}</p></Card>;
 
   if (loading) {
     return (
@@ -532,7 +538,7 @@ export function RolesTab() {
         >
           {roles.map((role) => {
             const def = rolesList.find((candidate) => candidate.role === role);
-            const rolePermissions = drafts[role] ?? rolePermissionsMap[role] ?? [];
+            const rolePermissions = drafts[role] ?? persistedFor(role);
             const visibleCount = isPlatformAdmin
               ? rolePermissions.length
               : rolePermissions.filter((permission) => canGrantPermission(permission)).length;
