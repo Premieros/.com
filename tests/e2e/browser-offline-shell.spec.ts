@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test';
 
+// This test intentionally exercises the actual offline service worker.
+test.use({ serviceWorkers: 'allow' });
+
 test('browser preloads all lazy route assets and reloads shell without internet', async ({ page, context }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('requestfailed', (request) => errors.push(`REQUEST_FAILED ${request.url()} ${request.failure()?.errorText || ''}`));
-  await page.route('https://hvqlkapynjfjikqithvd.supabase.co/**', (route) => route.abort('failed'));
+  await page.route((process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co') + '/**', (route) => route.abort('failed'));
   await page.goto('/');
   await page.waitForFunction(() => navigator.serviceWorker?.controller != null, { timeout: 30_000 });
   // The service worker precaches every Vite JS/CSS module, even if no route was visited.

@@ -14,6 +14,7 @@ async function fixture(page:Page, role:'owner'|'cashier') {
  const session={access_token:[base64({alg:'none',typ:'JWT'}),base64({...user,sub:uid,exp}),'mock-scope-signature'].join('.'),refresh_token:'mock-scope-refresh',expires_in:3600,expires_at:exp,token_type:'bearer',user};
  const writes:Array<{branch:string|null;body:Record<string,unknown>}>=[];
  let confirmWrite=true;
+ let loginLookups=0, tokenExchanges=0;
  const rows=[{branch_id:primary,tax_rate:14,tax_enabled:true,auto_close_shift_at_day_end:false},{branch_id:assigned,tax_rate:15,tax_enabled:true,auto_close_shift_at_day_end:false}];
  await page.addInitScript(()=>{
   localStorage.setItem('pos_lang','en');localStorage.setItem('pos_lang_preference_locked','1');
@@ -25,9 +26,9 @@ async function fixture(page:Page, role:'owner'|'cashier') {
   if(['127.0.0.1','localhost'].includes(url.hostname))return route.continue();
   const json=(value:unknown)=>route.fulfill({json:value});
   if(url.origin!==project)return route.fulfill({status:200,contentType:route.request().resourceType()==='stylesheet'?'text/css':'application/javascript',body:''});
-  if(url.pathname.endsWith('/token'))return json(session);
+  if(url.pathname.endsWith('/token')){tokenExchanges++;return json(session);}
   if(url.pathname.endsWith('/auth/v1/user'))return json(user);
-  if(url.pathname.endsWith('/get_login_email'))return json({success:true,email});
+  if(url.pathname.endsWith('/get_login_email')){loginLookups++;return json({success:true,email});}
   if(url.pathname.endsWith('/record_login_success'))return json({success:true});
   if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Scope fixture',role,is_active:true,branch_id:primary,username:'scope-fixture'}]);
   if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active: true, scope: 'global', branch_id: null,permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
@@ -54,6 +55,8 @@ async function fixture(page:Page, role:'owner'|'cashier') {
  await page.locator('#login-pin').fill('1234');
  await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();
  await expect(page).toHaveURL(/#\/dashboard$/);
+ expect(loginLookups).toBe(1);
+ expect(tokenExchanges).toBe(1);
  return {writes,denyFutureWrite(){confirmWrite=false;}};
 }
 test('permission-authorized ordinary owner selects and saves the explicitly assigned settings branch',async({page})=>{
