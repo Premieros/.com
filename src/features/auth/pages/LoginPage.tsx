@@ -50,31 +50,36 @@ export function LoginPage() {
     } finally { submitting.current = false; setLoading(false); }
   };
 
-  const focusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffa77a]';
-  const inputClass = '!border-white/20 !bg-white/10 !text-white !rounded-2xl !min-h-12 placeholder:!text-slate-400';
+  const focusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e8ae89]';
+  const inputClass = '!border-[#514a45] !bg-[#252321] !text-[#f7f3ed] !rounded-xl !min-h-12 placeholder:!text-[#a39b92]';
 
   return (
     <DesignSurface testId="login-surface" className="min-h-screen supports-[height:100dvh]:min-h-[100dvh] !space-y-0">
-      <div className="grid min-h-screen supports-[height:100dvh]:min-h-[100dvh] bg-[#0f1412] text-[#ecf2ee] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]" dir={isAr ? 'rtl' : 'ltr'}>
-        <main className="flex min-w-0 flex-col px-4 py-4 sm:px-8 sm:py-6">
-          <header className="flex items-center justify-between gap-4">
-            <Logo variant="horizontal" size={44} tone="white" showTagline={false} />
+      <div className="premier-company-login" dir={isAr ? 'rtl' : 'ltr'} lang={lang}>
+        <header className="premier-company-header">
+            <div className="premier-company-brand"><Logo variant="horizontal" size={44} tone="white" showTagline={false} />
+              <span>{isAr ? 'حلول تقنية للأعمال' : 'Business technology solutions'}</span>
+            </div>
             <button data-testid="login-language-toggle" type="button" onClick={() => setLang(isAr ? 'en' : 'ar')}
-              className={`min-h-11 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10 ${focusClass}`}>
+              className={`premier-company-language ${focusClass}`}>
               {isAr ? 'English' : 'العربية'}
             </button>
-          </header>
-          <section aria-labelledby="premier-login-title" className="mx-auto my-auto w-full max-w-sm py-7 sm:py-10">
-            <h1 id="premier-login-title" className="mb-5 text-2xl font-bold leading-snug sm:text-3xl">
+        </header>
+        <div className="premier-company-workspace">
+          <main className="premier-company-auth">
+          <section aria-labelledby="premier-login-title" className="premier-company-form">
+            <p className="premier-company-kicker">{isAr ? 'منصة إدارة الأعمال' : 'Business management platform'}</p>
+            <h1 id="premier-login-title">
               {isAr ? 'تسجيل الدخول إلى Premier' : 'Sign in to Premier'}
             </h1>
-            <div data-testid="login-mode-toggle" className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-white/10 p-1">
+            <p className="premier-company-description">{isAr ? 'ادخل إلى مساحة عمل مؤسستك بالطريقة المناسبة لك.' : 'Access your business workspace using your preferred sign-in method.'}</p>
+            <div data-testid="login-mode-toggle" className="premier-company-login-modes">
               <button type="button" aria-pressed={mode === 'pin'} onClick={() => setMode('pin')}
-                className={`min-h-11 rounded-xl px-2 py-2.5 text-sm font-semibold ${focusClass} ` + (mode === 'pin' ? 'bg-white text-[#18201b]' : 'text-[#a8b4ad] hover:text-white')}>
+                className={`premier-company-mode ${focusClass}`}>
                 {t('loginWithPin')}
               </button>
               <button type="button" aria-pressed={mode === 'password'} onClick={() => setMode('password')}
-                className={`min-h-11 rounded-xl px-2 py-2.5 text-sm font-semibold ${focusClass} ` + (mode === 'password' ? 'bg-white text-[#18201b]' : 'text-[#a8b4ad] hover:text-white')}>
+                className={`premier-company-mode ${focusClass}`}>
                 {t('loginWithEmail')}
               </button>
             </div>
@@ -97,7 +102,7 @@ export function LoginPage() {
                 </>
               )}
               <Button data-testid="login-submit" type="submit" size="lg"
-                className="!mt-4 !min-h-14 w-full !rounded-full !bg-[#a8481c] hover:!bg-[#b9531f] !text-base !font-bold !text-[#fff7f2]"
+                className="premier-company-submit !mt-4 !min-h-12 w-full !rounded-xl !bg-[#d59b75] hover:!bg-[#e6ac86] !text-base !font-bold !text-[#241a15]"
                 disabled={loading} aria-busy={loading}>
                 {loading ? <Loader2 aria-label={isAr ? 'جارٍ تسجيل الدخول' : 'Signing in'} className="h-5 w-5 animate-spin" /> :
                   <span className="inline-flex items-center gap-2">{t('signIn')}
@@ -106,13 +111,12 @@ export function LoginPage() {
               </Button>
             </form>
             <Link data-testid="login-register-link" to={APP_ROUTES.register}
-              className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#ffd4be] underline-offset-4 hover:underline">
+              className="premier-company-register">
               {isAr ? 'أنشئ مؤسستك الآن — 14 يومًا مجانًا' : 'Create your business — 14 days free'}
               {isAr ? <ArrowLeft aria-hidden="true" className="h-4 w-4" /> : <ArrowRight aria-hidden="true" className="h-4 w-4" />}
             </Link>
           </section>
-        </main>
-        <div className="hidden min-w-0 lg:block">
+          </main>
           <AntigravityLoginHero isAr={isAr} />
         </div>
       </div>
