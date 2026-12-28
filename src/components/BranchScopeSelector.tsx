@@ -4,6 +4,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useBranchScope } from '@/lib/branchScope';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/api';
+import { anchorWorkspacePanel } from './WorkspaceToolbar';
 
 type Props = {
   compact?: boolean;
@@ -36,6 +37,7 @@ export function BranchScopeSelector({ compact = false, mobile = false }: Props) 
   }, [orgBranches]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   const actionBranch = useMemo(
     () => scope.organizationBranches.find((branch) => branch.id === scope.actionBranchId) ?? null,
@@ -55,9 +57,27 @@ export function BranchScopeSelector({ compact = false, mobile = false }: Props) 
     const close = (event: MouseEvent | TouchEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
     };
+    const singleRow = ref.current?.closest('[data-premier-single-row-tools="true"]');
+    const updateAnchor = () => {
+      if (singleRow && ref.current && trigger.current && !anchorWorkspacePanel(ref.current, trigger.current, 300)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && singleRow && ref.current?.contains(event.target as Node)) {
+        event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.current?.focus({preventScroll:true});
+      }
+    };
+    updateAnchor();
+    if (singleRow) {
+      window.addEventListener('scroll', updateAnchor, true);
+      window.addEventListener('resize', updateAnchor);
+      document.addEventListener('keydown', escape, true);
+    }
     document.addEventListener('mousedown', close);
     document.addEventListener('touchstart', close);
     return () => {
+      window.removeEventListener('scroll', updateAnchor, true);
+      window.removeEventListener('resize', updateAnchor);
+      document.removeEventListener('keydown', escape, true);
       document.removeEventListener('mousedown', close);
       document.removeEventListener('touchstart', close);
     };
@@ -153,6 +173,7 @@ export function BranchScopeSelector({ compact = false, mobile = false }: Props) 
   return (
     <div ref={ref} className="relative min-w-0">
       <button
+        ref={trigger}
         data-testid="branch-scope-indicator"
         type="button"
         onClick={() => setOpen((value) => !value)}

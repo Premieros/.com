@@ -6,6 +6,7 @@ import { LayoutGrid, Rows3, Table2, X } from 'lucide-react';
 import { downloadTemplate, exportToExcel } from '@/lib/excel';
 import { useTableViewport } from './useTableViewport';
 import { BranchBadge } from './BranchBadge';
+import { anchorWorkspacePanel } from './WorkspaceToolbar';
 import { useBranchScope } from '@/lib/branchScope';
 
 export interface Column<T> {
@@ -266,6 +267,39 @@ export function DataTable<T extends { id?: string }>({
   const [displayMode, setDisplayMode] = useState<'table' | 'cards'>('table');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const importRef = useRef<HTMLInputElement>(null);
+  const columnsDisclosure = useRef<HTMLDetailsElement>(null);
+  // The column chooser stays accessible when table tools own a scroll row.
+  // Only reviewed registers opt in; ordinary tables keep the existing behavior.
+  useLayoutEffect(() => {
+    const details = columnsDisclosure.current;
+    const trigger = details?.querySelector('summary');
+    if (!details || !trigger || !details.closest('[data-premier-single-row-tools="true"]') ||
+      details.closest('[data-testid="journal-expanded-table"]')) return;
+    const reposition = () => {
+      if (!details.open) return;
+      if (!anchorWorkspacePanel(details, trigger, 280)) details.open = false;
+    };
+    const dismiss = (event: PointerEvent) => {
+      if (details.open && event.target instanceof Node && !details.contains(event.target)) details.open = false;
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !details.open || !(event.target instanceof Node) || !details.contains(event.target)) return;
+      event.preventDefault(); event.stopPropagation(); details.open = false;
+      trigger.focus({preventScroll:true});
+    };
+    details.addEventListener('toggle', reposition);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', escape, true);
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
+    return () => {
+      details.removeEventListener('toggle', reposition);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', escape, true);
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
+    };
+  }, [enableColumnVisibility, loading, error]);
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(() => {
     const defaults = new Set(columns.filter((col) => col.hiddenByDefault).map((col) => col.key));
     if (!storageKey || typeof window === 'undefined') return defaults;
@@ -816,6 +850,7 @@ export function DataTable<T extends { id?: string }>({
 
   return (
     <div ref={tableViewportRef} data-testid="data-table" data-table-display-mode={displayMode} className="relative min-w-0 max-w-full">
+      <div data-testid="data-table-tools-row" className="contents">
       {(hasDataTools || enableColumnVisibility || hasActiveFilters) && (
         <div data-testid="data-table-toolbar" className="mb-3 flex min-w-0 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:justify-end sm:overflow-visible sm:pb-0">
           {onImportFile && (
@@ -886,7 +921,7 @@ export function DataTable<T extends { id?: string }>({
             </div>
           )}
           {enableColumnVisibility && (
-            <details className="relative">
+            <details ref={columnsDisclosure} data-testid="data-table-columns" className="relative">
               <summary className="ui-toolbar-action cursor-pointer list-none !rounded-full">
                 {labels.columns}
               </summary>
@@ -965,6 +1000,7 @@ export function DataTable<T extends { id?: string }>({
         </label>
       )}
 
+      </div>
       {renderOpenFilterPanel()}
 
       <div data-table-mobile-cards="" className="space-y-3 sm:hidden">
