@@ -436,3 +436,11 @@
     white-space: nowrap; border-radius: 8px;
   }
 }
+
+/* Inventory register search is a single native-width control, separate from
+   the anchored advanced disclosure; no selector or query behavior changes. */
+@media screen {
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-inventory-register-search] {
+    inline-size: 224px; flex: 0 0 224px; min-inline-size: 224px !important;
+  }
+}
