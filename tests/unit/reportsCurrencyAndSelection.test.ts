@@ -21,9 +21,15 @@ describe('reports currency and detail selection', () => {
     const detail = readFileSync(resolve(process.cwd(), 'src/features/reporting/pages/ReportFullPage.tsx'), 'utf8');
     const report = readFileSync(resolve(process.cwd(), 'src/features/reporting/pages/ReportsPage.tsx'), 'utf8');
     const hub = readFileSync(resolve(process.cwd(), 'src/features/reporting/pages/ReportsCenterPage.tsx'), 'utf8');
-    expect(detail).toContain('selectedReportTitle');
-    expect(detail).toContain('allowedReport?.title');
-    expect(detail).toContain('financialNames[financialView]');
+    const picker = readFileSync(resolve(process.cwd(), 'src/features/reporting/components/ReportTypeSelect.tsx'), 'utf8');
+    expect(detail).toContain('title={<ReportTypeSelect heading');
+    expect(detail).toContain("value={isFinancial ? `financial:${financialView}` : type || 'unavailable'}");
+    expect(detail).toContain('operational={permittedOperational} financial={permittedFinancial}');
+    expect(detail).toContain('item.permissions.every(permission => can(permission as Permission))');
+    expect(detail).toContain("can('reports.financial') ? FINANCIAL_REPORTS.filter(item => businessFinancialViewAllowed(runtime, item.key))");
+    expect(picker).toContain("value={available ? value : 'unavailable'}");
+    expect(picker).toContain('{isAr ? report.title : report.titleEn}');
+    expect(picker).toContain('{isAr ? report.ar : report.en}');
     expect(detail).toContain('controlledReportType={allowedReport.key as ReportType}');
     expect(report).toContain('reportTypes.filter((item) => item.key === reportType)');
     expect(hub).toContain('navigate(`/reports/view?${new URLSearchParams({ ...report, from: dateRange.from, to: dateRange.to })}`)');

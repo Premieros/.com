@@ -463,6 +463,7 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await directory.getByRole('searchbox').fill(mode.lang==='ar'?'تقرير المبيعات':'Sales Report');
     await directory.getByRole('button',{name:mode.lang==='ar'?/تقرير المبيعات ملخص شامل/i:/Sales Report Comprehensive sales summary/i}).click();
     await expect(picker).toHaveValue('sales');
+    await expect(picker.locator('option:checked')).toHaveText(mode.lang==='ar'?'تقرير المبيعات':'Sales Report');
     await expect(page).toHaveURL(/type=sales&from=2026-12-19&to=2026-12-21/);
     await expect(page.getByTestId('report-source-summary')).toBeVisible();
     const tools=page.getByTestId('workspace-actions');
@@ -516,11 +517,13 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await expect(page.getByTestId('report-view-toolbar')).toContainText('2026-12-20');
     await picker.selectOption('financial:trial_balance');
     await expect(picker).toHaveValue('financial:trial_balance');
+    await expect(picker.locator('option:checked')).toHaveText(mode.lang==='ar'?'ميزان المراجعة':'Trial Balance');
     await expect(page).toHaveURL(/section=financial&view=trial_balance&from=2026-12-20&to=2026-12-21/);
     await expect(page.getByTestId('financial-reports-page')).toBeVisible();
     await expect(page.getByTestId('report-date-range')).toBeVisible();
     await picker.selectOption('sales_by_payment');
     await expect(picker).toHaveValue('sales_by_payment');
+    await expect(picker.locator('option:checked')).toHaveText(mode.lang==='ar'?'المبيعات حسب طريقة الدفع':'Sales by Payment');
     await expect(page).toHaveURL(/type=sales_by_payment&from=2026-12-20&to=2026-12-21/);
     await picker.selectOption('overview');
     await expect(overviewPicker).toHaveText(mode.lang==='ar'?'اختر التقرير':'Select report');
