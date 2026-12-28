@@ -1813,7 +1813,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     </button>;
   const columnButton=<button ref={columnAnchor} type="button" data-testid="report-output-actions" aria-haspopup="dialog" aria-expanded={reportToolsOpen}
       aria-label={lang==='ar'?'الأعمدة':'Columns'}
-      onClick={() => setReportToolsOpen(value=>!value)}
+      onClick={() => setReportToolsOpen(true)}
       className={standalone?'report-column-plus bg-ui-primary text-ui-primary-fg':'report-toolbar-control border border-ui-border bg-ui-surface text-ui-text'}>
       {standalone?<Plus size={18} aria-hidden="true"/>:<Columns3 size={15} aria-hidden="true"/>}
       <span className={standalone?'sr-only':''}>{lang === 'ar' ? 'الأعمدة' : 'Columns'}</span>

@@ -104,7 +104,7 @@
 
 /* Title chooser, compact report tools and tabular results scoped to reports. */
 @media screen {
-  .report-title-picker.report-type-picker { display:block; inline-size:100%; max-inline-size:330px; min-inline-size:0; }
+  .report-title-picker.report-type-picker { display:block; inline-size:100%; max-inline-size:440px; min-inline-size:0; }
   .report-title-select {
     display:block; inline-size:100%; min-inline-size:0; max-inline-size:100%;
     border:0; background:transparent; color:rgb(var(--ui-text)); font:inherit;
@@ -148,7 +148,18 @@
   }
   .report-date-preset:hover,.report-calendar button:hover { background:rgb(var(--ui-primary-soft)); }
   .report-extra-presets { margin-block-start:3px; font-size:.7rem; color:rgb(var(--ui-muted)); }
-  .report-extra-presets summary,.report-manual-dates summary { cursor:pointer; padding:5px; }
+  .report-extra-presets summary,.report-manual-dates summary {
+    cursor:pointer; padding:5px; list-style:none; display:flex; align-items:center; gap:7px;
+  }
+  .report-extra-presets summary::-webkit-details-marker,.report-manual-dates summary::-webkit-details-marker { display:none; }
+  .report-extra-presets summary::before,.report-manual-dates summary::before {
+    content:""; inline-size:6px; block-size:6px; flex:none;
+    border-inline-end:1.5px solid currentColor; border-block-end:1.5px solid currentColor;
+    transform:rotate(-45deg); margin-inline:2px;
+  }
+  [dir=rtl] .report-extra-presets summary::before,[dir=rtl] .report-manual-dates summary::before { transform:rotate(45deg); }
+  .report-extra-presets[open] summary::before,.report-manual-dates[open] summary::before { transform:rotate(45deg); }
+  [dir=rtl] .report-extra-presets[open] summary::before,[dir=rtl] .report-manual-dates[open] summary::before { transform:rotate(-45deg); }
   .report-extra-presets button { margin-block-start:3px; }
   .report-calendar { min-width:0; }
   .report-calendar-heading { display:grid; grid-template-columns:34px minmax(0,1fr) 34px; align-items:center; text-align:center; padding-block-end:4px; }

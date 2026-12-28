@@ -297,7 +297,7 @@ export function ReportsCenterPage() {
           </button>
         </div>}
       />
-      <ReportAnchoredPopover open={filtersOpen} anchor={dateAnchor} onClose={()=>setFiltersOpen(false)} title={isAr?'فترة مخصّصة':'Custom dates'} rtl={isAr} width={410}>
+      <ReportAnchoredPopover open={filtersOpen} anchor={dateAnchor} onClose={() => setFiltersOpen(false)} title={isAr ? 'فترة مخصّصة' : 'Custom dates'} rtl={isAr} width={410}>
         <div id="reports-filters-popup" data-testid="reports-filters-popup" className="report-date-popup" dir={isAr?'rtl':'ltr'}>
           <div role="group" aria-label={isAr?'الفترات السريعة':'Quick periods'} className="report-date-preset-rail">
             {REPORT_DATE_PRESETS.slice(0,6).map(preset=><button key={preset.key} type="button" data-testid={'report-center-date-preset-'+preset.key}
@@ -311,7 +311,7 @@ export function ReportsCenterPage() {
               {([90] as number[]).map(days=>{
                 const {from,to}=history.clampRange(addIsoDays(today,1-days),today);
                 return <button type="button" key={days} aria-pressed={dateRange.from===from&&dateRange.to===to}
-                  onClick={()=>selectOverviewPeriod(days)} className="report-date-preset">{isAr?`${days} يوم`:`${days} days`}</button>;
+                  onClick={() => selectOverviewPeriod(days)} className="report-date-preset">{isAr?`${days} يوم`:`${days} days`}</button>;
               })}
             </details>
           </div>
@@ -329,7 +329,7 @@ export function ReportsCenterPage() {
                 <label>{isAr?'إلى تاريخ':'To'}<input type="date" value={draftTo} onChange={event=>{setDraftTo(event.target.value);const next=reportCalendarMonth(event.target.value);if(next)setCalendarMonth(next);setChoosingEnd(false);setPeriodError(false);}}/></label>
               </div>
             </details>
-            <button type="button" onClick={()=>{selectOverviewPeriod(7);setFiltersOpen(false);}} className="min-h-9 px-2 text-xs font-semibold text-ui-primary">{isAr?'استعادة الفترة الافتراضية':'Reset to default dates'}</button>
+            <button type="button" onClick={() => { selectOverviewPeriod(7); setFiltersOpen(false); }} className="min-h-9 px-2 text-xs font-semibold text-ui-primary">{isAr?'استعادة الفترة الافتراضية':'Reset to default dates'}</button>
             <button type="button" onClick={applyOverviewDates} data-testid="apply-summary-filters" className="report-date-apply">{isAr?'تطبيق الفترة':'Apply date range'}</button>
             {periodError&&<p role="alert" className="text-xs text-ui-danger">{isAr?'الفترة غير صالحة أو خارج حدود تاريخ التقارير المسموح.':'Invalid period or outside authorized history.'}</p>}
           </div>
