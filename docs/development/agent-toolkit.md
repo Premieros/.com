@@ -10,6 +10,10 @@ Use this workflow from any coding agent or shell with access to this checkout. F
 | Select a React component | [React Bits](https://reactbits.dev/get-started/installation) | Check existing Premier components first. When a component is needed, review its source and license and import only the selected component. Adapt it to existing tokens and accessibility behavior. |
 | Implement interface motion | [GSAP Skills](https://github.com/greensock/gsap-skills) and [Transitions.dev](https://transitions.dev/skill) | Prefer existing animations and CSS for simple transitions. Evaluate GSAP for coordinated timelines. Check reduced-motion behavior, keyboard interaction, RTL, and cleanup. |
 
+## Focused interface and report verification
+
+Use [Premier UI and report QA skill](../../.agents/skills/premier-ui-report-qa/SKILL.md) for responsive navigation and report changes. It records role/route parity, browser-context compatibility, actual workbook verification across sheets, and optional accessibility tooling. Playwright traces and screenshot comparisons are available through the existing dependency; evaluate axe-core, ExcelJS, dependency-cruiser, and Lighthouse locally as relevant rather than adding runtime dependencies.
+
 ## Use from different editors
 
 Agents that support local skills can use the official sources above through their approved skill installer. Review the upstream files and record the revision used when installing an external skill. In a restricted environment, use this guide and the official documentation directly. React Bits is a component registry. GSAP is a runtime library with separate agent guidance. Add a runtime dependency only when an implementation needs it.

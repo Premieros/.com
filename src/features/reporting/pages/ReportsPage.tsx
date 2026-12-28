@@ -1369,9 +1369,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     downloadCSV(projectReportColumns(presentedRows, columns), `report_${reportType}${detail ? '_detail' : ''}_${period}`);
   };
 
-  const handleExportExcel = () => exportExcelOutput();
-  const handleExportCSV = () => exportCSVOutput();
-
   const reportTypes: { key: ReportType; label: string; icon: React.ReactNode }[] = [
     { key: 'sales', label: t('salesReport'), icon: <TrendingUp className="w-4 h-4" /> },
     { key: 'sales_by_payment', label: t('salesByPayment'), icon: <CreditCard className="w-4 h-4" /> },
@@ -1603,6 +1600,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       </button>
     );
   };
+
+  const handleExportExcel = () => exportExcelOutput();
+  const handleExportCSV = () => exportCSVOutput();
 
   const handlePrint = () => {
     if (loading || reportError || columns.length === 0 || !can('reports.print') || groupOutputUnavailable) return;
