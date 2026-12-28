@@ -229,7 +229,7 @@
 /* Finance register surfaces keep all balances and ledger records but avoid
    separate decorative cards around branch controls, summaries and tables. */
 @media screen {
-  [data-premier-finance-register="true"] .premier-finance-summary {
+  [data-premier-finance-register="true"] div.premier-finance-summary[data-testid="treasury-summary-strip"] {
     display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0;
     overflow-x: auto; overscroll-behavior-inline: contain; max-inline-size: 100%;
     border-block-end: 1px solid rgb(var(--ui-border)); padding-block: 4px;
@@ -278,4 +278,23 @@
   [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:first-child svg { inline-size: 16px; block-size: 16px; stroke-width: 1.5; }
   [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:nth-child(2) > p { font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0; unicode-bidi: isolate; }
   [data-premier-finance-register="true"][dir="rtl"] .premier-register-content > .text-sm { line-height: 1.6; letter-spacing: 0; }
+}
+@media screen {
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table"]:not([data-testid="journal-expanded-table"] *) {
+    border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  }
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) {
+    padding: 4px 0; margin-block-end: 4px; border: 0;
+  }
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table"]:not([data-testid="journal-expanded-table"] *) th {
+    text-transform: none; letter-spacing: 0; font-weight: 600;
+  }
+  @media (max-width: 639px) {
+    [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"]:not([data-testid="journal-expanded-table"] *) {
+      display: flex; align-items: center; gap: 8px; padding: 0; margin-block: 4px 8px;
+      border: 0; background: transparent; box-shadow: none;
+    }
+    [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"] > span { flex-shrink: 0; white-space: nowrap; }
+    [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"] > select { flex: 1 1 auto; inline-size: auto; min-inline-size: 0; min-block-size: 44px; }
+  }
 }

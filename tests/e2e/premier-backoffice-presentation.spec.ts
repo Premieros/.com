@@ -514,12 +514,14 @@ for (const lang of ['ar','en'] as const) {
   });
 }
 
-for (const lang of ['ar','en'] as const) {
-  test(`mobile WebKit scroll layout: quiet treasury register and balances ${lang}`, async({page},info)=>{
+for (const mode of [{lang:'ar',theme:'light'},{lang:'en',theme:'light'},{lang:'ar',theme:'dark'}] as const) {
+  test(`mobile WebKit scroll layout: quiet treasury register and balances ${mode.lang}/${mode.theme}`, async({page},info)=>{
+    const {lang,theme}=mode;
     test.setTimeout(100_000);
     await page.setViewportSize({width:1280,height:900});
-    const {writes}=await fixture(page,lang,'light','default',true);
+    const {writes}=await fixture(page,lang,theme,'default',true);
     await page.goto('/#/treasury');
+    if(theme==='dark') await expect(page.locator('html')).toHaveClass(/dark/);
     const register=page.getByTestId('treasury-register');
     await expect(register).toBeVisible();
     const toolbar=register.getByTestId('treasury-register-tools');
@@ -536,6 +538,7 @@ for (const lang of ['ar','en'] as const) {
       await expect(metrics.nth(0)).toContainText('700');
       await expect(metrics.nth(1)).toContainText('250');
       await expect(metrics.nth(2)).toContainText('450');
+      await expect(summary).toHaveCSS('display','flex');
       await expect(summary).toHaveCSS('flex-wrap','nowrap');
       await expect(metrics.first()).toHaveCSS('box-shadow','none');
       await expect.poll(async()=>{
@@ -556,7 +559,7 @@ for (const lang of ['ar','en'] as const) {
       await branch.scrollIntoViewIfNeeded(); await branch.click(); await expect(daily).toBeVisible();
       if(width===1280||width===390) {
         await page.evaluate(()=>window.scrollTo(0,0));
-        await info.attach(`treasury-quiet-${lang}-${width}`,{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
+        await info.attach(`treasury-quiet-${lang}-${theme}-${width}`,{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
       }
     }
     expect(writes).toEqual([]);
