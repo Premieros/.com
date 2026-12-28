@@ -3,11 +3,13 @@ import { aggregateAuthorizedReportRows, reportPivotDimensions, REPORT_ROW_COUNT 
 
 export type ReportAnalysisView = 'list' | 'pivot';
 
-export function ReportAnalysisPanel({ rows, columns, measures, isAr, formatMoney, countMeasures, formatDimensionLabel }: {
+export function ReportAnalysisPanel({ rows, columns, measures, isAr, formatMoney, countMeasures, formatDimensionLabel, selectedGroupBy, onGroupByChange }: {
   rows: ReadonlyArray<Record<string, unknown>>;
   columns: readonly string[];
   measures: ReadonlyMap<string, number>;
   isAr: boolean;
+  selectedGroupBy?: string;
+  onGroupByChange?: (dimension: string) => void;
   formatMoney: (value: number) => string;
   countMeasures?: ReadonlySet<string>;
   formatDimensionLabel?: (key: string, value: string) => string;
@@ -16,7 +18,8 @@ export function ReportAnalysisPanel({ rows, columns, measures, isAr, formatMoney
   const [selectedRow, setSelectedRow] = useState('');
   const [selectedColumn, setSelectedColumn] = useState('');
   const [selectedMeasure, setSelectedMeasure] = useState(REPORT_ROW_COUNT);
-  const rowDimension = dimensions.includes(selectedRow) ? selectedRow : dimensions[0] ?? '';
+  const requestedRow = selectedGroupBy ?? selectedRow;
+  const rowDimension = dimensions.includes(requestedRow) ? requestedRow : dimensions[0] ?? '';
   const columnDimension = dimensions.includes(selectedColumn) && selectedColumn !== rowDimension ? selectedColumn : null;
   const measure = selectedMeasure === REPORT_ROW_COUNT || measures.has(selectedMeasure) ? selectedMeasure : REPORT_ROW_COUNT;
   const result = useMemo(() => aggregateAuthorizedReportRows(rows, rowDimension, columnDimension, measure, measures),
@@ -31,7 +34,7 @@ export function ReportAnalysisPanel({ rows, columns, measures, isAr, formatMoney
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-ui-muted">
         {isAr ? 'تجميع الصفوف حسب' : 'Group rows by'}
-        <select data-testid="report-pivot-row" value={rowDimension} onChange={e => setSelectedRow(e.target.value)} className={controlClass}>
+        <select data-testid="report-pivot-row" value={rowDimension} onChange={e => { if (onGroupByChange) onGroupByChange(e.target.value); else setSelectedRow(e.target.value); }} className={controlClass}>
           {dimensions.map(key => <option key={key} value={key}>{key}</option>)}
         </select>
       </label>

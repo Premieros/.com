@@ -6,6 +6,7 @@ import { formatFinancialCurrency } from '@/lib/format';
 import type { Language } from '@/lib/types';
 import type { ReportFilterKey, ReportFilters } from './reportFilters';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
+import { REPORT_DATE_PRESETS } from './reportDatePresets';
 
 interface FilterOption {
   value: string;
@@ -131,13 +132,7 @@ export function ReportFilterBar({
                 className="h-9 w-full rounded-ui border border-ui-border bg-ui-surface-raised px-2.5 text-xs font-semibold text-ui-text focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-ring"
               >
                 <option value="custom">{lang === 'ar' ? 'مخصص' : 'Custom'}</option>
-                <option value="today">{lang === 'ar' ? 'اليوم' : 'Today'}</option>
-                <option value="yesterday">{lang === 'ar' ? 'أمس' : 'Yesterday'}</option>
-                <option value="last7">{lang === 'ar' ? 'آخر 7 أيام' : 'Last 7 days'}</option>
-                <option value="last30">{lang === 'ar' ? 'آخر 30 يومًا' : 'Last 30 days'}</option>
-                <option value="this_month">{lang === 'ar' ? 'هذا الشهر' : 'This month'}</option>
-                <option value="last_month">{lang === 'ar' ? 'الشهر الماضي' : 'Last month'}</option>
-                <option value="this_year">{lang === 'ar' ? 'هذه السنة' : 'This year'}</option>
+                {REPORT_DATE_PRESETS.map(preset => <option key={preset.key} value={preset.key}>{lang === 'ar' ? preset.ar : preset.en}</option>)}
               </select>
             </div>
           )}

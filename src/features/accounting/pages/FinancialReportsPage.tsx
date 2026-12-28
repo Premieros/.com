@@ -15,6 +15,7 @@ import { formatCurrency, todayISO, formatDate } from '@/lib/format';
 import { exportToExcelAdvanced } from '@/lib/excel';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { openPrintWindow } from '@/lib/reportExport';
+import { ReportDateRangeControl } from '@/features/reporting/components/ReportDateRangeControl';
 import { useCan } from '@/lib/permissions';
 import { dailyCustomerStatement, isStatementInvoiceRow, resolveCustomerInvoice } from '@/features/accounting/customerStatement';
 import { useBranchFilter } from '@/lib/useBranchFilter';
@@ -707,9 +708,9 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     <DesignSurface testId="financial-reports-page" className="premier-financial-report">
       {hideViewPicker && compactFilters ? (
         <WorkspaceControls>
-          <span dir="ltr" className="hidden whitespace-nowrap text-xs text-ui-muted md:inline">
-            {(view === 'ledger' || view === 'treasury_statement' || view === 'inventory_movement' || view === 'income' || view === 'cash_flow' || view === 'party_statement') ? `${from} — ${to}` : to}
-          </span>
+          <ReportDateRangeControl isAr={isAr} range={{ from, to }}
+            asOfOnly={!['ledger', 'treasury_statement', 'inventory_movement', 'income', 'cash_flow', 'party_statement'].includes(view)}
+            disabled={loading} onApply={range => { setFrom(range.from); setTo(range.to); }} />
           {exportAction}
         </WorkspaceControls>
       ) : (
