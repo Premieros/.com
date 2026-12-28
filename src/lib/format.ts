@@ -150,6 +150,19 @@ export function formatDate(date: string | Date, lang: Language = 'ar'): string {
   });
 }
 
+/** User-facing register dates use the active UI language, Gregorian calendar
+ * and Latin digits. Legacy formatters (including print/export) are unchanged. */
+export function formatRegisterDate(date: string | Date, lang: Language): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  return d.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US', {
+    calendar: 'gregory',
+    numberingSystem: 'latn',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
 export function formatDateTime(date: string | Date, lang: Language = 'ar'): string {
   const d = typeof date === 'string' ? new Date(date) : date;
   return d.toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-US', {
