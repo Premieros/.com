@@ -513,3 +513,61 @@ for (const lang of ['ar','en'] as const) {
     expect(writes).toEqual([]);
   });
 }
+
+for (const mode of [{lang:'ar',theme:'light'},{lang:'en',theme:'light'},{lang:'ar',theme:'dark'}] as const) {
+  test(`mobile WebKit scroll layout: quiet treasury register and balances ${mode.lang}/${mode.theme}`, async({page},info)=>{
+    const {lang,theme}=mode;
+    test.setTimeout(100_000);
+    await page.setViewportSize({width:1280,height:900});
+    const {writes}=await fixture(page,lang,theme,'default',true);
+    await page.goto('/#/treasury');
+    if(theme==='dark') await expect(page.locator('html')).toHaveClass(/dark/);
+    const register=page.getByTestId('treasury-register');
+    await expect(register).toBeVisible();
+    const toolbar=register.getByTestId('treasury-register-tools');
+    const branch=toolbar.getByRole('button',{name:lang==='ar'?'خزنة الفرع':'Branch Treasury',exact:true});
+    const main=toolbar.getByRole('button',{name:lang==='ar'?'الخزنة الرئيسية':'Main Treasury',exact:true});
+    const summary=register.getByTestId('treasury-summary-strip');
+    const metrics=summary.locator(':scope > .premier-stat-card');
+    const balances=register.getByTestId('treasury-balances-panel');
+    const daily=register.getByTestId('treasury-day-close-reconciliation-panel');
+    const movements=register.getByTestId('treasury-transactions-panel');
+    for (const width of [1280,390,320]) {
+      await page.setViewportSize({width,height:900});
+      await expect(metrics).toHaveCount(4);
+      await expect(metrics.nth(0)).toContainText('700');
+      await expect(metrics.nth(1)).toContainText('250');
+      await expect(metrics.nth(2)).toContainText('450');
+      await expect(page.getByTestId('app-shell')).toHaveCSS('color-scheme',theme);
+      if(width<640) {
+        const select=balances.getByTestId('data-table-mobile-filters').locator('select');
+        await expect(select).toHaveCSS('background-color',theme==='dark'?'rgb(32, 39, 49)':'rgb(255, 255, 255)');
+        await expect(select).toHaveCSS('color',theme==='dark'?'rgb(238, 242, 248)':'rgb(17, 24, 39)');
+      }
+      await expect(summary).toHaveCSS('display','flex');
+      await expect(summary).toHaveCSS('flex-wrap','nowrap');
+      await expect(metrics.first()).toHaveCSS('box-shadow','none');
+      await expect.poll(async()=>{
+        const boxes=await Promise.all((await metrics.all()).map(metric=>metric.boundingBox()));
+        return boxes.some(b=>!b)?Infinity:Math.max(...boxes.map(b=>Math.abs(b!.y-boxes[0]!.y)));
+      }).toBeLessThanOrEqual(1);
+      await expect.poll(async()=>Math.abs((await branch.boundingBox())!.y-(await main.boundingBox())!.y)).toBeLessThanOrEqual(1);
+      for(const panel of [balances,daily,movements]) {
+        await expect(panel).toHaveClass(/premier-register-workspace/);
+        await expect(panel.locator('[data-table-viewport]')).toHaveCount(0);
+        await expect(panel.getByTestId('data-table-scroll')).toHaveCSS('overflow-x','auto');
+      }
+      await expect(balances.getByText('Fixture Bank',{exact:true}).filter({visible:true})).toBeVisible();
+      await expect(daily.getByText('2026-12-10',{exact:true}).filter({visible:true})).toBeVisible();
+      await expect(movements.getByText('TX-SCROLL-20',{exact:true}).filter({visible:true})).toBeVisible();
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+      await main.scrollIntoViewIfNeeded(); await main.click(); await expect(daily).toHaveCount(0);
+      await branch.scrollIntoViewIfNeeded(); await branch.click(); await expect(daily).toBeVisible();
+      if(width===1280||width===390) {
+        await page.evaluate(()=>window.scrollTo(0,0));
+        await info.attach(`treasury-quiet-${lang}-${theme}-${width}`,{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
+      }
+    }
+    expect(writes).toEqual([]);
+  });
+}

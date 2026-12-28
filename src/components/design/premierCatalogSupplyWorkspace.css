@@ -1,15 +1,14 @@
-/* Catalog, inventory, procurement: second-pass layout contract. All rules
+/* Reviewed register groups: shared second-pass layout contract. All rules
    depend on the explicit route opt-in; no shared data, action or print logic. */
 @media screen {
-  /* Do not reserve a route-specific root gutter: the shared shell owns
-     viewport geometry. Only each register owns its horizontal overflow. */
-  [data-premier-catalog-supply="true"] {
+  /* The shared shell owns viewport geometry; do not reserve a route-specific root gutter. */
+  :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) {
     --premier-list-gap: 8px;
     --premier-list-control: var(--premier-toolbar-control);
     --premier-filter-top: calc(var(--premier-controls-top) + var(--premier-list-control) + 12px);
   }
 
-  [data-premier-catalog-supply="true"] [data-testid="design-content-surface"] > .premier-page-tools {
+  :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) [data-testid="design-content-surface"] > .premier-page-tools {
     min-block-size: calc(var(--premier-list-control) + 8px);
     align-content: center;
     gap: var(--premier-list-gap);
@@ -17,26 +16,28 @@
     background: rgb(var(--ui-page));
   }
 
-  [data-premier-catalog-supply="true"] :is(
+  :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) :is(
     [data-testid="products-search-panel"], [data-testid="raw-materials-search-panel"],
     [data-testid="pricing-search-panel"], [data-testid="transfers-search-panel"],
     [data-testid="inventory-ledger-search-panel"], [data-testid="stock-counts-search-panel"],
     [data-testid="batches-search-panel"], [data-testid="valuation-search-panel"],
     [data-testid="alerts-search-panel"], [data-testid="purchases-search-panel"],
     [data-testid="purchase-requests-search-panel"], [data-testid="rfqs-search-panel"],
-    [data-testid="raw-stock-filters"]
+    [data-testid="raw-stock-filters"], [data-testid="expenses-search-panel"],
+    [data-testid="payments-search-panel"], [data-testid="accounts-search-panel"],
+    [data-testid="journal-search-panel"], [data-testid="costing-search-panel"]
   ) {
     min-inline-size: 0;
     max-inline-size: 100%;
   }
 
-  [data-premier-catalog-supply="true"] [data-testid="data-table-toolbar"] {
+  :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) {
     gap: var(--premier-list-gap);
     flex-wrap: wrap;
     align-items: center;
     overflow: visible;
   }
-  [data-premier-catalog-supply="true"] [data-testid="data-table-toolbar"] > * {
+  :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) > * {
     min-inline-size: 0;
     max-inline-size: 100%;
   }
@@ -44,10 +45,10 @@
   /* DataTable and native stock/pricing registers have different markup.
      Give their existing scrolling containers identical horizontal ownership.
      Do not alter the mobile card mode, table width, columns, rows or totals. */
-  [data-premier-catalog-supply="true"] :is(
+  :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) :is(
     [data-testid="data-table-scroll"], [data-testid="raw-stock-table"],
     .premier-native-register .overflow-x-auto:has(> table)
-  ) {
+  ):not([data-testid="journal-expanded-table"] *) {
     min-inline-size: 0;
     max-inline-size: 100%;
     overflow-x: auto;
@@ -57,46 +58,49 @@
 
   /* Named register panels only: align table edges, preserving vertical padding
      and keeping filters, summaries, pagination and other panels intact. */
-  [data-premier-catalog-supply="true"] :is(
+  :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) :is(
     [data-testid="raw-materials-table-panel"], [data-testid="transfers-table-panel"],
     [data-testid="stock-counts-table-panel"], [data-testid="inventory-ledger-table-panel"],
     [data-testid="batches-table-panel"], [data-testid="valuation-table-panel"],
-    [data-testid="purchase-requests-table-panel"], [data-testid="rfqs-table-panel"]
+    [data-testid="purchase-requests-table-panel"], [data-testid="rfqs-table-panel"],
+    [data-testid="expenses-table-panel"], [data-testid="accounts-table-panel"],
+    [data-testid="journal-table-panel"], [data-testid="reconciliation-table-panel"],
+    [data-testid="payments-ar-table-panel"]
   ):has([data-testid="data-table"]) > .premier-panel-body {
     padding-inline: 0;
   }
 
   /* Shared Modal uses a body portal. Scope its presentation through the mounted
      workspace, rather than changing Modal or its focus, close and save handlers. */
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-panel"] {
+  body:has(:is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"])) > [data-testid="modal-root"] [data-testid="modal-panel"] {
     min-inline-size: 0;
     max-block-size: min(92dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
     font-family: Cairo, system-ui, sans-serif;
   }
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] {
+  body:has(:is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"])) > [data-testid="modal-root"] [data-testid="modal-header"] {
     min-block-size: 56px;
     gap: 8px;
     padding: 8px 16px;
     flex: 0 0 auto;
   }
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] h2 {
+  body:has(:is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"])) > [data-testid="modal-root"] [data-testid="modal-header"] h2 {
     white-space: normal;
     overflow-wrap: anywhere;
     text-overflow: clip;
     line-height: 1.5;
     letter-spacing: normal;
   }
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] button {
+  body:has(:is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"])) > [data-testid="modal-root"] [data-testid="modal-header"] button {
     min-block-size: 44px;
     min-inline-size: 44px;
   }
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-body"] {
+  body:has(:is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"])) > [data-testid="modal-root"] [data-testid="modal-body"] {
     min-inline-size: 0;
   }
 
   @media (max-width: 767px) {
-    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="workspace-filters"] > div,
-    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
+    :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) .premier-page-tools [data-testid="workspace-filters"] > div,
+    :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) .premier-page-tools [data-testid="branch-scope-menu"] {
       position: fixed;
       inset-inline: 12px;
       inset-block-start: var(--premier-disclosure-top, var(--premier-filter-top));
@@ -109,13 +113,13 @@
       overscroll-behavior-y: contain;
     }
 
-    [data-premier-catalog-supply="true"] [data-testid="data-table-toolbar"] > * {
+    :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) > * {
       flex: 0 1 auto !important;
     }
   }
   @media (max-height: 280px) {
-    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="workspace-filters"] > div,
-    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
+    :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) .premier-page-tools [data-testid="workspace-filters"] > div,
+    :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) .premier-page-tools [data-testid="branch-scope-menu"] {
       inset-block-start: 8px;
       max-block-size: calc(100dvh - 16px);
     }
@@ -126,23 +130,23 @@
    at every width; explicit card mode still works. Scope is not global and
    never changes rows, permissions, calculations or export. */
 @media screen {
-  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] table {
+  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-scroll"] table {
     table-layout: auto; inline-size: 100%; min-inline-size: max-content;
   }
-  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] :is(th,td) {
+  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-scroll"] :is(th,td) {
     white-space: nowrap; overflow: visible; text-overflow: clip; overflow-wrap: normal; max-inline-size: none;
   }
-  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] :is(th,td) :is(.truncate,[class*="line-clamp-"]) {
+  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-scroll"] :is(th,td) :is(.truncate,[class*="line-clamp-"]) {
     display: block; max-inline-size: none; overflow: visible; text-overflow: clip; white-space: nowrap; -webkit-line-clamp: unset;
   }
   @media (max-width: 639px) {
-    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] {
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-scroll"] {
       display: block; max-block-size: none; min-inline-size: 0; max-inline-size: 100%; overflow-x: auto; overflow-y: auto; touch-action: pan-x pan-y;
     }
-    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] :is([data-table-mobile-cards],[data-table-mobile-total]) { display: none; }
-    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] tr > :first-child { position: static; }
-    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"] { display: inline-flex; }
-    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"] button { min-inline-size: 44px; min-block-size: 44px; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) :is([data-table-mobile-cards],[data-table-mobile-total]) { display: none; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-scroll"] tr > :first-child { position: static; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"]:not([data-testid="journal-expanded-table"] *) { display: inline-flex; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"]:not([data-testid="journal-expanded-table"] *) button { min-inline-size: 44px; min-block-size: 44px; }
   }
 }
 
@@ -214,5 +218,85 @@
   }
   [data-premier-catalog-supply="true"]:has([data-testid="raw-material-branch-stock-panel"]) [data-testid="workspace-section-navigation"] .premier-section-title {
     position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+}
+
+/* Finance register surfaces keep all balances and ledger records but avoid
+   separate decorative cards around branch controls, summaries and tables. */
+@media screen {
+  [data-premier-finance-register="true"] div.premier-finance-summary[data-testid="treasury-summary-strip"] {
+    display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0;
+    overflow-x: auto; overscroll-behavior-inline: contain; max-inline-size: 100%;
+    border-block-end: 1px solid rgb(var(--ui-border)); padding-block: 4px;
+  }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card {
+    flex: 1 0 auto; display: flex; align-items: center; gap: 10px;
+    border: 0; border-inline-end: 1px solid rgb(var(--ui-border)); border-radius: 0;
+    box-shadow: none; background: transparent; padding: 8px 12px; min-inline-size: max-content;
+    animation: none; transform: none; transition-property: none;
+  }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card:last-child { border-inline-end: 0; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:first-child > p { white-space: nowrap; overflow: visible; text-overflow: clip; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:nth-child(2) { margin: 0; flex-wrap: nowrap; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:nth-child(2) > p { font-size: 1.125rem; white-space: nowrap; }
+  [data-premier-finance-register="true"] [data-testid="treasury-register-tools"] [data-testid="treasury-scope-switch-panel"] button { min-block-size: 40px; white-space: nowrap; }
+  @media (max-width: 1023px) {
+    [data-premier-finance-register="true"] [data-testid="treasury-register-tools"] [data-testid="treasury-scope-switch-panel"] button { min-block-size: 44px; }
+  }
+}
+
+/* Unslop craft pass for the reviewed finance scope: a neutral ink/paper ramp,
+   existing Premier cobalt and semantic colors remain the only accents. */
+@media screen {
+  [data-premier-finance-register="true"] {
+    --ui-page: 245 247 250; --ui-page-alt: 238 241 245;
+    --ui-surface: 255 255 255; --ui-surface-raised: 255 255 255;
+    --ui-border: 224 228 235; --ui-border-strong: 196 204 216;
+    --ui-text: 17 24 39; --ui-muted: 75 85 99; --ui-subtle: 91 103 119;
+    --workspace-clivo-bg: #f5f7fa; --workspace-clivo-rail: #ffffff;
+    background-image: none; background-color: rgb(var(--ui-page));
+  }
+  .dark [data-premier-finance-register="true"], [data-premier-finance-register="true"].dark {
+    --ui-page: 17 20 26; --ui-page-alt: 24 29 37;
+    --ui-surface: 24 29 37; --ui-surface-raised: 32 39 49;
+    --ui-border: 48 56 67; --ui-border-strong: 65 77 92;
+    --ui-text: 238 242 248; --ui-muted: 177 187 201; --ui-subtle: 154 166 182;
+    --workspace-clivo-bg: #11141a; --workspace-clivo-rail: #181d25;
+  }
+  [data-premier-finance-register="true"] .premier-register-workspace :is(.premier-register-heading,.premier-register-tools) { letter-spacing: 0; }
+  [data-premier-finance-register="true"] .premier-register-workspace .premier-register-toolbar :is(button:not([aria-label^="Scroll"]):not([aria-label^="تمرير"]),select,input) { border-radius: 8px; }
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-scroll"]:not([data-testid="journal-expanded-table"] *) { box-shadow: none; border-radius: 8px; }
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) { margin-block-end: 8px; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:first-child > div {
+    inline-size: 24px; block-size: 24px; background: transparent; color: rgb(var(--ui-muted));
+  }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:first-child svg { inline-size: 16px; block-size: 16px; stroke-width: 1.5; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:nth-child(2) > p { font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0; unicode-bidi: isolate; }
+  [data-premier-finance-register="true"][dir="rtl"] .premier-register-content > .text-sm { line-height: 1.6; letter-spacing: 0; }
+}
+@media screen {
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table"]:not([data-testid="journal-expanded-table"] *) {
+    border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  }
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) {
+    padding: 4px 0; margin-block-end: 4px; border: 0;
+  }
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table"]:not([data-testid="journal-expanded-table"] *) th {
+    text-transform: none; letter-spacing: 0; font-weight: 600;
+  }
+  @media (max-width: 639px) {
+    [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"]:not([data-testid="journal-expanded-table"] *) {
+      display: flex; align-items: center; gap: 8px; padding: 0; margin-block: 4px 8px;
+      border: 0; background: transparent; box-shadow: none;
+    }
+    [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"] > span { flex-shrink: 0; white-space: nowrap; }
+    [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"] > select { flex: 1 1 auto; inline-size: auto; min-inline-size: 0; min-block-size: 44px; }
+  }
+}
+@media screen {
+  [data-premier-finance-register="true"] { color-scheme: light; }
+  .dark [data-premier-finance-register="true"], [data-premier-finance-register="true"].dark { color-scheme: dark; }
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"] > select {
+    background-color: rgb(var(--ui-surface-raised)); color: rgb(var(--ui-text));
   }
 }
