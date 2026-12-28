@@ -71,6 +71,9 @@ for (const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height
     const table=root.getByTestId('data-table-scroll');
     await expect(table).toBeVisible();
     await expect(table.locator('tbody tr')).toHaveCount(20);
+    const firstProduct=table.locator('tbody tr').filter({hasText:longName});
+    await expect(firstProduct.getByText('5544332210',{exact:true})).toBeVisible();
+    await expect(firstProduct.getByText('SKU: SKU-0',{exact:true})).toBeVisible();
     const name=table.getByRole('link',{name:longName,exact:true});
     await expect(name).toHaveText(longName);
     await expect.poll(()=>name.evaluate(el=>{const cell=el.closest('td')!;return cell.scrollWidth<=cell.clientWidth+1;})).toBe(true);

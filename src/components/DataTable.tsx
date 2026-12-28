@@ -227,7 +227,9 @@ export function DataTable<T extends { id?: string }>({
       const left = Math.max(margin, Math.min(start, window.innerWidth - width - margin));
       const below = window.innerHeight - header.bottom - margin - gap;
       const above = header.top - margin - gap;
-      const opensAbove = below < 300 && above > below;
+      // Prefer below when it has usable room, avoiding the search and
+      // toolbar immediately above the header. Flip only when necessary.
+      const opensAbove = below < 180 && above > below;
       const maxHeight = Math.max(80, Math.min(560, opensAbove ? above : below));
       const next: {left: number; width: number; maxHeight: number; top?: number; bottom?: number} = {left,width,maxHeight,...(opensAbove ? {bottom:window.innerHeight-header.top+gap} : {top:header.bottom+gap})};
       setFilterPosition(current => current && current.left===next.left && current.width===next.width && current.maxHeight===next.maxHeight
