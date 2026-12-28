@@ -204,6 +204,8 @@ for (const lang of ['ar', 'en'] as const) {
     const filterDialog = page.getByRole('dialog', { name: lang === 'ar' ? 'فترة مخصّصة' : 'Custom dates' });
     await expect(filterDialog).toBeVisible();
     await expect(filterDialog.getByTestId('apply-summary-filters')).toBeVisible();
+    await expect(filterDialog.getByTestId('report-calendar-grid')).toBeVisible();
+    await filterDialog.getByTestId('report-center-manual-date-toggle').click();
     await expect(filterDialog.getByLabel(lang === 'ar' ? 'من تاريخ' : 'From', { exact: true })).toBeVisible();
 
     await page.keyboard.press('Escape');
@@ -230,6 +232,7 @@ for (const lang of ['ar', 'en'] as const) {
     const today = filterDialog.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true });
     const todayRange = reportDatePreset('today');
     await today.click();
+    await filterDialog.getByTestId('report-center-manual-date-toggle').click();
     await expect(filterDialog.getByLabel(lang === 'ar' ? 'من تاريخ' : 'From', { exact: true })).toHaveValue(todayRange.from);
     await expect(filterDialog.getByLabel(lang === 'ar' ? 'إلى تاريخ' : 'To', { exact: true })).toHaveValue(todayRange.to);
     await filterDialog.getByTestId('apply-summary-filters').click();

@@ -127,3 +127,69 @@
     .report-toolbar-control { min-block-size:40px; }
   }
 }
+
+/* Reference-aligned report controls: title/top rail, separate print row,
+   and table-local filters/columns. Only report workspaces and their portals. */
+@media screen {
+  .report-title-select { font-weight:600; }
+  .report-toolbar-control { min-block-size:40px; padding-inline:12px; border-radius:7px; font-size:.8125rem; }
+  .report-anchored-popover {
+    z-index:80; box-sizing:border-box; overflow:auto; overscroll-behavior:contain;
+    border:1px solid rgb(var(--ui-border)); border-radius:9px; background:rgb(var(--ui-surface));
+    color:rgb(var(--ui-text)); padding:9px; box-shadow:0 10px 30px rgba(15,23,42,.16);
+    outline:none; font-family:inherit; 
+  }
+  .report-date-popup { display:grid; grid-template-columns:116px minmax(0,1fr); gap:10px; }
+  .report-date-preset-rail { display:grid; align-content:start; gap:5px; border-inline-end:1px solid rgb(var(--ui-border)); padding-inline-end:9px; }
+  .report-date-preset {
+    display:block; inline-size:100%; min-block-size:32px; padding:4px 5px; border:1px solid rgb(var(--ui-border));
+    border-radius:7px; background:rgb(var(--ui-surface)); color:rgb(var(--ui-text)); font-size:.75rem; text-align:center;
+    white-space:nowrap;
+  }
+  .report-date-preset:hover,.report-calendar button:hover { background:rgb(var(--ui-primary-soft)); }
+  .report-extra-presets { margin-block-start:3px; font-size:.7rem; color:rgb(var(--ui-muted)); }
+  .report-extra-presets summary,.report-manual-dates summary { cursor:pointer; padding:5px; }
+  .report-extra-presets button { margin-block-start:3px; }
+  .report-calendar { min-width:0; }
+  .report-calendar-heading { display:grid; grid-template-columns:34px minmax(0,1fr) 34px; align-items:center; text-align:center; padding-block-end:4px; }
+  .report-calendar-heading strong { font-size:.875rem; font-weight:600; }
+  .report-calendar-heading button { display:grid; place-items:center; min-block-size:34px; border-radius:6px; }
+  .report-calendar-weekdays,.report-calendar-dates { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; text-align:center; }
+  .report-calendar-weekdays span { padding-block:4px; color:rgb(var(--ui-muted)); font-size:.7rem; }
+  .report-calendar-dates button { min-width:0; min-block-size:31px; font-size:.75rem; font-variant-numeric:tabular-nums; border-radius:5px; }
+  .report-calendar-dates button[data-adjacent=true] { color:rgb(var(--ui-muted)); opacity:.65; }
+  .report-calendar-dates button[data-range=inside] { background:rgb(var(--ui-primary-soft)); opacity:1; color:rgb(var(--ui-text)); }
+  .report-calendar-dates button[data-range=endpoint] { background:rgb(var(--ui-primary)); color:rgb(var(--ui-primary-fg)); opacity:1; font-weight:700; }
+  .report-calendar-dates button:disabled { opacity:.35; cursor:not-allowed; background:transparent; }
+  .report-anchored-popover button:focus-visible,.report-anchored-popover input:focus-visible,.report-anchored-popover summary:focus-visible { outline:2px solid rgb(var(--ui-ring)); outline-offset:1px; }
+  .report-date-footer { grid-column:1/-1; border-block-start:1px solid rgb(var(--ui-border)); padding-block-start:7px; display:grid; gap:5px; }
+  .report-date-selection { display:flex; align-items:center; justify-content:space-between; gap:5px; flex-wrap:wrap; font-size:.75rem; color:rgb(var(--ui-muted)); }
+  .report-date-selection strong { color:rgb(var(--ui-text)); font-variant-numeric:tabular-nums; }
+  .report-manual-dates { font-size:.75rem; color:rgb(var(--ui-muted)); }
+  .report-manual-date-inputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:5px; }
+  .report-manual-date-inputs label { min-width:0; }
+  .report-manual-date-inputs input { display:block; inline-size:100%; min-width:0; margin-block-start:4px; padding:6px; border-radius:6px; border:1px solid rgb(var(--ui-border)); background:rgb(var(--ui-surface)); color:rgb(var(--ui-text)); }
+  .report-date-apply { min-block-size:36px; border-radius:7px; background:rgb(var(--ui-primary)); color:rgb(var(--ui-primary-fg)); font-weight:700; font-size:.8125rem; }
+  .report-export-options button { inline-size:100%; justify-content:flex-start; border:0; background:rgb(var(--ui-surface)); color:rgb(var(--ui-text)); min-block-size:36px; font-weight:500; text-align:start; }
+  .report-export-options button:hover { background:rgb(var(--ui-primary-soft)); }
+  .report-print-row { display:flex; justify-content:flex-end; margin-block:14px 9px; }
+  .report-table-actions { display:flex; justify-content:flex-end; align-items:center; gap:7px; min-width:0; flex-wrap:wrap; }
+  .report-column-plus { display:grid; place-items:center; inline-size:40px; block-size:40px; border-radius:7px; flex-shrink:0; }
+  .report-plain-table-card { border-radius:9px; overflow:visible; }
+  .report-plain-table-card [data-testid=report-view-toolbar] { min-block-size:58px; padding-block:4px 10px; }
+  .report-plain-table-card [data-testid=report-results-table] thead th { background:rgb(var(--ui-surface)); white-space:nowrap; }
+  .report-plain-table-card [data-testid=report-results-table] tfoot { background:rgb(var(--ui-page-alt)); }
+  .report-plain-table-card [data-testid=report-results-table] td { white-space:nowrap; }
+  @media(max-width:639px) {
+    .report-date-popup { grid-template-columns:minmax(0,1fr); gap:7px; }
+    .report-date-preset-rail { grid-template-columns:repeat(3,minmax(0,1fr)); border-inline-end:0; border-block-end:1px solid rgb(var(--ui-border)); padding-inline-end:0; padding-block-end:5px; }
+    .report-extra-presets { grid-column:1/-1; }
+    .report-date-preset { min-block-size:38px; font-size:.7rem; }
+    .report-calendar-dates button,.report-calendar-heading button { min-block-size:38px; }
+    .report-date-apply,.report-export-options button,.report-toolbar-control,.report-column-plus { min-block-size:44px; }
+    .report-column-plus { inline-size:44px; }
+    .report-table-actions { justify-content:flex-start; inline-size:100%; }
+    .report-table-actions>label:first-of-type { flex:1 0 105px; min-width:0; max-width:250px; }
+    .report-print-row { margin-block:7px; }
+  }
+}

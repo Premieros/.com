@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { DeferredDesktopTable, OptionalDesktopTableBoundary } from '@/components/design/OptionalDesktopTable';
 import { useDesktopPresentation } from '@/components/design/useDesktopPresentation';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2, Table2, Columns3 } from 'lucide-react';
+import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2, Table2, Columns3, Plus, Filter, ChevronDown } from 'lucide-react';
 import { costing, reporting, supabase } from '@/api';
 import { useAuth } from '@/context/AuthContext';
 import { stashReportReturnView, takeReportReturnView } from '../reportReturnView';
@@ -20,6 +20,7 @@ import { formatFinancialCurrency, formatDate, formatPercent, todayISO } from '@/
 import { reportDateRangeUtc } from '@/lib/businessTime';
 import { reportDatePreset, type ReportDatePreset } from '../reportDatePresets';
 import { ReportDateRangeControl } from '../components/ReportDateRangeControl';
+import { ReportAnchoredPopover } from '../components/ReportAnchoredPopover';
 import { reportPivotDimensions, REPORT_ROW_COUNT } from '../reportPivot';
 import { prepareReportPivotOutput } from '../reportPivotOutput';
 import { loadCurrentInventoryLevels } from '../services/currentInventoryLevels';
@@ -172,6 +173,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const [filtersDirty, setFiltersDirty] = useState(false);
   const [reportToolsOpen, setReportToolsOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportAnchor=useRef<HTMLButtonElement>(null);
+  const columnAnchor=useRef<HTMLButtonElement>(null);
   const [detailFiltersOpen, setDetailFiltersOpen] = useState(false);
   const [filterOptionsStatus, setFilterOptionsStatus] = useState<'loading' | 'error' | 'ready'>('ready');
   const filtersBeforeEditing = useRef<{ from: string; to: string; period: PeriodKey; filters: ReportFilters; dirty: boolean } | null>(null);
@@ -1305,7 +1308,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     setTablePage(1);
   };
 
-  const handleExportExcel = (detail = false) => {
+  const exportExcelOutput = (detail = false) => {
     if (!exportAllowed || loading || reportError || columns.length === 0 || exportJob.current) return;
     if (productScopePending || (productGrouped && !detail && !groupedOutput)) return;
     setExportMenuOpen(false);
@@ -1354,7 +1357,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       if (exportJob.current === controller) exportJob.current = null;
     });
   };
-  const handleExportCSV = (detail = false) => {
+  const exportCSVOutput = (detail = false) => {
     if (!exportAllowed || loading || reportError || columns.length === 0) return;
     if (productScopePending || (productGrouped && !detail && !groupedOutput)) return;
     setExportMenuOpen(false);
@@ -1365,6 +1368,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     }
     downloadCSV(projectReportColumns(presentedRows, columns), `report_${reportType}${detail ? '_detail' : ''}_${period}`);
   };
+
+  const handleExportExcel = () => exportExcelOutput();
+  const handleExportCSV = () => exportCSVOutput();
 
   const reportTypes: { key: ReportType; label: string; icon: React.ReactNode }[] = [
     { key: 'sales', label: t('salesReport'), icon: <TrendingUp className="w-4 h-4" /> },
@@ -1747,6 +1753,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         onRunReport={runReport}
         loading={loading}
         pendingChanges={filtersDirty}
+        compactDialog={standalone}
+        onCancel={closeDetailFilters}
       />
     </div>
   );
@@ -1789,7 +1797,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           </label></>;
 
   const excelButton = (
-      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={() => handleExportExcel()}
+      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handleExportExcel}
         data-testid="report-quick-export-excel"
         title={t('exportExcel')}
         className="report-toolbar-control justify-start rounded-md bg-ui-primary px-3.5 text-ui-primary-fg disabled:cursor-not-allowed disabled:opacity-50">
@@ -1797,39 +1805,39 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         <span>{productGrouped ? (lang === 'ar' ? 'تصدير التجميع Excel' : 'Grouped Excel export') : (lang === 'ar' ? 'تصدير Excel' : 'Excel export')}</span>
       </button>
   );
+  const filterButton=<button type="button" data-testid="toggle-detail-filters"
+      aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
+      className="report-toolbar-control border border-ui-border bg-ui-surface text-ui-text">
+      {standalone?<Filter className="h-4 w-4" aria-hidden="true"/>:<SlidersHorizontal className="h-3.5 w-3.5 text-ui-primary" aria-hidden="true" />}
+      <span>{lang === 'ar' ? 'الفلاتر' : 'Filters'}</span>
+    </button>;
+  const columnButton=<button ref={columnAnchor} type="button" data-testid="report-output-actions" aria-haspopup="dialog" aria-expanded={reportToolsOpen}
+      aria-label={lang==='ar'?'الأعمدة':'Columns'}
+      onClick={() => setReportToolsOpen(value=>!value)}
+      className={standalone?'report-column-plus bg-ui-primary text-ui-primary-fg':'report-toolbar-control border border-ui-border bg-ui-surface text-ui-text'}>
+      {standalone?<Plus size={18} aria-hidden="true"/>:<Columns3 size={15} aria-hidden="true"/>}
+      <span className={standalone?'sr-only':''}>{lang === 'ar' ? 'الأعمدة' : 'Columns'}</span>
+    </button>;
+  const printButton=can('reports.print') && (
+      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handlePrint}
+        data-testid="report-quick-print"
+        title={t('print')}
+        className="report-toolbar-control border border-ui-border bg-ui-surface text-ui-text disabled:cursor-not-allowed disabled:opacity-50">
+        <Printer className="h-4 w-4" aria-hidden="true" />
+        <span>{lang === 'ar' ? 'طباعة' : 'Print'}</span>
+      </button>);
   const headerActions = <>
     {can('reports.export') && (standalone ? (
-      <button type="button" data-testid="report-export-menu" aria-haspopup="dialog" aria-expanded={exportMenuOpen}
-        onClick={() => setExportMenuOpen(true)} disabled={loading || reportError || columns.length === 0}
+      <button ref={exportAnchor} type="button" data-testid="report-export-menu" aria-haspopup="dialog" aria-expanded={exportMenuOpen}
+        onClick={() => setExportMenuOpen(value=>!value)} disabled={loading || reportError || columns.length === 0}
         className="report-toolbar-control border border-ui-border bg-ui-surface text-ui-text disabled:opacity-50">
-        <Download size={15} aria-hidden="true" />{lang === 'ar' ? 'تصدير' : 'Export'}
+        <Download size={15} aria-hidden="true" />{lang === 'ar' ? 'تصدير' : 'Export'}<ChevronDown size={13} aria-hidden="true"/>
       </button>
     ) : excelButton)}
     {standalone && groupControl}
     {showDate && standalone && <ReportDateRangeControl isAr={lang === 'ar'} range={{ from: appliedReport.current.from, to: appliedReport.current.to }}
       disabled={loading} onApply={range => { setFrom(range.from); setTo(range.to); setPeriod('custom'); runReport(); }} />}
-    <button type="button" data-testid="toggle-detail-filters"
-      aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
-      className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-md border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
-      <SlidersHorizontal className="h-3.5 w-3.5 text-ui-primary" aria-hidden="true" />
-      <span className={standalone ? 'sr-only sm:not-sr-only' : ''}>{lang === 'ar' ? 'الفلاتر' : 'Filters'}</span>
-    </button>
-    <button type="button" data-testid="report-output-actions" aria-haspopup="dialog" aria-expanded={reportToolsOpen}
-      onClick={() => setReportToolsOpen(true)}
-      className="inline-flex min-h-9 items-center rounded-md border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
-      {standalone && <Columns3 className="h-4 w-4 sm:hidden" aria-hidden="true" />}
-      <span className={standalone ? 'sr-only sm:not-sr-only' : ''}>{lang === 'ar' ? 'الأعمدة' : 'Columns'}</span>
-    </button>
-    {can('reports.print') && (
-      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handlePrint}
-        data-testid="report-quick-print"
-        title={t('print')}
-        className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-md border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt disabled:cursor-not-allowed disabled:opacity-50">
-        <Printer className="h-3.5 w-3.5 text-ui-muted" aria-hidden="true" />
-        <span>{lang === 'ar' ? 'طباعة' : 'Print'}</span>
-      </button>
-    )}
-    {standalone && <div className="flex shrink-0 flex-nowrap items-center gap-1.5" data-testid="report-inline-result-tools">{tableControls}</div>}
+    {!standalone && <>{filterButton}{columnButton}{printButton}</>}
     {showDate && !standalone && (
       <span dir="ltr" data-testid="report-active-period" className="hidden shrink-0 whitespace-nowrap text-xs text-ui-muted xl:inline">
         {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
@@ -1842,18 +1850,21 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       {standalone ? <WorkspaceControls>{headerActions}</WorkspaceControls> : (
         <PageHeader title={reportTypes.find(item => item.key === reportType)?.label ?? t('reports')} actions={headerActions} />
       )}
-      {standalone && can('reports.export') && <Modal open={exportMenuOpen} onClose={() => setExportMenuOpen(false)} title={lang === 'ar' ? 'تصدير التقرير' : 'Export report'} manageFocus>
-        <div data-testid="report-export-options" className="grid gap-2" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {standalone && can('reports.export') && <ReportAnchoredPopover open={exportMenuOpen} anchor={exportAnchor} onClose={() => setExportMenuOpen(false)} title={lang === 'ar' ? 'تصدير التقرير' : 'Export report'} rtl={lang==='ar'} width={250}>
+        <div data-testid="report-export-options" className="report-export-options grid gap-1" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+          <Button variant="outline" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {productGrouped ? (lang === 'ar' ? 'تصدير التجميع CSV' : 'Grouped CSV export') : t('exportCsv')}</Button>
           {excelButton}
-          <Button variant="outline" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={() => handleExportCSV()}><FileDown className="w-4 h-4" /> {productGrouped ? (lang === 'ar' ? 'تصدير التجميع CSV' : 'Grouped CSV export') : t('exportCsv')}</Button>
           {productGrouped ? <>
-            <Button data-testid="report-detail-export-excel" variant="outline" size="sm" className="w-full justify-start" onClick={() => handleExportExcel(true)} disabled={loading || reportError || columns.length === 0}><Download className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية Excel' : 'Original rows Excel export'}</Button>
-            <Button data-testid="report-detail-export-csv" variant="outline" size="sm" className="w-full justify-start" onClick={() => handleExportCSV(true)} disabled={loading || reportError || columns.length === 0}><FileDown className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية CSV' : 'Original rows CSV export'}</Button>
+            <Button data-testid="report-detail-export-excel" variant="outline" size="sm" className="w-full justify-start" onClick={() => exportExcelOutput(true)} disabled={loading || reportError || columns.length === 0}><Download className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية Excel' : 'Original rows Excel export'}</Button>
+            <Button data-testid="report-detail-export-csv" variant="outline" size="sm" className="w-full justify-start" onClick={() => exportCSVOutput(true)} disabled={loading || reportError || columns.length === 0}><FileDown className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية CSV' : 'Original rows CSV export'}</Button>
             <p className="text-xs text-ui-muted">{lang === 'ar' ? 'التجميع يطابق الجدول الظاهر. السجلات الأصلية مطابقة للبحث قبل التجميع.' : 'Grouped export matches the visible table. Original rows match the search before grouping.'}</p>
           </> : showAnalysis && <p className="text-xs text-ui-muted">{lang === 'ar' ? 'التصدير يشمل السجلات الأصلية المطابقة للبحث.' : 'Export contains the original matching report rows.'}</p>}
         </div>
-      </Modal>}
-      <Modal open={reportToolsOpen} onClose={() => setReportToolsOpen(false)}
+      </ReportAnchoredPopover>}
+      {standalone ? <ReportAnchoredPopover open={reportToolsOpen} anchor={columnAnchor} onClose={()=>setReportToolsOpen(false)} title={lang==='ar'?'الأعمدة والإخراج':'Columns and output'} rtl={lang==='ar'} width={300}>
+        <ColumnPicker inline columns={allColumns} visibleColumns={visibleColumns} onToggle={key=>toggleColumn(key,allColumns)} onShowAll={showAllColumns}
+          onMove={(key,direction)=>moveColumn(key,direction,allColumns)} onResetOrder={resetColumnOrder} lang={lang} hiddenCount={hiddenCount}/>
+      </ReportAnchoredPopover> : <Modal open={reportToolsOpen} onClose={() => setReportToolsOpen(false)}
         title={lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'} manageFocus>
         <div className="space-y-3" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
           <ColumnPicker inline
@@ -1868,13 +1879,13 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           />
           {!standalone && (can('reports.export') || can('reports.print')) && (
             <div className="grid gap-1">
-              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={() => handleExportExcel()}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
-              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={() => handleExportCSV()}><FileDown className="w-4 h-4" /> {t('exportCsv')}</Button>}
+              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
+              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {t('exportCsv')}</Button>}
               {can('reports.print') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}><Printer className="w-4 h-4" /> {t('print')}</Button>}
             </div>
           )}
         </div>
-      </Modal>
+      </Modal>}
 
       {data.length > 0 && columns.length === 0 && (
         <p role="status" className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-3 py-2 text-sm text-ui-warning">
@@ -1922,17 +1933,19 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           branchId={activeSavedClose.branchId} branchName={branchNameById(activeSavedClose.branchId)} day={activeSavedClose.day}/>
       </Modal>}
       <Modal manageFocus open={detailFiltersOpen} onClose={closeDetailFilters}
-        title={lang === 'ar' ? 'فلاتر التقرير' : 'Report filters'} size="xl">
+        title={lang === 'ar' ? 'فلاتر التقرير' : 'Report filters'} size={standalone?'sm':'xl'} centered={standalone}>
         {filterPanel}
       </Modal>
 
-      <Card className="p-3 border-ui-border bg-ui-surface shadow-ui">
+      {standalone && printButton && <div className="report-print-row" data-testid="report-print-row">{printButton}</div>}
+      <Card className={standalone?"report-plain-table-card p-3 border-ui-border bg-ui-surface shadow-ui":"p-3 border-ui-border bg-ui-surface shadow-ui"}>
         <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-ui-border pb-2" data-testid="report-view-toolbar">
           <div className="min-w-0">
             {!standalone && <h2 className="text-sm font-bold text-ui-text">{reportTypes.find(item => item.key === reportType)?.label ?? t('reports')}</h2>}
             <p className="text-xs text-ui-muted">{reportBranchLabel} · <span dir="ltr">{reportType === 'inventory' ? inventoryAsOf : `${appliedReport.current.from} — ${appliedReport.current.to}`}</span></p>
           </div>
           {!standalone && viewControls}
+          {standalone && <div className="report-table-actions" data-testid="report-table-actions">{tableControls}{filterButton}{columnButton}</div>}
         </div>
         {!loading && !reportError && <div data-testid="report-source-summary" className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-ui-border pb-2 text-xs text-ui-muted">
           {reportType === 'inventory' || (reportType === 'sales_by_product' && (productGrouped || reportBranchIds.length !== 1)) ? null : <span>{summaryPresentation.totalLabel}: <strong className="tabular-nums text-ui-text">{summaryPresentation.totalIsQuantity
