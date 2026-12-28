@@ -571,3 +571,43 @@ for (const mode of [{lang:'ar',theme:'light'},{lang:'en',theme:'light'},{lang:'a
     expect(writes).toEqual([]);
   });
 }
+
+for (const locale of ['ar','en'] as const) {
+  test(`mobile WebKit scroll layout: single row treasury and journal actions ${locale}`, async ({page})=>{
+    await page.setViewportSize({width:320,height:640});
+    const {writes}=await fixture(page,locale,'light','restaurant',true);
+    for(const path of ['/treasury','/journal']){
+      await page.goto('/#'+path);
+      const tools=page.getByTestId('page-top-controls');
+      await expect(tools).toBeVisible();
+      await expect(tools).toHaveCSS('flex-wrap','nowrap');
+      const branch=tools.getByTestId('branch-scope-indicator');
+      const actionButtons=path==='/treasury' ? [
+        tools.getByRole('button',{name:/^(Deposit|إيداع)$/i}),
+        tools.getByRole('button',{name:/^(Withdrawal|Withdraw|سحب)$/i}),
+        tools.getByRole('button',{name:/^(Transfer|تحويل)$/i}),
+      ] : [tools.getByTestId('journal-search'), tools.getByRole('button',{name:/Expand table|تكبير الجدول/}),tools.getByTestId('workspace-filters').locator('summary')];
+      const box=await Promise.all([branch,...actionButtons].map(async a=>{await expect(a).toBeVisible();const b=(await a.boundingBox())!;return b.y+b.height/2;}));
+      expect(Math.max(...box)-Math.min(...box)).toBeLessThanOrEqual(3);
+      await expect.poll(()=>tools.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+      if(path==='/treasury'){
+        for(const action of actionButtons){
+          await action.scrollIntoViewIfNeeded();await action.click();
+          const dialog=page.getByTestId('modal-panel');await expect(dialog).toBeVisible();
+          await page.getByTestId('modal-header').getByRole('button').click();await expect(dialog).toHaveCount(0);
+        }
+      }else{
+        const trigger=tools.getByTestId('workspace-filters').locator('summary');
+        await trigger.scrollIntoViewIfNeeded();await trigger.click();
+        const popup=tools.getByTestId('workspace-filters').locator(':scope > div');
+        await expect(popup).toBeVisible();
+        const field=popup.locator('select').first();
+        await field.scrollIntoViewIfNeeded();
+        await expect.poll(()=>field.evaluate(el=>{const b=el.getBoundingClientRect();return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));})).toBe(true);
+        await field.focus();await page.keyboard.press('Escape');await expect(popup).toBeHidden();await expect(trigger).toBeFocused();
+      }
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    }
+    expect(writes).toEqual([]);
+  });
+}

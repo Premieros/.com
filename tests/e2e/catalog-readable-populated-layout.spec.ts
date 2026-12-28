@@ -53,6 +53,26 @@ for (const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height
     const list=page.getByTitle(mode.lang==='ar'?'عرض الجدول':'List view');
     const grid=page.getByTitle(mode.lang==='ar'?'عرض الشبكة':'Grid view');
     await expect(list).toHaveAttribute('aria-pressed','true');
+    const toolRow=page.getByTestId('page-top-controls');
+    await expect(toolRow).toHaveCSS('flex-wrap','nowrap');
+    const branchTrigger=toolRow.getByTestId('branch-scope-indicator');
+    const filterTrigger=toolRow.getByTestId('workspace-filters').locator('summary');
+    await expect(branchTrigger).toBeVisible();
+    await expect(filterTrigger).toBeVisible();
+    const centers=await Promise.all([branchTrigger,toolRow.getByTestId('products-search'),list,grid,filterTrigger].map(async el=>{const b=(await el.boundingBox())!;return b.y+b.height/2;}));
+    expect(Math.max(...centers)-Math.min(...centers)).toBeLessThanOrEqual(3);
+    if(mode.width<640)await expect.poll(()=>toolRow.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+    for(const [trigger,menu,control] of [
+      [branchTrigger, toolRow.getByTestId('branch-scope-menu'), toolRow.getByTestId('all-branches-option')],
+      [filterTrigger, toolRow.getByTestId('workspace-filters').locator(':scope > div'), toolRow.getByRole('combobox',{name:mode.lang==='ar'?'ترتيب المنتجات':'Sort products'})],
+    ] as const){
+      await trigger.scrollIntoViewIfNeeded(); await trigger.click();
+      await expect(menu).toBeVisible();
+      await control.scrollIntoViewIfNeeded();
+      await expect.poll(()=>control.evaluate(el=>{const b=el.getBoundingClientRect();return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));})).toBe(true);
+      await control.focus(); await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden(); await expect(trigger).toBeFocused();
+    }
     const metrics=root.locator('section.dashboard-fill-grid');
     const metricCards=metrics.locator(':scope > .premier-stat-card');
     await expect(metricCards).toHaveCount(4);
@@ -71,6 +91,34 @@ for (const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height
     const table=root.getByTestId('data-table-scroll');
     await expect(table).toBeVisible();
     await expect(table.locator('tbody tr')).toHaveCount(20);
+    const tableTools=root.getByTestId('data-table-tools-row');
+    await expect(tableTools).toHaveCSS('flex-wrap','nowrap');
+    const columns=tableTools.getByTestId('data-table-columns');
+    const columnsButton=columns.locator('summary');
+    await columnsButton.scrollIntoViewIfNeeded();await columnsButton.click();
+    const chooser=columns.locator(':scope > div');await expect(chooser).toBeVisible();
+    const category=chooser.getByRole('checkbox',{name:mode.lang==='ar'?'الفئة':'Category',exact:true});
+    await category.scrollIntoViewIfNeeded();
+    await expect.poll(()=>category.evaluate(el=>{const b=el.getBoundingClientRect();return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));})).toBe(true);
+    const beforeHeaders=await table.locator('thead th').count();
+    await category.uncheck();await expect(table.locator('thead th')).toHaveCount(beforeHeaders-1);
+    await category.check();await expect(table.locator('thead th')).toHaveCount(beforeHeaders);
+    await category.focus();await page.keyboard.press('Escape');await expect(chooser).toBeHidden();await expect(columnsButton).toBeFocused();
+    if(mode.width<640){
+      const columnSelect=tableTools.getByTestId('data-table-mobile-filters').locator('select');
+      const toggle=tableTools.getByTestId('data-table-view-toggle');
+      const positions=await Promise.all([columnSelect,columnsButton,toggle].map(async el=>{const r=(await el.boundingBox())!;return r.y+r.height/2;}));
+      expect(Math.max(...positions)-Math.min(...positions)).toBeLessThanOrEqual(3);
+      await expect.poll(()=>tableTools.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+      await columnSelect.scrollIntoViewIfNeeded();await columnSelect.selectOption('name');
+      const filter=root.getByTestId('data-table-filter-menu');
+      await expect(filter).toBeVisible();const input=filter.getByRole('textbox',{name:mode.lang==='ar'?'بحث نصي داخل العمود':'Text filter in column'});
+      await input.fill(longName);await expect(table.locator('tbody tr')).toHaveCount(1);
+      await filter.getByRole('button',{name:mode.lang==='ar'?'مسح فلتر العمود':'Clear column filter',exact:true}).click();
+      await expect(table.locator('tbody tr')).toHaveCount(20);
+      await filter.getByRole('button',{name:mode.lang==='ar'?'إغلاق فلتر العمود':'Close column filter'}).click();
+      await expect(filter).toHaveCount(0);
+    }
     const firstProduct=table.locator('tbody tr').filter({hasText:longName});
     await expect(firstProduct.getByText('5544332210',{exact:true})).toBeVisible();
     await expect(firstProduct.getByText('SKU: SKU-0',{exact:true})).toBeVisible();

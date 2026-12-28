@@ -20,6 +20,24 @@ export function WorkspaceControls({ children, filters = false, active = false }:
   return target ? createPortal(controls, target) : null;
 }
 
+/** Position a tool menu independently of its horizontally scrolling row. */
+export function anchorWorkspacePanel(wrapper: HTMLElement, trigger: HTMLElement, preferredWidth: number, align: 'start' | 'end' = 'start') {
+  const margin = 12, gap = 6;
+  const bounds = trigger.getBoundingClientRect();
+  const row = wrapper.closest('[data-testid="page-top-controls"], [data-testid="data-table-tools-row"]')?.getBoundingClientRect();
+  if (row && (bounds.right <= row.left || bounds.left >= row.right)) return false;
+  const rtl = getComputedStyle(trigger).direction === 'rtl';
+  const width = Math.min(preferredWidth, window.innerWidth - margin * 2);
+  const start = (align === 'start') === rtl ? bounds.right - width : bounds.left;
+  const left = Math.max(margin, Math.min(start, window.innerWidth - margin - width));
+  const top = Math.max(margin, Math.min(bounds.bottom + gap, window.innerHeight - 156));
+  wrapper.style.setProperty('--premier-anchor-left', `${left}px`);
+  wrapper.style.setProperty('--premier-anchor-top', `${top}px`);
+  wrapper.style.setProperty('--premier-anchor-width', `${width}px`);
+  wrapper.style.setProperty('--premier-anchor-height', `${Math.max(80, Math.min(480, window.innerHeight - top - margin))}px`);
+  return true;
+}
+
 export function WorkspaceDisclosure({ label, children, testId, closeKey, className = '', align = 'end' }: {
   label: ReactNode; children: ReactNode; testId?: string; closeKey?: string; className?: string; align?: 'start' | 'end';
 }) {
@@ -29,9 +47,11 @@ export function WorkspaceDisclosure({ label, children, testId, closeKey, classNa
     const panel = details.current;
     if (!panel) return;
     panel.open = false;
+    const singleRow = panel.closest('[data-premier-single-row-tools="true"]');
     const reviewedFilter = panel.dataset.testid === 'workspace-filters' && panel.closest('[data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]');
     const updateFilterAnchor = () => {
       if (!panel.open || !trigger.current) return;
+      if (singleRow && !anchorWorkspacePanel(panel, trigger.current, 400, align)) { panel.open = false; return; }
       panel.style.setProperty('--premier-disclosure-top', `${Math.ceil(trigger.current.getBoundingClientRect().bottom) + 6}px`);
     };
     if (reviewedFilter) {
@@ -65,7 +85,7 @@ export function WorkspaceDisclosure({ label, children, testId, closeKey, classNa
         panel.style.removeProperty('--premier-disclosure-top');
       }
     };
-  }, [closeKey]);
+  }, [closeKey, align]);
 
   return <details ref={details} data-testid={testId} className={`relative shrink-0 ${className}`}>
     <summary ref={trigger} className="workspace-disclosure-trigger flex min-h-9 sm:min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-2.5 sm:px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-ring [&::-webkit-details-marker]:hidden">

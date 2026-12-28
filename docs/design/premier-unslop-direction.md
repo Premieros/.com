@@ -19,3 +19,14 @@ Unslop design method by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), 
 - Existing icon system is Lucide; reduce visual emphasis for summary-only icons, preserve action icons and their accessible control names.
 
 This is a screen-by-screen migration, not a claim of full visual parity. Evidence: actual authenticated synthetic Chromium/WebKit checks, screenshots, no page overflow, unchanged branch/role scope, unchanged rows/totals/actions, all previous protected JSX fingerprints. Preserve existing operational flows.
+
+
+## Single-row page-tool pilot
+- Actual catalog, treasury and journal controls belong to a single horizontal row with natural widths, rather than wrapping into a second tier or compressing text. Native scrolling preserves the order and each existing control.
+- The branch and advanced-filter panels are anchored to the visible trigger in the viewport, clamped to the visible screen, and dismiss on Escape or when the trigger leaves the scroll row. No branch selection, permission or write logic is altered.
+- Use the calm ledger visual language already established: ordinary 8px controls, 8px gaps and the shared sizing scale; retain the current action color and focus states. Avoid page-level horizontal overflow.
+- Test actual synthetic entries: complete SKU/barcode, long names, both modes, menu hit targets, branch permissions, and treasury action dialogs without saving.
+- Only these three routes opt in. Expanding to other routes requires review of their individual tool groups and popup behavior; this does not claim that every control in Premier has migrated.
+
+## Table-tool companion row
+Inspection of the actual 320px catalog screen exposed two extra layers: the table's own wrapped action bar and a full-width mobile column selector. On the same three audited routes, consolidate those into one horizontally scrollable table-tool row, with the existing column selector, hidden-column choices, density, export and display-mode controls. The column chooser is anchored and reachable even after horizontal scrolling, and Escape restores focus. Users can still hide and restore columns, select a column and filter its records; nothing is silently hidden, removed or recomputed. Expanded journal focus mode and other tables keep their previous presentation.

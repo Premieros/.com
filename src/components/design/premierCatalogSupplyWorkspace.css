@@ -334,3 +334,90 @@
     }
   }
 }
+
+/* Single-row tool pilot: ordinary records only, not POS, reports or printing.
+   Keep full labels and native horizontal scroll, with viewport-anchored menus. */
+@media screen {
+  [data-premier-single-row-tools="true"] [data-testid="design-content-surface"] > .premier-page-tools {
+    flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+    overscroll-behavior-inline: contain; align-items: center;
+    padding-block: 4px; gap: 8px; scrollbar-width: thin;
+    min-block-size: calc(var(--premier-toolbar-control) + 8px);
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools :is([data-testid="page-branch-wrapper"],[data-testid="workspace-primary-target"],[data-testid="page-actions"] > *,[data-testid="workspace-filters"]) {
+    flex: 0 0 auto !important; min-inline-size: max-content; max-inline-size: none;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="page-actions"] > .flex {
+    flex-wrap: nowrap; inline-size: max-content; align-items: center;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="products-search-panel"] {
+    flex-wrap: nowrap; inline-size: max-content; max-inline-size: none; min-inline-size: max-content; gap:8px;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="products-search-panel"] > :first-child { inline-size: 224px; flex: 0 0 224px; }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="branch-scope-indicator"] {
+    max-inline-size: none; inline-size: max-content; border-radius: 8px;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="branch-scope-indicator"] > span {
+    overflow: visible; text-overflow: clip; white-space: nowrap;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="workspace-filters"] > summary,
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="workspace-primary-target"] > button,
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="page-actions"] button:not([role="switch"]) {
+    white-space: nowrap; border-radius: 8px; transition-property: color,background-color,border-color,opacity;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="workspace-filters"] > div,
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
+    position: fixed; inset: auto; left: var(--premier-anchor-left,12px); top: var(--premier-anchor-top,120px);
+    inline-size: var(--premier-anchor-width, min(300px,calc(100vw - 24px)));
+    max-inline-size: none; max-block-size: var(--premier-anchor-height, min(68dvh,30rem));
+    overflow-y: auto; margin: 0; border-radius: 12px; z-index: 75;
+  }
+}
+
+/* Companion table tools: one horizontal strip on reviewed records. The native
+   mobile column selector is kept as a full, reachable control beside existing
+   export/visibility/density/view tools. No data or filter behavior changes. */
+@media screen {
+  [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) {
+    display: flex; align-items: center; flex-wrap: nowrap; gap: 8px;
+    max-inline-size: 100%; min-inline-size: 0; overflow-x: auto; overflow-y: hidden;
+    overscroll-behavior-inline: contain; scrollbar-width: thin;
+    border-block-end: 1px solid rgb(var(--ui-border)); padding: 4px 8px;
+  }
+  [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) > [data-testid="data-table-toolbar"] {
+    flex: 0 0 auto; flex-wrap: nowrap; overflow: visible; justify-content: start;
+    padding: 0; margin: 0; border: 0; max-inline-size: none; min-inline-size: max-content;
+  }
+  [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-toolbar"] > * {
+    flex: 0 0 auto !important; white-space: nowrap; max-inline-size: none;
+  }
+  [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-active-filters"] { flex-wrap: nowrap; }
+  [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) :is(.ui-toolbar-action,[data-testid="data-table-view-toggle"]) {
+    border-radius: 8px !important; min-block-size: var(--premier-toolbar-control); transition-property: color,background-color,border-color,opacity;
+  }
+  [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-columns"] > div {
+    position: fixed; inset: auto; left: var(--premier-anchor-left,12px); top: var(--premier-anchor-top,120px);
+    inline-size: var(--premier-anchor-width,min(280px,calc(100vw - 24px)));
+    max-inline-size: none; min-inline-size: 0; max-block-size: var(--premier-anchor-height,min(68dvh,30rem));
+    overflow-y: auto; margin: 0; border-radius: 12px; z-index: 75;
+    animation: none; transform: none;
+  }
+  @media (max-width: 639px) {
+    [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) > [data-testid="data-table-mobile-filters"] {
+      display: inline-flex; align-items: center; flex: 0 0 max-content; white-space: nowrap;
+      gap: 8px; margin: 0; padding: 0 8px; border: 1px solid rgb(var(--ui-border)); border-radius: 8px;
+      min-block-size: 44px; background: rgb(var(--ui-surface));
+    }
+    [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-mobile-filters"] select {
+      inline-size: auto; min-inline-size: 136px; min-block-size: 44px; max-inline-size: none;
+      background: rgb(var(--ui-surface)); color: rgb(var(--ui-text)); border: 0;
+    }
+    [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-view-toggle"] > button {
+      border-radius: 8px; transition-property: color,background-color,border-color;
+    }
+  }
+}
+
+@media screen {
+ [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:empty { display: none; }
+}
