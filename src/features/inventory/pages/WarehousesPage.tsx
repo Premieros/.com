@@ -196,8 +196,8 @@ export function WarehousesPage() {
         />
       </section>
       <DesignPanel testId="warehouses-table-panel" bodyClassName="p-4 sm:p-5">
-        <WorkspaceControls><div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-2" role="tablist" aria-label={ar ? 'حالة المستودعات' : 'Warehouse status'}>
+        <WorkspaceControls><div data-testid="warehouses-register-tools" className="flex flex-nowrap items-center gap-2">
+          <div className="flex shrink-0 flex-nowrap items-center gap-2" role="tablist" aria-label={ar ? 'حالة المستودعات' : 'Warehouse status'}>
             {([
               { key: 'all', label: ar ? 'الكل' : 'All', count: items.length },
               { key: 'active', label: t('active'), count: activeCount },
@@ -221,8 +221,8 @@ export function WarehousesPage() {
               );
             })}
           </div>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 sm:flex-initial">
-            <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} placeholder={t('search')} label={t('search')} testId="warehouses-search" className="min-w-0 w-full sm:w-64" />
+          <div className="flex shrink-0 flex-nowrap items-center gap-2">
+            <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} placeholder={t('search')} label={t('search')} testId="warehouses-search" className="w-56 shrink-0" />
             <div className="inline-flex shrink-0 items-center gap-1 rounded-full border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={ar ? 'طريقة العرض' : 'View mode'}>
               <button type="button" onClick={() => setViewMode('cards')} aria-pressed={viewMode === 'cards'} title={ar ? 'عرض البطاقات' : 'Cards view'} className={`grid h-8 w-8 place-items-center rounded-full transition-all ${viewMode === 'cards' ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'text-ui-muted hover:text-ui-text'}`}>
                 <LayoutGrid className="h-4 w-4" />
