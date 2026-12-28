@@ -392,6 +392,9 @@ for (const locale of ['ar','en'] as const) {
       await page.goto('/#/products');
       const panel=page.getByTestId('products-table-panel');
       await page.getByTitle(locale==='ar'?'عرض الجدول':'List view').click();
+      // Reviewed list mode now defaults to a full table; explicitly select
+      // cards to retain the original page-scroll and modal-lock regression.
+      await panel.getByTestId('data-table-view-toggle').getByRole('button').nth(1).click();
       const rows=panel.getByTestId('data-table-mobile-rows');
       await expect(rows).toBeVisible();
       await expect(rows.locator(':scope > div')).toHaveCount(20);
@@ -446,6 +449,7 @@ test('mobile WebKit scroll layout: natural rows and drawer lock release', async 
     await fixture(page,'ar','light',false,true);
     await page.goto('/#/products');
     await page.getByTitle('عرض الجدول').click();
+    await page.getByTestId('data-table-view-toggle').getByRole('button').nth(1).click();
     const rows=page.getByTestId('data-table-mobile-rows');
     await expect(rows).toBeVisible();
     await expect(rows.locator(':scope > div')).toHaveCount(20);

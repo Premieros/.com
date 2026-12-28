@@ -125,3 +125,27 @@
     }
   }
 }
+
+/* Reviewed registers: keep the selected table mode as a true horizontal table
+   at every width; explicit card mode still works. Scope is not global and
+   never changes rows, permissions, calculations or export. */
+@media screen {
+  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] table {
+    table-layout: auto; inline-size: 100%; min-inline-size: max-content;
+  }
+  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] :is(th,td) {
+    white-space: nowrap; overflow: visible; text-overflow: clip; overflow-wrap: normal; max-inline-size: none;
+  }
+  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] :is(th,td) :is(.truncate,[class*="line-clamp-"]) {
+    display: block; max-inline-size: none; overflow: visible; text-overflow: clip; white-space: nowrap; -webkit-line-clamp: unset;
+  }
+  @media (max-width: 639px) {
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] {
+      display: block; max-block-size: none; min-inline-size: 0; max-inline-size: 100%; overflow-x: auto; overflow-y: auto; touch-action: pan-x pan-y;
+    }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] :is([data-table-mobile-cards],[data-table-mobile-total]) { display: none; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] tr > :first-child { position: static; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"] { display: inline-flex; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"] button { min-inline-size: 44px; min-block-size: 44px; }
+  }
+}
