@@ -61,8 +61,14 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(restaurant&&url.pathname.endsWith('/organizations'))return route.fulfill({status:403,json:{message:'Direct organization read is denied for this branch-only fixture'}});
     if(restaurant&&url.pathname.endsWith('/get_active_shift'))return json({open:true,shift:{id:'00000000-0000-4000-8000-000000009099',opening_amount:0,expected:0,opened_at:new Date().toISOString()}});
     if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})},...(groupedProductFixture?[{id:secondReportBranch,name:'Synthetic branch B',is_active:true,...(restaurant?{organization_id:branch}:{})}]:[])]);
+    if(restaurant&&groupedProductFixture&&url.pathname.endsWith('/rpc/get_organization_module_catalog')){
+      expect(route.request().postDataJSON()).toEqual({p_organization_id:branch});
+      return json([{feature_key:'inventory',enabled:true},{feature_key:'reports',enabled:true},{feature_key:'catalog',enabled:true}]);
+    }
     if(restaurant&&url.pathname.endsWith('/rpc/get_branch_business_runtime')){
-      expect(route.request().postDataJSON()).toEqual({p_branch_id:branch});
+      const args=route.request().postDataJSON();
+      if(groupedProductFixture)expect([branch,secondReportBranch]).toContain(args.p_branch_id);
+      else expect(args).toEqual({p_branch_id:branch});
       return json({name:cashPreview?'Synthetic Retail':'Synthetic Restaurant',business_type:cashPreview?'retail':'restaurant',business_profile:{}});
     }
     if(url.pathname.endsWith('/warehouses'))return json([{id:warehouse,branch_id:branch,name:'Synthetic warehouse',is_active:true}]);
@@ -328,6 +334,15 @@ test('Arabic mobile reports keep directory, comparison, pivot and financial stat
   await expect(page.getByTestId('report-period-comparison')).toBeVisible();
   await expect(page.getByTestId('reports-mobile-results')).toBeVisible();
   await expect(page.getByTestId('reports-mobile-results')).toHaveCSS('overscroll-behavior-y','auto');
+  const viewport=page.getByTestId('reports-mobile-results');
+  const reportTable=viewport.getByTestId('report-results-table');
+  await expect(reportTable.locator('thead th')).not.toHaveCount(0);
+  await expect(reportTable.locator('tfoot')).toBeVisible();
+  await expect.poll(()=>viewport.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+  const fullCell=reportTable.locator('tbody tr').first().locator('td').last();
+  await expect(fullCell).toHaveCSS('white-space','nowrap');
+  await expect.poll(()=>viewport.evaluate(el=>{el.scrollLeft=-el.scrollWidth; return Math.abs(el.scrollLeft)>0;})).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.getByTestId('report-group-by').selectOption('طريقة الدفع');
   await expect(page.getByTestId('report-pivot-row')).toHaveValue('طريقة الدفع');
   await expect(page.getByTestId('report-pivot-table')).toBeVisible();
@@ -469,22 +484,31 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await expect(page).toHaveURL(/type=sales&from=2026-12-19&to=2026-12-21/);
     await expect(page.getByTestId('report-source-summary')).toBeVisible();
     const tools=page.getByTestId('workspace-actions');
-    const input=tools.getByTestId('report-table-search');
+    const tableActions=page.getByTestId('report-table-actions');
+    const input=tableActions.getByTestId('report-table-search');
     await expect(input).toBeVisible();
     await expect(tools.getByTestId('report-group-by')).toBeVisible();
     await expect(tools.getByTestId('report-view-graph')).toHaveCount(0);
     await expect(tools.getByTestId('report-export-menu')).toBeEnabled();
-    await expect(tools.getByTestId('report-quick-print')).toBeEnabled();
+    const printRow=page.getByTestId('report-print-row');
+    await expect(printRow.getByTestId('report-quick-print')).toBeEnabled();
+    await expect(tools.getByTestId('report-quick-print')).toHaveCount(0);
+    await expect(tableActions.getByTestId('toggle-detail-filters')).toBeVisible();
+    await expect(tableActions.getByTestId('report-output-actions')).toBeVisible();
     await expect(tools.getByTestId('report-date-range')).toBeVisible();
     await expect(page.getByTestId('page-branch-wrapper')).toBeVisible();
     await tools.getByTestId('report-export-menu').click();
     const outputs=page.getByTestId('report-export-options');
     await expect(outputs.getByTestId('report-quick-export-excel')).toBeEnabled();
+    const exportBounds=await outputs.boundingBox();
+    expect(exportBounds&&exportBounds.x>=0&&exportBounds.x+exportBounds.width<=mode.width).toBeTruthy();
     await expect(outputs.getByRole('button',{name:/CSV/i})).toBeEnabled();
     await page.keyboard.press('Escape');
     await tools.getByTestId('report-date-range').click();
     const calendar=page.getByTestId('report-date-popup');
     await expect(calendar).toBeVisible();
+    const calendarBounds=await calendar.boundingBox();
+    expect(calendarBounds&&calendarBounds.x>=0&&calendarBounds.x+calendarBounds.width<=mode.width).toBeTruthy();
     for(const preset of ['today','yesterday','this_week','last_week','this_month','last_month']) {
       await calendar.getByTestId('report-date-preset-'+preset).click();
       const range=reportDatePreset(preset as Parameters<typeof reportDatePreset>[0]);
@@ -492,28 +516,53 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
       await expect(calendar.getByTestId('report-date-to')).toHaveValue(range.to);
     }
     await page.keyboard.press('Escape');
+    await expect(tools.getByTestId('report-date-range')).toBeFocused();
     await expect(tools.getByTestId('report-date-range')).toContainText('2026-12-19');
-    await tools.getByTestId('report-output-actions').click();
+    await tableActions.getByTestId('report-output-actions').click();
     await expect(page.getByRole('dialog',{name:mode.lang==='ar'?'الأعمدة والإخراج':'Columns and output'})).toBeVisible();
     await page.keyboard.press('Escape');
-    const [bar, select, search, summary]=await Promise.all([tools.boundingBox(),picker.boundingBox(),input.boundingBox(),page.getByTestId('report-source-summary').boundingBox()]);
-    expect(bar && select && search && summary).toBeTruthy();
+    const [bar, select, search, summary, printed]=await Promise.all([tools.boundingBox(),picker.boundingBox(),input.boundingBox(),page.getByTestId('report-source-summary').boundingBox(),printRow.boundingBox()]);
+    expect(bar && select && search && summary && printed).toBeTruthy();
     // Reference layout: the report chooser is itself the heading, above the compact tool rail.
     await expect(page.getByTestId('page-title').getByTestId('reports-single-type-select')).toHaveCount(1);
     expect(select!.x).toBeGreaterThanOrEqual(0);
     expect(select!.x+select!.width).toBeLessThanOrEqual(mode.width);
     expect(select!.y).toBeLessThan(search!.y);
-    expect(summary!.y).toBeGreaterThanOrEqual(bar!.y+bar!.height);
+    expect(printed!.y).toBeGreaterThanOrEqual(bar!.y+bar!.height);
+    expect(search!.y).toBeGreaterThanOrEqual(printed!.y+printed!.height);
+    expect(summary!.y).toBeGreaterThanOrEqual(search!.y);
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(mode.width);
     await input.fill('DEMO-121');
     await page.screenshot({path:`/tmp/premier-compact-report-${mode.lang}.png`,animations:'disabled'});
     await expect(page.getByTestId('report-source-summary')).toBeVisible();
     await tools.getByTestId('report-date-range').click();
-    await page.getByTestId('report-date-from').fill('2026-12-20');
+    const datePopup=page.getByTestId('report-date-popup');
+    await expect(datePopup.getByTestId('report-calendar-month')).toContainText('2026');
+    await datePopup.getByTestId('report-calendar-previous').click();
+    await expect(datePopup.getByTestId('report-calendar-day-2026-11-20')).toBeVisible();
+    await datePopup.getByTestId('report-calendar-next').click();
+    const startDay=datePopup.getByTestId('report-calendar-day-2026-12-20');
+    await startDay.focus();
+    await startDay.press('ArrowRight');
+    await expect(datePopup.getByTestId('report-calendar-day-2026-12-21')).toBeFocused();
+    await startDay.click();
+    await datePopup.getByTestId('report-calendar-day-2026-12-21').click();
+    await expect(datePopup.getByTestId('report-date-draft')).toHaveText('2026-12-20 — 2026-12-21');
+    await datePopup.getByTestId('report-manual-date-toggle').click();
+    await expect(datePopup.getByTestId('report-date-from')).toHaveValue('2026-12-20');
+    await expect(datePopup.getByTestId('report-date-to')).toHaveValue('2026-12-21');
+    await datePopup.getByTestId('report-date-from').fill('2026-12-22');
+    await page.getByTestId('apply-report-date-range').click();
+    await expect(datePopup.getByRole('alert')).toBeVisible();
+    await expect(tools.getByTestId('report-date-range')).toContainText('2026-12-19');
+    await datePopup.getByTestId('report-date-from').fill('2026-12-20');
     await page.getByTestId('apply-report-date-range').click();
     await expect(page.getByTestId('report-date-popup')).toBeHidden();
     await expect(tools.getByTestId('report-date-range')).toContainText('2026-12-20');
     await page.getByTestId('toggle-detail-filters').click();
-    await expect(page.getByTestId('detail-filters-popup').locator('input[type=date]').first()).toHaveValue('2026-12-20');
+    await expect(page.getByTestId('detail-filters-popup')).toContainText('2026-12-20');
+    await expect(page.getByTestId('detail-filters-popup').locator('input[type=date]')).toHaveCount(0);
+    await expect(page.getByTestId('detail-filters-popup').getByRole('button',{name:mode.lang==='ar'?'تطبيق':'Apply',exact:true})).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('detail-filters-popup')).toBeHidden();
     await expect(page.getByTestId('report-view-toolbar')).toContainText('2026-12-20');
@@ -674,3 +723,318 @@ test('Grouped product report matches the complete authorized searched results in
   expect(reads).toBeGreaterThan(0);
   expect(writes).toEqual([]);
 });
+
+const inventoryWarehouseB='00000000-0000-4000-8000-000000009023';
+const inventoryPositions=[
+  {branch_id:branch,warehouse_id:warehouse,item_type:'product',item_id:'product-1',item_name:'Ready boxes',quantity:-2,unit_cost:12,current_stock_value:-24,cost_source:'product_catalog_cost'},
+  {branch_id:branch,warehouse_id:warehouse,item_type:'raw',item_id:'raw-1',item_name:'Approved zero raw',quantity:3.5,unit_cost:0,current_stock_value:0,cost_source:'published_raw_price'},
+  {branch_id:secondReportBranch,warehouse_id:inventoryWarehouseB,item_type:'raw',item_id:'raw-2',item_name:'Missing price raw',quantity:7,unit_cost:0,current_stock_value:0,cost_source:'no_published_price_zero'},
+  {branch_id:secondReportBranch,warehouse_id:inventoryWarehouseB,item_type:'manufactured',item_id:'unit-1',item_name:'Manufactured unit',quantity:5,unit_cost:4,current_stock_value:20,cost_source:'inventory_unit_catalog_cost'},
+];
+async function setupInventoryReport(page:Page, mode:'cost'|'quantity'|'legacy'){
+  await page.addInitScript(({branch,secondReportBranch,foreignReportBranch})=>{
+    localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branch,secondReportBranch,foreignReportBranch]}));
+  },{branch,secondReportBranch,foreignReportBranch});
+  const grants:Permission[]=[...DEFAULT_ROLE_PERMISSIONS.cashier.filter(p=>p!=='inventory.view'),'reports.view','reports.export','reports.print',...(mode==='quantity'?['inventory.view' as const]:[])];
+  const {writes}=await fixture(page,'en','light',true,mode==='cost'?'super_admin':'cashier',false,mode==='cost'?undefined:grants,true);
+  const reads:string[]=[];
+  const metadata:Record<string,Array<Record<string,unknown>>>={
+    warehouses:[{id:warehouse,branch_id:branch,name:'Warehouse A'},{id:inventoryWarehouseB,branch_id:secondReportBranch,name:'Warehouse B'}],
+    products:[{id:'product-1',branch_id:branch,sku:'SKU-1'}],
+    raw_materials:[{id:'raw-1',branch_id:branch,code:'R1',unit_id:'kg'},{id:'raw-2',branch_id:secondReportBranch,code:'R2',unit_id:'litre'}],
+    inventory_units:[{id:'unit-1',branch_id:secondReportBranch,code:'M1'}],
+    measurement_units:[{id:'kg',name:'Kilogram',symbol:'kg'},{id:'litre',name:'Litre',symbol:'L'}],
+    product_units:[{id:'base-1',product_id:'product-1',unit_name:'box',is_base:true,conversion_factor:1,product:{branch_id:branch}}],
+    branch_settings:[{branch_id:branch,currency:'EGP'},{branch_id:secondReportBranch,currency:'USD'}],
+  };
+  await page.route('**/rest/v1/*',async route=>{
+    const url=new URL(route.request().url()),table=url.pathname.split('/').pop()||'';
+    const scope=url.searchParams.get('branch_id')||'',select=url.searchParams.get('select')||'';
+    if(table==='v_current_stock_position'||table==='v_stock_balances_unified'){
+      reads.push(table);
+      expect(route.request().method()).toBe('GET');
+      expect(scope).toBe(`in.(${branch},${secondReportBranch})`);
+      expect(table).toBe(mode==='cost'?'v_current_stock_position':'v_stock_balances_unified');
+      if(mode!=='cost')expect(select).not.toContain('unit_cost');
+      const warehouseFilter=url.searchParams.get('warehouse_id');
+      const rows=inventoryPositions.filter(row=>!warehouseFilter||warehouseFilter==='eq.'+row.warehouse_id);
+      return route.fulfill({json:rows.map(row=>mode==='cost'?row:{
+        branch_id:row.branch_id,warehouse_id:row.warehouse_id,item_type:row.item_type,item_id:row.item_id,item_name:row.item_name,quantity:row.quantity,
+      }),headers:{'content-range':`0-${Math.max(rows.length-1,0)}/${rows.length}`}});
+    }
+    if(table==='raw_material_batches'||table==='inventory_unit_batches'){
+      reads.push(table);expect(mode).toBe('legacy');expect(scope).toBe(`in.(${branch},${secondReportBranch})`);
+      return route.fulfill({json:table==='raw_material_batches'?[{branch_id:branch,warehouse_id:warehouse,quantity:3.5,raw_material:{id:'raw-1',name:'Legacy raw',code:'R1'},warehouse:{name:'Warehouse A'}}]:[{branch_id:secondReportBranch,warehouse_id:inventoryWarehouseB,quantity:5,unit:{id:'unit-1',name:'Legacy unit',barcode:'M1'},warehouse:{name:'Warehouse B'}}]});
+    }
+    if(table in metadata && (scope.startsWith('eq.')||scope.startsWith('in.')||table==='measurement_units'||table==='product_units')){
+      if(table==='branch_settings')expect(mode).toBe('cost');
+      const rows=metadata[table].filter(row=>!scope||scope.includes(String(row.branch_id)));
+      return route.fulfill({json:rows,headers:{'content-range':`0-${Math.max(rows.length-1,0)}/${rows.length}`}});
+    }
+    await route.fallback();
+  });
+  await page.goto('/#/reports/view?type=inventory&from=2026-12-01&to=2026-12-31');
+  await expect(page.getByTestId('reports-single-type-select')).toHaveValue('inventory');
+  await expect(page.getByTestId('inventory-current-source')).toBeVisible();
+  const result=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(result.getByText(mode==='legacy'?'Legacy raw':'Approved zero raw',{exact:true})).toBeVisible();
+  return {writes,reads,result};
+}
+test('Inventory current levels keep different units and currencies separate and export the visible result',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const {writes,reads,result}=await setupInventoryReport(page,'cost');
+  const labels=await result.locator('thead th').allTextContents();
+  const index=(key:string)=>labels.findIndex(value=>value.startsWith(key));
+  const cell=(name:string,key:string)=>result.locator('tbody tr[data-row-key]').filter({hasText:name}).locator('td').nth(index(key));
+  await expect(cell('Ready boxes','Measurement unit')).toHaveText('box');
+  await expect(cell('Ready boxes','Quantity')).toHaveText('-2');
+  await expect(cell('Approved zero raw','Measurement unit')).toHaveText('kg');
+  await expect(cell('Approved zero raw','Current unit cost')).toHaveText('0');
+  await expect(cell('Missing price raw','Measurement unit')).toHaveText('L');
+  await expect(cell('Missing price raw','Current stock value')).toHaveText('Unavailable');
+  await expect(cell('Manufactured unit','Measurement unit')).toHaveText('Not recorded');
+  await expect(cell('Manufactured unit','Current currency')).toHaveText('USD');
+  await expect(result.getByText('Forbidden')).toHaveCount(0);
+  await expect(page.getByTestId('report-view-toolbar')).not.toContainText('2026-12-31');
+  await page.getByTestId('report-group-by').selectOption('Type');
+  await page.getByTestId('report-pivot-column').selectOption('Branch');
+  await expect(page.getByTestId('report-pivot-measure').locator('option')).toHaveCount(1);
+  const pivot=page.getByTestId('report-pivot-table');
+  await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('4');
+  const rows=await pivot.locator('tbody tr').evaluateAll(values=>values.map(row=>Array.from(row.querySelectorAll('th,td')).map(cell=>cell.textContent)));
+  const download=async(button:string)=>{
+    await page.getByTestId('report-export-menu').click();
+    const promise=page.waitForEvent('download');
+    await page.getByTestId(button).click();
+    return await promise;
+  };
+  const grouped=await download('report-quick-export-excel');
+  const wb=XLSX.read(readFileSync((await grouped.path())!),{type:'buffer'});
+  const table=XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets.Grouped,{header:1});
+  expect(table.slice(1,-1).map(row=>row.map(String))).toEqual(rows);
+  expect(table[table.length-1]).toEqual(['Total',2,2,4]);
+  expect(JSON.stringify(wb.Sheets.Summary)).toContain('Current snapshot read');
+  expect(JSON.stringify(wb.Sheets.Summary)).not.toContain('2026-12-31');
+  const detail=await download('report-detail-export-excel');
+  const db=XLSX.read(readFileSync((await detail.path())!),{type:'buffer'});
+  const detailRows=XLSX.utils.sheet_to_json<Record<string,unknown>>(db.Sheets[db.SheetNames[db.SheetNames.length-1]]);
+  expect(detailRows).toEqual(expect.arrayContaining([
+    expect.objectContaining({Item:'Approved zero raw','Current unit cost':0,'Current stock value':0}),
+    expect.objectContaining({Item:'Missing price raw','Current stock value':'Unavailable'}),
+    expect.objectContaining({Item:'Ready boxes',Quantity:-2,'Current currency':'EGP'}),
+  ]));
+  await page.getByTestId('report-export-menu').click();
+  const csvPromise=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Grouped CSV export',exact:true}).click();
+  const csv=await csvPromise;
+  const csvRows=readFileSync((await csv.path())!,'utf8').split('\n');
+  expect(csvRows[csvRows.length-1]).toBe('Total,2,2,4');
+  await page.evaluate(()=>{window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;});
+  await page.getByTestId('report-quick-print').click();
+  const printed=await page.evaluate(()=>{
+    const doc=new DOMParser().parseFromString(document.body.dataset.syntheticPrint||'','text/html');
+    return {rows:Array.from(doc.querySelectorAll('tbody tr')).map(row=>Array.from(row.querySelectorAll('td')).map(cell=>cell.textContent)),subtitle:doc.querySelector('.subtitle')?.textContent};
+  });
+  expect(printed.rows.slice(0,-1)).toEqual(rows);
+  expect(printed.rows[printed.rows.length-1]).toEqual(['Total','2','2','4']);
+  expect(printed.subtitle).toContain('Current snapshot read');
+  expect(reads).toContain('v_current_stock_position');
+  expect(writes).toEqual([]);
+});
+for(const mode of ['quantity','legacy'] as const){
+  test(`Inventory Report retains ${mode} access without requesting costs`,async({page})=>{
+    await page.setViewportSize({width:1440,height:900});
+    const {writes,reads,result}=await setupInventoryReport(page,mode);
+    await expect(result).not.toContainText('Current unit cost');
+    await expect(result).not.toContainText('Current stock value');
+    expect(reads).not.toContain('v_current_stock_position');
+    if(mode==='legacy'){
+      await expect(page.getByTestId('inventory-current-source')).toContainText('Legacy report visibility');
+      await expect(result.getByText('Legacy unit',{exact:true})).toBeVisible();
+      expect(reads).toContain('raw_material_batches');
+      expect(reads).not.toContain('v_stock_balances_unified');
+    }else{
+      await expect(result.getByText('Ready boxes',{exact:true})).toBeVisible();
+      expect(reads).toContain('v_stock_balances_unified');
+    }
+    expect(writes).toEqual([]);
+  });
+}
+
+test('Daily closing row opens only the saved day evidence for the exact authorized branch and date',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await page.addInitScript(({branch,secondReportBranch,foreignReportBranch})=>{
+    localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branch,secondReportBranch,foreignReportBranch]}));
+  },{branch,secondReportBranch,foreignReportBranch});
+  const {writes}=await fixture(page,'en','light',true,'super_admin',false,undefined,true);
+  const day='2026-12-20',openDay='2026-12-21';
+  const calls:Array<Record<string,unknown>>=[];
+  const liveCalls:string[]=[];
+  let defer=false;
+  let releaseEvidence:()=>void=()=>undefined;
+  const release=new Promise<void>(resolve=>{releaseEvidence=resolve;});
+  await page.route('**/rest/v1/rpc/get_day_closing_range_report',async route=>{
+    const args=route.request().postDataJSON();
+    expect([branch,secondReportBranch]).toContain(args.p_branch_id);
+    expect(args.p_from_date).toBe(day); expect(args.p_to_date).toBe(openDay);
+    const row={gross_sales:500,discounts:0,taxes:0,returns:0,net_sales:500,cash:500,card:0,transfer:0,credit:0,
+      legacy_bank:0,other_payment:0,expenses:0,cash_purchases:0,cash_after_outflows:500,invoice_count:2,shift_count:1};
+    await route.fulfill({json:{branch_id:args.p_branch_id,from_date:day,to_date:openDay,rows:[
+      {...row,business_date:day,daily_close_status:'closed',...(args.p_branch_id===secondReportBranch?{net_sales:null}:{})},
+      {...row,business_date:openDay,daily_close_status:'open'},
+    ]}});
+  });
+  await page.route('**/rest/v1/rpc/get_day_closing_report',async route=>{
+    liveCalls.push(route.request().url());
+    await route.fulfill({status:400,json:{error:'Live report forbidden in saved-close fixture'}});
+  });
+  await page.route('**/rest/v1/rpc/get_period_close_recorded_evidence',async route=>{
+    const args=route.request().postDataJSON();
+    calls.push(args);
+    expect([branch,secondReportBranch]).toContain(args.p_branch_id);
+    expect(args.p_from_date).toBe(day);
+    expect(args.p_to_date).toBe(day);
+    if(defer)await release;
+    const missing=args.p_branch_id===secondReportBranch;
+    await route.fulfill({json:[{business_date:day,closed_at:missing?'2026-12-20T21:00:00Z':'2026-12-20T20:00:00Z',snapshot_available:!missing,net_sales:missing?null:500}]});
+  });
+  await page.route('**/rest/v1/rpc/get_closed_day_detail',async route=>{
+    const args=route.request().postDataJSON();
+    calls.push(args);
+    expect([branch,secondReportBranch]).toContain(args.p_branch_id);
+    expect(args.p_business_date).toBe(day);
+    if(args.p_branch_id===secondReportBranch)return route.fulfill({json:{status:'historical_detail_unavailable'}});
+    const rows=Array.from({length:args.p_after?1:20},(_,index)=>{
+      const ordinal=args.p_after?21:index+1;
+      const source_id='line-'+String(ordinal).padStart(2,'0');
+      return {source_id,evidence:{invoice_number:'SAVED-'+ordinal,product_name:'Recorded item',product_name_source:'posting',quantity:1,total:25}};
+    });
+    expect(args.p_kind).toBe('sale_item');
+    expect(args.p_after===null||args.p_after==='line-20').toBe(true);
+    await route.fulfill({json:{status:'recorded',captured_at:'2026-12-20T20:00:00Z',rows,next_cursor:args.p_after?null:'line-20'}});
+  });
+  await page.goto(`/#/reports/view?type=daily_closing_range&from=${day}&to=${openDay}`);
+  await expect(page.getByTestId('reports-single-type-select')).toHaveValue('daily_closing_range');
+  const first=page.getByRole('button',{name:`View saved close ${day} — Synthetic branch`,exact:true});
+  const second=page.getByRole('button',{name:`View saved close ${day} — Synthetic branch B`,exact:true});
+  await expect(first).toBeVisible(); await expect(second).toBeVisible();
+  await expect(page.getByRole('button',{name:new RegExp('View saved close '+openDay)})).toHaveCount(0);
+  expect(calls).toEqual([]);
+  await first.click();
+  const dialog=page.getByRole('dialog',{name:'Saved day details'});
+  await expect(dialog.getByTestId('saved-day-summary-status')).toHaveText('Recorded');
+  await expect(dialog.getByTestId('saved-day-closed-at')).toContainText('22:00');
+  await dialog.getByRole('button',{name:'Load saved details'}).click();
+  await expect(dialog.getByText('SAVED-20',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('At posting',{exact:true}).first()).toBeVisible();
+  await dialog.getByRole('button',{name:'Next page'}).click();
+  await expect(dialog.getByText('SAVED-21',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('SAVED-20',{exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:'Next page'})).toHaveCount(0);
+  expect(calls).toEqual([
+    {p_branch_id:branch,p_from_date:day,p_to_date:day},
+    {p_branch_id:branch,p_business_date:day,p_kind:'sale_item',p_after:null},
+    {p_branch_id:branch,p_business_date:day,p_kind:'sale_item',p_after:'line-20'},
+  ]);
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await second.click();
+  await expect(dialog.getByTestId('saved-day-summary-status')).toHaveText('Unavailable');
+  await expect(dialog.getByTestId('saved-day-closed-at')).toContainText('23:00');
+  await expect(dialog.getByText(/will not be recalculated/)).toBeVisible();
+  await dialog.getByRole('button',{name:'Load saved details'}).click();
+  await expect(dialog.getByText(/Current data will not be used/)).toBeVisible();
+  expect(calls[calls.length-2]).toEqual({p_branch_id:secondReportBranch,p_from_date:day,p_to_date:day});
+  expect(calls[calls.length-1]).toEqual({p_branch_id:secondReportBranch,p_business_date:day,p_kind:'sale_item',p_after:null});
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  defer=true;
+  await second.click();
+  await expect(dialog.getByRole('status')).toContainText('Loading saved close evidence');
+  await expect.poll(()=>calls.length).toBe(6);
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByTestId('branch-scope-indicator').click();
+  await page.getByTestId('branch-scope-option-'+branch).click();
+  releaseEvidence();
+  await expect(second).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  await expect(first).toBeVisible();
+  expect(liveCalls).toEqual([]);
+  expect(calls.every(args=>args.p_branch_id!==foreignReportBranch)).toBe(true);
+  expect(writes).toEqual([]);
+});
+test('Daily closing saved detail action requires explicit unlimited-history permission',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const grants:Permission[]=[...DEFAULT_ROLE_PERMISSIONS.cashier.filter(permission=>permission!=='history.unlimited'),'reports.view','reports.financial'];
+  const {writes}=await fixture(page,'en','light',true,'cashier',false,grants);
+  const day=reportDatePreset('today').from;
+  let evidenceCalls=0;
+  await page.route('**/rest/v1/rpc/get_period_close_recorded_evidence',async route=>{evidenceCalls++;await route.fulfill({status:403,json:{error:'forbidden'}});});
+  await page.route('**/rest/v1/rpc/get_closed_day_detail',async route=>{evidenceCalls++;await route.fulfill({status:403,json:{error:'forbidden'}});});
+  await page.route('**/rest/v1/rpc/get_day_closing_range_report',async route=>{
+    const args=route.request().postDataJSON();
+    expect(args.p_branch_id).toBe(branch);
+    await route.fulfill({json:{branch_id:branch,from_date:day,to_date:day,rows:[{business_date:day,daily_close_status:'closed',
+      gross_sales:500,discounts:0,taxes:0,returns:0,net_sales:500,cash:500,card:0,transfer:0,credit:0,legacy_bank:0,
+      other_payment:0,expenses:0,cash_purchases:0,cash_after_outflows:500,invoice_count:2,shift_count:1}]}});
+  });
+  await page.goto(`/#/reports/view?type=daily_closing_range&from=${day}&to=${day}`);
+  await expect(page.getByTestId('reports-single-type-select')).toHaveValue('daily_closing_range');
+  await expect(page.getByTestId('report-source-summary')).toBeVisible();
+  await expect(page.getByRole('button',{name:/View saved close/})).toHaveCount(0);
+  expect(evidenceCalls).toBe(0);
+  expect(writes).toEqual([]);
+});
+
+for (const mode of [{lang:'en', width:320},{lang:'ar',width:390},{lang:'en',width:1440}] as const) {
+  test(`Readable report cells and full-column totals ${mode.lang}/${mode.width}`, async ({page})=>{
+    await page.setViewportSize({width:mode.width,height:844});
+    const {writes}=await fixture(page,mode.lang,'light');
+    const longName=mode.lang==='ar'?'اسم عميل تجريبي طويل للغاية لا ينبغي قص أي حرف من هذا الاسم':'Long synthetic customer name that must remain complete without shrinking or ellipsis';
+    await page.route('**/rest/v1/sales?**',async route=>{
+      const req=route.request();const u=new URL(req.url());
+      if(req.method()!=='GET'||!['eq.'+branch,'in.('+branch+')'].includes(u.searchParams.get('branch_id')||''))return route.fallback();
+      return route.fulfill({json:rows.slice(0,2).map(r=>({...r,customer:{name:longName,name_en:longName}}))});
+    });
+    await page.goto('/#/reports/view?type=sales&from=2026-12-19&to=2026-12-21');
+    const vp=page.getByTestId('reports-mobile-results');
+    const table=vp.getByTestId('report-results-table');
+    const cell=table.locator('tbody td').filter({hasText:longName}).first();
+    await expect(cell).toHaveText(longName);
+    await expect(cell).toHaveCSS('white-space','nowrap');
+    await expect.poll(()=>cell.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    await expect(table.locator('tfoot')).toContainText('201');
+    await expect.poll(()=>vp.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+    await expect.poll(()=>vp.evaluate((el,rtl)=>{el.scrollLeft=rtl?-el.scrollWidth:el.scrollWidth;return Math.abs(el.scrollLeft)>0;},mode.lang==='ar')).toBe(true);
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.getByTestId('report-table-search').fill('DEMO-121');
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await expect(table.locator('tfoot')).toContainText('100');
+    if(mode.width===1440){
+      await page.getByTestId('report-export-menu').click();
+      const excelEvent=page.waitForEvent('download');
+      await page.getByTestId('report-quick-export-excel').click();
+      const excel=await excelEvent;
+      const workbook=XLSX.read(readFileSync((await excel.path())!),{type:'buffer'});
+      const records=XLSX.utils.sheet_to_json<Record<string,unknown>>(workbook.Sheets[workbook.SheetNames[workbook.SheetNames.length-1]]);
+      expect(records).toHaveLength(2);
+      expect(records[0].Invoice).toBe('DEMO-121');
+      expect(records[1].Invoice).toBe('Filtered results total');
+      expect(records[1]['Net Collection']).toBe(100);
+      expect(records[1]['Subtotal']).toBe(100);
+      expect(records[1]['Discount']).toBe(0);
+      expect(records[1]['Tax']).toBe(0);
+      expect(records[1]['Invoice Total']).toBe(100);
+      expect(records[1]['Paid']).toBe(100);
+      await page.getByTestId('report-export-menu').click();
+      const csvEvent=page.waitForEvent('download');
+      await page.getByTestId('report-export-options').getByRole('button',{name:/CSV/i}).click();
+      const csv=await csvEvent;
+      const contents=readFileSync((await csv.path())!,'utf8');
+      expect(contents).toContain('Filtered results total');
+      expect(contents).not.toContain('DEMO-120');
+      await page.evaluate(()=>{window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;});
+      await page.getByTestId('report-quick-print').click();
+      expect(await page.evaluate(()=>new DOMParser().parseFromString(document.body.dataset.syntheticPrint||'','text/html').querySelector('tfoot')?.textContent)).toContain('100');
+    }
+    expect(writes).toEqual([]);
+  });
+}

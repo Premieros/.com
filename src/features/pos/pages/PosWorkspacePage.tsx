@@ -244,6 +244,7 @@ export function PosWorkspacePage() {
     customers,
     effSettings,
     activeShift,
+    allowShiftlessDirectFactorySale: posSurface.workflow === 'manufacturing' && !posSurface.requiresShift && runtime.capabilities.has('wholesale_sales'),
     products,
     stockMap: liveStockMap,
     onInventoryChanged: () => { void refreshLiveStockMap(); },

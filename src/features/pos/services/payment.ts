@@ -1,3 +1,4 @@
+import { explicitShiftlessFactoryRuntime } from './directFactorySalePolicy';
 import { pos as posApi, supabase, type SplitTenderInput } from '@/api';
 import { enqueueOfflineSaleIdempotent, type OfflineSaleQueueItem } from '@/core/offline/offlineStorage';
 import { SettingsRepository, InventoryRepository } from '@/core/repositories';
@@ -309,7 +310,7 @@ export async function getManualPaymentApprovalStatus(requestId: string): Promise
   }
 }
 
-export async function processSaleForOrder(p: ProcessSalePayload, mode: 'online' | 'offline' = 'online', requestedSplit?: readonly SplitTenderInput[]): Promise<{ result: ProcessSaleResult | null; error: string | null }> {
+export async function processSaleForOrder(p: ProcessSalePayload, mode: 'online' | 'offline' = 'online', requestedSplit?: readonly SplitTenderInput[], allowShiftlessDirectFactorySale = false): Promise<{ result: ProcessSaleResult | null; error: string | null }> {
   // Online sales must use the server's branch-specific setting. IndexedDB can
   // contain an older value even after the manager enabled negative stock.
   // Offline capture intentionally falls back to the last cached branch setting.
@@ -433,7 +434,17 @@ export async function processSaleForOrder(p: ProcessSalePayload, mode: 'online' 
   // Shared shifts are branch-level operational state, not cashier-only state.
   // Older callers may omit p_shift_id for non-cashier users, so resolve the
   // authoritative open branch shift before either normal or split settlement.
-  const resolvedShift = await resolveSharedBranchShift(p);
+  let verifiedFactoryDirect = false;
+  if (allowShiftlessDirectFactorySale && !p.p_shift_id && !p.p_order_id && !p.p_table_id && p.p_order_type === 'takeaway') {
+    // Do not trust a cached client profile or caller flag: recheck authorized
+    // branch metadata online before sending a null shift. Server checks again.
+    try {
+      const { data: runtime, error: runtimeError } = await supabase.rpc('get_branch_business_runtime', { p_branch_id: p.p_branch_id });
+      verifiedFactoryDirect = !runtimeError && explicitShiftlessFactoryRuntime(runtime);
+    } catch { verifiedFactoryDirect = false; }
+    if (!verifiedFactoryDirect) return { result: null, error: 'SHIFT_REQUIRED' };
+  }
+  const resolvedShift = verifiedFactoryDirect ? { payload: p, error: null } : await resolveSharedBranchShift(p);
   if (!resolvedShift.payload) return { result: null, error: resolvedShift.error || 'SHIFT_REQUIRED' };
   const settlementPayloadBase = resolvedShift.payload;
 
