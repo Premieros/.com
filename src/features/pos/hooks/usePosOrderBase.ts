@@ -38,6 +38,7 @@ export interface UsePosOrderInput {
   customers: Customer[];
   effSettings: Settings | null;
   activeShift: ActiveShiftInfo | null;
+  allowShiftlessDirectFactorySale?: boolean;
   products: Product[];
   stockMap: Record<string, number>;
   rawShortageOnly?: Record<string, boolean>;
@@ -56,7 +57,7 @@ const EMPTY_CART: CartItem[] = [];
 const VALID_PAYMENT_METHODS: PosPaymentMethod[] = ['cash', 'card', 'transfer', 'instapay', 'bank_transfer', 'credit'];
 
 export function usePosOrder(input: UsePosOrderInput) {
-  const { branchId, branchName, orderId, customers, effSettings, activeShift, stockMap, rawShortageOnly = {}, onInventoryChanged } = input;
+  const { branchId, branchName, orderId, customers, effSettings, activeShift, allowShiftlessDirectFactorySale = false, stockMap, rawShortageOnly = {}, onInventoryChanged } = input;
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
   const { user } = useAuth();
@@ -842,7 +843,8 @@ export function usePosOrder(input: UsePosOrderInput) {
   const completeSale = useCallback(async (splitPayments?: readonly SplitTenderInput[]): Promise<boolean> => {
     if (mutationLockRef.current || cart.length === 0 || completing) return false;
     if (!branchId) { show(t('selectBranchFirst'), 'error'); return false; }
-    if (!activeShift) { show(t('shiftRequired'), 'error'); return false; }
+    const factoryDirect = allowShiftlessDirectFactorySale && !activeOrderId && !tableId && orderType === 'takeaway';
+    if (!activeShift && !factoryDirect) { show(t('shiftRequired'), 'error'); return false; }
     if (effSettings?.customerReceiptLayout === 'a4_invoice' && !customerId && !hasUnresolvedCheckout()) {
       show(isAr ? 'اختر اسم العميل قبل حفظ الفاتورة.' : 'Choose a customer before saving the invoice.', 'error');
       return false;
@@ -887,7 +889,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       // Retain the exact financial attempt after an ambiguous transport failure.
       // A retry must reuse its invoice, operation key, warehouse and item snapshot.
       const fingerprint = JSON.stringify({
-        branchId, shiftId: activeShift.id, activeOrderId, cart: cartToItems(cart),
+        branchId, shiftId: activeShift?.id || null, activeOrderId, cart: cartToItems(cart),
         customerId, orderType, tableId, guestCount, paymentMethod,
         subtotal, discountValue, discountType, taxAmount, total, paidAmount, splitPayments,
       });
@@ -951,7 +953,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         p_guest_count: guestCount,
       };
       pendingCheckoutRef.current = { fingerprint, payload };
-      const { result, error: saleError } = await processSaleForOrder(payload, 'online', splitPayments);
+      const { result, error: saleError } = await processSaleForOrder(payload, 'online', splitPayments, factoryDirect);
       if (result && !result.success && !retrying && checkoutRejectionConfirmsNoSale(result.error)) {
         pendingCheckoutRef.current = null;
         clearCheckoutAttempt(attemptStorage, attemptStorageKey, fingerprint, operationKey);
@@ -1032,7 +1034,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       mutationLockRef.current = false;
       setCompleting(false);
     }
-  }, [cart, completing, branchId, branchName, activeShift, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user, hasUnresolvedCheckout]);
+  }, [cart, completing, branchId, branchName, activeShift, allowShiftlessDirectFactorySale, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user, hasUnresolvedCheckout]);
 
   const printReceipt = useCallback(async () => {
     if (orderLoading || mutationLockRef.current) {

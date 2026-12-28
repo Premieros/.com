@@ -14,9 +14,15 @@ export function ReportTypeSelect({ isAr, value, operational, financial, onPick, 
   const categories = (Object.entries(REPORT_CATEGORIES) as Array<[ReportCategory, typeof REPORT_CATEGORIES[ReportCategory]]>)
     .sort((a, b) => a[1].order - b[1].order);
   const available = value === 'overview' || operational.some(r => value === r.key) || financial.some(r => value === `financial:${r.key}`);
+  const selectedOperational = operational.find(r => r.key === value);
+  const selectedFinancial = financial.find(r => `financial:${r.key}` === value);
+  const selectedLabel = !available ? (isAr ? 'تقرير غير متاح' : 'Unavailable report')
+    : selectedOperational ? (isAr ? selectedOperational.title : selectedOperational.titleEn)
+    : selectedFinancial ? (isAr ? selectedFinancial.ar : selectedFinancial.en)
+    : (isAr ? 'اختر تقريرًا آخر' : 'Choose another report');
   return <label className={heading ? "report-type-picker report-title-picker" : "report-type-picker shrink-0 min-w-0"}>
     <span className="sr-only">{isAr ? 'اختر التقرير' : 'Select report'}</span>
-    <select data-testid="reports-single-type-select" value={available ? value : 'unavailable'}
+    <select data-testid="reports-single-type-select" title={selectedLabel} value={available ? value : 'unavailable'}
       className={heading ? "report-title-select" : "h-10 w-full rounded-lg border border-ui-border-strong bg-ui-surface px-2.5 text-sm font-bold text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring"}
       onChange={event => {
         const choice = event.target.value;

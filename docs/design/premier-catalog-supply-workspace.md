@@ -64,3 +64,9 @@ Findings:
 - **Pending before approval:** real build and all 26 routes and detail/setup at desktop/tablet/phone including 320px; before/after screenshots using only synthetic data; denied/limited-role navigation, actual permission/branch checks; confirm long and short lists and all forms (not just category modal), filter menus, sorting, export, local scroll and return from details. Investigate baseline batch failure and purchase invoice timeout. 
 - Financial, administration and settings groups are separate pending iterations, not claimed complete. Reports #622–624 are excluded. Keep finance center embedded report and printing/device settings isolated.
 - **Rollback:** revert this group's opt-in/style/test/doc commits (no DB or data reversal required), or leave draft unmerged. No merge or publish.
+
+### معيار المستخدم الإضافي (28 ديسمبر، 15:17–15:19 القاهرة)
+- في المقاس نفسه: الهيدر والحواف والشريط الجانبي ومقاس أدوات التحكم ومساحة المحتوى متطابقة بين الشاشات، دون اهتزاز عند الانتقال. يسمح بالتكيف فقط عند نقاط تقاطع الهاتف والتابلت والكمبيوتر.
+- الصف الأول للشاشة يبدأ بالحالة «الكل» عند وجود حالات، ثم أدوات البحث والتصفية والعمل في صف واحد. على المساحات الصغيرة يتم تمرير الصف داخلياً، دون قص الأسماء/الحقول أو نقل الأدوات إلى صفوف متراكمة. لا تُحذف أداة متاحة بالصلاحية.
+- مثال المستخدم الفعلي: المخزون داخل مركز العمليات؛ جمع حالات الخامات والبحث والفرع (إن كان متاحاً) والمخزن في `WorkspaceScrollRow` المشترك، دون تغيير أي شرط تصفية أو استعلام أو صلاحية. الأعمدة لها عرض طبيعي وتمرَّر داخل الجدول. لا يُعمّم `overflow` على النوافذ المنبثقة؛ اختبر الفلاتر والنوافذ خارج حدود شريط التمرير في كل مجموعة.
+- اختبار مرجعي: التطبيق الفعلي ببيانات اصطناعية معزولة، المباشر والمضمن داخل المركز، العربية والإنجليزية، 1280/390/320px، تطابق ارتفاع كل أداة (40px سطح المكتب / 44px الهاتف)، التصفية والبحث، عدم توسع الصفحة أو الكتابة الحقيقية.

@@ -195,6 +195,7 @@ export async function loadInventoryBatchRows(args: {
   rawRows: Record<string, unknown>[];
   unitRows: Record<string, unknown>[];
 }> {
+  if (!args.branchIds?.length && !args.branchId) return {rawRows:[],unitRows:[]};
   let rawQuery = supabase
     .from('raw_material_batches')
     .select('branch_id,warehouse_id,quantity,raw_material:raw_materials(id,name,code,min_stock),warehouse:warehouses(name)');

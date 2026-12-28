@@ -441,3 +441,64 @@ test('company knowledge uses explicit branch and draft consent in the actual set
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
   expect(writes).toEqual([]);
 });
+
+for (const lang of ['ar','en'] as const) {
+  test(`mobile WebKit scroll layout: raw inventory one row toolbar ${lang}`,async({page})=>{
+    test.setTimeout(90_000);
+    await page.setViewportSize({width:1280,height:1024});
+    const {writes}=await fixture(page,lang,'light','restaurant');
+    const material1='00000000-0000-4000-8000-000000009071';
+    const material2='00000000-0000-4000-8000-000000009072';
+    const warehouse='00000000-0000-4000-8000-000000009073';
+    const label='Synthetic long raw material name for readable table';
+    await page.route('**/rest/v1/raw_materials?*', route=>route.fulfill({json:[{id:material1,branch_id:branch,name:label,min_stock:2,measurement_unit:{symbol:'kg'}},{id:material2,branch_id:branch,name:'Synthetic zero stock',min_stock:1,measurement_unit:{symbol:'kg'}}]}));
+    await page.route('**/rest/v1/warehouses?*', route=>route.fulfill({json:[{id:warehouse,branch_id:branch,name:'Synthetic warehouse'}]}));
+    await page.route('**/rest/v1/raw_material_warehouse_inventory?*', route=>route.fulfill({json:[{raw_material_id:material1,branch_id:branch,warehouse_id:warehouse,quantity:5},{raw_material_id:material2,branch_id:branch,warehouse_id:warehouse,quantity:0}]}));
+    await page.route('**/rest/v1/raw_material_current_costs?*', route=>route.fulfill({json:[{raw_material_id:material1,unit_cost:7},{raw_material_id:material2,unit_cost:4}]}));
+    for(const path of ['/inventory','/operations?page=%2Finventory']) {
+      await page.goto('/#'+path);
+      const panel=page.getByTestId('raw-material-branch-stock-panel');
+      await expect(panel).toBeVisible();
+      const row1=panel.getByTestId(`raw-stock-row-${material1}-${warehouse}`);
+      const row2=panel.getByTestId(`raw-stock-row-${material2}-${warehouse}`);
+      const toolbar=panel.getByTestId('raw-stock-filters');
+      const tabs=toolbar.getByTestId('raw-stock-status-tabs');
+      const all=tabs.getByRole('tab',{name:lang==='ar'?'الكل':'All',exact:true});
+      const zero=tabs.getByRole('tab',{name:lang==='ar'?'رصيد صفر':'Zero balance',exact:true});
+      const search=toolbar.getByTestId('raw-stock-search');
+      const select=toolbar.getByTestId('raw-stock-warehouse-select');
+      await expect(row1).toContainText(label);
+      await expect(row2).toBeVisible();
+      for(const width of [1280,390,320]) {
+        await page.setViewportSize({width,height:width===1280?1024:844});
+        const expectedHeight=width>=1024?40:44;
+        const bounds=await Promise.all([all,zero,search,select].map(control=>control.boundingBox()));
+        expect(bounds.every(Boolean)).toBe(true);
+        for(const b of bounds) {
+          expect(Math.abs(b!.y-bounds[0]!.y),path).toBeLessThanOrEqual(1);
+          expect(Math.abs(b!.height-expectedHeight),path).toBeLessThanOrEqual(1);
+        }
+        await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+        await select.scrollIntoViewIfNeeded();
+        await select.selectOption(warehouse);
+        await search.scrollIntoViewIfNeeded();
+        await search.fill('long raw material');
+        await expect(row1).toBeVisible();
+        await expect(row2).toHaveCount(0);
+        await search.clear();
+        await zero.scrollIntoViewIfNeeded();
+        await zero.click();
+        await expect(row2).toBeVisible();
+        await expect(row1).toHaveCount(0);
+        await all.click();
+        await expect(row1).toBeVisible();
+        await expect(row2).toBeVisible();
+        await expect(panel.getByTestId('raw-stock-table')).toHaveCSS('overflow-x','auto');
+        await select.scrollIntoViewIfNeeded();
+        await select.selectOption('');
+      }
+      await page.setViewportSize({width:1280,height:1024});
+    }
+    expect(writes).toEqual([]);
+  });
+}

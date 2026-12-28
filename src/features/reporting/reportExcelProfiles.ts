@@ -33,7 +33,7 @@ export function getReportExcelProfile(reportType: ReportType, lang: 'ar' | 'en')
       integerColumns: [],
     },
     inventory: {
-      columns: [branch, pick(lang, 'المستودع', 'Warehouse'), pick(lang, 'الصنف', 'Item'), pick(lang, 'النوع', 'Type'), pick(lang, 'الكود', 'Code'), pick(lang, 'الكمية', 'Quantity')],
+      columns: [branch, pick(lang, 'المستودع', 'Warehouse'), pick(lang, 'الصنف', 'Item'), pick(lang, 'النوع', 'Type'), pick(lang, 'الكود', 'Code'), pick(lang, 'وحدة القياس', 'Measurement unit'), pick(lang, 'الكمية', 'Quantity'), pick(lang, 'العملة الحالية', 'Current currency'), pick(lang, 'تكلفة الوحدة الحالية', 'Current unit cost'), pick(lang, 'قيمة الرصيد الحالية', 'Current stock value'), pick(lang, 'مصدر التكلفة', 'Cost source')],
       columnWidths: { [branch]: 24, [pick(lang, 'المستودع', 'Warehouse')]: 22, [pick(lang, 'الصنف', 'Item')]: 28, [pick(lang, 'الكود', 'Code')]: 18 },
       integerColumns: [],
     },

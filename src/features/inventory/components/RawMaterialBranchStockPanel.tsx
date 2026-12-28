@@ -7,6 +7,7 @@ import { useBranches } from '@/hooks/useBranches';
 import { formatRawMaterialQuantity } from '@/lib/format';
 import { DesignPanel } from '@/components/design';
 import { Select } from '@/components/Input';
+import { WorkspaceScrollRow } from '@/components/WorkspaceToolbar';
 
 type MeasurementUnit = {
   name?: string | null;
@@ -187,52 +188,52 @@ export function RawMaterialBranchStockPanel() {
       testId="raw-material-branch-stock-panel"
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-ui-border bg-ui-surface p-3" data-testid="raw-stock-filters">
-        {!fixedBranchId && branches.length > 1 && (
-          <div className="min-w-[180px] flex-1 sm:max-w-[240px]">
-            <Select
-              label={isAr ? 'الفرع' : 'Branch'}
-              value={selectedBranchId}
-              onChange={(event) => { setSelectedBranchId(event.target.value); setSelectedWarehouseId(''); }}
-              data-testid="raw-stock-branch-select"
-            >
-              <option value="">{isAr ? 'كل الفروع المسموح بها' : 'All accessible branches'}</option>
-              {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-            </Select>
-          </div>
-        )}
-        <div className="min-w-[180px] flex-1 sm:max-w-[240px]">
-          <Select label={isAr ? 'المخزن' : 'Warehouse'} value={selectedWarehouseId} onChange={(event) => setSelectedWarehouseId(event.target.value)} data-testid="raw-stock-warehouse-select">
-            <option value="">{isAr ? 'كل المخازن' : 'All warehouses'}</option>
-            {visibleWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
-          </Select>
-        </div>
-          <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-xs font-semibold text-ui-muted sm:max-w-[300px]">
-            {isAr ? 'بحث' : 'Search'}
-            <span className="relative block">
+        <div data-testid="raw-stock-filters" className="min-w-0 border-b border-ui-border pb-2">
+          <WorkspaceScrollRow className="raw-stock-toolbar" activePath="raw-stock">
+            <div role="tablist" aria-label={isAr ? 'حالة المخزون' : 'Stock status'}
+              data-testid="raw-stock-status-tabs" className="flex shrink-0 items-center gap-1">
+              {([
+                { key: 'all', ar: 'الكل', en: 'All' },
+                { key: 'available', ar: 'متوفر', en: 'Available' },
+                { key: 'low', ar: 'منخفض', en: 'Low stock' },
+                { key: 'zero', ar: 'رصيد صفر', en: 'Zero balance' },
+              ] as const).map((tab) => (
+                <button key={tab.key} type="button" role="tab" aria-selected={stockView === tab.key}
+                  onClick={() => setStockView(tab.key)}
+                  className={`h-11 shrink-0 whitespace-nowrap border-b-2 px-2 text-sm font-semibold transition-colors lg:h-10 ${stockView === tab.key
+                    ? 'border-ui-primary text-ui-text'
+                    : 'border-transparent text-ui-muted hover:text-ui-text'}`}>
+                  {isAr ? tab.ar : tab.en}
+                </button>
+              ))}
+            </div>
+            <span className="relative block w-[220px] shrink-0">
               <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ui-muted" />
               <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                aria-label={isAr ? 'بحث عن صنف أو مخزن' : 'Search item or warehouse'}
                 data-testid="raw-stock-search" placeholder={isAr ? 'بحث عن صنف أو مخزن' : 'Search item or warehouse'}
-                className="h-10 w-full rounded-lg border border-ui-border bg-ui-surface ps-9 pe-3 text-sm text-ui-text outline-none focus-visible:ring-2 focus-visible:ring-ui-ring" />
+                className="h-11 w-full rounded-lg border border-ui-border bg-ui-surface ps-9 pe-3 text-sm text-ui-text outline-none focus-visible:ring-2 focus-visible:ring-ui-ring lg:h-10" />
             </span>
-          </label>
-        </div>
-        <div role="tablist" aria-label={isAr ? 'حالة المخزون' : 'Stock status'}
-          data-testid="raw-stock-status-tabs" className="flex max-w-full gap-5 overflow-x-auto border-b border-ui-border">
-          {([
-            { key: 'all', ar: 'الكل', en: 'All' },
-            { key: 'available', ar: 'متوفر', en: 'Available' },
-            { key: 'low', ar: 'منخفض', en: 'Low stock' },
-            { key: 'zero', ar: 'رصيد صفر', en: 'Zero balance' },
-          ] as const).map((tab) => (
-            <button key={tab.key} type="button" role="tab" aria-selected={stockView === tab.key}
-              onClick={() => setStockView(tab.key)}
-              className={`shrink-0 border-b-2 px-1 py-2.5 text-sm font-semibold transition-colors ${stockView === tab.key
-                ? 'border-ui-primary text-ui-text'
-                : 'border-transparent text-ui-muted hover:text-ui-text'}`}>
-              {isAr ? tab.ar : tab.en}
-            </button>
-          ))}
+            {!fixedBranchId && branches.length > 1 && (
+              <div className="w-[190px] shrink-0">
+                <Select aria-label={isAr ? 'الفرع' : 'Branch'}
+                  className="h-11 !min-h-0 !py-0 lg:h-10"
+                  value={selectedBranchId}
+                  onChange={(event) => { setSelectedBranchId(event.target.value); setSelectedWarehouseId(''); }}
+                  data-testid="raw-stock-branch-select">
+                  <option value="">{isAr ? 'كل الفروع المسموح بها' : 'All accessible branches'}</option>
+                  {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                </Select>
+              </div>
+            )}
+            <div className="w-[190px] shrink-0">
+              <Select aria-label={isAr ? 'المخزن' : 'Warehouse'} className="h-11 !min-h-0 !py-0 lg:h-10"
+                value={selectedWarehouseId} onChange={(event) => setSelectedWarehouseId(event.target.value)} data-testid="raw-stock-warehouse-select">
+                <option value="">{isAr ? 'كل المخازن' : 'All warehouses'}</option>
+                {visibleWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
+              </Select>
+            </div>
+          </WorkspaceScrollRow>
         </div>
 
         {branchesLoading || loading ? (
@@ -254,7 +255,7 @@ export function RawMaterialBranchStockPanel() {
           <>
           <p className="text-xs text-ui-muted">{isAr ? 'التكلفة المعروضة هي آخر سعر معتمد للخامة في الفرع.' : 'Unit cost uses the latest approved material price in this branch.'}</p>
           <div className="overflow-x-auto rounded-xl border border-ui-border bg-ui-surface shadow-ui-sm" data-testid="raw-stock-table">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-max whitespace-nowrap text-sm">
               <thead className="bg-ui-surface text-ui-text">
                 <tr>
                   <th className="px-4 py-4 text-start font-bold">{isAr ? 'الخامة' : 'Raw Material'}</th>

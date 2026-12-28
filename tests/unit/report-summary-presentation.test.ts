@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { reportSummaryPresentation } from '../../src/features/reporting/reportSummaryPresentation';
 
 describe('Premier report summary presentation', () => {
-  it('formats inventory quantities without adding currency units', () => {
+  it('counts inventory balances without summing incompatible quantity units', () => {
     const summary = reportSummaryPresentation('inventory', 'ar');
     expect(summary.totalIsQuantity).toBe(true);
-    expect(summary.totalLabel).toBe('إجمالي الكمية');
+    expect(summary.totalLabel).toBe('عدد الأرصدة');
+    expect(reportSummaryPresentation('inventory','en').note).toContain('incompatible measurement units');
   });
 
   it('uses the existing group count for top consumed reports, not an invented quantity total', () => {
