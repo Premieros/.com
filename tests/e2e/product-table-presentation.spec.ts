@@ -207,7 +207,7 @@ for (const [route, table, searchId, column, relations] of [
     });
     await page.evaluate(name => { window.location.hash = '#/' + name; }, route);
     const baseUrl = new URL((await baseRequest).url());
-    if (route === 'stock-counts') await page.getByTestId('workspace-filters').locator('summary').click();
+    if (route === 'stock-counts') await expect(page.getByTestId('page-top-controls').getByTestId(searchId)).toBeVisible();
     const search = page.getByTestId(searchId);
     await expect(search).toBeVisible();
     await page.clock.install({ time: new Date('2026-12-15T12:00:00Z') });

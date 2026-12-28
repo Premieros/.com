@@ -1,6 +1,6 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
+import { InventoryRegisterTools } from '../components/InventoryRegisterTools';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpenText } from 'lucide-react';
 import { supabase } from '@/api';
@@ -273,9 +273,7 @@ export function InventoryLedgerPage() {
         </button>
       } />
 
-      <WorkspaceControls filters><div data-testid="inventory-ledger-search-panel">
-        <div className="flex flex-col sm:flex-row gap-3">
-          <DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="inventory-ledger-search" />
+      <InventoryRegisterTools search={<DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="inventory-ledger-search" />} testId="inventory-ledger-search-panel" filterClassName="flex flex-col sm:flex-row gap-3" searchInitiallyInFilters>
           <Select value={entryType} onChange={(e) => setEntryType(e.target.value)} className="sm:w-48">
             <option value="all">{t('all')}</option>
             {entryTypes.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
@@ -284,8 +282,7 @@ export function InventoryLedgerPage() {
             <option value="">{t('allBranches')}</option>
             {branches.map((br) => <option key={br.id} value={br.id}>{br.name}</option>)}
           </Select>
-        </div>
-      </div></WorkspaceControls>
+      </InventoryRegisterTools>
 
       <DesignPanel testId="inventory-ledger-table-panel">
         <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={rows} loading={loading} error={error} emptyMessage={t('noData')} />
