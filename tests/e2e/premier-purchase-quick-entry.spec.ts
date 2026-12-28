@@ -134,7 +134,7 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
   await expect(displayMode).toBeVisible();
   await displayMode.getByRole('button').nth(1).click();
   await expect(table).toBeHidden();
-  const mobileRecord = page.getByTestId('purchases-table-panel').locator('dl').filter({ hasText: 'PUR-LAYOUT-01' });
+  const mobileRecord = listPanel.getByTestId('data-table-mobile-rows').locator('dl').filter({ hasText: 'PUR-LAYOUT-01' });
   await expect(mobileRecord).toBeVisible();
   await expect(mobileRecord).toContainText('Test Supplier');
   await expect(mobileRecord).toContainText(/250/);
