@@ -48,6 +48,8 @@ export interface ReportFilterBarProps {
   onRunReport?: () => void;
   loading?: boolean;
   pendingChanges?: boolean;
+  compactDialog?: boolean;
+  onCancel?: () => void;
 }
 
 export function ReportFilterBar({
@@ -85,12 +87,14 @@ export function ReportFilterBar({
   onRunReport,
   loading = false,
   pendingChanges = false,
+  compactDialog = false,
+  onCancel,
 }: ReportFilterBarProps) {
   const { t } = useLanguage();
   const history = useHistoryAccess();
 
   return (
-    <Card className="ui-accent-system mb-2 border-ui-border bg-ui-surface p-2.5 shadow-ui-sm">
+    <Card className={compactDialog?"report-compact-filters border-0 bg-ui-surface p-0 shadow-none":"ui-accent-system mb-2 border-ui-border bg-ui-surface p-2.5 shadow-ui-sm"}>
       <div className="hidden" aria-hidden="true">
         <select
           data-testid="report-type-select"
@@ -121,8 +125,8 @@ export function ReportFilterBar({
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-ui-text">{lang === 'ar' ? 'الفترة والفلاتر' : 'Period & filters'}</span><span className="truncate text-[11px] text-ui-muted">{showDate ? `${from} — ${to}` : (lang === 'ar' ? 'بيانات حالية' : 'Current data')}</span></div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-          {showDate && (
+        <div className={compactDialog?"grid grid-cols-1 gap-3 sm:grid-cols-2":"grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6"}>
+          {showDate && !compactDialog && (
             <div className="col-span-2 sm:col-span-1">
               <label className="mb-1 block text-xs font-medium text-ui-muted">{t('filterByPeriod')}</label>
               <select
@@ -137,7 +141,7 @@ export function ReportFilterBar({
             </div>
           )}
 
-          {showDate && (
+          {showDate && !compactDialog && (
             <Input
               label={t('from')}
               type="date"
@@ -147,7 +151,7 @@ export function ReportFilterBar({
             />
           )}
 
-          {showDate && (
+          {showDate && !compactDialog && (
             <Input
               label={t('to')}
               type="date"
@@ -198,7 +202,7 @@ export function ReportFilterBar({
 
         <div className="flex flex-col gap-2 border-t border-ui-border pt-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="inline-flex flex-wrap items-baseline gap-1">
+            {!compactDialog && <><div className="inline-flex flex-wrap items-baseline gap-1">
               <span className="text-ui-muted">{totalLabel || t('total')}: </span>
               <span className="font-semibold tabular-nums text-ui-text">{total === null ? (lang === 'ar' ? 'غير متاح' : 'Unavailable') : totalIsQuantity ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(total) : formatFinancialCurrency(total, currency, lang)}</span>
             </div>
@@ -206,7 +210,7 @@ export function ReportFilterBar({
               <span className="text-ui-muted">{countLabel || t('count')}: </span>
               <span className="font-semibold tabular-nums text-ui-text">{count}</span>
             </div>
-            {summaryNote && <p className="w-full text-xs text-ui-muted" role="note">{summaryNote}</p>}
+            {summaryNote && <p className="w-full text-xs text-ui-muted" role="note">{summaryNote}</p>}</>}
             {pendingChanges && (
               <span className="rounded-lg border border-ui-warning/30 bg-ui-warning-soft px-3 py-1.5 font-semibold text-ui-warning">
                 {lang === 'ar' ? 'تم تعديل الفلاتر — اضغط عرض التقرير' : 'Filters changed — run the report'}
@@ -215,6 +219,8 @@ export function ReportFilterBar({
           </div>
 
           {onRunReport && (
+            <div className="flex justify-end gap-2 items-center">
+            {compactDialog && onCancel && <button type="button" onClick={onCancel} aria-label={lang==='ar'?'إلغاء تعديلات الفلاتر':'Discard filter changes'} className="report-toolbar-control border border-ui-border bg-ui-surface">{lang==='ar'?'إغلاق':'Close'}</button>}
             <button
               type="button"
               onClick={onRunReport}
@@ -224,8 +230,8 @@ export function ReportFilterBar({
             >
               {loading
                 ? (lang === 'ar' ? 'جاري الجلب...' : 'Loading...')
-                : (lang === 'ar' ? 'عرض التقرير' : 'Run report')}
-            </button>
+                : (compactDialog ? (lang === 'ar' ? 'تطبيق' : 'Apply') : (lang === 'ar' ? 'عرض التقرير' : 'Run report'))}
+            </button></div>
           )}
         </div>
       </div>

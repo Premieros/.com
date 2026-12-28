@@ -8,6 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader, DesignPanel, DesignPagination } from '@/components/design';
+import { RegisterWorkspace } from '@/components/design/RegisterWorkspace';
 import { StatCard } from '@/components/PageHeader';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
@@ -405,36 +406,9 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
         ) : undefined}
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatCard title={isAr ? 'إجمالي خزائن الفرع' : 'Branch treasury total'} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(totalCash + totalBank, currency, lang)} icon={<Wallet className="w-5 h-5" />} color="brand" />
-        <StatCard title={isAr ? 'خزنة الفرع' : 'Branch cash'} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(totalCash, currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="amber" />
-        <StatCard title={t('bank')} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(totalBank, currency, lang)} icon={<Landmark className="w-5 h-5" />} color="blue" />
-        <StatCard title={isAr ? 'الخزنة الرئيسية' : 'Main Treasury'} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(mainTreasuryBalance, currency, lang)} icon={<PiggyBank className="w-5 h-5" />} color="purple" />
-      </div>
-
-      {branches.length > 0 && (
-        <DesignPanel testId="treasury-branch-panel" className="ui-accent-finance">
-          <div className="flex flex-wrap items-center gap-2">
-            {branchScope.isAggregate || !effectiveBranchFilter ? <>
-            <label className="text-sm font-medium text-ui-muted">{t('filterByBranch')}</label>
-            <select aria-label={t('filterByBranch')} value={effectiveBranchFilter || ''} onChange={(e) => branchScope.selectOnlyBranch(e.target.value)}
-              className="min-w-0 flex-1 sm:flex-none px-3 py-2 rounded-lg text-sm border border-ui-border bg-ui-surface text-ui-text">
-              <option value="" disabled>{t('filterByBranch')}</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{isAr ? b.name : (b.name_en || b.name)}</option>)}
-            </select>
-            </> : (
-              <p className="min-w-0 text-sm text-ui-text" data-testid="treasury-active-branch">
-                <span className="font-medium text-ui-muted">{isAr ? 'الفرع النشط:' : 'Active branch:'}</span>{' '}
-                <span className="font-semibold">{branches.find(b => b.id === effectiveBranchFilter)?.[isAr ? 'name' : 'name_en'] || branches.find(b => b.id === effectiveBranchFilter)?.name || effectiveBranchFilter}</span>
-                <span className="ms-2 text-xs text-ui-muted">{isAr ? 'لتغيير الفرع، استخدم محدد الفروع العام.' : 'Use the main branch selector to change branches.'}</span>
-              </p>
-            )}
-          </div>
-        </DesignPanel>
-      )}
-
-      <DesignPanel testId="treasury-scope-switch-panel" className="ui-accent-finance">
-        <div className="flex flex-wrap gap-2">
+      <RegisterWorkspace testId="treasury-register" label={t('treasury')} toolbarTestId="treasury-register-tools" toolbar={<>
+      <DesignPanel testId="treasury-scope-switch-panel" presentation="inline" className="shrink-0">
+        <div className="flex flex-nowrap gap-2 whitespace-nowrap">
           <Button size="sm" variant={treasuryView === 'branch' ? 'primary' : 'outline'} onClick={() => setTreasuryView('branch')}>
             <Wallet className="h-4 w-4" /> {isAr ? 'خزنة الفرع' : 'Branch Treasury'}
           </Button>
@@ -444,15 +418,42 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
         </div>
       </DesignPanel>
 
+      {branches.length > 0 && (
+        <DesignPanel testId="treasury-branch-panel" presentation="inline" className="shrink-0">
+          <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap">
+            {branchScope.isAggregate || !effectiveBranchFilter ? <>
+            <label className="text-sm font-medium text-ui-muted">{t('filterByBranch')}</label>
+            <select aria-label={t('filterByBranch')} value={effectiveBranchFilter || ''} onChange={(e) => branchScope.selectOnlyBranch(e.target.value)}
+              className="min-w-0 flex-1 sm:flex-none px-3 py-2 rounded-lg text-sm border border-ui-border bg-ui-surface text-ui-text">
+              <option value="" disabled>{t('filterByBranch')}</option>
+              {branches.map((b) => <option key={b.id} value={b.id}>{isAr ? b.name : (b.name_en || b.name)}</option>)}
+            </select>
+            </> : (
+              <p className="whitespace-nowrap text-sm text-ui-text" data-testid="treasury-active-branch">
+                <span className="font-medium text-ui-muted">{isAr ? 'الفرع النشط:' : 'Active branch:'}</span>{' '}
+                <span className="font-semibold">{branches.find(b => b.id === effectiveBranchFilter)?.[isAr ? 'name' : 'name_en'] || branches.find(b => b.id === effectiveBranchFilter)?.name || effectiveBranchFilter}</span>
+                <span className="ms-2 text-xs text-ui-muted">{isAr ? 'لتغيير الفرع، استخدم محدد الفروع العام.' : 'Use the main branch selector to change branches.'}</span>
+              </p>
+            )}
+          </div>
+        </DesignPanel>
+      )}
+      </>}>
+      <div className="premier-finance-summary" data-testid="treasury-summary-strip">
+        <StatCard title={isAr ? 'إجمالي خزائن الفرع' : 'Branch treasury total'} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(totalCash + totalBank, currency, lang)} icon={<Wallet className="w-5 h-5" />} color="brand" />
+        <StatCard title={isAr ? 'خزنة الفرع' : 'Branch cash'} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(totalCash, currency, lang)} icon={<HandCoins className="w-5 h-5" />} color="amber" />
+        <StatCard title={t('bank')} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(totalBank, currency, lang)} icon={<Landmark className="w-5 h-5" />} color="blue" />
+        <StatCard title={isAr ? 'الخزنة الرئيسية' : 'Main Treasury'} value={loading ? '-' : overviewFailed.accounts ? unavailable : formatCurrency(mainTreasuryBalance, currency, lang)} icon={<PiggyBank className="w-5 h-5" />} color="purple" />
+      </div>
       {/* Stacked treasury registers share the page's vertical scroll; a viewport-sized
           row cap would otherwise shrink the later tables to one visible row. */}
-      <DesignPanel title={treasuryView === 'main' ? (isAr ? 'رصيد الخزنة الرئيسية' : 'Main treasury balance') : t('treasuryBalances')} testId="treasury-balances-panel">
+      <DesignPanel presentation="register" title={treasuryView === 'main' ? (isAr ? 'رصيد الخزنة الرئيسية' : 'Main treasury balance') : t('treasuryBalances')} testId="treasury-balances-panel">
         <DataTable internalScroll={false} renderDesktopTable={renderPremierDesktopTable} columns={balanceColumns} data={displayedBalances} loading={loading} error={accountsDisplayError} emptyMessage={t('noData')} />
       </DesignPanel>
 
       {treasuryView === 'branch' && (
-        <DesignPanel title={isAr ? 'ملخص خزائن الفرع اليومي' : 'Daily branch treasury summary'} testId="treasury-day-close-reconciliation-panel">
-          <div className="mb-3 rounded-lg border border-ui-border bg-ui-page-alt p-3 text-sm text-ui-muted">
+        <DesignPanel presentation="register" title={isAr ? 'ملخص خزائن الفرع اليومي' : 'Daily branch treasury summary'} testId="treasury-day-close-reconciliation-panel">
+          <div className="text-sm leading-relaxed text-ui-muted">
             {isAr
               ? 'يشمل الملخص حسابات النقدية والبنك التابعة للفرع. حركات الخزنة الرئيسية للمؤسسة تظهر في تبويب الخزنة الرئيسية. صافي اليوم = المبيعات - الآجل - المصروفات - المشتريات. رصيد آخر أحدث يوم يطابق الرصيد الحالي الفعلي لخزنة الفرع، وأي إيداع أو سحب أو تحويل يظهر في حركة الخزنة أدناه.'
               : 'Includes branch cash and bank accounts. Organization-level movements appear under Main Treasury. Day net = sales - credit - expenses - purchases. The latest closing balance matches the live branch treasury balance; deposits, withdrawals and transfers remain visible in Treasury Movements below.'}
@@ -461,10 +462,11 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
         </DesignPanel>
       )}
 
-      <DesignPanel title={treasuryView === 'main' ? (isAr ? 'حركة الخزنة الرئيسية' : 'Main Treasury Movements') : (isAr ? 'حركة خزنة الفرع' : 'Branch Treasury Movements')} testId="treasury-transactions-panel">
+      <DesignPanel presentation="register" title={treasuryView === 'main' ? (isAr ? 'حركة الخزنة الرئيسية' : 'Main Treasury Movements') : (isAr ? 'حركة خزنة الفرع' : 'Branch Treasury Movements')} testId="treasury-transactions-panel">
         <DataTable internalScroll={false} renderDesktopTable={renderPremierDesktopTable} columns={txColumns} data={transactions} loading={txLoading} error={txError} emptyMessage={t('noData')} />
         <DesignPagination loaded={transactions.length} total={txTotal} hasMore={txHasMore} loadingMore={loadingMoreTx} onLoadMore={loadMoreTx} />
       </DesignPanel>
+      </RegisterWorkspace>
 
       <Modal open={modal === 'transfer'} onClose={() => setModal(null)} title={t('transfer')}>
         <div className="space-y-4">

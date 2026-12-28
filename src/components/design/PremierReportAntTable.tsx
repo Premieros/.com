@@ -42,6 +42,6 @@ export function PremierReportAntTable({rows,columns,paginationKey,isRtl,sort,dir
       </button>
     )}
     headerSort={column=>sort===column.key?(direction==='asc'?'ascending':'descending'):'none'}
-    totalLabel={totalLabel} testId="report-results-table"
+    totalLabel={totalLabel} totalLabelKey={columns.find(key => !totals.has(key))} testId="report-results-table"
   />;
 }

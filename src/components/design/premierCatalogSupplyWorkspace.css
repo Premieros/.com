@@ -154,3 +154,128 @@
     :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"]:not([data-testid="journal-expanded-table"] *) button { min-inline-size: 44px; min-block-size: 44px; }
   }
 }
+
+
+/* Quiet register surfaces. Remove redundant decorative layers; one readable
+   primary table remains. Only the verified stock register and catalog list
+   are affected; never alter forms, live orders, receipt or modal surfaces. */
+@media screen {
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) {
+    border: 0; border-radius: 0; box-shadow: none; background: transparent; overflow: visible;
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) > .premier-center-navigation {
+    padding: 0; background: transparent; margin-block-end: 8px;
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) .premier-center-tab {
+    min-block-size: 44px; border-radius: 0; border-block-end: 3px solid transparent;
+    color: rgb(var(--ui-muted)); box-shadow: none;
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) .premier-center-tab[aria-current="page"] {
+    background: transparent; color: rgb(var(--ui-primary)); border-block-end-color: rgb(var(--ui-primary));
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) > .premier-center-content { padding: 0; }
+  .premier-register-workspace {
+    min-inline-size: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  }
+  .premier-register-heading { min-block-size: 40px; display: flex; align-items: center; margin: 0; }
+  .premier-register-content { margin-block-start: 8px; }
+  .premier-quiet-stock-register [data-testid="raw-stock-table"] { box-shadow: none; border-radius: 10px; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid:has(> .premier-stat-card) {
+    display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0;
+    overflow-x: auto; overscroll-behavior-inline: contain; max-inline-size: 100%;
+    border-block-end: 1px solid rgb(var(--ui-border));
+    padding-block: 4px; margin-block-end: 8px;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card {
+    flex: 1 0 auto; display: flex; align-items: center; gap: 10px;
+    border: 0; border-inline-end: 1px solid rgb(var(--ui-border)); border-radius: 0;
+    box-shadow: none; background: transparent; padding: 8px 12px; min-inline-size: max-content;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card:last-child { border-inline-end: 0; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card > div:first-child > p { white-space: nowrap; overflow: visible; text-overflow: clip; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card > div:nth-child(2) { margin: 0; flex-wrap: nowrap; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card > div:nth-child(2) > p { font-size: 1.125rem; white-space: nowrap; }
+}
+@media screen {
+  [data-premier-catalog-supply="true"] [data-testid="products-search-panel"] {
+    border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="products-search-panel"] [role="group"] {
+    border-radius: 8px; padding: 0; background: transparent; box-shadow: none;
+  }
+}
+@media screen {
+  .premier-quiet-stock-register { transition-property: none; }
+  .premier-register-workspace .premier-register-toolbar :is([role="tab"], input[type="search"], select) {
+    box-sizing: border-box; block-size: 40px; min-block-size: 40px; max-block-size: 40px; padding-block: 0;
+  }
+  @media (max-width: 1023px) {
+    .premier-register-workspace .premier-register-toolbar :is([role="tab"], input[type="search"], select) {
+      block-size: 44px; min-block-size: 44px; max-block-size: 44px;
+    }
+  }
+}
+@media screen {
+  /* The old stagger animation visibly displaced cards for 30–90 ms. A fixed
+     register must not shift its metric row during load, resize, or navigation. */
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card {
+    animation: none; transform: none; transition-property: none;
+  }
+  [data-premier-catalog-supply="true"]:has([data-testid="raw-material-branch-stock-panel"]) [data-testid="workspace-section-navigation"] .premier-section-title {
+    position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+}
+
+/* Finance register surfaces keep all balances and ledger records but avoid
+   separate decorative cards around branch controls, summaries and tables. */
+@media screen {
+  [data-premier-finance-register="true"] .premier-finance-summary {
+    display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0;
+    overflow-x: auto; overscroll-behavior-inline: contain; max-inline-size: 100%;
+    border-block-end: 1px solid rgb(var(--ui-border)); padding-block: 4px;
+  }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card {
+    flex: 1 0 auto; display: flex; align-items: center; gap: 10px;
+    border: 0; border-inline-end: 1px solid rgb(var(--ui-border)); border-radius: 0;
+    box-shadow: none; background: transparent; padding: 8px 12px; min-inline-size: max-content;
+    animation: none; transform: none; transition-property: none;
+  }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card:last-child { border-inline-end: 0; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:first-child > p { white-space: nowrap; overflow: visible; text-overflow: clip; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:nth-child(2) { margin: 0; flex-wrap: nowrap; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:nth-child(2) > p { font-size: 1.125rem; white-space: nowrap; }
+  [data-premier-finance-register="true"] [data-testid="treasury-register-tools"] [data-testid="treasury-scope-switch-panel"] button { min-block-size: 40px; white-space: nowrap; }
+  @media (max-width: 1023px) {
+    [data-premier-finance-register="true"] [data-testid="treasury-register-tools"] [data-testid="treasury-scope-switch-panel"] button { min-block-size: 44px; }
+  }
+}
+
+/* Unslop craft pass for the reviewed finance scope: a neutral ink/paper ramp,
+   existing Premier cobalt and semantic colors remain the only accents. */
+@media screen {
+  [data-premier-finance-register="true"] {
+    --ui-page: 245 247 250; --ui-page-alt: 238 241 245;
+    --ui-surface: 255 255 255; --ui-surface-raised: 255 255 255;
+    --ui-border: 224 228 235; --ui-border-strong: 196 204 216;
+    --ui-text: 17 24 39; --ui-muted: 75 85 99; --ui-subtle: 91 103 119;
+    --workspace-clivo-bg: #f5f7fa; --workspace-clivo-rail: #ffffff;
+    background-image: none; background-color: rgb(var(--ui-page));
+  }
+  .dark [data-premier-finance-register="true"], [data-premier-finance-register="true"].dark {
+    --ui-page: 17 20 26; --ui-page-alt: 24 29 37;
+    --ui-surface: 24 29 37; --ui-surface-raised: 32 39 49;
+    --ui-border: 48 56 67; --ui-border-strong: 65 77 92;
+    --ui-text: 238 242 248; --ui-muted: 177 187 201; --ui-subtle: 154 166 182;
+    --workspace-clivo-bg: #11141a; --workspace-clivo-rail: #181d25;
+  }
+  [data-premier-finance-register="true"] .premier-register-workspace :is(.premier-register-heading,.premier-register-tools) { letter-spacing: 0; }
+  [data-premier-finance-register="true"] .premier-register-workspace .premier-register-toolbar :is(button:not([aria-label^="Scroll"]):not([aria-label^="تمرير"]),select,input) { border-radius: 8px; }
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-scroll"]:not([data-testid="journal-expanded-table"] *) { box-shadow: none; border-radius: 8px; }
+  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) { margin-block-end: 8px; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:first-child > div {
+    inline-size: 24px; block-size: 24px; background: transparent; color: rgb(var(--ui-muted));
+  }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:first-child svg { inline-size: 16px; block-size: 16px; stroke-width: 1.5; }
+  [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:nth-child(2) > p { font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0; unicode-bidi: isolate; }
+  [data-premier-finance-register="true"][dir="rtl"] .premier-register-content > .text-sm { line-height: 1.6; letter-spacing: 0; }
+}

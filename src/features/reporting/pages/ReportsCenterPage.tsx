@@ -1,6 +1,6 @@
 import { PageHeader } from '@/components/PageHeader';
 import { Modal } from '@/components/Modal';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Search, Star, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan, type Permission } from '@/lib/permissions';
@@ -8,6 +8,9 @@ import { useBranchScope } from '@/lib/branchScope';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { addIsoDays, businessDateISO } from '@/lib/businessTime';
 import { REPORT_DATE_PRESETS, reportDatePreset } from '../reportDatePresets';
+import { reportCalendarMonth, selectReportCalendarDay } from '../reportCalendar';
+import { ReportMonthCalendar } from '../components/ReportMonthCalendar';
+import { ReportAnchoredPopover } from '../components/ReportAnchoredPopover';
 import { useLanguage } from '@/context/LanguageContext';
 import { REPORT_REGISTRY, REPORT_CATEGORIES, type ReportCategory } from '../reportRegistry';
 import type { ReportType } from '../reportFilters';
@@ -59,6 +62,9 @@ export function ReportsCenterPage() {
   const [showDirectory, setShowDirectory] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const dateAnchor=useRef<HTMLButtonElement>(null);
+  const [calendarMonth,setCalendarMonth]=useState(()=>reportCalendarMonth(dateRange.to)??today.slice(0,7));
+  const [choosingEnd,setChoosingEnd]=useState(false);
   const toggleFavorite = useCallback((key: string) => {
     setFavorites((previous) => {
       const next = previous.includes(key) ? previous.filter((item) => item !== key) : [...previous, key];
@@ -275,12 +281,12 @@ export function ReportsCenterPage() {
               {isAr ? 'مراجعة الشهر' : 'Month-end review'}
             </button>
           )}
-          <button type="button" data-testid="toggle-reports-filters" aria-expanded={filtersOpen} aria-haspopup="dialog"
+          <button ref={dateAnchor} type="button" data-testid="toggle-reports-filters" aria-expanded={filtersOpen} aria-haspopup="dialog"
             aria-controls="reports-filters-popup" onClick={() => {
-              setDraftFrom(dateRange.from);
-              setDraftTo(dateRange.to);
-              setPeriodError(false);
-              setFiltersOpen(true);
+              if(filtersOpen){setFiltersOpen(false);return;}
+              setDraftFrom(dateRange.from);setDraftTo(dateRange.to);
+              setCalendarMonth(reportCalendarMonth(dateRange.to)??today.slice(0,7));setChoosingEnd(false);
+              setPeriodError(false);setFiltersOpen(true);
             }}
             className="inline-flex min-h-10 min-w-0 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-2.5 text-xs font-bold text-ui-text sm:px-3">
             <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -291,50 +297,44 @@ export function ReportsCenterPage() {
           </button>
         </div>}
       />
-      <Modal open={filtersOpen} onClose={() => setFiltersOpen(false)} title={isAr ? 'فترة مخصّصة' : 'Custom dates'} manageFocus>
-        <div id="reports-filters-popup" data-testid="reports-filters-popup" dir={isAr ? 'rtl' : 'ltr'}>
-          <div className="mb-3 grid grid-cols-2 gap-1 sm:grid-cols-3" role="group" aria-label={isAr ? 'الفترات السريعة' : 'Quick periods'}>
-            {REPORT_DATE_PRESETS.map(preset => <button key={preset.key} type="button" data-testid={'report-center-date-preset-'+preset.key}
-              onClick={() => { const range = reportDatePreset(preset.key); setDraftFrom(range.from); setDraftTo(range.to); setPeriodError(false); }}
-              className="rounded-md border border-ui-border px-2.5 py-2 text-start text-xs font-semibold text-ui-text hover:bg-ui-primary-soft">{isAr ? preset.ar : preset.en}</button>)}
+      <ReportAnchoredPopover open={filtersOpen} anchor={dateAnchor} onClose={() => setFiltersOpen(false)} title={isAr ? 'فترة مخصّصة' : 'Custom dates'} rtl={isAr} width={410}>
+        <div id="reports-filters-popup" data-testid="reports-filters-popup" className="report-date-popup" dir={isAr?'rtl':'ltr'}>
+          <div role="group" aria-label={isAr?'الفترات السريعة':'Quick periods'} className="report-date-preset-rail">
+            {REPORT_DATE_PRESETS.slice(0,6).map(preset=><button key={preset.key} type="button" data-testid={'report-center-date-preset-'+preset.key}
+              onClick={()=>{const next=reportDatePreset(preset.key);setDraftFrom(next.from);setDraftTo(next.to);setCalendarMonth(next.to.slice(0,7));setChoosingEnd(false);setPeriodError(false);}}
+              className="report-date-preset">{isAr?preset.ar:preset.en}</button>)}
+            <details className="report-extra-presets">
+              <summary>{isAr?'فترات أخرى':'Other periods'}</summary>
+              {REPORT_DATE_PRESETS.slice(6).map(preset=><button key={preset.key} type="button" data-testid={'report-center-date-preset-'+preset.key}
+                onClick={()=>{const next=reportDatePreset(preset.key);setDraftFrom(next.from);setDraftTo(next.to);setCalendarMonth(next.to.slice(0,7));setChoosingEnd(false);setPeriodError(false);}}
+                className="report-date-preset">{isAr?preset.ar:preset.en}</button>)}
+              {([90] as number[]).map(days=>{
+                const {from,to}=history.clampRange(addIsoDays(today,1-days),today);
+                return <button type="button" key={days} aria-pressed={dateRange.from===from&&dateRange.to===to}
+                  onClick={() => selectOverviewPeriod(days)} className="report-date-preset">{isAr?`${days} يوم`:`${days} days`}</button>;
+              })}
+            </details>
           </div>
-<div className="mb-3 flex min-w-0 flex-wrap items-center gap-1" role="group" aria-label={isAr ? 'الفترة' : 'Date range'}>
-            {([90] as number[]).map(days => {
-              const { from, to } = history.clampRange(addIsoDays(today, 1 - days), today);
-              return <button type="button" key={days}
-                aria-pressed={dateRange.from === from && dateRange.to === to}
-                onClick={() => selectOverviewPeriod(days)}
-                className="min-h-10 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-semibold text-ui-text aria-pressed:border-ui-primary aria-pressed:bg-ui-primary-soft aria-pressed:text-ui-primary">
-                {days === 1 ? (isAr ? 'اليوم' : 'Today') : (isAr ? `${days} يوم` : `${days} days`)}
-              </button>;
-            })}
+          <ReportMonthCalendar month={calendarMonth} range={{from:draftFrom,to:draftTo}} minDate={history.minDate} isAr={isAr}
+            onMonthChange={setCalendarMonth} onChoose={day=>{
+              const next=selectReportCalendarDay(day,{from:draftFrom,to:draftTo},choosingEnd,false);
+              setDraftFrom(next.range.from);setDraftTo(next.range.to);setChoosingEnd(next.choosingEnd);
+              setCalendarMonth(day.slice(0,7));setPeriodError(false);
+            }}/>
+          <div className="report-date-footer">
+            <p className="report-date-selection" aria-live="polite"><span>{choosingEnd?(isAr?'اختر تاريخ النهاية':'Choose an end date'):(isAr?'الفترة المختارة':'Selected range')}</span><strong dir="ltr">{draftFrom} — {draftTo}</strong></p>
+            <details className="report-manual-dates"><summary data-testid="report-center-manual-date-toggle">{isAr?'إدخال التاريخ يدويًا':'Enter dates manually'}</summary>
+              <div className="report-manual-date-inputs">
+                <label>{isAr?'من تاريخ':'From'}<input type="date" value={draftFrom} onChange={event=>{setDraftFrom(event.target.value);const next=reportCalendarMonth(event.target.value);if(next)setCalendarMonth(next);setChoosingEnd(false);setPeriodError(false);}}/></label>
+                <label>{isAr?'إلى تاريخ':'To'}<input type="date" value={draftTo} onChange={event=>{setDraftTo(event.target.value);const next=reportCalendarMonth(event.target.value);if(next)setCalendarMonth(next);setChoosingEnd(false);setPeriodError(false);}}/></label>
+              </div>
+            </details>
+            <button type="button" onClick={() => { selectOverviewPeriod(7); setFiltersOpen(false); }} className="min-h-9 px-2 text-xs font-semibold text-ui-primary">{isAr?'استعادة الفترة الافتراضية':'Reset to default dates'}</button>
+            <button type="button" onClick={applyOverviewDates} data-testid="apply-summary-filters" className="report-date-apply">{isAr?'تطبيق الفترة':'Apply date range'}</button>
+            {periodError&&<p role="alert" className="text-xs text-ui-danger">{isAr?'الفترة غير صالحة أو خارج حدود تاريخ التقارير المسموح.':'Invalid period or outside authorized history.'}</p>}
           </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-xs font-semibold text-ui-muted">
-              {isAr ? 'من تاريخ' : 'From'}
-              <input type="date" value={draftFrom} onChange={(event) => setDraftFrom(event.target.value)}
-                className="h-10 w-full rounded-lg border border-ui-border bg-ui-page-alt px-2 text-xs text-ui-text" />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-semibold text-ui-muted">
-              {isAr ? 'إلى تاريخ' : 'To'}
-              <input type="date" value={draftTo} onChange={(event) => setDraftTo(event.target.value)}
-                className="h-10 w-full rounded-lg border border-ui-border bg-ui-page-alt px-2 text-xs text-ui-text" />
-            </label>
-          </div>
-          <button type="button" onClick={() => { selectOverviewPeriod(7); setFiltersOpen(false); }}
-            className="mt-3 min-h-10 px-2 text-xs font-semibold text-ui-primary">
-            {isAr ? 'استعادة الفترة الافتراضية' : 'Reset to default dates'}
-          </button>
-          <button type="button" onClick={applyOverviewDates} data-testid="apply-summary-filters"
-            className="mt-3 w-full rounded-lg bg-ui-primary px-3 py-2.5 text-xs font-black text-ui-primary-fg">
-            {isAr ? 'تطبيق الفترة' : 'Apply date range'}
-          </button>
-          {periodError && <p role="alert" className="mt-2 text-xs text-ui-danger">
-            {isAr ? 'الفترة غير صالحة أو خارج حدود تاريخ التقارير المسموح.' : 'Invalid period or outside authorized history.'}
-          </p>}
         </div>
-      </Modal>
+      </ReportAnchoredPopover>
       <div className="relative min-w-0">
         <Modal open={showDirectory} onClose={() => setShowDirectory(false)} title={isAr ? 'نوع التقرير' : 'Report type'} manageFocus>
           <div id="reports-type-directory" dir={isAr ? 'rtl' : 'ltr'} data-testid="reports-collapsible-directory">

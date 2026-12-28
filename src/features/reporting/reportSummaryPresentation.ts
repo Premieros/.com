@@ -32,13 +32,14 @@ export function reportSummaryPresentation(type: ReportType, lang: 'ar' | 'en'): 
     raw_material_financial: ['القيمة المحاسبية المسجلة', 'Recorded accounting value'],
     sales_component_reconciliation: ['قيمة الاستهلاك النظري', 'Theoretical consumption value'],
     financial_reconciliation: ['صافي المبيعات', 'Net sales'],
-    inventory: ['إجمالي الكمية', 'Total quantity'],
+    inventory: ['عدد الأرصدة', 'Balance row count'],
     low_stock: ['عدد الأصناف منخفضة المخزون', 'Low-stock item count'],
     top_consumed_components: ['عدد المكونات المعروضة', 'Displayed component groups'],
     top_consumed_products: ['عدد المنتجات المعروضة', 'Displayed product groups'],
   };
   const quantityTypes: ReportType[] = ['inventory', 'low_stock', 'top_consumed_components', 'top_consumed_products'];
   const basis: Partial<Record<ReportType, [string, string]>> = {
+    inventory: ['الرصيد الحالي بدون جمع وحدات قياس مختلفة.', 'Current balances without summing incompatible measurement units.'],
     sales_by_payment: [
       'قد يشمل التوزيع الدفع الآجل؛ ولا يمثل بالكامل النقدية المحصلة أو حركة الخزنة.',
       'Payment allocation may include credit; it is not entirely collected cash or treasury movement.',

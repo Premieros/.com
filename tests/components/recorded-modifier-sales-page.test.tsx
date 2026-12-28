@@ -30,11 +30,12 @@ describe('Sales by Product saved modifier view',()=>{
   fireEvent.click(columns);
   const columnDialog = screen.getByRole('dialog', { name: 'Columns and output' });
   expect(within(columnDialog).queryByRole('button', { name: /excel/i })).not.toBeInTheDocument();
-  fireEvent.click(within(columnDialog).getByRole('button', { name: 'Close' }));
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(screen.queryByRole('dialog',{name:'Columns and output'})).not.toBeInTheDocument();
   const filters=screen.getByRole('button',{name:/filters/i});
   fireEvent.click(filters);
   fireEvent.click(await screen.findByRole('checkbox',{name:'Group by recorded modifiers'}));
-  fireEvent.click(screen.getByRole('button',{name:'Run report'}));
+  fireEvent.click(screen.getByRole('button',{name:'Apply'}));
   expect((await screen.findAllByText('Saved cheese')).length).toBeGreaterThan(0);
   expect(screen.getByRole('note')).toHaveTextContent('saved invoice lines');
   const exportMenu = screen.getByRole('button', { name: 'Export' });

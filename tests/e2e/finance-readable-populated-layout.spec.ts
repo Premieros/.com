@@ -10,7 +10,7 @@ const org='00000000-0000-4000-8000-000000009844';
 const date='2026-12-28T08:00:00Z';
 const email='finance-readable-fixture@example.test';
 for(const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height:844},{lang:'en',width:1024,height:768}] as const){
-  test(`mobile WebKit scroll layout: populated expenses view-only ${mode.lang} ${mode.width}`,async({page})=>{
+  test(`mobile WebKit scroll layout: populated expenses view-only ${mode.lang} ${mode.width}`,async({page},info)=>{
     await page.setViewportSize({width:mode.width,height:mode.height});
     const long=mode.lang==='ar'?'وصف مصروف تجريبي طويل جدًا يجب أن يظهر كاملاً بدون اختصار في السجل المالي':'Long synthetic expense description that must be fully visible without text compression or clipping';
     const rows=Array.from({length:30},(_,i)=>({id:`00000000-0000-4000-8000-${String(9850+i).padStart(12,'0')}`,branch_id:branch,expense_date:'2026-12-28',created_at:date,status:'posted',category:'utilities',description:i===0?long:`Synthetic expense ${i+1}`,amount:10+i,payment_method:'cash',notes:'Synthetic only',account_id:null,treasury_account_id:null,shift_id:null,created_by:uid}));
@@ -44,6 +44,10 @@ for(const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height:
     await page.goto('/#/login');await page.locator('#login-username').fill('finance-readable-fixture');await page.locator('#login-pin').fill('1234');await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();await expect(page).toHaveURL(/#\/dashboard$/);
     await page.goto('/#/expenses');
     const root=page.getByTestId('expenses-page');await expect(root).toBeVisible();
+    const register=root.getByTestId('expenses-table-panel');
+    await expect(register).toHaveClass(/premier-register-workspace/);
+    await expect(register.locator('.premier-panel-surface')).toHaveCount(0);
+    await expect(register.getByTestId('expenses-register-tools').getByTestId('expenses-search')).toBeVisible();
     const table=root.getByTestId('data-table-scroll');await expect(table).toBeVisible();
     await expect(table.locator('tbody tr')).toHaveCount(30);
     const cell=table.locator('tbody td').filter({hasText:long}).first();await expect(cell).toHaveText(long);
@@ -55,5 +59,6 @@ for(const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height:
     await expect(page.getByTestId('page-top-controls').getByRole('button',{name:/^(Add|إضافة)$/})).toHaveCount(0);
     await expect(table.getByTitle(/^(Edit expense|Reverse expense|تعديل المصروف|عكس المصروف)$/)).toHaveCount(0);
     expect(reads.length).toBeGreaterThan(0);expect(reads.every(scope=>scope===`in.(${branch})`)).toBe(true);expect(writes).toEqual([]);
+    await info.attach(`expenses-quiet-${mode.lang}-${mode.width}`,{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
   });
 }
