@@ -16,7 +16,7 @@ import { Input, Select } from '@/components/Input';
 import { Modal } from '@/components/Modal';
 import { BranchBadge } from '@/components/BranchBadge';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { formatDate } from '@/lib/format';
+import { formatRegisterDate } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
 import { useAuth } from '@/context/AuthContext';
 import { useRoles } from '@/context/RolesContext';
@@ -374,7 +374,7 @@ export function UsersPage() {
         {u.is_active ? t('active') : t('inactive')}
       </span>
     )},
-    { key: 'created_at', header: t('date'), render: (u) => formatDate(u.created_at) },
+    { key: 'created_at', header: t('date'), render: (u) => formatRegisterDate(u.created_at, lang) },
     { key: 'actions', header: t('actions'), render: (u) => canOpenUserEditor ? (
       <div className="flex gap-1">
         <button onClick={() => void openEdit(u)} className="ui-icon-action ui-icon-action-info" title={t('edit')}><Edit2 className="w-4 h-4" /></button>
@@ -409,15 +409,15 @@ export function UsersPage() {
 
   return (
     <DesignSurface testId="users-page">
-      <DesignPageHeader title={t('users')} primaryAction={
-        canCreateUsers ? <Button size="sm" disabled={catalogAvailable === false} onClick={openAdd} data-testid="users-add"><Plus className="w-4 h-4" /> {t('addUser')}</Button> : undefined
-      } />
-      {catalogAvailable === false && <p role="status" className="text-sm text-ui-muted">{isAr ? 'تعذر التحقق من قائمة الأدوار. أعد الاتصال لإضافة مستخدم أو تغيير دوره أو فرعه.' : 'Role catalog unavailable. Reconnect before adding a user or changing their role or branch.'}</p>}
-      <DesignPanel testId="users-table-panel" presentation="register" registerLabel={t('users')} registerToolbarTestId="users-register-tools" registerToolbar={
+      <DesignPageHeader title={t('users')} actions={
         <div data-testid="users-search-panel" className="w-[240px] shrink-0">
           <DesignSearch value={search} onChange={setSearch} placeholder={t('search')} label={t('search')} testId="users-search" />
         </div>
-      }>
+      } primaryAction={
+        canCreateUsers ? <Button size="sm" disabled={catalogAvailable === false} onClick={openAdd} data-testid="users-add"><Plus className="w-4 h-4" /> {t('addUser')}</Button> : undefined
+      } />
+      {catalogAvailable === false && <p role="status" className="text-sm text-ui-muted">{isAr ? 'تعذر التحقق من قائمة الأدوار. أعد الاتصال لإضافة مستخدم أو تغيير دوره أو فرعه.' : 'Role catalog unavailable. Reconnect before adding a user or changing their role or branch.'}</p>}
+      <DesignPanel testId="users-table-panel" presentation="register" registerLabel={t('users')}>
         <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} loading={loading} emptyMessage={t('noData')} />
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>

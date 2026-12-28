@@ -35,9 +35,20 @@ for(const m of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',theme:
   });
   await page.goto('/#/login');await page.locator('#login-username').fill('users-review-fixture');await page.locator('#login-pin').fill('1234');await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();await expect(page).toHaveURL(/#\/dashboard$/);
   await page.goto('/#/users');const root=page.getByTestId('users-page');await expect(root).toBeVisible();
-  const register=root.getByTestId('users-table-panel');await expect(register).toHaveClass(/premier-register-workspace/);await expect(register.locator('.premier-panel-surface')).toHaveCount(0);await expect(register.getByTestId('users-register-tools').getByTestId('users-search')).toBeVisible();
+  const register=root.getByTestId('users-table-panel');await expect(register).toHaveClass(/premier-register-workspace/);await expect(register.locator('.premier-panel-surface')).toHaveCount(0);const row=page.getByTestId('page-top-controls');await expect(row.getByTestId('users-search')).toBeVisible();
+  await expect(row).toHaveCSS('flex-wrap','nowrap');await expect(register.getByTestId('users-register-tools')).toHaveCount(0);
+  const branchTrigger=row.getByTestId('branch-scope-indicator');
+  if(await branchTrigger.count()){const centers=await Promise.all([branchTrigger,row.getByTestId('users-search')].map(async el=>{const b=(await el.boundingBox())!;return b.y+b.height/2;}));expect(Math.abs(centers[0]-centers[1])).toBeLessThanOrEqual(3);}
   await expect(page.getByTestId('app-shell')).toHaveCSS('color-scheme',m.theme);
   const table=root.getByTestId('data-table-scroll');await expect(table).toBeVisible();await expect(table.locator('tbody tr')).toHaveCount(30);
+  const dates=table.locator('tbody td').filter({hasText:/2026/});await expect(dates).toHaveCount(30);
+  for(const cell of await dates.all()){const value=(await cell.textContent())??'';expect(value).not.toMatch(/[٠-٩۰-۹]/);expect(value).toMatch(m.lang==='ar'?/يناير/:/Jan/);}
+  const tableTools=root.getByTestId('data-table-tools-row');await expect(tableTools).toHaveCSS('flex-wrap','nowrap');
+  const columns=tableTools.getByTestId('data-table-columns');const summary=columns.locator('summary');await summary.scrollIntoViewIfNeeded();await summary.click();
+  const chooser=columns.locator(':scope > div');await expect(chooser).toBeVisible();
+  const checkbox=chooser.getByRole('checkbox',{name:m.lang==='ar'?'البريد الإلكتروني':'Email',exact:true});await checkbox.scrollIntoViewIfNeeded();
+  await expect.poll(()=>checkbox.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);
+  const before=await table.locator('thead th').count();await checkbox.uncheck();await expect(table.locator('thead th')).toHaveCount(before-1);await checkbox.check();await expect(table.locator('thead th')).toHaveCount(before);await checkbox.focus();await page.keyboard.press('Escape');await expect(chooser).toBeHidden();await expect(summary).toBeFocused();
   const text=table.locator('tbody td').filter({hasText:long}).first();await expect(text).toHaveText(long);await expect.poll(()=>text.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await expect.poll(()=>table.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);await expect.poll(()=>table.evaluate((el,rtl)=>{el.scrollLeft=rtl?-el.scrollWidth:el.scrollWidth;return Math.abs(el.scrollLeft)>0;},m.lang==='ar')).toBe(true);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
