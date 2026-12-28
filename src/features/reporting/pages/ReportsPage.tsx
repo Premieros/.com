@@ -1,3 +1,4 @@
+import { additiveReportCountKeys, sameUnitQuantityTotals } from '../reportColumnTotals';
 import { loadCurrentRawStockRows } from '../services/currentRawStockRows';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { loadRecordedModifierSales, summarizeRecordedModifierSales } from '../services/recordedModifierSales';
@@ -7,7 +8,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { DeferredDesktopTable, OptionalDesktopTableBoundary } from '@/components/design/OptionalDesktopTable';
 import { useDesktopPresentation } from '@/components/design/useDesktopPresentation';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2, Table2, Columns3 } from 'lucide-react';
+import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2, Table2, Columns3, Plus, Filter, ChevronDown } from 'lucide-react';
 import { costing, reporting, supabase } from '@/api';
 import { useAuth } from '@/context/AuthContext';
 import { stashReportReturnView, takeReportReturnView } from '../reportReturnView';
@@ -20,6 +21,7 @@ import { formatFinancialCurrency, formatDate, formatPercent, todayISO } from '@/
 import { reportDateRangeUtc } from '@/lib/businessTime';
 import { reportDatePreset, type ReportDatePreset } from '../reportDatePresets';
 import { ReportDateRangeControl } from '../components/ReportDateRangeControl';
+import { ReportAnchoredPopover } from '../components/ReportAnchoredPopover';
 import { reportPivotDimensions, REPORT_ROW_COUNT } from '../reportPivot';
 import { prepareReportPivotOutput } from '../reportPivotOutput';
 import { loadCurrentInventoryLevels } from '../services/currentInventoryLevels';
@@ -172,6 +174,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const [filtersDirty, setFiltersDirty] = useState(false);
   const [reportToolsOpen, setReportToolsOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportAnchor=useRef<HTMLButtonElement>(null);
+  const columnAnchor=useRef<HTMLButtonElement>(null);
   const [detailFiltersOpen, setDetailFiltersOpen] = useState(false);
   const [filterOptionsStatus, setFilterOptionsStatus] = useState<'loading' | 'error' | 'ready'>('ready');
   const filtersBeforeEditing = useRef<{ from: string; to: string; period: PeriodKey; filters: ReportFilters; dirty: boolean } | null>(null);
@@ -1341,7 +1345,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       sheetName: (reportTypes.find((row) => row.key === reportType)?.label ?? reportType).slice(0, 31),
       title: reportTypes.find((row) => row.key === reportType)?.label ?? reportType,
       subtitle: reportType === 'inventory' ? inventorySubtitle : `${reportBranchLabel} — ${appliedReport.current.from} — ${appliedReport.current.to}`,
-      totalRow: reportType === 'inventory' || tableSearch.trim() || (reportType === 'sales_by_product' && reportBranchIds.length !== 1) ? undefined : totalRow,
+      totalRow: standalone && !detail && !showAnalysis ? listFooterRow : reportType === 'inventory' || tableSearch.trim() || (reportType === 'sales_by_product' && reportBranchIds.length !== 1) ? undefined : totalRow,
       currencyColumns: reportType === 'inventory' ? [inventoryValueKey] : moneyKeys,
       integerColumns: excelProfile.integerColumns,
       columns,
@@ -1363,7 +1367,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       downloadCSV([...groupedOutput.data, groupedOutput.totalRow], `report_${reportType}_grouped_${period}`);
       return;
     }
-    downloadCSV(projectReportColumns(presentedRows, columns), `report_${reportType}${detail ? '_detail' : ''}_${period}`);
+    const rows = projectReportColumns(presentedRows, columns);
+    downloadCSV(standalone && !detail && !showAnalysis && listFooterRow ? [...rows, listFooterRow] : rows, `report_${reportType}${detail ? '_detail' : ''}_${period}`);
   };
 
   const reportTypes: { key: ReportType; label: string; icon: React.ReactNode }[] = [
@@ -1410,15 +1415,19 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   // already identifies integer columns: in cashier performance "المرتجعات"
   // is a number of invoices, while daily closing reports actual money.
   const integerKeys = getReportExcelProfile(reportType, lang as 'ar' | 'en').integerColumns;
-  const cashierCountKeys = reportType === 'cashier_performance' ? new Set(integerKeys) : new Set<string>();
+  const cashierCountKeys = additiveReportCountKeys(reportType, lang as 'ar' | 'en');
   const moneyKeys = [
+    // The sales list exposes the actual recorded sales amounts, not the legacy export-profile aliases.
+    ...(reportType === 'sales' ? (lang === 'ar'
+      ? ['قبل الخصم والضريبة', 'الخصم', 'الضريبة', 'إجمالي الفاتورة', 'المدفوع', 'صافي التحصيل']
+      : ['Subtotal', 'Discount', 'Tax', 'Invoice Total', 'Paid', 'Net Collection']) : []),
     lang === 'ar' ? 'الإجمالي' : 'Total', lang === 'ar' ? 'المبلغ' : 'Amount',
     lang === 'ar' ? 'الإجمالي الأصلي' : 'Original Total', lang === 'ar' ? 'المرتجع' : 'Refunded',
     lang === 'ar' ? 'صافي المبيعات' : 'Net Sales', lang === 'ar' ? 'مرتجع المشتريات' : 'Returned',
     lang === 'ar' ? 'صافي المشتريات' : 'Net Purchases', lang === 'ar' ? 'صافي المدفوع' : 'Net Paid',
     lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue', lang === 'ar' ? 'صافي البنود المسجل' : 'Recorded Line Net', lang === 'ar' ? 'تكلفة البضاعة المباعة' : 'COGS',
     lang === 'ar' ? 'مجمل الربح' : 'Gross Profit', lang === 'ar' ? 'المصروفات' : 'Expenses',
-    lang === 'ar' ? 'صافي الربح' : 'Net Profit', lang === 'ar' ? 'صافي الفاتورة' : 'Net Total',
+    lang === 'ar' ? 'صافي الربح' : 'Net Profit', lang === 'ar' ? 'صافي الفاتورة' : 'Net Total', lang === 'ar' ? 'صافي الفاتورة' : 'Net Sale',
     lang === 'ar' ? 'متوسط الفاتورة' : 'Avg Invoice', lang === 'ar' ? 'متوسط الفاتورة' : 'Avg Order',
     lang === 'ar' ? 'تكلفة الاستهلاك' : 'Consumption Cost', lang === 'ar' ? 'تكلفة المكونات' : 'Component Cost',
     lang === 'ar' ? 'سعر البيع' : 'Sale Price', lang === 'ar' ? 'الهامش' : 'Margin',
@@ -1426,7 +1435,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     lang === 'ar' ? 'المبلغ المرتجع' : 'Refunded Amount',
     lang === 'ar' ? 'كاش' : 'Cash', lang === 'ar' ? 'كارت' : 'Card',
     lang === 'ar' ? 'تحويل' : 'Transfer', lang === 'ar' ? 'بنك تاريخي غير مصنف' : 'Legacy Bank',
-    lang === 'ar' ? 'آجل' : 'Credit', lang === 'ar' ? 'حركة الخزنة' : 'Cash GL',
+    lang === 'ar' ? 'آجل' : 'Credit', lang === 'ar' ? 'آجل — مستحق من العميل' : 'Credit — Customer outstanding', lang === 'ar' ? 'حركة الخزنة' : 'Cash GL',
     lang === 'ar' ? 'حركة البنك' : 'Bank GL', lang === 'ar' ? 'فرق الخزنة' : 'Cash Difference',
     lang === 'ar' ? 'فرق البنك' : 'Bank Difference',
     lang === 'ar' ? 'قيمة الاستهلاك' : 'Consumption Value',
@@ -1463,8 +1472,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const groupDimensions = reportPivotDimensions(presentedRows, columns);
   const canAnalyze = !loading && !reportError && presentedRows.length > 0 && groupDimensions.length > 0;
   const showAnalysis = analysisView !== 'list' && canAnalyze && (!standalone || groupDimensions.includes(groupBy));
-  const reportMobilePrimaryColumns = columns.slice(0, 4);
-  const reportMobileSecondaryColumns = columns.slice(4);
   const allDefault = lang === 'ar' ? 'الكل' : 'All';
   const orderTypeLabels: Record<string, string> = { dine_in: t('dineIn'), takeaway: t('takeaway'), delivery: t('delivery'), drive_thru: t('driveThru') };
   const paymentMethodLabels: Record<string, string> = { cash: t('cash'), card: t('card'), transfer: t('transfer'), credit: t('credit') };
@@ -1526,6 +1533,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     && typeof presentedRows[0]?.[inventoryCurrencyKey] === 'string' ? String(presentedRows[0][inventoryCurrencyKey]) : null;
   const totalsByColumn = new Map(columns.flatMap((key) => {
     const isCount = cashierCountKeys.has(key);
+    // These reports already contain a source summary row followed by detail.
+    // Adding both would double count the same movements.
+    if (reportType === 'raw_material_financial' || reportType === 'sales_component_reconciliation') return [];
     const isInventoryValue = reportType === 'inventory' && key === inventoryValueKey && inventoryCostAllowed && inventoryPivotCurrency !== null;
     if (reportBranchIds.length !== 1 || (!isCount && !isInventoryValue && (!moneyKeys.includes(key) || nonAdditiveMoneyColumns.has(key)))) return [];
     const values = presentedRows.map((row) => row[key]);
@@ -1534,9 +1544,14 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     const sum = values.reduce((total, value) => total + value, 0);
     return !Number.isFinite(sum) || (isCount && !Number.isSafeInteger(sum)) ? [] : [[key, sum] as const];
   }));
-  const formatReportTotal = (value: number, key: string) => cashierCountKeys.has(key)
+  const quantityTotals = reportBranchIds.length === 1 ? sameUnitQuantityTotals(reportType, lang as 'ar' | 'en', presentedRows, columns) : new Map<string, number>();
+  const listTotals = new Map([...totalsByColumn, ...quantityTotals]);
+  const formatReportTotal = (value: number, key: string) => quantityTotals.has(key)
+    ? value.toLocaleString('en-US', { maximumFractionDigits: 6 }) : cashierCountKeys.has(key)
     ? value.toLocaleString('en-US') : formatFinancialCurrency(value, key === inventoryValueKey && inventoryPivotCurrency ? inventoryPivotCurrency : currency, lang);
   const reportTotalLabel = lang === 'ar' ? 'إجمالي النتائج المعروضة' : 'Filtered results total';
+  const footerLabelKey = columns.find(key => !listTotals.has(key));
+  const listFooterRow = listTotals.size ? Object.fromEntries(columns.filter(key => listTotals.has(key) || key === footerLabelKey).map(key => [key, listTotals.get(key) ?? reportTotalLabel])) : undefined;
 
   // Keep raw canonical dimensions for filtering, sorting, grouping and export.
   // Only their visible labels are localized.
@@ -1617,7 +1632,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       if (typeof value === 'number' && moneyKeys.includes(header)) return formatFinancialCurrency(value, currency, lang);
       return String(value ?? '');
     }));
-    openPrintWindow({ title: reportLabel, subtitle: reportType === 'inventory' ? `${inventorySubtitle} — ${inventorySource}` : `${reportBranchLabel} — ${appliedReport.current.from} - ${appliedReport.current.to}`, headers, rows, lang: lang as 'ar' | 'en' });
+    openPrintWindow({ title: reportLabel, subtitle: reportType === 'inventory' ? `${inventorySubtitle} — ${inventorySource}` : `${reportBranchLabel} — ${appliedReport.current.from} - ${appliedReport.current.to}`, headers, rows, footer: standalone && !showAnalysis && listFooterRow ? headers.map(key => listTotals.has(key) ? String(formatReportTotal(listTotals.get(key)!,key)) : String(listFooterRow[key] ?? '')) : undefined, lang: lang as 'ar' | 'en' });
   };
 
   latestReportActions.current = {
@@ -1672,12 +1687,12 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
                     </tr>
                   ))}
                 </tbody>
-                {totalsByColumn.size > 0 && (
+                {listTotals.size > 0 && (
                   <tfoot className="sticky bottom-0 z-[5] border-t-2 border-ui-border-strong bg-ui-page-alt text-ui-text shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
                     <tr>
                       {columns.map((key, index) => (
                         <td key={key} className={`whitespace-nowrap px-3 py-2.5 text-sm font-extrabold tabular-nums ${index === 0 ? 'sticky start-0 bg-ui-page-alt' : ''}`}>
-                          {totalsByColumn.has(key) ? formatReportTotal(totalsByColumn.get(key)!, key) : index === 0 ? reportTotalLabel : null}
+                          {listTotals.has(key) ? formatReportTotal(listTotals.get(key)!, key) : key === footerLabelKey ? reportTotalLabel : null}
                         </td>
                       ))}
                     </tr>
@@ -1750,6 +1765,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         onRunReport={runReport}
         loading={loading}
         pendingChanges={filtersDirty}
+        compactDialog={standalone}
+        onCancel={closeDetailFilters}
       />
     </div>
   );
@@ -1800,39 +1817,39 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         <span>{productGrouped ? (lang === 'ar' ? 'تصدير التجميع Excel' : 'Grouped Excel export') : (lang === 'ar' ? 'تصدير Excel' : 'Excel export')}</span>
       </button>
   );
+  const filterButton=<button type="button" data-testid="toggle-detail-filters"
+      aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
+      className="report-toolbar-control border border-ui-border bg-ui-surface text-ui-text">
+      {standalone?<Filter className="h-4 w-4" aria-hidden="true"/>:<SlidersHorizontal className="h-3.5 w-3.5 text-ui-primary" aria-hidden="true" />}
+      <span>{lang === 'ar' ? 'الفلاتر' : 'Filters'}</span>
+    </button>;
+  const columnButton=<button ref={columnAnchor} type="button" data-testid="report-output-actions" aria-haspopup="dialog" aria-expanded={reportToolsOpen}
+      aria-label={lang==='ar'?'الأعمدة':'Columns'}
+      onClick={() => setReportToolsOpen(true)}
+      className={standalone?'report-column-plus bg-ui-primary text-ui-primary-fg':'report-toolbar-control border border-ui-border bg-ui-surface text-ui-text'}>
+      {standalone?<Plus size={18} aria-hidden="true"/>:<Columns3 size={15} aria-hidden="true"/>}
+      <span className={standalone?'sr-only':''}>{lang === 'ar' ? 'الأعمدة' : 'Columns'}</span>
+    </button>;
+  const printButton=can('reports.print') && (
+      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handlePrint}
+        data-testid="report-quick-print"
+        title={t('print')}
+        className="report-toolbar-control border border-ui-border bg-ui-surface text-ui-text disabled:cursor-not-allowed disabled:opacity-50">
+        <Printer className="h-4 w-4" aria-hidden="true" />
+        <span>{lang === 'ar' ? 'طباعة' : 'Print'}</span>
+      </button>);
   const headerActions = <>
     {can('reports.export') && (standalone ? (
-      <button type="button" data-testid="report-export-menu" aria-haspopup="dialog" aria-expanded={exportMenuOpen}
-        onClick={() => setExportMenuOpen(true)} disabled={loading || reportError || columns.length === 0}
+      <button ref={exportAnchor} type="button" data-testid="report-export-menu" aria-haspopup="dialog" aria-expanded={exportMenuOpen}
+        onClick={() => setExportMenuOpen(value=>!value)} disabled={loading || reportError || columns.length === 0}
         className="report-toolbar-control border border-ui-border bg-ui-surface text-ui-text disabled:opacity-50">
-        <Download size={15} aria-hidden="true" />{lang === 'ar' ? 'تصدير' : 'Export'}
+        <Download size={15} aria-hidden="true" />{lang === 'ar' ? 'تصدير' : 'Export'}<ChevronDown size={13} aria-hidden="true"/>
       </button>
     ) : excelButton)}
     {standalone && groupControl}
     {showDate && standalone && <ReportDateRangeControl isAr={lang === 'ar'} range={{ from: appliedReport.current.from, to: appliedReport.current.to }}
       disabled={loading} onApply={range => { setFrom(range.from); setTo(range.to); setPeriod('custom'); runReport(); }} />}
-    <button type="button" data-testid="toggle-detail-filters"
-      aria-haspopup="dialog" aria-expanded={detailFiltersOpen} onClick={openDetailFilters}
-      className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-md border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
-      <SlidersHorizontal className="h-3.5 w-3.5 text-ui-primary" aria-hidden="true" />
-      <span className={standalone ? 'sr-only sm:not-sr-only' : ''}>{lang === 'ar' ? 'الفلاتر' : 'Filters'}</span>
-    </button>
-    <button type="button" data-testid="report-output-actions" aria-haspopup="dialog" aria-expanded={reportToolsOpen}
-      onClick={() => setReportToolsOpen(true)}
-      className="inline-flex min-h-9 items-center rounded-md border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt">
-      {standalone && <Columns3 className="h-4 w-4 sm:hidden" aria-hidden="true" />}
-      <span className={standalone ? 'sr-only sm:not-sr-only' : ''}>{lang === 'ar' ? 'الأعمدة' : 'Columns'}</span>
-    </button>
-    {can('reports.print') && (
-      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handlePrint}
-        data-testid="report-quick-print"
-        title={t('print')}
-        className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-md border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt disabled:cursor-not-allowed disabled:opacity-50">
-        <Printer className="h-3.5 w-3.5 text-ui-muted" aria-hidden="true" />
-        <span>{lang === 'ar' ? 'طباعة' : 'Print'}</span>
-      </button>
-    )}
-    {standalone && <div className="flex shrink-0 flex-nowrap items-center gap-1.5" data-testid="report-inline-result-tools">{tableControls}</div>}
+    {!standalone && <>{filterButton}{columnButton}{printButton}</>}
     {showDate && !standalone && (
       <span dir="ltr" data-testid="report-active-period" className="hidden shrink-0 whitespace-nowrap text-xs text-ui-muted xl:inline">
         {filtersBeforeEditing.current?.from ?? from} — {filtersBeforeEditing.current?.to ?? to}
@@ -1845,18 +1862,21 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       {standalone ? <WorkspaceControls>{headerActions}</WorkspaceControls> : (
         <PageHeader title={reportTypes.find(item => item.key === reportType)?.label ?? t('reports')} actions={headerActions} />
       )}
-      {standalone && can('reports.export') && <Modal open={exportMenuOpen} onClose={() => setExportMenuOpen(false)} title={lang === 'ar' ? 'تصدير التقرير' : 'Export report'} manageFocus>
-        <div data-testid="report-export-options" className="grid gap-2" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-          {excelButton}
+      {standalone && can('reports.export') && <ReportAnchoredPopover open={exportMenuOpen} anchor={exportAnchor} onClose={() => setExportMenuOpen(false)} title={lang === 'ar' ? 'تصدير التقرير' : 'Export report'} rtl={lang==='ar'} width={250}>
+        <div data-testid="report-export-options" className="report-export-options grid gap-1" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
           <Button variant="outline" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {productGrouped ? (lang === 'ar' ? 'تصدير التجميع CSV' : 'Grouped CSV export') : t('exportCsv')}</Button>
+          {excelButton}
           {productGrouped ? <>
             <Button data-testid="report-detail-export-excel" variant="outline" size="sm" className="w-full justify-start" onClick={() => exportExcelOutput(true)} disabled={loading || reportError || columns.length === 0}><Download className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية Excel' : 'Original rows Excel export'}</Button>
             <Button data-testid="report-detail-export-csv" variant="outline" size="sm" className="w-full justify-start" onClick={() => exportCSVOutput(true)} disabled={loading || reportError || columns.length === 0}><FileDown className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية CSV' : 'Original rows CSV export'}</Button>
             <p className="text-xs text-ui-muted">{lang === 'ar' ? 'التجميع يطابق الجدول الظاهر. السجلات الأصلية مطابقة للبحث قبل التجميع.' : 'Grouped export matches the visible table. Original rows match the search before grouping.'}</p>
           </> : showAnalysis && <p className="text-xs text-ui-muted">{lang === 'ar' ? 'التصدير يشمل السجلات الأصلية المطابقة للبحث.' : 'Export contains the original matching report rows.'}</p>}
         </div>
-      </Modal>}
-      <Modal open={reportToolsOpen} onClose={() => setReportToolsOpen(false)}
+      </ReportAnchoredPopover>}
+      {standalone ? <ReportAnchoredPopover open={reportToolsOpen} anchor={columnAnchor} onClose={()=>setReportToolsOpen(false)} title={lang==='ar'?'الأعمدة والإخراج':'Columns and output'} rtl={lang==='ar'} width={300}>
+        <ColumnPicker inline columns={allColumns} visibleColumns={visibleColumns} onToggle={key=>toggleColumn(key,allColumns)} onShowAll={showAllColumns}
+          onMove={(key,direction)=>moveColumn(key,direction,allColumns)} onResetOrder={resetColumnOrder} lang={lang} hiddenCount={hiddenCount}/>
+      </ReportAnchoredPopover> : <Modal open={reportToolsOpen} onClose={() => setReportToolsOpen(false)}
         title={lang === 'ar' ? 'الأعمدة والإخراج' : 'Columns and output'} manageFocus>
         <div className="space-y-3" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
           <ColumnPicker inline
@@ -1877,7 +1897,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             </div>
           )}
         </div>
-      </Modal>
+      </Modal>}
 
       {data.length > 0 && columns.length === 0 && (
         <p role="status" className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-3 py-2 text-sm text-ui-warning">
@@ -1925,17 +1945,19 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           branchId={activeSavedClose.branchId} branchName={branchNameById(activeSavedClose.branchId)} day={activeSavedClose.day}/>
       </Modal>}
       <Modal manageFocus open={detailFiltersOpen} onClose={closeDetailFilters}
-        title={lang === 'ar' ? 'فلاتر التقرير' : 'Report filters'} size="xl">
+        title={lang === 'ar' ? 'فلاتر التقرير' : 'Report filters'} size={standalone?'sm':'xl'} centered={standalone}>
         {filterPanel}
       </Modal>
 
-      <Card className="p-3 border-ui-border bg-ui-surface shadow-ui">
+      {standalone && printButton && <div className="report-print-row" data-testid="report-print-row">{printButton}</div>}
+      <Card className={standalone?"report-plain-table-card p-3 border-ui-border bg-ui-surface shadow-ui":"p-3 border-ui-border bg-ui-surface shadow-ui"}>
         <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-ui-border pb-2" data-testid="report-view-toolbar">
           <div className="min-w-0">
             {!standalone && <h2 className="text-sm font-bold text-ui-text">{reportTypes.find(item => item.key === reportType)?.label ?? t('reports')}</h2>}
             <p className="text-xs text-ui-muted">{reportBranchLabel} · <span dir="ltr">{reportType === 'inventory' ? inventoryAsOf : `${appliedReport.current.from} — ${appliedReport.current.to}`}</span></p>
           </div>
           {!standalone && viewControls}
+          {standalone && <div className="report-table-actions" data-testid="report-table-actions">{tableControls}{filterButton}{columnButton}</div>}
         </div>
         {!loading && !reportError && <div data-testid="report-source-summary" className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-ui-border pb-2 text-xs text-ui-muted">
           {reportType === 'inventory' || (reportType === 'sales_by_product' && (productGrouped || reportBranchIds.length !== 1)) ? null : <span>{summaryPresentation.totalLabel}: <strong className="tabular-nums text-ui-text">{summaryPresentation.totalIsQuantity
@@ -1980,66 +2002,22 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
               : reportType === 'inventory' ? (lang==='ar'?'لا توجد أرصدة مخزون حالية في نطاق الفروع والمستودع المحدد.':'No current inventory balances in the selected branch and warehouse scope.') : (lang === 'ar' ? `لا توجد سجلات فعلية لهذا التقرير في الفترة ${from} إلى ${to} ونطاق الفروع الحالي. جرّب توسيع الفترة أو تغيير الفرع.` : `No records exist for this report from ${from} to ${to} within the current branch scope. Try another period or branch.`)}</div>
         ) : (
           <div ref={reportRowsRef}>
-            <div data-testid="reports-mobile-results" className="space-y-2 sm:hidden">
-              {pagedRows.rows.map((row, index) => (
-                <article key={index} className="rounded-xl border border-ui-border bg-ui-surface p-3 shadow-ui-sm">
-                  <dl className="divide-y divide-ui-border">
-                    {reportMobilePrimaryColumns.map((key) => {
-
-                      return (
-                        <div key={key} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] gap-3 py-2 first:pt-0 last:pb-0">
-                          <dt className="break-words text-xs font-semibold text-ui-muted">{key}</dt>
-                          <dd className="break-words text-sm text-ui-text">
-                            {renderReportCell(row, key)}
-                          </dd>
-                        </div>
-                      );
-                    })}
-                  </dl>
-                  {reportMobileSecondaryColumns.length > 0 && (
-                    <details className="mt-2 rounded-lg border border-ui-border bg-ui-page-alt/50">
-                      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center px-3 text-xs font-bold text-ui-primary">
-                        {lang === 'ar' ? 'التفاصيل' : 'Details'} · {reportMobileSecondaryColumns.length}
-                      </summary>
-                      <dl className="divide-y divide-ui-border border-t border-ui-border px-3">
-                        {reportMobileSecondaryColumns.map((key) => {
-
-                          return (
-                            <div key={key} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] gap-3 py-2">
-                              <dt className="break-words text-xs font-semibold text-ui-muted">{key}</dt>
-                              <dd className="break-words text-sm text-ui-text">
-                                {renderReportCell(row, key)}
-                              </dd>
-                            </div>
-                          );
-                        })}
-                      </dl>
-                    </details>
-                  )}
-                </article>
-              ))}
-            </div>
-
-            <div data-table-viewport="" className="hidden overflow-auto overscroll-x-contain overscroll-y-auto sm:block">
+            <div data-testid="reports-mobile-results" data-table-viewport="" tabIndex={0}
+              role="region" aria-label={lang === 'ar' ? 'نتائج التقرير، تمرير أفقي' : 'Report results, horizontal scrolling'}
+              className="report-readable-viewport overflow-auto overscroll-x-contain overscroll-y-auto">
               {desktopReportPresentation ? (
                 <OptionalDesktopTableBoundary fallback={<DeferredDesktopTable render={renderLegacyReportTable} />}>
                   <Suspense fallback={<DeferredDesktopTable render={renderLegacyReportTable} />}>
                     <PremierReportAntTable rows={pagedRows.rows} columns={columns}
                       paginationKey={pagedRows.page} isRtl={lang === 'ar'}
                       sort={tableSort} direction={tableSortDirection} changeSort={changeSort}
-                      renderCell={renderReportCell} totals={totalsByColumn} totalLabel={reportTotalLabel}
+                      renderCell={renderReportCell} totals={listTotals} totalLabel={reportTotalLabel}
                       formatTotal={formatReportTotal} />
                   </Suspense>
                 </OptionalDesktopTableBoundary>
               ) : renderLegacyReportTable()}
             </div>
-            {totalsByColumn.size > 0 && (
-              <dl className="mt-2 space-y-1 border-t border-ui-border px-2 py-2 text-xs sm:hidden" aria-label={reportTotalLabel}>
-                {[...totalsByColumn].map(([key, value]) => (
-                  <div key={key} className="flex justify-between gap-2"><dt>{key}</dt><dd className="font-bold">{formatReportTotal(value, key)}</dd></div>
-                ))}
-              </dl>
-            )}
+            {listTotals.size > 0 && <p className="mt-2 text-xs text-ui-muted" data-testid="report-column-total-scope">{lang === 'ar' ? 'الإجماليات تشمل كل النتائج المطابقة للبحث، وليس الصفحة الحالية. لا تجمع الأسعار أو النسب أو وحدات القياس المختلفة.' : 'Totals cover all matching rows, not just this page. Rates, unit prices and incompatible units are not summed.'}</p>}
             {pagedRows.totalPages > 1 && (
               <nav className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-ui-border pt-3 text-xs text-ui-muted" aria-label={lang === 'ar' ? 'صفحات نتائج التقرير' : 'Report result pages'} data-testid="report-table-pagination">
                 <span>{lang === 'ar' ? `الصفحة ${pagedRows.page} من ${pagedRows.totalPages}` : `Page ${pagedRows.page} of ${pagedRows.totalPages}`}</span>

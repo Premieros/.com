@@ -40,6 +40,7 @@ export interface PrintReportOptions {
   subtitle?: string;
   headers: string[];
   rows: string[][];
+  footer?: string[];
   lang?: 'ar' | 'en';
   paperSize?: 'A4';
 }
@@ -50,6 +51,7 @@ export function openPrintWindow(options: PrintReportOptions): void {
   const subtitle = options.subtitle ? `<p class="subtitle">${escapeHtml(options.subtitle)}</p>` : '';
   const head = options.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('');
   const body = options.rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('');
+  const footer = options.footer ? `<tfoot><tr>${options.footer.map(c => `<td>${escapeHtml(c)}</td>`).join('')}</tr></tfoot>` : '';
   const win = window.open('', '_blank', 'width=960,height=680');
   if (!win) return;
   win.document.write(
@@ -64,11 +66,12 @@ export function openPrintWindow(options: PrintReportOptions): void {
   th { background: #f1f5f9; text-align: start; padding: 8px 10px; border: 1px solid #e2e8f0; }
   td { padding: 6px 10px; border: 1px solid #e2e8f0; }
   tr:nth-child(even) td { background: #fafbfc; }
+  tfoot td { font-weight: bold; border-top: 2px solid #94a3b8; background: #f1f5f9; }
   ${options.paperSize === 'A4' ? '@page { size: A4; margin: 12mm; }' : ''}
   @media print { body { margin: 12px; } }
 </style></head>
 <body><h1>${title}</h1>${subtitle}
-<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
+<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${footer}</table>
 <script>window.onload = function(){ window.focus(); window.print(); };</script>
 </body></html>`,
   );
