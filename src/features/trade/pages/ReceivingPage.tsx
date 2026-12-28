@@ -1,3 +1,4 @@
+import { ProcurementRegisterTools } from '../components/ProcurementRegisterTools';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -257,11 +258,11 @@ export function ReceivingPage() {
   return (
     <DesignSurface testId="receiving-page">
       <DesignPageHeader title={t('receiving')} />
-      <div className="flex gap-2 mb-4">
+      <ProcurementRegisterTools testId="receiving-register-tools" inlineClassName="flex gap-2 mb-4">
         <Button size="sm" variant={tab === 'backorders' ? 'primary' : 'outline'} onClick={() => openTab('backorders')}><PackageOpen className="w-4 h-4" /> {t('backorders')}</Button>
         <Button size="sm" variant={tab === 'receipts' ? 'primary' : 'outline'} onClick={() => openTab('receipts')}><History className="w-4 h-4" /> {t('receipts')}</Button>
         <Button size="sm" variant={tab === 'evaluation' ? 'primary' : 'outline'} onClick={() => openTab('evaluation')}><Trophy className="w-4 h-4" /> {t('supplierEvaluation')}</Button>
-      </div>
+      </ProcurementRegisterTools>
 
       {tab === 'backorders' && (
         <DesignPanel testId="backorders-panel">

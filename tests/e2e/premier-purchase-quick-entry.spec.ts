@@ -141,11 +141,15 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
   await displayMode.getByRole('button').first().click();
   await expect(table).toBeVisible();
   await expect(mobileRecord).toBeHidden();
-  const dimensions = await searchPanel.evaluate(el => ({
-    width: el.getBoundingClientRect().width, scroll: el.scrollWidth, viewport: document.documentElement.clientWidth,
-  }));
-  expect(dimensions.width).toBeLessThanOrEqual(dimensions.viewport);
-  expect(dimensions.scroll).toBeLessThanOrEqual(Math.ceil(dimensions.width));
+  const top = page.getByTestId('page-top-controls');
+  await expect(top).toHaveCSS('flex-wrap','nowrap');
+  await expect.poll(()=>top.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+  expect(await top.evaluate(el=>el.getBoundingClientRect().width<=document.documentElement.clientWidth+1)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  for(const control of [listSearch,audit]){
+    await control.scrollIntoViewIfNeeded();
+    expect(await control.evaluate(el=>{const r=el.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return hit===el||el.contains(hit);})).toBe(true);
+  }
   await page.setViewportSize({ width: 1280, height: 900 });
 
   const addPurchase = page.getByTestId('page-top-controls').getByTestId('workspace-primary-target')
