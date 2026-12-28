@@ -241,3 +241,80 @@
     --premier-toolbar-control:44px;
   }
 }
+
+
+/* Stable back-office frame. Reuses the existing layout tokens and portal
+   targets; deliberately does not affect the parallel reports stack, POS, KDS,
+   device screens, printed documents or any business action. */
+@media screen {
+  [data-premier-stable-controls="true"] {
+    --premier-controls-top: calc(var(--premier-header-top) + var(--premier-header-height) + 4px);
+    font-family: Cairo, system-ui, sans-serif;
+  }
+  [data-premier-stable-controls="true"] :is([data-testid="app-content-shell"], [data-testid="app-main"], [data-testid="design-content-surface"]) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    box-sizing: border-box;
+  }
+  [data-premier-stable-controls="true"] [data-testid="design-content-surface"] > .premier-page-tools {
+    position: sticky;
+    inset-block-start: var(--premier-controls-top);
+    z-index: 25;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    background: rgb(var(--ui-page));
+    border-block-end: 1px solid rgb(var(--ui-border));
+    padding-block: 4px;
+    box-sizing: border-box;
+  }
+  [data-premier-stable-controls="true"] .premier-page-tools :is([data-testid="workspace-primary-target"], [data-testid="page-actions"] > *, [data-testid="page-branch-wrapper"]) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  [data-premier-stable-controls="true"] .premier-page-tools [data-testid="page-branch-wrapper"] {
+    flex: 0 1 160px;
+  }
+  [data-premier-stable-controls="true"] .premier-page-tools :is([data-testid="workspace-primary-target"], [data-testid="page-actions"] > *) {
+    flex: 0 1 auto;
+  }
+  [data-premier-stable-controls="true"] :is([data-testid="data-table-toolbar"], [data-table-viewport], [data-testid="data-table-scroll"]) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    box-sizing: border-box;
+  }
+  [data-premier-stable-controls="true"] [data-testid="data-table-toolbar"] {
+    flex-wrap: wrap;
+  }
+  [data-premier-stable-controls="true"] [data-testid="data-table-scroll"] {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  [data-premier-stable-controls="true"] :is(button, input, select, textarea) {
+    font-family: inherit;
+  }
+}
+@media screen and (min-width:1024px) {
+  [data-premier-stable-controls="true"] > [data-testid="app-sidebar"],
+  [data-premier-stable-controls="true"] [data-testid="app-content-shell"] {
+    transition-property: none;
+  }
+}
+@media screen and (max-width:1023px) {
+  [data-premier-stable-controls="true"] {
+    --premier-header-top: calc(6px + env(safe-area-inset-top));
+    --premier-content-top: calc(68px + env(safe-area-inset-top));
+  }
+  [data-premier-stable-controls="true"] .premier-page-tools [data-testid="page-actions"] > *,
+  [data-premier-stable-controls="true"] [data-testid="data-table-toolbar"] > * {
+    flex: 0 1 auto !important;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+}
+/* Avoid trapping the working area when a soft keyboard reduces its height. */
+@media screen and (max-height:280px) {
+  [data-premier-stable-controls="true"] [data-testid="design-content-surface"] > .premier-page-tools {
+    position: relative;
+    inset-block-start: auto;
+  }
+}
