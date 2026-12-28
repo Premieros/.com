@@ -142,7 +142,6 @@ jobs:
           retention-days: 3
 
   browser-smoke:
-    needs: [verify, db]
     runs-on: ubuntu-latest
     env:
       SUPABASE_PROJECT_REF: hvqlkapynjfjikqithvd
