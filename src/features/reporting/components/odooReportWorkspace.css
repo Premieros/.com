@@ -204,3 +204,20 @@
     .report-print-row { margin-block:7px; }
   }
 }
+
+/* A report is always a table, including on phones. Preserve intrinsic column
+   widths; contain overflow in the report viewport, never the document. */
+@media screen {
+  .report-readable-viewport { min-inline-size: 0; max-inline-size: 100%; scrollbar-width: auto; }
+  .report-readable-viewport table, .premier-financial-report table, [data-testid="report-pivot-table"] {
+    table-layout: auto; inline-size: 100%; min-inline-size: max-content;
+  }
+  .report-readable-viewport :is(th,td), .premier-financial-report table :is(th,td), [data-testid="report-pivot-table"] :is(th,td) {
+    white-space: nowrap; overflow: visible; text-overflow: clip; max-inline-size: none; overflow-wrap: normal;
+  }
+  .report-readable-viewport :is(th,td) > button { white-space: nowrap; }
+  @media (max-width: 639px) {
+    .report-readable-viewport { max-block-size: none !important; overflow-x: auto; overflow-y: auto; touch-action: pan-x pan-y; }
+    .report-readable-viewport tr > :first-child { position: static !important; }
+  }
+}

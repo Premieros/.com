@@ -334,6 +334,15 @@ test('Arabic mobile reports keep directory, comparison, pivot and financial stat
   await expect(page.getByTestId('report-period-comparison')).toBeVisible();
   await expect(page.getByTestId('reports-mobile-results')).toBeVisible();
   await expect(page.getByTestId('reports-mobile-results')).toHaveCSS('overscroll-behavior-y','auto');
+  const viewport=page.getByTestId('reports-mobile-results');
+  const reportTable=viewport.getByTestId('report-results-table');
+  await expect(reportTable.locator('thead th')).not.toHaveCount(0);
+  await expect(reportTable.locator('tfoot')).toBeVisible();
+  await expect.poll(()=>viewport.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+  const fullCell=reportTable.locator('tbody tr').first().locator('td').last();
+  await expect(fullCell).toHaveCSS('white-space','nowrap');
+  await expect.poll(()=>viewport.evaluate(el=>{el.scrollLeft=-el.scrollWidth; return Math.abs(el.scrollLeft)>0;})).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.getByTestId('report-group-by').selectOption('طريقة الدفع');
   await expect(page.getByTestId('report-pivot-row')).toHaveValue('طريقة الدفع');
   await expect(page.getByTestId('report-pivot-table')).toBeVisible();
@@ -974,3 +983,53 @@ test('Daily closing saved detail action requires explicit unlimited-history perm
   expect(evidenceCalls).toBe(0);
   expect(writes).toEqual([]);
 });
+
+for (const mode of [{lang:'en', width:320},{lang:'ar',width:390},{lang:'en',width:1440}] as const) {
+  test(`Readable report cells and full-column totals ${mode.lang}/${mode.width}`, async ({page})=>{
+    await page.setViewportSize({width:mode.width,height:844});
+    const {writes}=await fixture(page,mode.lang,'light');
+    const longName=mode.lang==='ar'?'اسم عميل تجريبي طويل للغاية لا ينبغي قص أي حرف من هذا الاسم':'Long synthetic customer name that must remain complete without shrinking or ellipsis';
+    await page.route('**/rest/v1/sales?**',async route=>{
+      const req=route.request();const u=new URL(req.url());
+      if(req.method()!=='GET'||!['eq.'+branch,'in.('+branch+')'].includes(u.searchParams.get('branch_id')||''))return route.fallback();
+      return route.fulfill({json:rows.slice(0,2).map(r=>({...r,customer:{name:longName,name_en:longName}}))});
+    });
+    await page.goto('/#/reports/view?type=sales&from=2026-12-19&to=2026-12-21');
+    const vp=page.getByTestId('reports-mobile-results');
+    const table=vp.getByTestId('report-results-table');
+    const cell=table.locator('tbody td').filter({hasText:longName}).first();
+    await expect(cell).toHaveText(longName);
+    await expect(cell).toHaveCSS('white-space','nowrap');
+    await expect.poll(()=>cell.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    await expect(table.locator('tfoot')).toContainText('201');
+    await expect.poll(()=>vp.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+    await expect.poll(()=>vp.evaluate((el,rtl)=>{el.scrollLeft=rtl?-el.scrollWidth:el.scrollWidth;return Math.abs(el.scrollLeft)>0;},mode.lang==='ar')).toBe(true);
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.getByTestId('report-table-search').fill('DEMO-121');
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await expect(table.locator('tfoot')).toContainText('100');
+    if(mode.width===1440){
+      await page.getByTestId('report-export-menu').click();
+      const excelEvent=page.waitForEvent('download');
+      await page.getByTestId('report-quick-export-excel').click();
+      const excel=await excelEvent;
+      const workbook=XLSX.read(readFileSync((await excel.path())!),{type:'buffer'});
+      const records=XLSX.utils.sheet_to_json<Record<string,unknown>>(workbook.Sheets[workbook.SheetNames[workbook.SheetNames.length-1]]);
+      expect(records).toHaveLength(2);
+      expect(records[0].Invoice).toBe('DEMO-121');
+      expect(records[1].Branch).toBe('Filtered results total');
+      expect(records[1]['Net Sales']).toBe(100);
+      await page.getByTestId('report-export-menu').click();
+      const csvEvent=page.waitForEvent('download');
+      await page.getByTestId('report-export-options').getByRole('button',{name:/CSV/i}).click();
+      const csv=await csvEvent;
+      const contents=readFileSync((await csv.path())!,'utf8');
+      expect(contents).toContain('Filtered results total');
+      expect(contents).not.toContain('DEMO-120');
+      await page.evaluate(()=>{window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;});
+      await page.getByTestId('report-quick-print').click();
+      expect(await page.evaluate(()=>new DOMParser().parseFromString(document.body.dataset.syntheticPrint||'','text/html').querySelector('tfoot')?.textContent)).toContain('100');
+    }
+    expect(writes).toEqual([]);
+  });
+}

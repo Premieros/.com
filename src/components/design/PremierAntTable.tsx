@@ -33,13 +33,14 @@ type PresentationExtras<T> = {
   renderTitle?: (column: Column<T>) => ReactNode;
   headerSort?: (column: Column<T>) => 'ascending' | 'descending' | 'none';
   totalLabel?: string;
+  totalLabelKey?: string;
   testId?: string;
 };
 
 export function PremierAntTable<T extends { id?: string }>({
   rows, columns, totals, showCheckbox, allSelected, selectedIds, toggleAll,
   toggleRow, renderCell, renderFilter, onRowClick, fitColumns, density, isRtl, emptyMessage,
-  renderTitle, headerSort, totalLabel, testId = 'premier-ant-table',
+  renderTitle, headerSort, totalLabel, totalLabelKey, testId = 'premier-ant-table',
 }: DesktopTablePresentation<T> & PresentationExtras<T>) {
   const [identity, setIdentity] = useState(readIdentity);
   useLayoutEffect(() => {
@@ -136,7 +137,7 @@ export function PremierAntTable<T extends { id?: string }>({
                 return (
                   <Table.Summary.Cell key={column.key} index={index + (showCheckbox ? 1 : 0)}>
                     <div className={`font-bold tabular-nums text-ui-text ${column.className ?? ''}`}>
-                      {index === 0 && !total && (totalLabel ?? (isRtl ? 'إجمالي الصفوف المعروضة' : 'Visible rows total'))}
+                      {(totalLabelKey ? column.key === totalLabelKey : index === 0) && !total && (totalLabel ?? (isRtl ? 'إجمالي الصفوف المعروضة' : 'Visible rows total'))}
                       {total && <span data-testid={`data-table-total-${total.key}`} aria-label={total.label}>{total.format(total.sum)}</span>}
                     </div>
                   </Table.Summary.Cell>
