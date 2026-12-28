@@ -49,6 +49,16 @@ if(base){
    for(const [fingerprint,count] of Object.entries(baseline.records)){
      // Any removed card, action, permission-bearing control or altered callback
      // requires an explicit reviewed migration mapping and functional parity test.
+     // 2026-12-28 user-requested reports-only presentation: retire the one
+     // decorative bar chart and executive KPI summary on report pages. These
+     // exact fingerprints are not authorization-bearing controls. The original
+     // baseline remains intact; selected report source rows, permissions,
+     // filters, table/pivot, print and Excel are still guarded and browser-tested.
+     if ((baseline.file === 'src/features/reporting/pages/ReportsPage.tsx' && fingerprint === 'RechartsBarChart ' && count === 1) ||
+         (baseline.file === 'src/features/reporting/pages/ReportsCenterPage.tsx' && fingerprint === 'ReportsExecutiveKpis onVerifiedTotal={setVerifiedIncome}' && count === 1)) {
+       if (current.records[fingerprint]) missing.push(baseline.file+' retired report decoration '+fingerprint);
+       continue;
+     }
      // Explicitly reviewed presentation mapping: a known zero count must display
      // as 0, not the shared financial/missing-value dash. Preserve title, icon,
      // source value and all four cards; do not reset the original baseline.
@@ -150,7 +160,7 @@ if(base){
      // named, keyboard-accessible primary chooser (sales-ant-pilot.spec.ts).
      if (baseline.file.endsWith('/ReportsCenterPage.tsx') &&
          fingerprint === 'button data-testid="toggle-reports-directory" | onClick={() => setShowDirectory(true)}') {
-       reviewedActionMapping = "button aria-label={isAr ? 'اختر التقرير: ملخص التقارير' : 'Select report: Reports overview'} | data-testid=\"toggle-reports-directory\" | onClick={() => setShowDirectory(true)}";
+       reviewedActionMapping = "button aria-label={isAr ? 'اختر التقرير' : 'Select report'} | data-testid=\"toggle-reports-directory\" | onClick={() => setShowDirectory(true)}";
      }
      // Keep both create-user controls; protect a pending submission and clear
      // only a role that cannot be granted in the newly selected branch.
@@ -171,7 +181,14 @@ if(base){
      }
      if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[treasuryBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
-   for(const id of baseline.testIds)if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
+   for(const id of baseline.testIds) {
+     // Exactly the removed bar-chart surface, not any report action or table.
+     if (baseline.file === 'src/features/reporting/pages/ReportsPage.tsx' && id === '"premier-report-chart"') {
+       if (current.testIds.includes(id)) missing.push(baseline.file+' retired report decoration testId '+id);
+       continue;
+     }
+     if(!current.testIds.includes(id))missing.push(baseline.file+' testId '+id);
+   }
  }
  const inventory=JSON.parse(fs.readFileSync(inventoryFile,'utf8'));
  for(const page of inventory.pages)if(!fs.existsSync(page.file))missing.push('page '+page.file);

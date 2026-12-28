@@ -1,4 +1,4 @@
-import { fireEvent,render,screen,waitFor } from '@testing-library/react';
+import { fireEvent,render,screen,within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe,expect,it,vi } from 'vitest';
 const mocked=vi.hoisted(()=>({excel:vi.fn().mockResolvedValue(undefined),from:vi.fn(), branches:[{id:'branch',name:'Branch'}], selected:['branch']}));
@@ -25,18 +25,24 @@ describe('Sales by Product saved modifier view',()=>{
   for(const key of ['select','in','gte','lt','order'] as const) builder[key].mockReturnValue(builder);
   mocked.from.mockReturnValue(builder);
   render(<MemoryRouter><ReportsPage standalone controlledReportType="sales_by_product" controlledFrom="2026-12-01" controlledTo="2026-12-02"/></MemoryRouter>);
-  const output = screen.getByRole('button', { name: 'Columns and output' });
-  fireEvent.click(output);
-  await waitFor(()=>expect(screen.getByRole('button',{name:'exportExcel'})).toBeDisabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  const columns = screen.getByRole('button', { name: 'Columns' });
+  expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+  fireEvent.click(columns);
+  const columnDialog = screen.getByRole('dialog', { name: 'Columns and output' });
+  expect(within(columnDialog).queryByRole('button', { name: /excel/i })).not.toBeInTheDocument();
+  fireEvent.click(within(columnDialog).getByRole('button', { name: 'Close' }));
   const filters=screen.getByRole('button',{name:/filters/i});
   fireEvent.click(filters);
   fireEvent.click(await screen.findByRole('checkbox',{name:'Group by recorded modifiers'}));
   fireEvent.click(screen.getByRole('button',{name:'Run report'}));
   expect((await screen.findAllByText('Saved cheese')).length).toBeGreaterThan(0);
   expect(screen.getByRole('note')).toHaveTextContent('saved invoice lines');
-  fireEvent.click(output);
-  fireEvent.click(screen.getByRole('button',{name:'exportExcel'}));
+  const exportMenu = screen.getByRole('button', { name: 'Export' });
+  expect(exportMenu).toBeEnabled();
+  fireEvent.click(exportMenu);
+  const exports = screen.getByRole('dialog', { name: 'Export report' });
+  expect(within(exports).getAllByRole('button', { name: 'Excel export' })).toHaveLength(1);
+  fireEvent.click(within(exports).getByRole('button', { name: 'Excel export' }));
   expect(mocked.excel).toHaveBeenCalledWith(expect.objectContaining({
    data:[expect.objectContaining({Product:'Original line product','Recorded Modifiers':'Saved cheese','Net Quantity':1,'Recorded Line Net':20})],
    sourceNote:expect.stringContaining('saved invoice lines'),

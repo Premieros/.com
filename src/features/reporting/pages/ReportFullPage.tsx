@@ -47,10 +47,6 @@ export function ReportFullPage() {
   const permittedOperational = REPORT_REGISTRY.filter(item => item.permissions.every(permission => can(permission as Permission))
     && businessReportAllowed(runtime, item.key, item.category));
   const permittedFinancial = can('reports.financial') ? FINANCIAL_REPORTS.filter(item => businessFinancialViewAllowed(runtime, item.key)) : [];
-  const financialNames = Object.fromEntries(FINANCIAL_REPORTS.map(item => [item.key, item]));
-  const selectedReportTitle = isFinancial && financialView
-    ? (isAr ? financialNames[financialView]?.ar : financialNames[financialView]?.en)
-    : (isAr ? allowedReport?.title : allowedReport?.titleEn);
   const financialAllowed = isFinancial && can('reports.financial') && financialView
     && businessFinancialViewAllowed(runtime, financialView);
   const validDates = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)
@@ -83,24 +79,23 @@ export function ReportFullPage() {
   return (
     <section className="min-w-0 space-y-3" dir={isAr ? 'rtl' : 'ltr'} data-testid="report-full-page">
       <PageHeader
-        title={selectedReportTitle || (isAr ? 'التقرير التفصيلي' : 'Detailed report')}
+        title={<ReportTypeSelect heading isAr={isAr} value={isFinancial ? `financial:${financialView}` : type || 'unavailable'}
+          operational={permittedOperational} financial={permittedFinancial} onPick={pickReport} />}
         primaryAction={<div className="flex min-w-0 flex-nowrap items-center gap-1.5" data-testid="report-picker-row">
           <button type="button" onClick={() => navigate(validDates ? `/reports?${new URLSearchParams({ from, to })}` : '/reports')}
             data-testid="report-back-to-center"
             aria-label={isAr ? 'العودة إلى التقارير' : 'Back to reports'}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-page-alt px-2.5 text-xs font-bold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-surface sm:h-10 sm:px-3.5">
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-ui-border bg-ui-page-alt px-2.5 text-xs font-bold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-surface sm:h-10 sm:px-3.5">
             <ArrowRight className={`h-3.5 w-3.5 ${isAr ? '' : 'rotate-180'}`} aria-hidden="true" />
             <span className="hidden min-[460px]:inline">{isAr ? 'التقارير' : 'Reports'}</span>
           </button>
-          <ReportTypeSelect isAr={isAr} value={isFinancial ? `financial:${financialView}` : type || 'unavailable'}
-            operational={permittedOperational} financial={permittedFinancial} onPick={pickReport} />
         </div>}
         actions={<div data-testid="report-full-actions" data-report-page-tools="true" className="flex shrink-0 items-center gap-1.5">
           {validDates && (allowedReport || financialAllowed) && (
             <button type="button" aria-haspopup="dialog" aria-expanded={compareOpen} data-testid="report-period-comparison"
               aria-label={isAr ? 'مقارنة الفترة' : 'Compare period'}
               onClick={() => setCompareOpen(true)}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-2.5 text-xs font-semibold text-ui-text">
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-ui-border bg-ui-surface px-2.5 text-xs font-semibold text-ui-text">
               <CalendarRange className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">{isAr ? 'مقارنة الفترة' : 'Compare period'}</span>
             </button>
