@@ -538,6 +538,12 @@ for (const mode of [{lang:'ar',theme:'light'},{lang:'en',theme:'light'},{lang:'a
       await expect(metrics.nth(0)).toContainText('700');
       await expect(metrics.nth(1)).toContainText('250');
       await expect(metrics.nth(2)).toContainText('450');
+      await expect(page.getByTestId('app-shell')).toHaveCSS('color-scheme',theme);
+      if(width<640) {
+        const select=balances.getByTestId('data-table-mobile-filters').locator('select');
+        await expect(select).toHaveCSS('background-color',theme==='dark'?'rgb(32, 39, 49)':'rgb(255, 255, 255)');
+        await expect(select).toHaveCSS('color',theme==='dark'?'rgb(238, 242, 248)':'rgb(17, 24, 39)');
+      }
       await expect(summary).toHaveCSS('display','flex');
       await expect(summary).toHaveCSS('flex-wrap','nowrap');
       await expect(metrics.first()).toHaveCSS('box-shadow','none');
