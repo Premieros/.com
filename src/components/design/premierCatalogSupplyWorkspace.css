@@ -421,3 +421,18 @@
 @media screen {
  [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:empty { display: none; }
 }
+
+/* The direct party registers keep the existing filters, sort and view choices
+   in the page tool row. Embedded center panels retain their previous layout. */
+@media screen {
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-party-register-tools] > div {
+    flex: 0 0 auto; flex-wrap: nowrap; min-inline-size: max-content;
+    max-inline-size: none; justify-content: start; gap: 8px;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-party-register-tools] [data-premier-design-search] {
+    flex: 0 0 224px; inline-size: 224px;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-party-register-tools] label {
+    white-space: nowrap; border-radius: 8px;
+  }
+}

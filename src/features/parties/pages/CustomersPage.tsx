@@ -13,6 +13,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader } from '@/components/design/DesignSurface';
 import { DesignSearch } from '@/components/design/DesignSearch';
+import { PartyRegisterTools } from '../components/PartyRegisterTools';
 import { DesignPanel } from '@/components/design/DesignPanel';
 import { DesignPagination } from '@/components/design/DesignPagination';
 import { WorkspaceMeter } from '@/components/design/WorkspaceIndicators';
@@ -456,7 +457,7 @@ export function CustomersPage() {
           <CustomerSupportInbox key={branchFilter} branchId={branchFilter} />
         </DesignPanel>
       ) : <DesignPanel testId="customers-table-panel" bodyClassName="p-4 sm:p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <PartyRegisterTools testId="customers-register-tools">
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" role="tablist" aria-label={ar ? 'عرض العملاء' : 'Customer views'}>
             {([
               { key: 'all', ar: 'الكل', en: 'All customers', count: allRows.length },
@@ -531,7 +532,7 @@ export function CustomersPage() {
               </button>
             </div>
           </div>
-        </div>
+        </PartyRegisterTools>
         {qrLoading && <p role="status" className="mb-2 text-xs text-ui-muted">{ar ? 'جارٍ تحميل عملاء QR...' : 'Loading QR customers...'}</p>}
         {qrLoadError && <p role="alert" className="mb-2 text-xs text-ui-danger">
           {ar ? 'تعذر تحميل عملاء QR؛ تظهر سجلات العملاء المسجلين فقط. ' : 'Could not load QR customers; showing registered customers only. '}{qrLoadError}
