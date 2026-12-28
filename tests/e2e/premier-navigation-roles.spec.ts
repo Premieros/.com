@@ -7,6 +7,9 @@ const branch = '00000000-0000-0000-0000-000000000082';
 
 for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
   test(`Premier departments follow ${role} permissions on desktop and touch`, async ({ page }) => {
+    // The manager now exercises each independent department as well as the
+    // existing mobile, product, sales and customer-service workflows.
+    if (role === 'branch_manager') test.setTimeout(60_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => {
       localStorage.setItem('pos_lang', 'ar');

@@ -99,7 +99,7 @@ describe('Premier sidebar section organization', () => {
     } as const;
     for (const [section, expected] of Object.entries(sections)) {
       const actual = grouped[section as keyof typeof grouped]?.map(item => item.id);
-      expect(actual, section).toEqual(expect.arrayContaining(expected));
+      expect(actual, section).toEqual(expect.arrayContaining([...expected]));
       for (const unwanted of Object.entries(sections).filter(([key]) => key !== section).flatMap(([, links]) => [...links])) {
         expect(actual, section).not.toContain(unwanted);
       }
