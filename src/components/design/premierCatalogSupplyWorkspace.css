@@ -30,7 +30,8 @@
     [data-testid="purchase-requests-search-panel"], [data-testid="rfqs-search-panel"],
     [data-testid="raw-stock-filters"], [data-testid="expenses-search-panel"],
     [data-testid="payments-search-panel"], [data-testid="accounts-search-panel"],
-    [data-testid="journal-search-panel"], [data-testid="costing-search-panel"]
+    [data-testid="journal-search-panel"], [data-testid="costing-search-panel"],
+    [data-testid="users-search-panel"], [data-testid="approval-center-filter-panel"]
   ) {
     min-inline-size: 0;
     max-inline-size: 100%;
@@ -70,7 +71,8 @@
     [data-testid="purchase-requests-table-panel"], [data-testid="rfqs-table-panel"],
     [data-testid="expenses-table-panel"], [data-testid="accounts-table-panel"],
     [data-testid="journal-table-panel"], [data-testid="reconciliation-table-panel"],
-    [data-testid="payments-ar-table-panel"]
+    [data-testid="payments-ar-table-panel"], [data-testid="branches-table-panel"],
+    [data-testid="users-table-panel"]
   ):has([data-testid="data-table"]) > .premier-panel-body {
     padding-inline: 0;
   }
@@ -127,6 +129,38 @@
     [data-premier-reviewed-register="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
       inset-block-start: 8px;
       max-block-size: calc(100dvh - 16px);
+    }
+  }
+}
+
+/* Mixed administrative consoles: navigation chrome only. Embedded audit,
+   operational health, kitchen station and printer/settings content is not
+   eligible for the reviewed-register marker. Keep existing sections, labels,
+   permissions, selected tab, and scroll ownership. */
+@media screen {
+  [data-premier-config-navigation="true"] :is(
+    [data-testid="admin-center-navigation"], [data-testid="settings-section-rail"],
+    [data-testid="super-admin-section-rail"]
+  ) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    gap: 8px;
+  }
+  [data-premier-config-navigation="true"] :is(
+    [data-testid="settings-section-rail"], [data-testid="super-admin-section-rail"]
+  ) > button {
+    min-block-size: var(--premier-toolbar-control);
+    flex-shrink: 0;
+    transition-property: color, background-color, border-color, box-shadow;
+  }
+  [data-premier-config-navigation="true"] [data-testid="super-admin-section-rail"] {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  @media (max-width:767px) {
+    [data-premier-config-navigation="true"] [data-testid="settings-section-rail"] {
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
     }
   }
 }
