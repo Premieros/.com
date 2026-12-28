@@ -31,7 +31,11 @@ describe('grouped product report output parity', () => {
       { row:'Product', column:'Branch', measure:'Net Revenue' }, false, (_, value) => value);
     expect(multi.measure).toBe(REPORT_ROW_COUNT);
     const single = selected.filter(row => row.Branch === 'Branch A');
-    const net = single.reduce((sum,row) => sum + row['Net Revenue'],0);
+    const net = single.reduce((sum,row) => {
+      const amount = row['Net Revenue'];
+      if (typeof amount !== 'number' || !Number.isFinite(amount)) throw new Error('Missing numeric fixture amount');
+      return sum + amount;
+    },0);
     const one = prepareReportPivotOutput(single, ['Branch','Product','Net Revenue'], new Map([['Net Revenue',net]]),
       {row:'Branch',column:'',measure:'Net Revenue'},false,(_,value)=>value);
     expect(one.output?.totalRow).toEqual({Branch:'Total','Net Revenue':net});

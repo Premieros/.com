@@ -641,21 +641,22 @@ test('Grouped product report matches the complete authorized searched results in
   const table=XLSX.utils.sheet_to_json<unknown[]>(sheet,{header:1});
   expect(table[0]).toEqual(['Product','Synthetic branch','Synthetic branch B','Loaded row count']);
   expect(table.slice(1,-1).map(row=>row.map(String))).toEqual(visibleRows);
-  expect(table.at(-1)).toEqual(['Total',16,16,32]);
+  expect(table[table.length-1]).toEqual(['Total',16,16,32]);
   expect(sheet.D18).toMatchObject({t:'n',v:32});
   expect(JSON.stringify(wb.Sheets.Summary)).toContain('2026-12-31');
   expect(JSON.stringify(wb.Sheets.Summary)).toContain('Keep product');
   const details=await verifyExport('report-detail-export-excel');
   expect(details.filename).toContain('_detail_');
   const detailBook=XLSX.read(details.bytes,{type:'buffer'});
-  const detailSheet=detailBook.Sheets[detailBook.SheetNames.at(-1)!];
+  const detailSheet=detailBook.Sheets[detailBook.SheetNames[detailBook.SheetNames.length-1]];
   expect(XLSX.utils.sheet_to_json(detailSheet)).toHaveLength(32);
   await page.getByTestId('report-export-menu').click();
   const csvPromise=page.waitForEvent('download');
   await page.getByRole('button',{name:'Grouped CSV export',exact:true}).click();
   const csv=await csvPromise;
   const csvText=readFileSync((await csv.path())!,'utf8').replace(/^\uFEFF/,'');
-  expect(csvText.split('\n').at(-1)).toBe('Total,16,16,32');
+  const csvRows=csvText.split('\n');
+  expect(csvRows[csvRows.length-1]).toBe('Total,16,16,32');
   expect(csvText).not.toContain('Excluded');
   await page.evaluate(()=>{
     window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;
@@ -667,7 +668,7 @@ test('Grouped product report matches the complete authorized searched results in
       subtitle:doc.querySelector('.subtitle')?.textContent};
   });
   expect(printed.rows.slice(0,-1)).toEqual(visibleRows);
-  expect(printed.rows.at(-1)).toEqual(['Total','16','16','32']);
+  expect(printed.rows[printed.rows.length-1]).toEqual(['Total','16','16','32']);
   expect(printed.subtitle).toContain('2026-12-31');
   expect(printed.subtitle).toContain('Keep product');
   expect(reads).toBeGreaterThan(0);
