@@ -406,11 +406,11 @@
     [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) > [data-testid="data-table-mobile-filters"] {
       display: inline-flex; align-items: center; flex: 0 0 max-content; white-space: nowrap;
       gap: 8px; margin: 0; padding: 0 8px; border: 1px solid rgb(var(--ui-border)); border-radius: 8px;
-      min-block-size: 44px; background: rgb(var(--ui-surface));
+      min-block-size: 44px; background: rgb(var(--ui-surface-raised));
     }
     [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-mobile-filters"] select {
       inline-size: auto; min-inline-size: 136px; min-block-size: 44px; max-inline-size: none;
-      background: rgb(var(--ui-surface)); color: rgb(var(--ui-text)); border: 0;
+      background: rgb(var(--ui-surface-raised)); color: rgb(var(--ui-text)); border: 0;
     }
     [data-premier-single-row-tools="true"] [data-testid="data-table-tools-row"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-view-toggle"] > button {
       border-radius: 8px; transition-property: color,background-color,border-color;
