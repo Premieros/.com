@@ -261,8 +261,8 @@ test('Reports entry has no KPI/charts and selected report exports the same autho
   expect(download.suggestedFilename()).toMatch(/report_sales.*\.xlsx$/);
   const path=await download.path();
   const workbook=XLSX.read(readFileSync(path!), { type: 'buffer' });
-  const worksheet=workbook.Sheets[workbook.SheetNames[0]];
-  const cells=JSON.stringify(XLSX.utils.sheet_to_json(worksheet,{header:1}));
+  // The first sheet is the export's metadata; inspect every worksheet for the actual data rows.
+  const cells=JSON.stringify(workbook.SheetNames.map(name => XLSX.utils.sheet_to_json(workbook.Sheets[name],{header:1})));
   expect(cells).toContain('DEMO-121');
   expect(cells).not.toContain('DEMO-120');
   expect(overviewRequests).toEqual([]);
