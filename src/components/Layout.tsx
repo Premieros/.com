@@ -175,6 +175,12 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const stableWorkspace = (fluidWorkspace || centerWorkspace) &&
     ![APP_ROUTES.reports, APP_ROUTES.reportView, APP_ROUTES.financialReports, APP_ROUTES.auditLog, APP_ROUTES.financeCenter, APP_ROUTES.orderHours, APP_ROUTES.consumptionReport, APP_ROUTES.monthReview, APP_ROUTES.periodDocuments]
       .some(route => location.pathname === route || location.pathname.startsWith(`${route}/`));
+  // Motion is initially limited to the reviewed, ordinary register pilot.
+  // No POS/KDS, sales entry, printing, reports or device settings.
+  const registerMotion = stableWorkspace && [
+    APP_ROUTES.products, APP_ROUTES.treasury, APP_ROUTES.journal,
+    APP_ROUTES.users, APP_ROUTES.expenses,
+  ].some(route => route === location.pathname);
   const desktopSidebarHidden = desktopSidebarPreference ?? false;
   const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
@@ -300,13 +306,13 @@ function AccountLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (lastAnimatedPath.current === location.pathname) return;
     lastAnimatedPath.current = location.pathname;
-    if (!usesFluidWorkspace(location.pathname) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (registerMotion || !usesFluidWorkspace(location.pathname) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const surface = mainContentRef.current?.querySelector('[data-testid="design-content-surface"]');
     const animation = surface?.animate?.([{ opacity: 0.94 }, { opacity: 1 }], {
       duration: 160, easing: 'ease-out',
     });
     return () => animation?.cancel();
-  }, [location.pathname]);
+  }, [location.pathname, registerMotion]);
 
   const activeSidebarItem = visibleItems
     .filter((item) => location.pathname === item.route || location.pathname.startsWith(`${item.route}/`))
@@ -389,7 +395,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-premier-center-workspace={centerWorkspace ? "true" : undefined} data-premier-stable-controls={stableWorkspace ? "true" : undefined} data-premier-catalog-supply={stableWorkspace && isCatalogSupplyWorkspace(location.pathname) ? "true" : undefined} data-premier-finance-register={stableWorkspace && isFinanceRegisterWorkspace(location.pathname) ? "true" : undefined} data-premier-admin-register={stableWorkspace && isAdminRegisterWorkspace(location.pathname) ? "true" : undefined} data-premier-config-navigation={isConfigNavigationWorkspace(location.pathname) ? "true" : undefined} data-premier-single-row-tools={stableWorkspace && [APP_ROUTES.products, APP_ROUTES.treasury, APP_ROUTES.journal, APP_ROUTES.users].some(route => route === location.pathname) ? "true" : undefined} data-premier-reviewed-register={stableWorkspace && (isCatalogSupplyWorkspace(location.pathname) || isFinanceRegisterWorkspace(location.pathname) || isAdminRegisterWorkspace(location.pathname)) ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-premier-center-workspace={centerWorkspace ? "true" : undefined} data-premier-stable-controls={stableWorkspace ? "true" : undefined} data-premier-catalog-supply={stableWorkspace && isCatalogSupplyWorkspace(location.pathname) ? "true" : undefined} data-premier-finance-register={stableWorkspace && isFinanceRegisterWorkspace(location.pathname) ? "true" : undefined} data-premier-admin-register={stableWorkspace && isAdminRegisterWorkspace(location.pathname) ? "true" : undefined} data-premier-config-navigation={isConfigNavigationWorkspace(location.pathname) ? "true" : undefined} data-premier-single-row-tools={stableWorkspace && [APP_ROUTES.products, APP_ROUTES.treasury, APP_ROUTES.journal, APP_ROUTES.users, APP_ROUTES.expenses].some(route => route === location.pathname) ? "true" : undefined} data-premier-register-motion={registerMotion ? "true" : undefined} data-premier-reviewed-register={stableWorkspace && (isCatalogSupplyWorkspace(location.pathname) || isFinanceRegisterWorkspace(location.pathname) || isAdminRegisterWorkspace(location.pathname)) ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui sm:px-5"

@@ -366,3 +366,31 @@
   [data-premier-fluid-workspace="true"] .premier-modifier-workspace input[type="search"],
   [data-premier-fluid-workspace="true"] .premier-modifier-workspace input[placeholder] { border-radius:10px; }
 }
+
+/* Premier register motion: short, non-blocking, one entrance on the actual
+   mounted content. The fixed header, tools, table geometry and scroll owners
+   never move. No animation on ordinary data/filters or operational views. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  [data-premier-register-motion="true"] [data-testid="design-content-surface"] > [data-premier-motion-content] {
+    animation: premier-register-reveal 180ms cubic-bezier(.22,1,.36,1);
+  }
+  @keyframes premier-register-reveal {
+    from { opacity: .88; }
+    to { opacity: 1; }
+  }
+  [data-premier-register-motion="true"] .premier-section-link[aria-current="page"]::after {
+    transform-origin: left center;
+  }
+  [data-premier-register-motion="true"][dir="rtl"] .premier-section-link[aria-current="page"]::after {
+    transform-origin: right center;
+  }
+  [data-premier-register-motion="true"] .premier-sidebar-page-link {
+    transition: color 140ms ease, background-color 140ms ease;
+  }
+}
+@media screen and (prefers-reduced-motion: reduce) {
+  [data-premier-register-motion="true"] [data-testid="design-content-surface"] > [data-premier-motion-content] {
+    animation: none;
+  }
+  [data-premier-register-motion="true"] .premier-sidebar-page-link { transition: none; }
+}

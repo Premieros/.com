@@ -15,7 +15,7 @@ export function DesignSurface({
   testId: string;
 }) {
   return (
-    <section data-testid={testId} className={clsx('min-w-0 space-y-2', className)}>
+    <section data-testid={testId} data-premier-motion-content className={clsx('min-w-0 space-y-2', className)}>
       {children}
     </section>
   );

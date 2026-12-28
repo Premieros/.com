@@ -18,7 +18,7 @@ import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
 import { Input, Select, Textarea } from '@/components/Input';
 import { Modal } from '@/components/Modal';
-import { formatFinancialCurrency, formatCurrency, formatDate, formatDateTime, todayISO } from '@/lib/format';
+import { formatFinancialCurrency, formatCurrency, formatRegisterDate, formatRegisterDateTime, todayISO } from '@/lib/format';
 import { exportToExcel } from '@/lib/excel';
 import { useSettings } from '@/context/SettingsContext';
 import { useBranches } from '@/hooks/useBranches';
@@ -478,8 +478,8 @@ export function ExpensesPage() {
   const columns: Column<Expense>[] = [
     actors.column('created_by', isAr ? 'سجّل المصروف' : 'Recorded by', isAr),
     actors.column('voided_by', isAr ? 'عكس المصروف' : 'Reversed by', isAr),
-    { key: 'expense_date', header: t('date'), render: (e) => formatDate(e.expense_date, lang) },
-    { key: 'created_at', header: isAr ? 'وقت التسجيل' : 'Registered at', render: (e) => e.created_at ? formatDateTime(e.created_at, lang) : '-' },
+    { key: 'expense_date', header: t('date'), render: (e) => formatRegisterDate(e.expense_date, lang) },
+    { key: 'created_at', header: isAr ? 'وقت التسجيل' : 'Registered at', render: (e) => e.created_at ? formatRegisterDateTime(e.created_at, lang) : '-' },
     { key: 'status', header: isAr ? 'الحالة' : 'Status', render: (e) => (
       <span className={e.status === 'voided' ? 'font-semibold text-ui-danger' : 'font-semibold text-ui-success'}>
         {e.status === 'voided' ? (isAr ? 'معكوس/ملغي' : 'Voided/Reversed') : (isAr ? 'مرحل وفعال' : 'Posted/Active')}
@@ -526,6 +526,9 @@ export function ExpensesPage() {
         )}
         actions={
           <>
+            <div data-testid="expenses-search-panel" className="w-[240px] shrink-0">
+              <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} label={t('search')} placeholder={t('search')} testId="expenses-search" />
+            </div>
             <Button variant="outline" size="sm" onClick={handleExport}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>
             {can('expenses.routing.manage') && (
               <Button variant="outline" size="sm" onClick={() => { selectRouteCategory(routeCategory); setRoutingOpen(true); }}>
@@ -535,11 +538,7 @@ export function ExpensesPage() {
           </>
         }
       />
-      <DesignPanel testId="expenses-table-panel" presentation="register" registerLabel={t('expenses')} registerToolbarTestId="expenses-register-tools" registerToolbar={
-        <div data-testid="expenses-search-panel" className="w-[240px] shrink-0">
-          <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} label={t('search')} placeholder={t('search')} testId="expenses-search" />
-        </div>
-      }>
+      <DesignPanel testId="expenses-table-panel" presentation="register" registerLabel={t('expenses')}>
         <div className="text-sm leading-relaxed text-ui-muted">
           {isAr
             ? 'كل سجلات المصروفات ظاهرة هنا، بما فيها السجلات المعكوسة/الملغاة. السجل المعكوس يظهر مشطوبًا وحالته وسبب العكس واضحان؛ التقارير المالية الفعالة تعتمد السجلات المرحلة فقط.'
