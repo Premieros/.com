@@ -6,6 +6,7 @@ import { formatFinancialCurrency } from '@/lib/format';
 import type { Language } from '@/lib/types';
 import type { ReportFilterKey, ReportFilters } from './reportFilters';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
+import { REPORT_DATE_PRESETS } from './reportDatePresets';
 
 interface FilterOption {
   value: string;
@@ -131,13 +132,7 @@ export function ReportFilterBar({
                 className="h-9 w-full rounded-ui border border-ui-border bg-ui-surface-raised px-2.5 text-xs font-semibold text-ui-text focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-ring"
               >
                 <option value="custom">{lang === 'ar' ? 'مخصص' : 'Custom'}</option>
-                <option value="today">{lang === 'ar' ? 'اليوم' : 'Today'}</option>
-                <option value="yesterday">{lang === 'ar' ? 'أمس' : 'Yesterday'}</option>
-                <option value="last7">{lang === 'ar' ? 'آخر 7 أيام' : 'Last 7 days'}</option>
-                <option value="last30">{lang === 'ar' ? 'آخر 30 يومًا' : 'Last 30 days'}</option>
-                <option value="this_month">{lang === 'ar' ? 'هذا الشهر' : 'This month'}</option>
-                <option value="last_month">{lang === 'ar' ? 'الشهر الماضي' : 'Last month'}</option>
-                <option value="this_year">{lang === 'ar' ? 'هذه السنة' : 'This year'}</option>
+                {REPORT_DATE_PRESETS.map(preset => <option key={preset.key} value={preset.key}>{lang === 'ar' ? preset.ar : preset.en}</option>)}
               </select>
             </div>
           )}
@@ -203,13 +198,13 @@ export function ReportFilterBar({
 
         <div className="flex flex-col gap-2 border-t border-ui-border pt-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-1.5">
+            <div className="inline-flex flex-wrap items-baseline gap-1">
               <span className="text-ui-muted">{totalLabel || t('total')}: </span>
-              <span className="font-extrabold tabular-nums text-ui-accent">{total === null ? (lang === 'ar' ? 'غير متاح' : 'Unavailable') : totalIsQuantity ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(total) : formatFinancialCurrency(total, currency, lang)}</span>
+              <span className="font-semibold tabular-nums text-ui-text">{total === null ? (lang === 'ar' ? 'غير متاح' : 'Unavailable') : totalIsQuantity ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(total) : formatFinancialCurrency(total, currency, lang)}</span>
             </div>
-            <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-1.5">
+            <div className="inline-flex flex-wrap items-baseline gap-1">
               <span className="text-ui-muted">{countLabel || t('count')}: </span>
-              <span className="font-extrabold tabular-nums text-ui-text">{count}</span>
+              <span className="font-semibold tabular-nums text-ui-text">{count}</span>
             </div>
             {summaryNote && <p className="w-full text-xs text-ui-muted" role="note">{summaryNote}</p>}
             {pendingChanges && (

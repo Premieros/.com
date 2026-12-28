@@ -95,11 +95,35 @@
   .premier-page-tools:has([data-report-page-tools="true"]) [data-testid="workspace-primary-target"] { max-width:100%; }
   [data-testid="report-picker-row"] .report-type-picker { width:min(70vw,245px); }
 }
-/* On phones, the output menu already contains both Excel/CSV and Print.
-   Keep those actions available there rather than crowding the compact row. */
+/* On phones the single tools rail scrolls without widening the document. */
 @media screen and (max-width:639px) {
-  .premier-page-tools:has([data-testid="report-full-actions"]) :is([data-testid="report-quick-export-excel"], [data-testid="report-quick-print"]) { display:none; }
   .premier-page-tools:has([data-testid="report-full-actions"]) [data-testid="report-inline-result-tools"] > label:first-of-type { width:105px; }
   .premier-page-tools:has([data-testid="report-full-actions"]) [data-testid="toggle-detail-filters"],
   .premier-page-tools:has([data-testid="report-full-actions"]) [data-testid="report-output-actions"] { min-width:36px; justify-content:center; padding-inline:8px; }
+}
+
+/* Title chooser, compact report tools and tabular results scoped to reports. */
+@media screen {
+  .report-title-picker.report-type-picker { display:block; inline-size:100%; max-inline-size:330px; min-inline-size:0; }
+  .report-title-select {
+    display:block; inline-size:100%; min-inline-size:0; max-inline-size:100%;
+    border:0; background:transparent; color:rgb(var(--ui-text)); font:inherit;
+    font-weight:700; text-overflow:ellipsis; padding-inline-end:10px;
+  }
+  .report-title-select:focus-visible { outline:2px solid rgb(var(--ui-ring)); outline-offset:1px; }
+  .report-title-select option, .report-title-select optgroup { background:rgb(var(--ui-surface)); color:rgb(var(--ui-text)); }
+  .report-toolbar-control {
+    display:inline-flex; flex-shrink:0; min-block-size:36px; align-items:center;
+    justify-content:center; gap:6px; border-radius:6px; padding-inline:9px;
+    font-weight:600; font-size:.75rem; white-space:nowrap;
+  }
+  .report-toolbar-control:focus-visible { outline:2px solid rgb(var(--ui-ring)); outline-offset:1px; }
+  [data-testid="report-group-by"] { border:0; min-block-size:32px !important; }
+  [data-testid="report-full-page"] [data-testid="report-results-table"] { font-variant-numeric:tabular-nums; }
+  [data-testid="report-full-page"] [data-table-viewport] { max-inline-size:100%; overscroll-behavior-x:contain; }
+  [data-testid="report-full-page"] [data-testid="report-results-table"] tfoot { background:rgb(var(--ui-page-alt)); font-weight:700; }
+  @media(max-width:639px) {
+    .report-title-picker.report-type-picker { inline-size:100%; max-inline-size:100%; }
+    .report-toolbar-control { min-block-size:40px; }
+  }
 }

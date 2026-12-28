@@ -3,20 +3,21 @@ import { REPORT_CATEGORIES, type ReportDefinition, type ReportCategory } from '.
 import type { FINANCIAL_REPORTS, ReportSelection } from '../reportSelection';
 
 /** Native select keeps selection, keyboard navigation and the OS mobile picker accessible. */
-export function ReportTypeSelect({ isAr, value, operational, financial, onPick }: {
+export function ReportTypeSelect({ isAr, value, operational, financial, onPick, heading = false }: {
   isAr: boolean;
   value: string;
   operational: readonly ReportDefinition[];
   financial: readonly (typeof FINANCIAL_REPORTS)[number][];
   onPick: (report: ReportSelection | null) => void;
+  heading?: boolean;
 }) {
   const categories = (Object.entries(REPORT_CATEGORIES) as Array<[ReportCategory, typeof REPORT_CATEGORIES[ReportCategory]]>)
     .sort((a, b) => a[1].order - b[1].order);
   const available = value === 'overview' || operational.some(r => value === r.key) || financial.some(r => value === `financial:${r.key}`);
-  return <label className="report-type-picker shrink-0 min-w-0">
+  return <label className={heading ? "report-type-picker report-title-picker" : "report-type-picker shrink-0 min-w-0"}>
     <span className="sr-only">{isAr ? 'اختر التقرير' : 'Select report'}</span>
     <select data-testid="reports-single-type-select" value={available ? value : 'unavailable'}
-      className="h-10 w-full rounded-lg border border-ui-border-strong bg-ui-surface px-2.5 text-sm font-bold text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring"
+      className={heading ? "report-title-select" : "h-10 w-full rounded-lg border border-ui-border-strong bg-ui-surface px-2.5 text-sm font-bold text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring"}
       onChange={event => {
         const choice = event.target.value;
         if (choice === 'overview') { onPick(null); return; }
@@ -25,7 +26,7 @@ export function ReportTypeSelect({ isAr, value, operational, financial, onPick }
         if (item) onPick({ type: item.key });
         else if (fin) onPick({ section: 'financial', view: fin.key });
       }}>
-      <option value="overview">{isAr ? 'ملخص التقارير' : 'Reports overview'}</option>
+      <option value="overview">{isAr ? 'اختر تقريرًا آخر' : 'Choose another report'}</option>
       {!available && <option value="unavailable" disabled>{isAr ? 'تقرير غير متاح' : 'Unavailable report'}</option>}
       {categories.map(([key, category]) => {
         const reports = operational.filter(report => report.category === key);

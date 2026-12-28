@@ -5,7 +5,7 @@ import { useBranchWebsitePublication } from '@/features/qr/useBranchWebsitePubli
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, Boxes,
+  Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, Boxes, Building2,
   ChevronDown, ClipboardCheck, Globe, GripVertical, HelpCircle, Keyboard, Landmark,
   LayoutDashboard, LogOut, Menu, Moon, Package, Plus, Settings,
   ShoppingCart, SlidersHorizontal, Sun, Tags, Truck, Users, X,
@@ -82,12 +82,17 @@ const SECTION_TITLES: Partial<Record<string, readonly [string, string]>> = {
 
 const SIDEBAR_ICONS = {
   main: LayoutDashboard,
-  orders: ShoppingCart,
+  sales: ShoppingCart,
+  orders: ClipboardCheck,
   catalog: Tags,
+  production: Package,
   inventory: Boxes,
+  procurement: Truck,
   customers: Users,
   finance: Landmark,
-  centers: Settings,
+  reports: Activity,
+  centers: Building2,
+  settings: Settings,
 } satisfies Record<NavigationSection, typeof LayoutDashboard>;
 
 function readSidebarPreference<T>(key: string, fallback: T): unknown {
@@ -305,12 +310,17 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
   const sidebarSectionLabels: Record<NavigationSection, readonly [string, string]> = {
     main: ['الرئيسية', 'Home'],
-    orders: ['المبيعات والطلبات', 'Sales & orders'],
-    catalog: ['الأصناف والإنتاج', 'Catalog & production'],
-    inventory: ['المخزون والمشتريات', 'Stock & purchasing'],
+    sales: ['المبيعات', 'Sales'],
+    orders: ['الطلبات', 'Orders'],
+    catalog: ['الأصناف', 'Catalog'],
+    production: ['الإنتاج', 'Production'],
+    inventory: ['المخزون', 'Inventory'],
+    procurement: ['المشتريات', 'Purchasing'],
     customers: ['العملاء', 'Customers'],
-    finance: ['المالية والتقارير', 'Finance & reports'],
+    finance: ['المالية', 'Finance'],
+    reports: ['التقارير', 'Reports'],
     centers: ['الإدارة', 'Administration'],
+    settings: ['الإعدادات', 'Settings'],
   };
   const sidebarSectionLabel = (section: NavigationSection) => sidebarSectionLabels[section][ar ? 0 : 1];
 

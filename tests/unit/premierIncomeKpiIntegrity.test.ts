@@ -50,7 +50,10 @@ describe('Premier financial KPI source integrity', () => {
     expect(panel).toContain('income-branch-values');
     expect(panel).toContain('يلزم استكمال البيانات');
     expect(panel).toContain('readiness.issues');
-    expect(center).toContain('<ReportsExecutiveKpis controlledFrom={dateRange.from} controlledTo={dateRange.to} onVerifiedTotal={setVerifiedIncome} />');
+    expect(center).not.toContain('<ReportsExecutiveKpis');
+    const financial = readFileSync(resolve(process.cwd(), 'src/features/accounting/pages/FinancialReportsPage.tsx'), 'utf8');
+    expect(financial).toContain('reporting.getIncomeStatement(');
+    expect(financial).toContain('requireFinancialReport(');
     expect(panel).not.toContain("supabase.from('sales')");
   });
 });

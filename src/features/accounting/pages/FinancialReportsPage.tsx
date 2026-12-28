@@ -15,6 +15,7 @@ import { formatCurrency, todayISO, formatDate } from '@/lib/format';
 import { exportToExcelAdvanced } from '@/lib/excel';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { openPrintWindow } from '@/lib/reportExport';
+import { ReportDateRangeControl } from '@/features/reporting/components/ReportDateRangeControl';
 import { useCan } from '@/lib/permissions';
 import { dailyCustomerStatement, isStatementInvoiceRow, resolveCustomerInvoice } from '@/features/accounting/customerStatement';
 import { useBranchFilter } from '@/lib/useBranchFilter';
@@ -641,10 +642,13 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     }
   };
 
-  const summaryCard = (label: string, value: number, color = 'text-ui-text dark:text-white') => (
-    <div className="bg-ui-page-alt/60 rounded-xl p-4">
-      <p className="text-xs font-medium text-ui-subtle dark:text-ui-subtle">{label}</p>
-      <p className={`text-lg font-bold mt-1 ${color}`}>{formatCurrency(value, currency, lang)}</p>
+  // These values are fields of the selected statement, not dashboard indicators.
+  const statementValue = (label: string, value: number | string, color = 'text-ui-text') => (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 border-b border-ui-border px-3 py-2">
+      <dt className="text-sm text-ui-muted">{label}</dt>
+      <dd className={`break-words text-end text-sm font-semibold tabular-nums ${color}`}>
+        {typeof value === 'number' ? formatCurrency(value, currency, lang) : value}
+      </dd>
     </div>
   );
 
@@ -704,9 +708,9 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
     <DesignSurface testId="financial-reports-page" className="premier-financial-report">
       {hideViewPicker && compactFilters ? (
         <WorkspaceControls>
-          <span dir="ltr" className="hidden whitespace-nowrap text-xs text-ui-muted md:inline">
-            {(view === 'ledger' || view === 'treasury_statement' || view === 'inventory_movement' || view === 'income' || view === 'cash_flow' || view === 'party_statement') ? `${from} — ${to}` : to}
-          </span>
+          <ReportDateRangeControl isAr={isAr} range={{ from, to }}
+            asOfOnly={!['ledger', 'treasury_statement', 'inventory_movement', 'income', 'cash_flow', 'party_statement'].includes(view)}
+            disabled={loading} onApply={range => { setFrom(range.from); setTo(range.to); }} />
           {exportAction}
         </WorkspaceControls>
       ) : (
@@ -918,12 +922,12 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         <Card className="p-4">
           {treasuryStmt && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
-                {summaryCard(isAr ? 'رصيد أول المدة' : 'Opening balance', treasuryStmt.opening_balance)}
-                {summaryCard(isAr ? 'إجمالي الوارد' : 'Total inflow', treasuryStmt.total_inflow, 'text-ui-success')}
-                {summaryCard(isAr ? 'إجمالي المنصرف' : 'Total outflow', treasuryStmt.total_outflow, 'text-ui-danger')}
-                {summaryCard(isAr ? 'رصيد آخر المدة' : 'Closing balance', treasuryStmt.closing_balance)}
-              </div>
+              <dl data-testid="financial-statement-values" className="mb-4 border-t border-ui-border">
+                {statementValue(isAr ? 'رصيد أول المدة' : 'Opening balance', treasuryStmt.opening_balance)}
+                {statementValue(isAr ? 'إجمالي الوارد' : 'Total inflow', treasuryStmt.total_inflow, 'text-ui-success')}
+                {statementValue(isAr ? 'إجمالي المنصرف' : 'Total outflow', treasuryStmt.total_outflow, 'text-ui-danger')}
+                {statementValue(isAr ? 'رصيد آخر المدة' : 'Closing balance', treasuryStmt.closing_balance)}
+              </dl>
               <p className="text-sm text-ui-muted mb-3">{isAr ? 'هذا كشف حركة مفهوم للبنك أو الخزنة: الوارد يزيد الرصيد والمنصرف يخفضه. لا توجد تسمية Credit كطريقة دفع.' : 'Readable bank/treasury movement: inflow increases balance and outflow decreases it.'}</p>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -995,14 +999,6 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         </Card>
       ) : view === 'income' ? (
         <Card className="p-4">
-          {income && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-              {summaryCard(t('revenue'), income.revenue)}
-              {summaryCard(t('cogs'), income.cogs)}
-              {summaryCard(t('grossProfit'), income.gross_profit, 'text-brand-600 dark:text-brand-400')}
-              {summaryCard(t('netIncome'), income.net_income, income.net_income >= 0 ? 'text-ui-success dark:text-ui-success' : 'text-ui-danger')}
-            </div>
-          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <tbody>
@@ -1027,14 +1023,14 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold bg-ui-danger-soft text-ui-danger"><BadgeAlert className="w-4 h-4" /> {t('notBalanced')}</span>
                 )}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {summaryCard(t('assets'), sheet.assets)}
-                {summaryCard(t('liabilities'), sheet.liabilities)}
-                {summaryCard(t('equity'), sheet.equity)}
-                {summaryCard(t('capital'), sheet.capital)}
-                {summaryCard(t('retainedEarnings'), sheet.retained)}
-                {summaryCard(t('netIncome'), sheet.net_income, 'text-brand-600 dark:text-brand-400')}
-              </div>
+              <dl data-testid="financial-statement-values" className="mb-4 border-t border-ui-border">
+                {statementValue(t('assets'), sheet.assets)}
+                {statementValue(t('liabilities'), sheet.liabilities)}
+                {statementValue(t('equity'), sheet.equity)}
+                {statementValue(t('capital'), sheet.capital)}
+                {statementValue(t('retainedEarnings'), sheet.retained)}
+                {statementValue(t('netIncome'), sheet.net_income, 'text-brand-600 dark:text-brand-400')}
+              </dl>
             </>
           )}
         </Card>
@@ -1110,15 +1106,12 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         <Card className="p-4">
           {agingSummary && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-                {summaryCard(t('arTotal'), agingSummary.ar_open, 'text-ui-info')}
-                {summaryCard(t('apTotal'), agingSummary.ap_open, 'text-ui-warning')}
-                {summaryCard(t('openBalance'), agingSummary.ar_open + agingSummary.ap_open)}
-                <div className="bg-ui-page-alt/60 rounded-xl p-4">
-                  <p className="text-xs font-medium text-ui-subtle dark:text-ui-subtle">{t('asOf')}</p>
-                  <p className="text-lg font-bold mt-1 text-ui-text dark:text-white">{formatDate(agingSummary.as_of, lang)}</p>
-                </div>
-              </div>
+              <dl data-testid="financial-statement-values" className="mb-4 border-t border-ui-border">
+                {statementValue(t('arTotal'), agingSummary.ar_open, 'text-ui-info')}
+                {statementValue(t('apTotal'), agingSummary.ap_open, 'text-ui-warning')}
+                {statementValue(t('openBalance'), agingSummary.ar_open + agingSummary.ap_open)}
+                {statementValue(t('asOf'), formatDate(agingSummary.as_of, lang))}
+              </dl>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -1185,14 +1178,11 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
         <Card className="p-4">
           {partyStmt && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-                {summaryCard(t('openingBalance'), partyStmt.opening)}
-                {summaryCard(t('runningBalance'), partyStmt.rows.length ? partyStmt.rows[partyStmt.rows.length - 1].balance : partyStmt.opening)}
-                <div className="bg-ui-page-alt/60 rounded-xl p-4">
-                  <p className="text-xs font-medium text-ui-subtle dark:text-ui-subtle">{t('asOf')}</p>
-                  <p className="text-lg font-bold mt-1 text-ui-text dark:text-white">{formatDate(to, lang)}</p>
-                </div>
-              </div>
+              <dl data-testid="financial-statement-values" className="mb-4 border-t border-ui-border">
+                {statementValue(t('openingBalance'), partyStmt.opening)}
+                {statementValue(t('runningBalance'), partyStmt.rows.length ? partyStmt.rows[partyStmt.rows.length - 1].balance : partyStmt.opening)}
+                {statementValue(t('asOf'), formatDate(to, lang))}
+              </dl>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>

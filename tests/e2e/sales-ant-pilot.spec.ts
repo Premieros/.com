@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS } from '../../src/lib/permissionDefs';
+import * as XLSX from 'xlsx';
+import { readFileSync } from 'node:fs';
+import { reportDatePreset } from '../../src/features/reporting/reportDatePresets';
+import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS, type Permission } from '../../src/lib/permissionDefs';
 
 const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
 const uid = '00000000-0000-4000-8000-000000009001';
@@ -14,7 +17,7 @@ const rows = Array.from({ length: 21 }, (_, i) => ({
   customer:{name:`Synthetic customer ${i+1}`}, source_order:null, sale_items:[],
 }));
 
-async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false, role:'super_admin'|'owner'|'cashier'='super_admin',cashPreview=false) {
+async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false, role:'super_admin'|'owner'|'cashier'='super_admin',cashPreview=false, grants?: Permission[]) {
   const email='sales-ui-fixture@example.test';
   const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
   const base64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -52,7 +55,7 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(cashPreview&&url.pathname.endsWith('/settings'))return json({id:1,currency:'EGP',tax_enabled:false,tax_rate:0,language:'en'});
     if(cashPreview&&url.pathname.endsWith('/branch_settings'))return json([{branch_id:branch,tax_enabled:false,tax_rate:0}]);
     if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role,is_active:true,branch_id:branch}]);
-    if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,scope:'global',branch_id:null,permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
+    if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,scope:'global',branch_id:null,permissions:grants ?? (role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role])}]);
     if(restaurant&&url.pathname.endsWith('/organizations'))return route.fulfill({status:403,json:{message:'Direct organization read is denied for this branch-only fixture'}});
     if(restaurant&&url.pathname.endsWith('/get_active_shift'))return json({open:true,shift:{id:'00000000-0000-4000-8000-000000009099',opening_amount:0,expected:0,opened_at:new Date().toISOString()}});
     if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})}]);
@@ -185,7 +188,7 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await expect(page.getByTestId('reports-inline-directory')).toHaveCount(0);
   const overviewPicker=page.getByTestId('toggle-reports-directory');
   await expect(overviewPicker).toHaveCount(1);
-  await expect(overviewPicker).toHaveText('Reports overview');
+  await expect(overviewPicker).toHaveText('Select report');
   await overviewPicker.focus();
   await page.keyboard.press('Enter');
   const directory=page.getByTestId('premier-reports-directory');
@@ -205,8 +208,8 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await expect(selector).toHaveValue('sales');
   await expect(page.getByTestId('report-source-summary')).toBeVisible();
   await page.getByTestId('report-table-page-size').selectOption('10');
-  await page.getByTestId('report-view-pivot').click();
-  await page.getByTestId('report-pivot-row').selectOption('Payment Method');
+  await page.getByTestId('report-group-by').selectOption('Payment Method');
+  await expect(page.getByTestId('report-pivot-row')).toHaveValue('Payment Method');
   await page.getByTestId('report-pivot-column').selectOption('Status');
   await expect(page.getByTestId('report-pivot-table')).toBeVisible();
   await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('21');
@@ -216,13 +219,97 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await expect(page.getByTestId('report-pivot-grand-total')).toContainText('120');
   await info.attach('pivot-workspace',{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
   await page.screenshot({path:'/tmp/premier-odoo-pivot.png',animations:'disabled'});
-  await page.getByTestId('report-view-graph').click();
-  await expect(page.getByTestId('report-pivot-graph')).toBeVisible();
-  await expect(page.getByTestId('report-analysis-total')).toContainText('120');
-  await page.getByTestId('report-view-list').click();
+  await expect(page.getByTestId('report-view-graph')).toHaveCount(0);
+  await expect(page.getByTestId('report-pivot-graph')).toHaveCount(0);
+  await expect(page.getByTestId('report-pivot-grand-total')).toContainText('120');
+  await page.getByTestId('report-group-by').selectOption('');
   const results=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
   await expect(results.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
   await expect(results.locator('xpath=ancestor::*[@data-table-viewport][1]')).toHaveCSS('overscroll-behavior-y','auto');
+  expect(writes).toEqual([]);
+});
+
+test('Reports entry has no KPI/charts and selected report exports the same authorized rows', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  const {writes}=await fixture(page,'en','light');
+  const overviewRequests:string[]=[];
+  await page.route('**/rest/v1/rpc/get_dashboard_sales_snapshot', async route => {
+    if (page.url().includes('#/reports')) overviewRequests.push('dashboard');
+    await route.fallback();
+  });
+  await page.route('**/rest/v1/rpc/get_income_statement', async route => {
+    if (page.url().includes('#/reports')) overviewRequests.push('income');
+    await route.fallback();
+  });
+  await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+  await expect(page.getByTestId('premier-reports-content')).toContainText('Select a report and date range');
+  await expect(page.getByTestId('reports-performance-summary')).toHaveCount(0);
+  await expect(page.getByTestId('reports-daily-sales-chart')).toHaveCount(0);
+  await expect(page.getByTestId('income-completion-checklist')).toHaveCount(0);
+  await page.getByTestId('toggle-reports-directory').click();
+  const directory=page.getByTestId('premier-reports-directory');
+  await directory.getByRole('searchbox').fill('Sales Report');
+  await directory.getByRole('button',{name:/Sales Report Comprehensive sales summary/i}).click();
+  const table=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  await expect(page.getByTestId('report-view-graph')).toHaveCount(0);
+  await expect(page.getByTestId('premier-report-chart')).toHaveCount(0);
+  await page.getByTestId('report-table-search').fill('DEMO-121');
+  await expect(table.locator('tbody tr[data-row-key]')).toHaveCount(1);
+  await page.getByTestId('report-export-menu').click();
+  await expect(page.getByTestId('report-export-options')).toBeVisible();
+  const downloadPromise=page.waitForEvent('download');
+  await page.getByTestId('report-quick-export-excel').click();
+  const download=await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/report_sales.*\.xlsx$/);
+  const path=await download.path();
+  const workbook=XLSX.read(readFileSync(path!), { type: 'buffer' });
+  // The first sheet is the export's metadata; inspect every worksheet for the actual data rows.
+  const cells=JSON.stringify(workbook.SheetNames.map(name => XLSX.utils.sheet_to_json(workbook.Sheets[name],{header:1})));
+  expect(cells).toContain('DEMO-121');
+  expect(cells).not.toContain('DEMO-120');
+  expect(overviewRequests).toEqual([]);
+  expect(writes).toEqual([]);
+});
+
+test('Reports picker preserves restricted grants and exact authorized branch scope without overview reads', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  // Synthetic cashier explicitly granted operational report view only; financial and export remain denied.
+  const grants:Permission[]=[...DEFAULT_ROLE_PERMISSIONS.cashier,'reports.view'];
+  const foreignBranch='00000000-0000-4000-8000-000000099999';
+  await page.addInitScript(({foreignBranch})=>{
+    localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[foreignBranch]}));
+  },{foreignBranch});
+  const {queries,writes}=await fixture(page,'en','light',true,'cashier',false,grants);
+  const forbiddenSummaryCalls:string[]=[];
+  await page.route('**/rest/v1/rpc/get_dashboard_sales_snapshot', async route => {
+    if(page.url().includes('#/reports')) forbiddenSummaryCalls.push('dashboard');
+    await route.fallback();
+  });
+  await page.route('**/rest/v1/rpc/get_income_statement', async route => {
+    if(page.url().includes('#/reports')) forbiddenSummaryCalls.push('income');
+    await route.fallback();
+  });
+  await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+  await expect(page.getByTestId('premier-reports-content')).toContainText('Select a report and date range');
+  await page.getByTestId('toggle-reports-directory').click();
+  const directory=page.getByTestId('premier-reports-directory');
+  await expect(directory.getByRole('button',{name:'Income Statement',exact:true})).toHaveCount(0);
+  await expect(directory.getByRole('button',{name:'Trial Balance',exact:true})).toHaveCount(0);
+  queries.length=0;
+  await directory.getByRole('searchbox').fill('Sales Report');
+  await directory.getByRole('button',{name:/Sales Report Comprehensive sales summary/i}).click();
+  const table=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  await expect(page.getByTestId('report-export-menu')).toHaveCount(0);
+  await expect(page.getByTestId('report-quick-export-excel')).toHaveCount(0);
+  const reportReads=queries.filter(url=>(url.searchParams.get('select')||'').includes('cashier:users!fk_sales_cashier'));
+  expect(reportReads.length).toBeGreaterThan(0);
+  expect(reportReads.every(url=>['eq.'+branch,'in.('+branch+')'].includes(url.searchParams.get('branch_id')||''))).toBe(true);
+  await page.goto('/#/reports/view?section=financial&view=income&from=2026-12-19&to=2026-12-21');
+  await expect(page.getByRole('alert')).toContainText('Report unavailable for your permissions or business type');
+  await expect(page.getByTestId('financial-reports-page')).toHaveCount(0);
+  expect(forbiddenSummaryCalls).toEqual([]);
   expect(writes).toEqual([]);
 });
 
@@ -239,8 +326,8 @@ test('Arabic mobile reports keep directory, comparison, pivot and financial stat
   await expect(page.getByTestId('report-period-comparison')).toBeVisible();
   await expect(page.getByTestId('reports-mobile-results')).toBeVisible();
   await expect(page.getByTestId('reports-mobile-results')).toHaveCSS('overscroll-behavior-y','auto');
-  await page.getByTestId('report-view-pivot').click();
-  await page.getByTestId('report-pivot-row').selectOption('طريقة الدفع');
+  await page.getByTestId('report-group-by').selectOption('طريقة الدفع');
+  await expect(page.getByTestId('report-pivot-row')).toHaveValue('طريقة الدفع');
   await expect(page.getByTestId('report-pivot-table')).toBeVisible();
   await page.getByTestId('report-pivot-column').selectOption('الحالة');
   await expect(page.getByTestId('report-pivot-table')).toContainText('نقدي');
@@ -285,7 +372,7 @@ for(const lang of ['ar','en'] as const) {
 }
 
 for (const lang of ['ar','en'] as const) {
-  test(`Cashier refund counts stay counts in list, pivot, graph and print; closing refunds remain money (${lang})`, async ({page}) => {
+  test(`Cashier refund counts stay counts in list, pivot and print; closing refunds remain money (${lang})`, async ({page}) => {
     await page.setViewportSize({width:1440,height:900});
     const {writes}=await fixture(page,lang,'light',true);
     const cashiers = ['Cashier A','Cashier B'];
@@ -320,24 +407,21 @@ for (const lang of ['ar','en'] as const) {
       await expect(table.locator('tbody tr[data-row-key]').filter({hasText:name}).locator('td').nth(index)).toHaveText(String(2-i));
     }
     await expect(table.getByTestId('data-table-total-'+label)).toHaveText('3');
-    await page.getByTestId('report-view-pivot').click();
-    await page.getByTestId('report-pivot-row').selectOption(isAr?'الموظف':'Employee');
+    await page.getByTestId('report-group-by').selectOption(isAr?'الموظف':'Employee');
+    await expect(page.getByTestId('report-pivot-row')).toHaveValue(isAr?'الموظف':'Employee');
     await page.getByTestId('report-pivot-measure').selectOption(label);
     const pivot=page.getByTestId('report-pivot-table');
     await expect(pivot.getByRole('row').filter({hasText:'Cashier A'}).locator('td').last()).toHaveText('2');
     await expect(pivot.getByRole('row').filter({hasText:'Cashier B'}).locator('td').last()).toHaveText('1');
     await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('3');
-    await page.getByTestId('report-view-graph').click();
-    const graph=page.getByTestId('report-pivot-graph');
-    await expect(graph.getByRole('listitem').filter({hasText:'Cashier A'}).locator('strong')).toHaveText('2');
-    await expect(graph.getByRole('listitem').filter({hasText:'Cashier B'}).locator('strong')).toHaveText('1');
-    await expect(page.getByTestId('report-analysis-total')).toHaveText('3');
+    await expect(page.getByTestId('report-view-graph')).toHaveCount(0);
+    await expect(page.getByTestId('report-pivot-graph')).toHaveCount(0);
+    await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('3');
     const printRows=async(column:string)=>{
       await page.evaluate(()=>{
         window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;
       });
-      await page.getByTestId('report-output-actions').click();
-      await page.getByRole('button',{name:isAr?'طباعة':'Print',exact:true}).click();
+      await page.getByTestId('report-quick-print').click();
       const values=await page.evaluate((key)=>{
         const html=document.body.dataset.syntheticPrint||'';
         const printed=new DOMParser().parseFromString(html,'text/html');
@@ -345,7 +429,6 @@ for (const lang of ['ar','en'] as const) {
         if(index<0)throw new Error('Missing printed column '+key);
         return Array.from(printed.querySelectorAll('tbody tr')).map(row=>row.querySelectorAll('td')[index]?.textContent);
       }, column);
-      await page.keyboard.press('Escape');
       return values;
     };
     expect((await printRows(label)).sort()).toEqual(['1','2']);
@@ -373,50 +456,77 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     const picker=page.getByTestId('reports-single-type-select');
     const overviewPicker=page.getByTestId('toggle-reports-directory');
     await expect(picker).toHaveCount(0);
-    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'ملخص التقارير':'Reports overview');
+    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'اختر التقرير':'Select report');
     await expect(page.getByTestId('reports-inline-directory')).toHaveCount(0);
     await overviewPicker.click();
     const directory=page.getByTestId('premier-reports-directory');
     await directory.getByRole('searchbox').fill(mode.lang==='ar'?'تقرير المبيعات':'Sales Report');
     await directory.getByRole('button',{name:mode.lang==='ar'?/تقرير المبيعات ملخص شامل/i:/Sales Report Comprehensive sales summary/i}).click();
     await expect(picker).toHaveValue('sales');
+    await expect(picker.locator('option:checked')).toHaveText(mode.lang==='ar'?'تقرير المبيعات':'Sales Report');
     await expect(page).toHaveURL(/type=sales&from=2026-12-19&to=2026-12-21/);
     await expect(page.getByTestId('report-source-summary')).toBeVisible();
     const tools=page.getByTestId('workspace-actions');
     const input=tools.getByTestId('report-table-search');
     await expect(input).toBeVisible();
-    await expect(tools.getByTestId('report-view-pivot')).toBeVisible();
-    await expect(tools.getByTestId('report-quick-export-excel')).toBeEnabled();
+    await expect(tools.getByTestId('report-group-by')).toBeVisible();
+    await expect(tools.getByTestId('report-view-graph')).toHaveCount(0);
+    await expect(tools.getByTestId('report-export-menu')).toBeEnabled();
     await expect(tools.getByTestId('report-quick-print')).toBeEnabled();
-    if(mode.width<640) {
-      await tools.getByTestId('report-output-actions').click();
-      const outputs=page.getByRole('dialog',{name:'الأعمدة والإخراج'});
-      await expect(outputs.getByRole('button',{name:/Excel/})).toBeEnabled();
-      await expect(outputs.getByRole('button',{name:'طباعة',exact:true})).toBeEnabled();
-      await page.keyboard.press('Escape');
+    await expect(tools.getByTestId('report-date-range')).toBeVisible();
+    await expect(page.getByTestId('page-branch-wrapper')).toBeVisible();
+    await tools.getByTestId('report-export-menu').click();
+    const outputs=page.getByTestId('report-export-options');
+    await expect(outputs.getByTestId('report-quick-export-excel')).toBeEnabled();
+    await expect(outputs.getByRole('button',{name:/CSV/i})).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await tools.getByTestId('report-date-range').click();
+    const calendar=page.getByTestId('report-date-popup');
+    await expect(calendar).toBeVisible();
+    for(const preset of ['today','yesterday','this_week','last_week','this_month','last_month']) {
+      await calendar.getByTestId('report-date-preset-'+preset).click();
+      const range=reportDatePreset(preset as Parameters<typeof reportDatePreset>[0]);
+      await expect(calendar.getByTestId('report-date-from')).toHaveValue(range.from);
+      await expect(calendar.getByTestId('report-date-to')).toHaveValue(range.to);
     }
+    await page.keyboard.press('Escape');
+    await expect(tools.getByTestId('report-date-range')).toContainText('2026-12-19');
+    await tools.getByTestId('report-output-actions').click();
+    await expect(page.getByRole('dialog',{name:mode.lang==='ar'?'الأعمدة والإخراج':'Columns and output'})).toBeVisible();
+    await page.keyboard.press('Escape');
     const [bar, select, search, summary]=await Promise.all([tools.boundingBox(),picker.boundingBox(),input.boundingBox(),page.getByTestId('report-source-summary').boundingBox()]);
     expect(bar && select && search && summary).toBeTruthy();
-    if(mode.width>=640) expect(Math.abs((select!.y+select!.height/2)-(search!.y+search!.height/2))).toBeLessThan(5);
-    else { expect(select!.x).toBeGreaterThanOrEqual(0); expect(select!.x+select!.width).toBeLessThanOrEqual(mode.width); expect(select!.y).toBeLessThan(search!.y); }
+    // Reference layout: the report chooser is itself the heading, above the compact tool rail.
+    await expect(page.getByTestId('page-title').getByTestId('reports-single-type-select')).toHaveCount(1);
+    expect(select!.x).toBeGreaterThanOrEqual(0);
+    expect(select!.x+select!.width).toBeLessThanOrEqual(mode.width);
+    expect(select!.y).toBeLessThan(search!.y);
     expect(summary!.y).toBeGreaterThanOrEqual(bar!.y+bar!.height);
     await input.fill('DEMO-121');
     await page.screenshot({path:`/tmp/premier-compact-report-${mode.lang}.png`,animations:'disabled'});
     await expect(page.getByTestId('report-source-summary')).toBeVisible();
+    await tools.getByTestId('report-date-range').click();
+    await page.getByTestId('report-date-from').fill('2026-12-20');
+    await page.getByTestId('apply-report-date-range').click();
+    await expect(page.getByTestId('report-date-popup')).toBeHidden();
+    await expect(tools.getByTestId('report-date-range')).toContainText('2026-12-20');
     await page.getByTestId('toggle-detail-filters').click();
-    await page.getByTestId('detail-filters-popup').locator('input[type=date]').first().fill('2026-12-20');
-    await page.getByTestId('detail-filters-popup').getByRole('button',{name:mode.lang==='ar'?'عرض التقرير':'Run report'}).click();
+    await expect(page.getByTestId('detail-filters-popup').locator('input[type=date]').first()).toHaveValue('2026-12-20');
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('detail-filters-popup')).toBeHidden();
     await expect(page.getByTestId('report-view-toolbar')).toContainText('2026-12-20');
     await picker.selectOption('financial:trial_balance');
     await expect(picker).toHaveValue('financial:trial_balance');
+    await expect(picker.locator('option:checked')).toHaveText(mode.lang==='ar'?'ميزان المراجعة':'Trial Balance');
     await expect(page).toHaveURL(/section=financial&view=trial_balance&from=2026-12-20&to=2026-12-21/);
     await expect(page.getByTestId('financial-reports-page')).toBeVisible();
+    await expect(page.getByTestId('report-date-range')).toBeVisible();
     await picker.selectOption('sales_by_payment');
     await expect(picker).toHaveValue('sales_by_payment');
+    await expect(picker.locator('option:checked')).toHaveText(mode.lang==='ar'?'المبيعات حسب طريقة الدفع':'Sales by Payment');
     await expect(page).toHaveURL(/type=sales_by_payment&from=2026-12-20&to=2026-12-21/);
     await picker.selectOption('overview');
-    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'ملخص التقارير':'Reports overview');
+    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'اختر التقرير':'Select report');
     await expect(picker).toHaveCount(0);
     await expect(page.getByTestId('premier-reports-content')).toBeVisible();
     await overviewPicker.click();
