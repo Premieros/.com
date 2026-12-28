@@ -813,7 +813,7 @@ export function DataTable<T extends { id?: string }>({
   );
 
   return (
-    <div ref={tableViewportRef} data-testid="data-table" className="relative min-w-0 max-w-full">
+    <div ref={tableViewportRef} data-testid="data-table" data-table-display-mode={displayMode} className="relative min-w-0 max-w-full">
       {(hasDataTools || enableColumnVisibility || hasActiveFilters) && (
         <div data-testid="data-table-toolbar" className="mb-3 flex min-w-0 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:justify-end sm:overflow-visible sm:pb-0">
           {onImportFile && (
@@ -965,7 +965,7 @@ export function DataTable<T extends { id?: string }>({
 
       {renderOpenFilterPanel()}
 
-      <div className="space-y-3 sm:hidden">
+      <div data-table-mobile-cards="" className="space-y-3 sm:hidden">
         {showCheckbox && displayData.length > 0 && (
           <div className="flex items-center rounded-xl border border-ui-border bg-ui-surface px-3 py-2 shadow-ui-sm">
             <input
@@ -1126,7 +1126,7 @@ export function DataTable<T extends { id?: string }>({
       <div data-testid="data-table-footer" className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-ui-border px-2 py-2 text-xs font-semibold text-ui-muted" aria-live="polite">
         <span>{isRtl ? 'الصفوف المعروضة' : 'Visible rows'}: <strong className="tabular-nums text-ui-text">{displayData.length}</strong></span>
         {displayData.length > 0 && visibleTotals.map((total) => (
-          <span key={total.key} className="inline-flex items-center gap-2 sm:hidden">
+          <span key={total.key} data-table-mobile-total="" className="inline-flex items-center gap-2 sm:hidden">
             {total.label}: <strong className="tabular-nums text-ui-text">{total.format(total.sum)}</strong>
           </span>
         ))}
