@@ -166,6 +166,11 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const fluidWorkspace = usesFluidWorkspace(location.pathname);
   const centerWorkspace = [APP_ROUTES.inventoryCenter,APP_ROUTES.procurementCenter,APP_ROUTES.financeCenter,
     APP_ROUTES.peopleCenter,APP_ROUTES.administrationCenter].some(route=>route===location.pathname);
+  // Opt in only already reviewed back-office workspaces. The parallel report
+  // stack and operational POS/KDS/device screens must retain their own frame.
+  const stableWorkspace = (fluidWorkspace || centerWorkspace) &&
+    ![APP_ROUTES.reports, APP_ROUTES.reportView, APP_ROUTES.financialReports, APP_ROUTES.auditLog, APP_ROUTES.financeCenter, APP_ROUTES.orderHours, APP_ROUTES.consumptionReport, APP_ROUTES.monthReview, APP_ROUTES.periodDocuments]
+      .some(route => location.pathname === route || location.pathname.startsWith(`${route}/`));
   const desktopSidebarHidden = desktopSidebarPreference ?? false;
   const [desktopWide, setDesktopWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
@@ -380,7 +385,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-premier-center-workspace={centerWorkspace ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-premier-center-workspace={centerWorkspace ? "true" : undefined} data-premier-stable-controls={stableWorkspace ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui sm:px-5"
@@ -878,3 +883,4 @@ function AccountLayout({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
