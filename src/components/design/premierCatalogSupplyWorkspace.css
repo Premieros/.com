@@ -25,7 +25,8 @@
     [data-testid="purchase-requests-search-panel"], [data-testid="rfqs-search-panel"],
     [data-testid="raw-stock-filters"], [data-testid="expenses-search-panel"],
     [data-testid="payments-search-panel"], [data-testid="accounts-search-panel"],
-    [data-testid="journal-search-panel"], [data-testid="costing-search-panel"]
+    [data-testid="journal-search-panel"], [data-testid="costing-search-panel"],
+    [data-testid="users-search-panel"], [data-testid="approval-center-filter-panel"]
   ) {
     min-inline-size: 0;
     max-inline-size: 100%;
@@ -65,7 +66,8 @@
     [data-testid="purchase-requests-table-panel"], [data-testid="rfqs-table-panel"],
     [data-testid="expenses-table-panel"], [data-testid="accounts-table-panel"],
     [data-testid="journal-table-panel"], [data-testid="reconciliation-table-panel"],
-    [data-testid="payments-ar-table-panel"]
+    [data-testid="payments-ar-table-panel"], [data-testid="branches-table-panel"],
+    [data-testid="users-table-panel"]
   ):has([data-testid="data-table"]) > .premier-panel-body {
     padding-inline: 0;
   }
@@ -248,7 +250,7 @@
 /* Unslop craft pass for the reviewed finance scope: a neutral ink/paper ramp,
    existing Premier cobalt and semantic colors remain the only accents. */
 @media screen {
-  [data-premier-finance-register="true"] {
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) {
     --ui-page: 245 247 250; --ui-page-alt: 238 241 245;
     --ui-surface: 255 255 255; --ui-surface-raised: 255 255 255;
     --ui-border: 224 228 235; --ui-border-strong: 196 204 216;
@@ -256,47 +258,79 @@
     --workspace-clivo-bg: #f5f7fa; --workspace-clivo-rail: #ffffff;
     background-image: none; background-color: rgb(var(--ui-page));
   }
-  .dark [data-premier-finance-register="true"], [data-premier-finance-register="true"].dark {
+  .dark :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]), :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]).dark {
     --ui-page: 17 20 26; --ui-page-alt: 24 29 37;
     --ui-surface: 24 29 37; --ui-surface-raised: 32 39 49;
     --ui-border: 48 56 67; --ui-border-strong: 65 77 92;
     --ui-text: 238 242 248; --ui-muted: 177 187 201; --ui-subtle: 154 166 182;
     --workspace-clivo-bg: #11141a; --workspace-clivo-rail: #181d25;
   }
-  [data-premier-finance-register="true"] .premier-register-workspace :is(.premier-register-heading,.premier-register-tools) { letter-spacing: 0; }
-  [data-premier-finance-register="true"] .premier-register-workspace .premier-register-toolbar :is(button:not([aria-label^="Scroll"]):not([aria-label^="تمرير"]),select,input) { border-radius: 8px; }
-  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-scroll"]:not([data-testid="journal-expanded-table"] *) { box-shadow: none; border-radius: 8px; }
-  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) { margin-block-end: 8px; }
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace :is(.premier-register-heading,.premier-register-tools) { letter-spacing: 0; }
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace .premier-register-toolbar :is(button:not([aria-label^="Scroll"]):not([aria-label^="تمرير"]),select,input) { border-radius: 8px; }
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace [data-testid="data-table-scroll"]:not([data-testid="journal-expanded-table"] *) { box-shadow: none; border-radius: 8px; }
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) { margin-block-end: 8px; }
   [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:first-child > div {
     inline-size: 24px; block-size: 24px; background: transparent; color: rgb(var(--ui-muted));
   }
   [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:first-child svg { inline-size: 16px; block-size: 16px; stroke-width: 1.5; }
   [data-premier-finance-register="true"] .premier-finance-summary > .premier-stat-card > div:nth-child(2) > p { font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0; unicode-bidi: isolate; }
-  [data-premier-finance-register="true"][dir="rtl"] .premier-register-content > .text-sm { line-height: 1.6; letter-spacing: 0; }
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"])[dir="rtl"] .premier-register-content > .text-sm { line-height: 1.6; letter-spacing: 0; }
 }
 @media screen {
-  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table"]:not([data-testid="journal-expanded-table"] *) {
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace [data-testid="data-table"]:not([data-testid="journal-expanded-table"] *) {
     border: 0; border-radius: 0; background: transparent; box-shadow: none;
   }
-  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) {
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) {
     padding: 4px 0; margin-block-end: 4px; border: 0;
   }
-  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table"]:not([data-testid="journal-expanded-table"] *) th {
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace [data-testid="data-table"]:not([data-testid="journal-expanded-table"] *) th {
     text-transform: none; letter-spacing: 0; font-weight: 600;
   }
   @media (max-width: 639px) {
-    [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"]:not([data-testid="journal-expanded-table"] *) {
+    :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace [data-testid="data-table-mobile-filters"]:not([data-testid="journal-expanded-table"] *) {
       display: flex; align-items: center; gap: 8px; padding: 0; margin-block: 4px 8px;
       border: 0; background: transparent; box-shadow: none;
     }
-    [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"] > span { flex-shrink: 0; white-space: nowrap; }
-    [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"] > select { flex: 1 1 auto; inline-size: auto; min-inline-size: 0; min-block-size: 44px; }
+    :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace [data-testid="data-table-mobile-filters"] > span { flex-shrink: 0; white-space: nowrap; }
+    :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace [data-testid="data-table-mobile-filters"] > select { flex: 1 1 auto; inline-size: auto; min-inline-size: 0; min-block-size: 44px; }
   }
 }
 @media screen {
-  [data-premier-finance-register="true"] { color-scheme: light; }
-  .dark [data-premier-finance-register="true"], [data-premier-finance-register="true"].dark { color-scheme: dark; }
-  [data-premier-finance-register="true"] .premier-register-workspace [data-testid="data-table-mobile-filters"] > select {
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) { color-scheme: light; }
+  .dark :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]), :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]).dark { color-scheme: dark; }
+  :is([data-premier-finance-register="true"],[data-premier-admin-register="true"]) .premier-register-workspace [data-testid="data-table-mobile-filters"] > select {
     background-color: rgb(var(--ui-surface-raised)); color: rgb(var(--ui-text));
+  }
+}
+
+/* Mixed administrative consoles: navigation chrome only. Embedded audit,
+   operational health, kitchen station and printer/settings content is not
+   eligible for the reviewed-register marker. Keep existing sections, labels,
+   permissions, selected tab, and scroll ownership. */
+@media screen {
+  [data-premier-config-navigation="true"] :is(
+    [data-testid="admin-center-navigation"], [data-testid="settings-section-rail"],
+    [data-testid="super-admin-section-rail"]
+  ) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    gap: 8px;
+  }
+  [data-premier-config-navigation="true"] :is(
+    [data-testid="settings-section-rail"], [data-testid="super-admin-section-rail"]
+  ) > button {
+    min-block-size: var(--premier-toolbar-control);
+    flex-shrink: 0;
+    transition-property: color, background-color, border-color, box-shadow;
+  }
+  [data-premier-config-navigation="true"] [data-testid="super-admin-section-rail"] {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  @media (max-width:767px) {
+    [data-premier-config-navigation="true"] [data-testid="settings-section-rail"] {
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
+    }
   }
 }
