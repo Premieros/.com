@@ -535,11 +535,12 @@ export function ExpensesPage() {
           </>
         }
       />
-      <DesignPanel testId="expenses-table-panel">
-        <div data-testid="expenses-search-panel" className="mb-3">
+      <DesignPanel testId="expenses-table-panel" presentation="register" registerLabel={t('expenses')} registerToolbarTestId="expenses-register-tools" registerToolbar={
+        <div data-testid="expenses-search-panel" className="w-[240px] shrink-0">
           <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} label={t('search')} placeholder={t('search')} testId="expenses-search" />
         </div>
-        <div className="mb-3 rounded-lg border border-ui-border bg-ui-page-alt p-3 text-sm text-ui-text">
+      }>
+        <div className="text-sm leading-relaxed text-ui-muted">
           {isAr
             ? 'كل سجلات المصروفات ظاهرة هنا، بما فيها السجلات المعكوسة/الملغاة. السجل المعكوس يظهر مشطوبًا وحالته وسبب العكس واضحان؛ التقارير المالية الفعالة تعتمد السجلات المرحلة فقط.'
             : 'All expense records are shown, including reversed/voided rows. Reversed rows are struck through with status and reason visible; active financial reporting uses posted records only.'}

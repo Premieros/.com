@@ -122,7 +122,10 @@ for (const mode of [
       await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
     }
     if (mode.width >= 640) await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
-    else await expect(panel.getByTestId('premier-ant-table')).toBeHidden();
+    else {
+      await expect(panel.getByTestId('data-table-scroll')).toBeVisible();
+      await expect(panel.getByTestId('data-table-mobile-rows')).toBeHidden();
+    }
     await search.fill(barcode);
     await expect.poll(() => reads.some(url => url.searchParams.get('or')?.includes(barcode))).toBe(true);
     await expect(panel.getByText('علبة شحن', { exact: true }).filter({ visible: true }).first()).toBeVisible();

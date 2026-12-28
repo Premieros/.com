@@ -26,3 +26,6 @@ Source inspection of all 11 components and the CenterGrid/CenterPageContent regi
 
 ## Approval gates
 Added exact-scope and actual-entry tests; full exact-head TypeScript/lint/build/Chromium/WebKit/CI and actual before/after images are pending. No full checkout/dependencies/browser engines in this execution environment. Verify all role/branch matrix, print and sale regression safety, settings forms, long/short content, mobile touch and focus, table scroll, filters, permissions and actual unchanged action behavior with synthetic data. Parent #625 then #626 must pass before approving this separate group diff. No deployment, no database migration, no permission change. Rollback by leaving drafts unmerged or reverting this group.
+
+### سجل الإدارة الهادئ (Unslop)
+استخدام المكوّن `DesignPanel` بوضع `register` في المستخدمين والفروع؛ عنوان الصفحة وأدواتها والجدول مباشرة بلا بطاقات متداخلة. البحث في شريط السجل، دون تغيير أي صلاحية أو تصفية أو عملية حساب أو نافذة تعديل أو حفظ. استخدام نفس الألوان المحايدة والأزرق الأصلي والضوابط الفاتحة/الداكنة في المسارات الإدارية المراجعة فقط؛ محتوى الإعدادات التشغيلية والمطبخ والطباعة والصلاحيات الداخلية يبقى كما هو إلى حين فحصه المستقل. وثيقة التوجيه المشتركة `premier-unslop-direction.md` تحمل مصدر المنهج.

@@ -3,15 +3,15 @@ import { expect, test } from '@playwright/test';
 // Synthetic scoped user list; no production users or password changes.
 const project=process.env.VITE_SUPABASE_URL||'https://premier-browser-fixture.invalid';
 const uid='00000000-0000-4000-8000-000000009741',branch='00000000-0000-4000-8000-000000009742',org='00000000-0000-4000-8000-000000009743',email='users-review-fixture@example.test',date='2026-01-01T00:00:00Z';
-for(const m of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height:844},{lang:'en',width:1024,height:768}] as const){
- test(`mobile WebKit scroll layout: populated users view-only ${m.lang} ${m.width}`,async({page})=>{
+for(const m of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',theme:'light',width:390,height:844},{lang:'en',theme:'light',width:1024,height:768},{lang:'ar',theme:'dark',width:390,height:844}] as const){
+ test(`mobile WebKit scroll layout: populated users view-only ${m.lang} ${m.theme} ${m.width}`,async({page},info)=>{
   await page.setViewportSize({width:m.width,height:m.height});
   const long='a-very-long-synthetic-user-email-address-for-full-width-layout-regression@example.test';
   const rows=Array.from({length:30},(_,i)=>({id:`00000000-0000-4000-8000-${String(9750+i).padStart(12,'0')}`,branch_id:branch,email:i===0?long:`user-${i}@example.test`,username:`reviewed-user-${i}`,full_name:`Synthetic user ${i+1}`,role:'cashier',is_active:true,created_at:date}));
   const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};const exp=Math.floor(Date.now()/1000)+3600;const enc=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
   const session={access_token:[enc({alg:'none',typ:'JWT'}),enc({...user,sub:uid,exp}),'synthetic-signature'].join('.'),refresh_token:'synthetic-refresh',expires_in:3600,expires_at:exp,token_type:'bearer',user};
   const profile={id:uid,email,full_name:'Users reviewer',role:'review_users',branch_id:branch,organization_id:org,is_active:true,created_at:date,username:'users-review-fixture'};const reads:string[]=[];const writes:string[]=[];
-  await page.addInitScript(lang=>{localStorage.setItem('pos_lang',lang);localStorage.setItem('pos_lang_preference_locked','1');},m.lang);
+  await page.addInitScript(({lang,theme})=>{localStorage.setItem('pos_lang',lang);localStorage.setItem('pos_lang_preference_locked','1');localStorage.setItem('pos_theme',theme);localStorage.setItem('pos_theme_preference_locked','1');},{lang:m.lang,theme:m.theme});
   await page.routeWebSocket(/\/realtime\/v1\/websocket/,ws=>ws.onMessage(()=>{}));
   await page.route('**/*',async route=>{
    const u=new URL(route.request().url());const method=route.request().method();const json=(v:unknown)=>route.fulfill({json:v});
@@ -34,7 +34,10 @@ for(const m of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height:844
    return json([]);
   });
   await page.goto('/#/login');await page.locator('#login-username').fill('users-review-fixture');await page.locator('#login-pin').fill('1234');await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();await expect(page).toHaveURL(/#\/dashboard$/);
-  await page.goto('/#/users');const root=page.getByTestId('users-page');await expect(root).toBeVisible();const table=root.getByTestId('data-table-scroll');await expect(table).toBeVisible();await expect(table.locator('tbody tr')).toHaveCount(30);
+  await page.goto('/#/users');const root=page.getByTestId('users-page');await expect(root).toBeVisible();
+  const register=root.getByTestId('users-table-panel');await expect(register).toHaveClass(/premier-register-workspace/);await expect(register.locator('.premier-panel-surface')).toHaveCount(0);await expect(register.getByTestId('users-register-tools').getByTestId('users-search')).toBeVisible();
+  await expect(page.getByTestId('app-shell')).toHaveCSS('color-scheme',m.theme);
+  const table=root.getByTestId('data-table-scroll');await expect(table).toBeVisible();await expect(table.locator('tbody tr')).toHaveCount(30);
   const text=table.locator('tbody td').filter({hasText:long}).first();await expect(text).toHaveText(long);await expect.poll(()=>text.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await expect.poll(()=>table.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);await expect.poll(()=>table.evaluate((el,rtl)=>{el.scrollLeft=rtl?-el.scrollWidth:el.scrollWidth;return Math.abs(el.scrollLeft)>0;},m.lang==='ar')).toBe(true);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
@@ -42,5 +45,6 @@ for(const m of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height:844
   const search=page.getByTestId('users-search');await search.fill(long);await expect(table.locator('tbody tr')).toHaveCount(1);await search.fill('');await expect(table.locator('tbody tr')).toHaveCount(30);
   if(m.width<640){const toggle=root.getByTestId('data-table-view-toggle');await expect(toggle).toBeVisible();await toggle.getByRole('button').nth(1).click();await expect(table).toBeHidden();await expect(root.getByTestId('data-table-mobile-rows')).toBeVisible();await toggle.getByRole('button').first().click();await expect(table).toBeVisible();await expect(root.getByTestId('data-table-mobile-rows')).toBeHidden();}
   expect(reads.length).toBeGreaterThan(0);expect(reads.every(x=>x===`(branch_id.eq.${branch})`||x===`branch_id.eq.${branch}`)).toBe(true);expect(writes).toEqual([]);
+  await info.attach(`users-register-${m.lang}-${m.theme}-${m.width}`,{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
  });
 }

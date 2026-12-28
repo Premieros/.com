@@ -146,7 +146,7 @@ export function ProductsPage() {
   const imageImportScope=useRef({branchId:branchFilter,allowed:false});
   imageImportScope.current={branchId:branchFilter,allowed:can('products.view')&&can('products.import')&&can('products.create')};
 
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [composedOnly, setComposedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'price-desc' | 'price-asc'>('newest');

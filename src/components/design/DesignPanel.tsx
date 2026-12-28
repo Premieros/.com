@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import { Card } from '@/components/PageHeader';
+import { RegisterWorkspace } from './RegisterWorkspace';
 
 /**
  * Panel surface (6F): a Card with an optional consistent header row
@@ -16,6 +17,10 @@ export function DesignPanel({
   className,
   bodyClassName,
   testId,
+  presentation = 'card',
+  registerLabel,
+  registerToolbar,
+  registerToolbarTestId,
 }: {
   title?: ReactNode;
   description?: ReactNode;
@@ -25,8 +30,20 @@ export function DesignPanel({
   className?: string;
   bodyClassName?: string;
   testId?: string;
+  presentation?: 'card' | 'register' | 'inline';
+  registerLabel?: string;
+  registerToolbar?: ReactNode;
+  registerToolbarTestId?: string;
 }) {
   const hasHeader = title !== undefined || description !== undefined || icon !== undefined || actions !== undefined;
+  // Explicit reviewed surface migration. Preserve the existing test identity,
+  // title and caller-owned data/actions; never silently discard a rich header.
+  if (presentation === 'register' && testId && description === undefined && icon === undefined && actions === undefined && bodyClassName === undefined) {
+    return <RegisterWorkspace title={title} label={registerLabel} toolbar={registerToolbar} toolbarTestId={registerToolbarTestId} testId={testId} className={className}>{children}</RegisterWorkspace>;
+  }
+  if (presentation === 'inline' && !hasHeader && registerToolbar === undefined && bodyClassName === undefined) {
+    return <div data-testid={testId} className={clsx('min-w-0', className)}>{children}</div>;
+  }
   return (
     <Card className={clsx('premier-panel-surface',className)}>
       {hasHeader ? (

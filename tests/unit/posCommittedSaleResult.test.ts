@@ -12,11 +12,13 @@ const mocks = vi.hoisted(() => ({
   enqueueOfflineSaleIdempotent: vi.fn(),
   getSession: vi.fn(),
   branchPolicyRpc: vi.fn(),
+  getActiveShift: vi.fn(),
 }));
 
 vi.mock('@/api', () => ({
   pos: {
     processSaleIdempotent: mocks.processSaleIdempotent,
+    getActiveShift: mocks.getActiveShift,
     processSaleSplitIdempotent: mocks.processSaleSplitIdempotent,
     processSaleManualPayment: mocks.processSaleManualPayment,
     processSaleManualPaymentIdempotent: mocks.processSaleManualPaymentIdempotent,
@@ -76,6 +78,7 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
     mocks.enqueueOfflineSaleIdempotent.mockImplementation(async (sale: { id: string }) => ({ id: sale.id, inserted: true }));
     mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'cashier-1' } } }, error: null });
     mocks.branchPolicyRpc.mockResolvedValue({ data: true, error: null });
+    mocks.getActiveShift.mockResolvedValue({data:{open:false},error:null});
   });
 
   it('fails closed if the branch stock policy cannot be verified online', async () => {
@@ -243,5 +246,43 @@ describe('POS confirmed and queued sales survive local projection errors', () =>
     expect(result?.success).toBe(false);
     expect(error).toContain('ORDER_NOT_FULLY_SENT');
     expect(mocks.recordLocalMovement).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('Explicit manufacturing direct sale shift policy', () => {
+  const direct = {...payload,p_shift_id:null,p_order_id:null,p_order_type:'takeaway' as const};
+  const factory = {business_type:'food_manufacturing',business_profile:{capabilities:['wholesale_sales','raw_materials']}};
+  beforeEach(()=>{
+    vi.clearAllMocks();
+    mocks.getSession.mockResolvedValue({data:{session:{user:{id:'cashier-1'}}},error:null});
+    mocks.branchPolicyRpc.mockImplementation(async(name:string)=>({data:name==='get_branch_business_runtime'?factory:true,error:null}));
+    mocks.getActiveShift.mockResolvedValue({data:{open:false},error:null});
+    mocks.processSaleIdempotent.mockResolvedValue({data:{success:true,sale_id:'factory-sale'},error:null});
+    mocks.processSaleSplitIdempotent.mockResolvedValue({data:{success:true,sale_id:'factory-split'},error:null});
+  });
+  it('uses online authorized explicit profile and submits an unchanged null shift for direct sale',async()=>{
+    const r=await processSaleForOrder(direct,'online',undefined,true);
+    expect(r.result?.success).toBe(true);
+    expect(mocks.branchPolicyRpc).toHaveBeenCalledWith('get_branch_business_runtime',{p_branch_id:direct.p_branch_id});
+    expect(mocks.getActiveShift).not.toHaveBeenCalled();
+    expect(mocks.processSaleIdempotent).toHaveBeenCalledWith(expect.objectContaining({p_shift_id:null,p_order_id:null,p_branch_id:direct.p_branch_id}));
+  });
+  it('preserves the single stable split checkout and submits null shift only with verified factory',async()=>{
+    const r=await processSaleForOrder(direct,'online',[{payment_method:'cash',amount:40},{payment_method:'card',amount:60}],true);
+    expect(r.result?.success).toBe(true);
+    expect(mocks.getActiveShift).not.toHaveBeenCalled();
+    expect(mocks.processSaleSplitIdempotent).toHaveBeenCalledWith(expect.objectContaining({p_shift_id:null,p_order_id:null,p_branch_id:direct.p_branch_id}));
+  });
+  it.each([{business_type:'restaurant',business_profile:{capabilities:['wholesale_sales']}},{business_type:'food_manufacturing',business_profile:null},{business_type:'food_manufacturing',business_profile:{capabilities:['wholesale_sales','shifts']}}])('fails closed for nonmatching metadata %j',async(runtime)=>{
+    mocks.branchPolicyRpc.mockImplementation(async(name:string)=>({data:name==='get_branch_business_runtime'?runtime:true,error:null}));
+    expect((await processSaleForOrder(direct,'online',undefined,true)).error).toBe('SHIFT_REQUIRED');
+    expect(mocks.processSaleIdempotent).not.toHaveBeenCalled();
+  });
+  it('does not loosen a linked order missing its open shift',async()=>{
+    const r=await processSaleForOrder({...direct,p_order_id:'order-1'},'online',undefined,true);
+    expect(r.error).toBe('SHIFT_REQUIRED');expect(mocks.getActiveShift).toHaveBeenCalledTimes(1);
+    expect(mocks.processSaleIdempotent).not.toHaveBeenCalled();
+    expect(mocks.branchPolicyRpc).not.toHaveBeenCalledWith('get_branch_business_runtime',expect.anything());
   });
 });

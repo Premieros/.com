@@ -7,7 +7,7 @@ const inventoryFile='docs/design/premier-page-inventory.json';
 const pilotFile='docs/design/pilot-baselines.json';
 const pilots=['src/features/trade/pages/SalesPage.tsx','src/features/inventory/pages/StockValuationPage.tsx','src/features/reporting/pages/ReportsPage.tsx','src/features/reporting/ReportFilterBar.tsx','src/features/reporting/pages/ReportsCenterPage.tsx','src/features/reporting/pages/ReportFullPage.tsx','src/features/accounting/pages/FinancialReportsPage.tsx','src/features/catalog/pages/CategoriesPage.tsx','src/features/catalog/pages/InventoryUnitsPage.tsx','src/features/catalog/pages/ProductsPage.tsx','src/features/manufacturing/pages/RawMaterialsPage.tsx','src/features/manufacturing/pages/RecipesPage.tsx','src/features/inventory/pages/InventoryBatchesPage.tsx','src/features/inventory/pages/InventoryLedgerPage.tsx','src/features/inventory/pages/LowStockAlertsPage.tsx','src/features/inventory/pages/StockCountsPage.tsx','src/features/inventory/pages/StockHealthPage.tsx','src/features/inventory/pages/TransfersPage.tsx','src/features/inventory/pages/WarehousesPage.tsx','src/features/inventory/pages/WasteCenterPage.tsx','src/features/trade/pages/PurchaseRequestsPage.tsx','src/features/trade/pages/PurchasesPage.tsx','src/features/trade/pages/ReceivingPage.tsx','src/features/trade/pages/RfqsPage.tsx','src/features/inventory/pages/StockBalancesPage.tsx','src/features/manufacturing/pages/ProductionOrdersPage.tsx','src/features/catalog/pages/PricingPage.tsx','src/features/parties/pages/CustomersPage.tsx','src/features/parties/pages/SuppliersPage.tsx','src/features/accounting/pages/AccountsPage.tsx','src/features/accounting/pages/PaymentsPage.tsx','src/features/accounting/pages/TreasuryPage.tsx','src/features/accounting/pages/ReconciliationPage.tsx','src/features/accounting/pages/EmployeeReceivablesPage.tsx','src/features/trade/pages/ExpensesPage.tsx','src/features/trade/pages/ShiftsPage.tsx','src/features/admin/pages/BranchesPage.tsx','src/features/admin/pages/UsersPage.tsx','src/features/reporting/pages/AuditLogPage.tsx','src/features/operations/pages/BusinessRecordsPage.tsx','src/features/accounting/pages/JournalPage.tsx','src/features/accounting/pages/OpeningBalancesPage.tsx','src/features/accounting/pages/FinanceCenterPage.tsx','src/features/inventory/pages/InventoryCenterPage.tsx','src/features/trade/pages/ProcurementCenterPage.tsx','src/features/parties/pages/PeopleCenterPage.tsx','src/features/admin/pages/AdministrationCenterPage.tsx','src/features/costing/pages/CostingCenterPage.tsx','src/features/inventory/pages/InventoryPage.tsx','src/features/catalog/pages/ProductModifiersPage.tsx','src/features/catalog/pages/ProductModifierOptionsPage.tsx','src/features/admin/pages/ApprovalCenterPage.tsx','src/features/admin/pages/PermissionsPage.tsx','src/features/admin/pages/RolesTab.tsx','src/features/admin/pages/SystemHealthPage.tsx','src/features/import-export/pages/ImportExportCenterPage.tsx','src/features/integrations/pages/IntegrationsHubPage.tsx','src/features/reporting/pages/OrderHoursPage.tsx','src/features/reporting/pages/ConsumptionReportPage.tsx','src/features/reporting/pages/MonthCloseReviewPage.tsx','src/features/reporting/pages/PeriodCloseDocumentsPage.tsx','src/features/ai/AiConnectionsPage.tsx','src/features/catalog/pages/ProductDetailPage.tsx','src/features/catalog/pages/ProductSetupWizardPage.tsx','src/features/accounting/pages/EmployeeReceivableDetailPage.tsx','src/features/reporting/pages/RecordedRawConsumptionPage.tsx'];
 const protectedAttr=/^(data-testid|testId|aria-label|title|value|color|icon|permission|permissionsAny|on[A-Z].*)$/;
-const protectedTag=/^(?:button|input|select|textarea|a|form|table|Button|Input|Select|Textarea|Modal|ConfirmDialog|DataTable|DesignPagination|DesignPageHeader|DesignSearch|StatCard|ReportCard|DesignPanel|Card|Tabs|ReportFilterBar|.*Kpi.*|.*Chart.*|.*Indicator.*|.*Badge.*)$/i;
+const protectedTag=/^(?:button|input|select|textarea|a|form|table|Button|Input|Select|Textarea|Modal|ConfirmDialog|DataTable|DesignPagination|DesignPageHeader|DesignSearch|StatCard|ReportCard|DesignPanel|Card|Tabs|ReportFilterBar|ReportAnchoredPopover|.*Kpi.*|.*Chart.*|.*Indicator.*|.*Badge.*)$/i;
 const clean=(s)=>s.replace(/\s+/g,' ').trim();
 function walk(dir) {
  return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);
@@ -161,6 +161,37 @@ if(base){
      if (baseline.file.endsWith('/ReportsCenterPage.tsx') &&
          fingerprint === 'button data-testid="toggle-reports-directory" | onClick={() => setShowDirectory(true)}') {
        reviewedActionMapping = "button aria-label={isAr ? 'اختر التقرير' : 'Select report'} | data-testid=\"toggle-reports-directory\" | onClick={() => setShowDirectory(true)}";
+     }
+
+     // Reports reference layout: keep the full original filter callback fingerprint
+     // and add only the newly reachable Cancel action. The column control keeps
+     // its original open action and has an accessible name. The old dates modal
+     // is now the anchored dialog with the same close/title; manual date input
+     // changes additionally synchronize the visible calendar and reset errors.
+     // Original date presets/reset/apply, scope and report choice remain audited.
+     // Actual calendar/keyboard and report outputs: sales-ant-pilot.spec.ts,
+     // mobile-sidebar-scroll.spec.ts and recorded-modifier-sales-page.test.tsx.
+     if (baseline.file === 'src/features/reporting/pages/ReportsPage.tsx') {
+       if (fingerprint === "ReportFilterBar onBranchFilterChange={() => undefined} | onFilterChange={(dim, value) => { setFilters((prev) => ({ ...prev, [dim]: value })); setFiltersDirty(true); }} | onFinancialSelect={(key) => navigate(\`/financial-reports?view=\${key}&from=\${from}&to=\${to}\`)} | onFromChange={(value) => { setFrom(value); setPeriod('custom'); setFiltersDirty(true); }} | onPeriodChange={(key) => applyPeriod(key as PeriodKey)} | onReportTypeChange={standalone ? undefined : handleReportTypeSelect} | onRunReport={runReport} | onToChange={(value) => { setTo(value); setPeriod('custom'); setFiltersDirty(true); }}") {
+         reviewedActionMapping = fingerprint.replace(' | onFilterChange=', ' | onCancel={closeDetailFilters} | onFilterChange=');
+       }
+       if (fingerprint === 'button data-testid="report-output-actions" | onClick={() => setReportToolsOpen(true)}') {
+         reviewedActionMapping = "button aria-label={lang==='ar'?'الأعمدة':'Columns'} | data-testid=\"report-output-actions\" | onClick={() => setReportToolsOpen(true)}";
+       }
+     }
+     if (baseline.file === 'src/features/reporting/pages/ReportsCenterPage.tsx') {
+       if (fingerprint === 'button data-testid="toggle-reports-filters" | onClick={() => { setDraftFrom(dateRange.from); setDraftTo(dateRange.to); setPeriodError(false); setFiltersOpen(true); }}') {
+         reviewedActionMapping = 'button data-testid="toggle-reports-filters" | onClick={() => { if(filtersOpen){setFiltersOpen(false);return;} setDraftFrom(dateRange.from);setDraftTo(dateRange.to); setCalendarMonth(reportCalendarMonth(dateRange.to)??today.slice(0,7));setChoosingEnd(false); setPeriodError(false);setFiltersOpen(true); }}';
+       }
+       if (fingerprint === "Modal onClose={() => setFiltersOpen(false)} | title={isAr ? 'فترة مخصّصة' : 'Custom dates'}") {
+         reviewedActionMapping = fingerprint.replace('Modal ', 'ReportAnchoredPopover ');
+       }
+       if (fingerprint === 'input onChange={(event) => setDraftFrom(event.target.value)} | value={draftFrom}') {
+         reviewedActionMapping = 'input onChange={event=>{setDraftFrom(event.target.value);const next=reportCalendarMonth(event.target.value);if(next)setCalendarMonth(next);setChoosingEnd(false);setPeriodError(false);}} | value={draftFrom}';
+       }
+       if (fingerprint === 'input onChange={(event) => setDraftTo(event.target.value)} | value={draftTo}') {
+         reviewedActionMapping = 'input onChange={event=>{setDraftTo(event.target.value);const next=reportCalendarMonth(event.target.value);if(next)setCalendarMonth(next);setChoosingEnd(false);setPeriodError(false);}} | value={draftTo}';
+       }
      }
      // Keep both create-user controls; protect a pending submission and clear
      // only a role that cannot be granted in the newly selected branch.
