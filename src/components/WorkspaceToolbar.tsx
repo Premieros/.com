@@ -29,6 +29,16 @@ export function WorkspaceDisclosure({ label, children, testId, closeKey, classNa
     const panel = details.current;
     if (!panel) return;
     panel.open = false;
+    const reviewedFilter = panel.dataset.testid === 'workspace-filters' && panel.closest('[data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]');
+    const updateFilterAnchor = () => {
+      if (!panel.open || !trigger.current) return;
+      panel.style.setProperty('--premier-disclosure-top', `${Math.ceil(trigger.current.getBoundingClientRect().bottom) + 6}px`);
+    };
+    if (reviewedFilter) {
+      panel.addEventListener('toggle', updateFilterAnchor);
+      window.addEventListener('resize', updateFilterAnchor);
+      window.addEventListener('scroll', updateFilterAnchor, true);
+    }
     const dismiss = (event: PointerEvent | FocusEvent) => {
       const target = event.target;
       if (target instanceof Element && target.closest('[data-testid="modal-root"]')) return;
@@ -48,6 +58,12 @@ export function WorkspaceDisclosure({ label, children, testId, closeKey, classNa
       document.removeEventListener('pointerdown', dismiss);
       document.removeEventListener('focusin', dismiss);
       document.removeEventListener('keydown', dismissWithEscape, true);
+      if (reviewedFilter) {
+        panel.removeEventListener('toggle', updateFilterAnchor);
+        window.removeEventListener('resize', updateFilterAnchor);
+        window.removeEventListener('scroll', updateFilterAnchor, true);
+        panel.style.removeProperty('--premier-disclosure-top');
+      }
     };
   }, [closeKey]);
 

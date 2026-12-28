@@ -19,7 +19,7 @@ const registers = [
 ] as const;
 
 for (const lang of ['ar', 'en'] as const) {
-  for (const [width, height] of [[390, 844], [844, 390], [768, 1024], [1440, 900]] as const) {
+  for (const [width, height] of [[320, 640], [390, 844], [844, 390], [768, 1024], [1440, 900]] as const) {
     test(`mobile WebKit scroll layout: catalog/supply actual entry ${lang} ${width}x${height}`, async ({ page }) => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width, height });
@@ -46,8 +46,8 @@ for (const lang of ['ar', 'en'] as const) {
         if (url.pathname.endsWith('/auth/v1/user')) return json(user);
         if (url.pathname.endsWith('/get_login_email')) return json({ success: true, email });
         if (url.pathname.endsWith('/record_login_success')) return json({ success: true });
-        if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Catalog Fixture', role: 'super_admin', is_active: true, branch_id: branch, username: 'catalog-supply-fixture' }]);
-        if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Synthetic Branch', is_active: true, organization_id: branch }]);
+        if (url.pathname.endsWith('/users')) return json([{ id: uid, email, full_name: 'Catalog Fixture', role: 'super_admin', is_active: true, created_at: '2026-01-01T00:00:00Z', branch_id: branch, username: 'catalog-supply-fixture' }]);
+        if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'Synthetic Branch', is_active: true, created_at: '2026-01-01T00:00:00Z', organization_id: branch }]);
         if (url.pathname.endsWith('/rpc/get_branch_business_runtime')) return json({ business_type: 'restaurant', business_profile: null });
         return json([]);
       });
@@ -93,6 +93,11 @@ for (const lang of ['ar', 'en'] as const) {
           const filterBox = await dropdown.boundingBox();
           expect(filterBox).not.toBeNull();
           if (filterBox) {
+            if (width < 768) {
+              const triggerBox = await trigger.boundingBox();
+              expect(triggerBox).not.toBeNull();
+              if (triggerBox) expect(filterBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height - 1);
+            }
             expect(filterBox.x).toBeGreaterThanOrEqual(-1);
             expect(filterBox.x + filterBox.width).toBeLessThanOrEqual(width + 1);
             expect(filterBox.y + filterBox.height).toBeLessThanOrEqual(height + 1);
