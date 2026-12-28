@@ -605,7 +605,7 @@ export function SuperAdminConsolePage({ defaultTab }: SuperAdminConsoleProps = {
       </div>
 
       {/* ── Master Tabs Bar ── */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1 border-b border-ui-border">
+      <div data-testid="super-admin-section-rail" className="flex gap-1.5 overflow-x-auto pb-1 border-b border-ui-border">
         {TABS.map((t) => (
           <button
             key={t.key}
