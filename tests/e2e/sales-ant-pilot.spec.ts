@@ -66,7 +66,9 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
       return json([{feature_key:'inventory',enabled:true},{feature_key:'reports',enabled:true},{feature_key:'catalog',enabled:true}]);
     }
     if(restaurant&&url.pathname.endsWith('/rpc/get_branch_business_runtime')){
-      expect(route.request().postDataJSON()).toEqual({p_branch_id:branch});
+      const args=route.request().postDataJSON();
+      if(groupedProductFixture)expect([branch,secondReportBranch]).toContain(args.p_branch_id);
+      else expect(args).toEqual({p_branch_id:branch});
       return json({name:cashPreview?'Synthetic Retail':'Synthetic Restaurant',business_type:cashPreview?'retail':'restaurant',business_profile:{}});
     }
     if(url.pathname.endsWith('/warehouses'))return json([{id:warehouse,branch_id:branch,name:'Synthetic warehouse',is_active:true}]);
@@ -815,3 +817,126 @@ for(const mode of ['quantity','legacy'] as const){
     expect(writes).toEqual([]);
   });
 }
+
+test('Daily closing row opens only the saved day evidence for the exact authorized branch and date',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await page.addInitScript(({branch,secondReportBranch,foreignReportBranch})=>{
+    localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branch,secondReportBranch,foreignReportBranch]}));
+  },{branch,secondReportBranch,foreignReportBranch});
+  const {writes}=await fixture(page,'en','light',true,'super_admin',false,undefined,true);
+  const day='2026-12-20',openDay='2026-12-21';
+  const calls:Array<Record<string,unknown>>=[];
+  const liveCalls:string[]=[];
+  let defer=false;
+  let releaseEvidence:()=>void=()=>undefined;
+  const release=new Promise<void>(resolve=>{releaseEvidence=resolve;});
+  await page.route('**/rest/v1/rpc/get_day_closing_range_report',async route=>{
+    const args=route.request().postDataJSON();
+    expect([branch,secondReportBranch]).toContain(args.p_branch_id);
+    expect(args.p_from_date).toBe(day); expect(args.p_to_date).toBe(openDay);
+    const row={gross_sales:500,discounts:0,taxes:0,returns:0,net_sales:500,cash:500,card:0,transfer:0,credit:0,
+      legacy_bank:0,other_payment:0,expenses:0,cash_purchases:0,cash_after_outflows:500,invoice_count:2,shift_count:1};
+    await route.fulfill({json:{branch_id:args.p_branch_id,from_date:day,to_date:openDay,rows:[
+      {...row,business_date:day,daily_close_status:'closed',...(args.p_branch_id===secondReportBranch?{net_sales:null}:{})},
+      {...row,business_date:openDay,daily_close_status:'open'},
+    ]}});
+  });
+  await page.route('**/rest/v1/rpc/get_day_closing_report',async route=>{
+    liveCalls.push(route.request().url());
+    await route.fulfill({status:400,json:{error:'Live report forbidden in saved-close fixture'}});
+  });
+  await page.route('**/rest/v1/rpc/get_period_close_recorded_evidence',async route=>{
+    const args=route.request().postDataJSON();
+    calls.push(args);
+    expect([branch,secondReportBranch]).toContain(args.p_branch_id);
+    expect(args.p_from_date).toBe(day);
+    expect(args.p_to_date).toBe(day);
+    if(defer)await release;
+    const missing=args.p_branch_id===secondReportBranch;
+    await route.fulfill({json:[{business_date:day,closed_at:missing?'2026-12-20T21:00:00Z':'2026-12-20T20:00:00Z',snapshot_available:!missing,net_sales:missing?null:500}]});
+  });
+  await page.route('**/rest/v1/rpc/get_closed_day_detail',async route=>{
+    const args=route.request().postDataJSON();
+    calls.push(args);
+    expect([branch,secondReportBranch]).toContain(args.p_branch_id);
+    expect(args.p_business_date).toBe(day);
+    if(args.p_branch_id===secondReportBranch)return route.fulfill({json:{status:'historical_detail_unavailable'}});
+    const rows=Array.from({length:args.p_after?1:20},(_,index)=>{
+      const ordinal=args.p_after?21:index+1;
+      const source_id='line-'+String(ordinal).padStart(2,'0');
+      return {source_id,evidence:{invoice_number:'SAVED-'+ordinal,product_name:'Recorded item',product_name_source:'posting',quantity:1,total:25}};
+    });
+    expect(args.p_kind).toBe('sale_item');
+    expect(args.p_after===null||args.p_after==='line-20').toBe(true);
+    await route.fulfill({json:{status:'recorded',captured_at:'2026-12-20T20:00:00Z',rows,next_cursor:args.p_after?null:'line-20'}});
+  });
+  await page.goto(`/#/reports/view?type=daily_closing_range&from=${day}&to=${openDay}`);
+  await expect(page.getByTestId('reports-single-type-select')).toHaveValue('daily_closing_range');
+  const first=page.getByRole('button',{name:`View saved close ${day} — Synthetic branch`,exact:true});
+  const second=page.getByRole('button',{name:`View saved close ${day} — Synthetic branch B`,exact:true});
+  await expect(first).toBeVisible(); await expect(second).toBeVisible();
+  await expect(page.getByRole('button',{name:new RegExp('View saved close '+openDay)})).toHaveCount(0);
+  expect(calls).toEqual([]);
+  await first.click();
+  const dialog=page.getByRole('dialog',{name:'Saved day details'});
+  await expect(dialog.getByTestId('saved-day-summary-status')).toHaveText('Recorded');
+  await expect(dialog.getByTestId('saved-day-closed-at')).toContainText('22:00');
+  await dialog.getByRole('button',{name:'Load saved details'}).click();
+  await expect(dialog.getByText('SAVED-20',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('At posting',{exact:true}).first()).toBeVisible();
+  await dialog.getByRole('button',{name:'Next page'}).click();
+  await expect(dialog.getByText('SAVED-21',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('SAVED-20',{exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:'Next page'})).toHaveCount(0);
+  expect(calls).toEqual([
+    {p_branch_id:branch,p_from_date:day,p_to_date:day},
+    {p_branch_id:branch,p_business_date:day,p_kind:'sale_item',p_after:null},
+    {p_branch_id:branch,p_business_date:day,p_kind:'sale_item',p_after:'line-20'},
+  ]);
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await second.click();
+  await expect(dialog.getByTestId('saved-day-summary-status')).toHaveText('Unavailable');
+  await expect(dialog.getByTestId('saved-day-closed-at')).toContainText('23:00');
+  await expect(dialog.getByText(/will not be recalculated/)).toBeVisible();
+  await dialog.getByRole('button',{name:'Load saved details'}).click();
+  await expect(dialog.getByText(/Current data will not be used/)).toBeVisible();
+  expect(calls[calls.length-2]).toEqual({p_branch_id:secondReportBranch,p_from_date:day,p_to_date:day});
+  expect(calls[calls.length-1]).toEqual({p_branch_id:secondReportBranch,p_business_date:day,p_kind:'sale_item',p_after:null});
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  defer=true;
+  await second.click();
+  await expect(dialog.getByRole('status')).toContainText('Loading saved close evidence');
+  await expect.poll(()=>calls.length).toBe(6);
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByTestId('branch-scope-indicator').click();
+  await page.getByTestId('branch-scope-option-'+branch).click();
+  releaseEvidence();
+  await expect(second).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  await expect(first).toBeVisible();
+  expect(liveCalls).toEqual([]);
+  expect(calls.every(args=>args.p_branch_id!==foreignReportBranch)).toBe(true);
+  expect(writes).toEqual([]);
+});
+test('Daily closing saved detail action requires explicit unlimited-history permission',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const grants:Permission[]=[...DEFAULT_ROLE_PERMISSIONS.cashier.filter(permission=>permission!=='history.unlimited'),'reports.view','reports.financial'];
+  const {writes}=await fixture(page,'en','light',true,'cashier',false,grants);
+  const day=reportDatePreset('today').from;
+  let evidenceCalls=0;
+  await page.route('**/rest/v1/rpc/get_period_close_recorded_evidence',async route=>{evidenceCalls++;await route.fulfill({status:403,json:{error:'forbidden'}});});
+  await page.route('**/rest/v1/rpc/get_closed_day_detail',async route=>{evidenceCalls++;await route.fulfill({status:403,json:{error:'forbidden'}});});
+  await page.route('**/rest/v1/rpc/get_day_closing_range_report',async route=>{
+    const args=route.request().postDataJSON();
+    expect(args.p_branch_id).toBe(branch);
+    await route.fulfill({json:{branch_id:branch,from_date:day,to_date:day,rows:[{business_date:day,daily_close_status:'closed',
+      gross_sales:500,discounts:0,taxes:0,returns:0,net_sales:500,cash:500,card:0,transfer:0,credit:0,legacy_bank:0,
+      other_payment:0,expenses:0,cash_purchases:0,cash_after_outflows:500,invoice_count:2,shift_count:1}]}});
+  });
+  await page.goto(`/#/reports/view?type=daily_closing_range&from=${day}&to=${day}`);
+  await expect(page.getByTestId('reports-single-type-select')).toHaveValue('daily_closing_range');
+  await expect(page.getByTestId('report-source-summary')).toBeVisible();
+  await expect(page.getByRole('button',{name:/View saved close/})).toHaveCount(0);
+  expect(evidenceCalls).toBe(0);
+  expect(writes).toEqual([]);
+});
