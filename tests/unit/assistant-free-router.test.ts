@@ -80,3 +80,14 @@ it('never routes a stored NVIDIA prototype even if malformed runtime metadata en
  expect(await routeFreeText(input,[forged],d)).toMatchObject({ok:false,reason:'NO_FREE_PROVIDER'});
  expect(d.getKey).not.toHaveBeenCalled();expect(d.fetch).not.toHaveBeenCalled();
 });
+
+
+it('keeps unexpected nonzero billing terminal when cooldown persistence fails',async()=>{
+ const d=deps();
+ d.fetch.mockResolvedValueOnce(Response.json({choices:[{message:{content:'unexpected cost'}}],usage:{cost:0.1}})).mockResolvedValueOnce(answer());
+ d.setCooldown.mockRejectedValueOnce(Error('synthetic cooldown storage failure'));
+ expect(await routeFreeText(input,[route('a','openrouter','openrouter/free'),route('b','openrouter','openrouter/free')],d)).toEqual({ok:false,reason:'SERVICE_UNAVAILABLE'});
+ expect(d.fetch).toHaveBeenCalledTimes(1);
+ expect(d.setCooldown).toHaveBeenCalledTimes(1);
+ expect(d.getKey).not.toHaveBeenCalledWith(expect.objectContaining({id:'b'}));
+});

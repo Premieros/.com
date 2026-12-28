@@ -54,3 +54,27 @@ it('rejects an unauthorized or cross-branch proposal; authorized read returns da
   expect(await r.json()).toMatchObject({kind:'read',success:true,result:{data:[{name:'Synthetic product'}]}});
   expect(f.mock.calls.filter(x=>String(x[0]).endsWith('/api/v1/chat/completions'))).toHaveLength(1);
 });
+
+
+it('stops all model requests after nonzero cost even when runtime cooldown storage fails',async()=>{
+ const id2='44444444-4444-4444-8444-444444444444';
+ const keys=[{id:keyId,account_id:'synthetic',envelope:await envelope()},{id:id2,account_id:'synthetic-second',envelope:await sealProviderKey(env.PREMIER_ASSISTANT_VAULT_KEY,{id:id2,provider:'openrouter',accountId:'synthetic-second'},'synthetic-second-key')}];
+ let modelCalls=0;
+ const f=vi.fn().mockImplementation(async(url:string,options:RequestInit)=>{
+  if(url.endsWith('/api/v1/key'))return Response.json({data:{limit:0,limit_remaining:0,is_free_tier:true,byok_usage:0,free_model_daily_requests:{remaining:40}}});
+  const data=JSON.parse(String(options.body));
+  if(url.endsWith('premier_web_assistant_call'))return Response.json({success:true,branch_id:branch,tools:[]});
+  if(url.endsWith('premier_assistant_provider_runtime')){
+   if(data.p_action==='routes')return Response.json({success:true,branch_id:branch,routes:keys.map((k,i)=>({id:k.id,provider:'openrouter',account_id:k.account_id,model:'openrouter/free',priority:i+1,enabled:true}))});
+   if(data.p_action==='claim'){const k=keys.find(x=>x.id===data.p_args.key_id)!;return Response.json({success:true,branch_id:branch,key_id:k.id,provider:'openrouter',account_id:k.account_id,model:'openrouter/free',envelope:k.envelope});}
+   if(data.p_action==='cooldown')throw Error('synthetic cooldown storage failure');
+  }
+  if(url.endsWith('/api/v1/chat/completions'))return Response.json({choices:[{message:{content:JSON.stringify({kind:'answer',text:'Synthetic answer'})}}],usage:{cost:++modelCalls===1?0.01:0}});
+  throw Error('Unexpected synthetic request');
+ });vi.stubGlobal('fetch',f);
+ const r=await onRequest({request:req('ask',{message:'Synthetic help',external_consent:true}),env});
+ expect(r.status).toBe(503);expect(await r.json()).toMatchObject({success:false,error:'SERVICE_UNAVAILABLE'});
+ expect(modelCalls).toBe(1);expect(f.mock.calls.filter(c=>String(c[0]).endsWith('/api/v1/key'))).toHaveLength(1);
+ expect(f.mock.calls.filter(c=>String(c[0]).endsWith('premier_assistant_provider_runtime')&&JSON.parse(String(c[1].body)).p_action==='claim')).toHaveLength(1);
+ expect(f.mock.calls.filter(c=>String(c[0]).endsWith('premier_assistant_provider_runtime')&&JSON.parse(String(c[1].body)).p_action==='cooldown')).toHaveLength(1);
+});
