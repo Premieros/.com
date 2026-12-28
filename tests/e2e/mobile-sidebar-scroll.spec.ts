@@ -168,7 +168,7 @@ for (const lang of ['ar', 'en'] as const) {
     await expect(page.getByTestId('mobile-bottom-nav')).toHaveCount(0);
 
     await openDrawer.click();
-    await drawer.getByTestId('nav-group-toggle-finance').click();
+    await drawer.getByTestId('nav-group-toggle-reports').click();
     const reportsLink = drawer.getByTestId('nav-item-reports');
     if (process.env.CLIVO_SCREENSHOT_DIR) {
       await page.setViewportSize({ width: 400, height: 820 });
