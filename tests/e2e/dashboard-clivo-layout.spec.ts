@@ -150,7 +150,7 @@ for (const lang of ['ar', 'en'] as const) {
       );
       expect(sectionIcons.length).toBeGreaterThan(5);
       expect(new Set(sectionIcons).size).toBe(sectionIcons.length);
-      await expect(navigation.getByTestId('nav-group-toggle-orders')).toHaveAccessibleName('المبيعات والطلبات');
+      await expect(navigation.getByTestId('nav-group-toggle-orders')).toHaveAccessibleName('الطلبات');
       await expect(page.getByTestId('app-sidebar-rail')).toHaveCount(0);
       await expect(header.getByTestId('workspace-main-tabs')).toHaveCount(0);
       await expect(navigation.getByTestId('nav-item-dashboard')).toHaveAttribute('aria-current', 'page');
@@ -166,7 +166,7 @@ for (const lang of ['ar', 'en'] as const) {
       await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
       await toggle.click();
       await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'true');
-      const ordersGroup = sidebar.getByTestId('nav-group-toggle-orders');
+      const ordersGroup = sidebar.getByTestId('nav-group-toggle-sales');
       await expect(ordersGroup).toHaveAttribute('aria-expanded', 'false');
       await ordersGroup.click();
       await expect(sidebar).toHaveAttribute('data-desktop-collapsed', 'false');
