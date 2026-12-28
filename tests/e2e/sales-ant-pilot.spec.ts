@@ -8,6 +8,8 @@ const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.s
 const uid = '00000000-0000-4000-8000-000000009001';
 const branch = '00000000-0000-4000-8000-000000009002';
 const warehouse = '00000000-0000-4000-8000-000000009003';
+const secondReportBranch = '00000000-0000-4000-8000-000000009021';
+const foreignReportBranch = '00000000-0000-4000-8000-000000009022';
 const rows = Array.from({ length: 21 }, (_, i) => ({
   id: `00000000-0000-4000-8000-${String(9100+i).padStart(12,'0')}`,
   invoice_number: `DEMO-${121-i}`, source_order_id: null, subtotal: 100+i, discount_amount: 0,
@@ -17,7 +19,7 @@ const rows = Array.from({ length: 21 }, (_, i) => ({
   customer:{name:`Synthetic customer ${i+1}`}, source_order:null, sale_items:[],
 }));
 
-async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false, role:'super_admin'|'owner'|'cashier'='super_admin',cashPreview=false, grants?: Permission[]) {
+async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false, role:'super_admin'|'owner'|'cashier'='super_admin',cashPreview=false, grants?: Permission[], groupedProductFixture=false) {
   const email='sales-ui-fixture@example.test';
   const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
   const base64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -58,7 +60,7 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,scope:'global',branch_id:null,permissions:grants ?? (role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role])}]);
     if(restaurant&&url.pathname.endsWith('/organizations'))return route.fulfill({status:403,json:{message:'Direct organization read is denied for this branch-only fixture'}});
     if(restaurant&&url.pathname.endsWith('/get_active_shift'))return json({open:true,shift:{id:'00000000-0000-4000-8000-000000009099',opening_amount:0,expected:0,opened_at:new Date().toISOString()}});
-    if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})}]);
+    if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})},...(groupedProductFixture?[{id:secondReportBranch,name:'Synthetic branch B',is_active:true,...(restaurant?{organization_id:branch}:{})}]:[])]);
     if(restaurant&&url.pathname.endsWith('/rpc/get_branch_business_runtime')){
       expect(route.request().postDataJSON()).toEqual({p_branch_id:branch});
       return json({name:cashPreview?'Synthetic Retail':'Synthetic Restaurant',business_type:cashPreview?'retail':'restaurant',business_profile:{}});
@@ -586,4 +588,89 @@ test('mobile WebKit scroll layout: nearby cash tender shortcuts change input onl
  await expect(input).toHaveValue('153.25');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
  expect(writes).toHaveLength(0);
+});
+
+test('Grouped product report matches the complete authorized searched results in Excel, CSV and print', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  await page.addInitScript(({branch,secondReportBranch,foreignReportBranch}) => {
+    localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branch,secondReportBranch,foreignReportBranch]}));
+  },{branch,secondReportBranch,foreignReportBranch});
+  const {writes}=await fixture(page,'en','light',false,'super_admin',false,undefined,true);
+  const source = [branch,secondReportBranch].flatMap(branch_id => Array.from({length:17},(_,i)=>({
+    branch_id, product_id:`00000000-0000-4000-8000-${String((branch_id===branch?100:200)+i).padStart(12,'0')}`,
+    product_name:i===16?'Excluded product':`Keep product ${i+1}`, quantity:i===0?1:2,
+    // Server-authoritative synthetic cents: first row includes a discount/refund result.
+    net_cents:i===0?1201:250,
+  })));
+  let reads=0;
+  await page.route('**/rest/v1/rpc/get_sales_by_product_report', async route=>{
+    const args=route.request().postDataJSON();
+    expect(args.p_branch_ids.slice().sort()).toEqual([branch,secondReportBranch].sort());
+    expect(args.p_from).toBe('2026-11-30T22:00:00.000Z');
+    expect(args.p_to).toBe('2026-12-31T22:00:00.000Z');
+    reads++;
+    await route.fulfill({json:source});
+  });
+  await page.goto('/#/reports/view?type=sales_by_product&from=2026-12-01&to=2026-12-31');
+  await expect(page.getByTestId('product-sales-source-note')).toContainText('including recorded tax and charges');
+  await expect(page.getByTestId('report-group-by')).toBeEnabled();
+  await page.getByTestId('report-table-search').fill('Keep product');
+  await page.getByTestId('report-group-by').selectOption('Product');
+  await page.getByTestId('report-pivot-column').selectOption('Branch');
+  const pivot=page.getByTestId('report-pivot-table');
+  await expect(pivot).toBeVisible();
+  await expect(page.getByTestId('report-pivot-measure').locator('option')).toHaveCount(1);
+  await expect(pivot.locator('tbody tr')).toHaveCount(16);
+  await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('32');
+  await expect(pivot.locator('tfoot td')).toHaveText(['16','16','32']);
+  await expect(pivot).not.toContainText('Excluded');
+  const visibleRows=await pivot.locator('tbody tr').evaluateAll(rows=>rows.map(row=>Array.from(row.querySelectorAll('th,td')).map(cell=>cell.textContent)));
+  const verifyExport=async(button:string)=>{
+    await page.getByTestId('report-export-menu').click();
+    const downloadPromise=page.waitForEvent('download');
+    await page.getByTestId(button).click();
+    const download=await downloadPromise;
+    const filename=download.suggestedFilename();
+    const bytes=readFileSync((await download.path())!);
+    return {filename,bytes};
+  };
+  const grouped=await verifyExport('report-quick-export-excel');
+  expect(grouped.filename).toBe('report_sales_by_product_grouped_2026-12-01_2026-12-31.xlsx');
+  const wb=XLSX.read(grouped.bytes,{type:'buffer'});
+  const sheet=wb.Sheets.Grouped;
+  const table=XLSX.utils.sheet_to_json<unknown[]>(sheet,{header:1});
+  expect(table[0]).toEqual(['Product','Synthetic branch','Synthetic branch B','Loaded row count']);
+  expect(table.slice(1,-1).map(row=>row.map(String))).toEqual(visibleRows);
+  expect(table[table.length-1]).toEqual(['Total',16,16,32]);
+  expect(sheet.D18).toMatchObject({t:'n',v:32});
+  expect(JSON.stringify(wb.Sheets.Summary)).toContain('2026-12-31');
+  expect(JSON.stringify(wb.Sheets.Summary)).toContain('Keep product');
+  const details=await verifyExport('report-detail-export-excel');
+  expect(details.filename).toContain('_detail_');
+  const detailBook=XLSX.read(details.bytes,{type:'buffer'});
+  const detailSheet=detailBook.Sheets[detailBook.SheetNames[detailBook.SheetNames.length-1]];
+  expect(XLSX.utils.sheet_to_json(detailSheet)).toHaveLength(32);
+  await page.getByTestId('report-export-menu').click();
+  const csvPromise=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Grouped CSV export',exact:true}).click();
+  const csv=await csvPromise;
+  const csvText=readFileSync((await csv.path())!,'utf8').replace(/^\uFEFF/,'');
+  const csvRows=csvText.split('\n');
+  expect(csvRows[csvRows.length-1]).toBe('Total,16,16,32');
+  expect(csvText).not.toContain('Excluded');
+  await page.evaluate(()=>{
+    window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;
+  });
+  await page.getByTestId('report-quick-print').click();
+  const printed=await page.evaluate(()=>{
+    const doc=new DOMParser().parseFromString(document.body.dataset.syntheticPrint||'','text/html');
+    return {rows:Array.from(doc.querySelectorAll('tbody tr')).map(row=>Array.from(row.querySelectorAll('td')).map(cell=>cell.textContent)),
+      subtitle:doc.querySelector('.subtitle')?.textContent};
+  });
+  expect(printed.rows.slice(0,-1)).toEqual(visibleRows);
+  expect(printed.rows[printed.rows.length-1]).toEqual(['Total','16','16','32']);
+  expect(printed.subtitle).toContain('2026-12-31');
+  expect(printed.subtitle).toContain('Keep product');
+  expect(reads).toBeGreaterThan(0);
+  expect(writes).toEqual([]);
 });

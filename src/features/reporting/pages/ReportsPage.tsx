@@ -20,7 +20,8 @@ import { formatFinancialCurrency, formatDate, formatPercent, todayISO } from '@/
 import { reportDateRangeUtc } from '@/lib/businessTime';
 import { reportDatePreset, type ReportDatePreset } from '../reportDatePresets';
 import { ReportDateRangeControl } from '../components/ReportDateRangeControl';
-import { reportPivotDimensions } from '../reportPivot';
+import { reportPivotDimensions, REPORT_ROW_COUNT } from '../reportPivot';
+import { prepareReportPivotOutput } from '../reportPivotOutput';
 import { exportReportInBackground } from '../services/exportReportInBackground';
 import { useToast } from '@/components/Toast';
 import { downloadCSV, openPrintWindow } from '@/lib/reportExport';
@@ -122,6 +123,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const [tableSearch, setTableSearch] = useState(restored?.search ?? '');
   const [analysisView, setAnalysisView] = useState<ReportAnalysisView>('list');
   const [groupBy, setGroupBy] = useState('');
+  const [productPivotColumn, setProductPivotColumn] = useState('');
+  const [productPivotMeasure, setProductPivotMeasure] = useState(REPORT_ROW_COUNT);
   const [tableSort, setTableSort] = useState<string | null>(restored?.sort ?? null);
   const [tableSortDirection, setTableSortDirection] = useState<ReportSortDirection>(restored?.sortDirection ?? 'asc');
   const [tablePage, setTablePage] = useState(restored?.page ?? 1);
@@ -147,6 +150,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const appliedReport = useRef({ from, to, filters });
   const generation = useRef(0);
   const activeReportScope = useRef('');
+  const productResultScope = useRef<string | null>(null);
   activeReportScope.current = JSON.stringify([user?.id, branchScope.scopeKey, reportType]);
   const modifierSourceNote = lang === 'ar'
     ? 'القيم من بنود الفواتير المحفوظة بعد المرتجعات، بدون توزيع ضريبة الفاتورة أو خصمها أو رسومها.'
@@ -340,7 +344,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     const request = ++generation.current;
     const scope = activeReportScope.current;
     const current = () => request === generation.current && scope === activeReportScope.current;
-    if (reportType === 'sales_by_product') { setData([]); setSummary({total:0,count:0}); }
+    if (reportType === 'sales_by_product') { productResultScope.current = null; setData([]); setSummary({total:0,count:0}); }
     appliedReport.current = { from, to, filters };
     setLoading(true);
     setReportError(false);
@@ -360,6 +364,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     };
     try {
       const allowed = history.clampRange(from, to);
+      appliedReport.current = { ...allowed, filters };
       onAppliedPeriodChange?.(allowed);
       if (allowed.from !== from) setFrom(allowed.from);
       if (allowed.to !== to) setTo(allowed.to);
@@ -588,6 +593,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       } else if (reportType === 'sales_by_product' && filters.recorded_modifier_combinations) {
         const products = summarizeRecordedModifierSales(await loadRecordedModifierSales({ branchIds: reportBranchIds, fromTs, toExclusiveTs, filters }),lang);
         if (!current()) return;
+        productResultScope.current = scope;
         const rows = products.map(product => withBranch(product.branchId, {
           [lang === 'ar' ? 'المنتج' : 'Product']: product.name,
           [lang === 'ar' ? 'الوحدة' : 'Unit']: product.unit,
@@ -602,6 +608,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         const summary = await loadSalesByProductSummary(productScope);
         if (!current()) return;
         if (summary !== null) {
+          productResultScope.current = scope;
           const productName = (p: typeof summary[number]) => p.product_name || (lang === 'ar' ? 'اسم الصنف غير مسجل تاريخيًا' : 'Historical item name not recorded');
           setData(summary.map(product => withBranch(product.branch_id, {
             [lang === 'ar' ? 'المنتج' : 'Product']: productName(product),
@@ -640,6 +647,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             [lang === 'ar' ? 'صافي الكمية' : 'Net Quantity']: product.quantity,
             [lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue']: product.total,
           }));
+          productResultScope.current = scope;
           setData(rows);
           setSummary({ total: Array.from(prodMap.values()).reduce((sum, product) => sum + product.total, 0), count: rows.length });
         }
@@ -1248,8 +1256,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     setTablePage(1);
   };
 
-  const handleExportExcel = () => {
+  const exportExcelOutput = (detail = false) => {
     if (!exportAllowed || loading || reportError || columns.length === 0 || exportJob.current) return;
+    if (productScopePending || (productGrouped && !detail && !groupedOutput)) return;
     setExportMenuOpen(false);
     const controller = new AbortController();
     exportJob.current = controller;
@@ -1263,13 +1272,27 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         [lang === 'ar' ? 'الإجمالي' : 'Total']: summary.total,
         [lang === 'ar' ? 'عدد السجلات' : 'Record Count']: summary.count,
       };
+    if (productGrouped && !detail && groupedOutput && productPivot) {
+      const numericColumns = groupedOutput.headers.slice(1);
+      void exportReportInBackground({
+        data: groupedOutput.data, columns: groupedOutput.headers, totalRow: groupedOutput.totalRow,
+        filename: `report_${reportType}_grouped_${appliedReport.current.from}_${appliedReport.current.to}`,
+        title: productGroupedTitle, sheetName: lang === 'ar' ? 'التجميع' : 'Grouped', subtitle: productGroupedSubtitle,
+        currencyColumns: productPivot.measure === REPORT_ROW_COUNT ? [] : numericColumns,
+        integerColumns: productPivot.measure === REPORT_ROW_COUNT ? numericColumns : [],
+        sourceNote: productGroupedSource, lang,
+      }, controller.signal).catch(() => {
+        if (!controller.signal.aborted) show(lang === 'ar' ? 'تعذّر تجهيز ملف Excel. جرّب مرة أخرى أو استخدم CSV.' : 'Could not prepare the Excel file. Try again or use CSV.', 'error');
+      }).finally(() => { if (exportJob.current === controller) exportJob.current = null; });
+      return;
+    }
     void exportReportInBackground({
       data: projectReportColumns(presentedRows, columns),
-      filename: `report_${reportType}_${from}_${to}`,
+      filename: `report_${reportType}${detail ? '_detail' : ''}_${appliedReport.current.from}_${appliedReport.current.to}`,
       sheetName: (reportTypes.find((row) => row.key === reportType)?.label ?? reportType).slice(0, 31),
       title: reportTypes.find((row) => row.key === reportType)?.label ?? reportType,
-      subtitle: `${reportBranchLabel} — ${from} — ${to}`,
-      totalRow: tableSearch.trim() ? undefined : totalRow,
+      subtitle: `${reportBranchLabel} — ${appliedReport.current.from} — ${appliedReport.current.to}`,
+      totalRow: tableSearch.trim() || (reportType === 'sales_by_product' && reportBranchIds.length !== 1) ? undefined : totalRow,
       currencyColumns: moneyKeys,
       integerColumns: excelProfile.integerColumns,
       columns,
@@ -1282,11 +1305,20 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       if (exportJob.current === controller) exportJob.current = null;
     });
   };
-  const handleExportCSV = () => {
+  const exportCSVOutput = (detail = false) => {
     if (!exportAllowed || loading || reportError || columns.length === 0) return;
+    if (productScopePending || (productGrouped && !detail && !groupedOutput)) return;
     setExportMenuOpen(false);
-    downloadCSV(projectReportColumns(presentedRows, columns), `report_${reportType}_${from}_${to}`);
+    const period = `${appliedReport.current.from}_${appliedReport.current.to}`;
+    if (productGrouped && !detail && groupedOutput) {
+      downloadCSV([...groupedOutput.data, groupedOutput.totalRow], `report_${reportType}_grouped_${period}`);
+      return;
+    }
+    downloadCSV(projectReportColumns(presentedRows, columns), `report_${reportType}${detail ? '_detail' : ''}_${period}`);
   };
+
+  const handleExportExcel = () => exportExcelOutput();
+  const handleExportCSV = () => exportCSVOutput();
 
   const reportTypes: { key: ReportType; label: string; icon: React.ReactNode }[] = [
     { key: 'sales', label: t('salesReport'), icon: <TrendingUp className="w-4 h-4" /> },
@@ -1466,6 +1498,21 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     return value;
   };
 
+  // The existing label-based pivot is the only grouped result we claim here.
+  // In particular, retaining the single-branch monetary guard above avoids
+  // combining currencies based only on current branch settings.
+  const productGrouped = standalone && reportType === 'sales_by_product' && showAnalysis;
+  const productPivot = productGrouped ? prepareReportPivotOutput(presentedRows, columns, totalsByColumn,
+    { row: groupBy, column: productPivotColumn, measure: productPivotMeasure }, lang === 'ar', formatReportDimensionLabel) : null;
+  const groupedOutput = productPivot?.output ?? null;
+  const productGroupedTitle = lang === 'ar' ? 'مبيعات الأصناف — التجميع' : 'Product sales — Grouped';
+  const productGroupedSubtitle = `${reportBranchIds.map(branchNameById).join(' / ')} — ${appliedReport.current.from} — ${appliedReport.current.to}${tableSearch.trim() ? ` — ${lang === 'ar' ? 'البحث' : 'Search'}: ${tableSearch.trim()}` : ''}`;
+  const productGroupedSource = appliedReport.current.filters.recorded_modifier_combinations ? modifierSourceNote
+    : lang === 'ar' ? 'صافي مبلغ الفاتورة بعد المرتجعات، بما في ذلك الضرائب والرسوم المسجلة، موزع على الأصناف. التجميع حسب التسميات الظاهرة لجميع نتائج البحث المصرح بها؛ لا يعرض صافي المبيعات قبل الضريبة أو التكلفة أو الربح.'
+      : 'Invoice net after returns, including recorded tax and charges, allocated to products. Grouped by displayed labels over all authorized matching results; excludes separate pre-tax net sales, cost and profit metrics.';
+  const productScopePending = reportType === 'sales_by_product' && productResultScope.current !== activeReportScope.current;
+  const groupOutputUnavailable = productScopePending || (productGrouped && !groupedOutput);
+
   const renderReportCell = (row: Record<string, unknown>, key: string) => {
     const value = row[key];
     const display = typeof value === 'number' && moneyKeys.includes(key)
@@ -1485,7 +1532,14 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   };
 
   const handlePrint = () => {
-    if (loading || reportError || columns.length === 0) return;
+    if (loading || reportError || columns.length === 0 || !can('reports.print') || groupOutputUnavailable) return;
+    if (productGrouped && groupedOutput && productPivot) {
+      const headers = groupedOutput.headers;
+      const rows = [...groupedOutput.data, groupedOutput.totalRow].map(row => headers.map((header, index) => index === 0 ? String(row[header] ?? '')
+        : productPivot.measure === REPORT_ROW_COUNT ? Number(row[header]).toLocaleString('en-US') : formatFinancialCurrency(Number(row[header]), currency, lang)));
+      openPrintWindow({ title: productGroupedTitle, subtitle: `${productGroupedSubtitle} — ${productGroupedSource}`, headers, rows, lang: lang as 'ar' | 'en' });
+      return;
+    }
     const reportLabel = reportTypes.find((row) => row.key === reportType)?.label ?? reportType;
     const headers = columns;
     const rows = presentedRows.map((row) => headers.map((header) => {
@@ -1493,7 +1547,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       if (typeof value === 'number' && moneyKeys.includes(header)) return formatFinancialCurrency(value, currency, lang);
       return String(value ?? '');
     }));
-    openPrintWindow({ title: reportLabel, subtitle: `${reportBranchLabel} — ${from} - ${to}`, headers, rows, lang: lang as 'ar' | 'en' });
+    openPrintWindow({ title: reportLabel, subtitle: `${reportBranchLabel} — ${appliedReport.current.from} - ${appliedReport.current.to}`, headers, rows, lang: lang as 'ar' | 'en' });
   };
 
   latestReportActions.current = {
@@ -1501,8 +1555,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     print: handlePrint,
     save: handleSaveCustomReport,
   };
-  const canExportHeader = !loading && !reportError && can('reports.export');
-  const canPrintHeader = !loading && !reportError && can('reports.print');
+  const canExportHeader = !loading && !reportError && !groupOutputUnavailable && can('reports.export');
+  const canPrintHeader = !loading && !reportError && !groupOutputUnavailable && can('reports.print');
   useEffect(() => {
     if (!onActionsReady) return;
     const canExport = canExportHeader;
@@ -1668,12 +1722,12 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           </label></>;
 
   const excelButton = (
-      <button type="button" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}
+      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handleExportExcel}
         data-testid="report-quick-export-excel"
         title={t('exportExcel')}
         className="report-toolbar-control justify-start rounded-md bg-ui-primary px-3.5 text-ui-primary-fg disabled:cursor-not-allowed disabled:opacity-50">
         <Download className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{lang === 'ar' ? 'تصدير Excel' : 'Excel export'}</span>
+        <span>{productGrouped ? (lang === 'ar' ? 'تصدير التجميع Excel' : 'Grouped Excel export') : (lang === 'ar' ? 'تصدير Excel' : 'Excel export')}</span>
       </button>
   );
   const headerActions = <>
@@ -1700,7 +1754,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       <span className={standalone ? 'sr-only sm:not-sr-only' : ''}>{lang === 'ar' ? 'الأعمدة' : 'Columns'}</span>
     </button>
     {can('reports.print') && (
-      <button type="button" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}
+      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handlePrint}
         data-testid="report-quick-print"
         title={t('print')}
         className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-md border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-text transition hover:border-ui-border-strong hover:bg-ui-page-alt disabled:cursor-not-allowed disabled:opacity-50">
@@ -1724,8 +1778,12 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       {standalone && can('reports.export') && <Modal open={exportMenuOpen} onClose={() => setExportMenuOpen(false)} title={lang === 'ar' ? 'تصدير التقرير' : 'Export report'} manageFocus>
         <div data-testid="report-export-options" className="grid gap-2" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
           {excelButton}
-          <Button variant="outline" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {t('exportCsv')}</Button>
-          {showAnalysis && <p className="text-xs text-ui-muted">{lang === 'ar' ? 'التصدير يشمل السجلات الأصلية المطابقة للبحث.' : 'Export contains the original matching report rows.'}</p>}
+          <Button variant="outline" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {productGrouped ? (lang === 'ar' ? 'تصدير التجميع CSV' : 'Grouped CSV export') : t('exportCsv')}</Button>
+          {productGrouped ? <>
+            <Button data-testid="report-detail-export-excel" variant="outline" size="sm" className="w-full justify-start" onClick={() => exportExcelOutput(true)} disabled={loading || reportError || columns.length === 0}><Download className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية Excel' : 'Original rows Excel export'}</Button>
+            <Button data-testid="report-detail-export-csv" variant="outline" size="sm" className="w-full justify-start" onClick={() => exportCSVOutput(true)} disabled={loading || reportError || columns.length === 0}><FileDown className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية CSV' : 'Original rows CSV export'}</Button>
+            <p className="text-xs text-ui-muted">{lang === 'ar' ? 'التجميع يطابق الجدول الظاهر. السجلات الأصلية مطابقة للبحث قبل التجميع.' : 'Grouped export matches the visible table. Original rows match the search before grouping.'}</p>
+          </> : showAnalysis && <p className="text-xs text-ui-muted">{lang === 'ar' ? 'التصدير يشمل السجلات الأصلية المطابقة للبحث.' : 'Export contains the original matching report rows.'}</p>}
         </div>
       </Modal>}
       <Modal open={reportToolsOpen} onClose={() => setReportToolsOpen(false)}
@@ -1762,6 +1820,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       {reportType === 'sales_by_product' && appliedReport.current.filters.recorded_modifier_combinations && <p role="note" className="mb-3 text-sm text-ui-muted">
         {modifierSourceNote} {lang === 'ar' ? 'لعرض نتيجة تتجاوز ٥٠٠٠ بند، ضيّق الفترة أو استخدم مرشحًا إضافيًا.' : 'Over 5,000 lines: narrow the period or add a filter.'}
       </p>}
+      {reportType === 'sales_by_product' && !appliedReport.current.filters.recorded_modifier_combinations && <p role="note" data-testid="product-sales-source-note" className="mb-3 text-sm text-ui-muted">{productGroupedSource}</p>}
       {!history.unlimited && (
         <div className="mb-3 rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-4 py-3 text-sm text-ui-warning">
           {lang === 'ar'
@@ -1803,10 +1862,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           {!standalone && viewControls}
         </div>
         {!loading && !reportError && <div data-testid="report-source-summary" className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-ui-border pb-2 text-xs text-ui-muted">
-          <span>{summaryPresentation.totalLabel}: <strong className="tabular-nums text-ui-text">{summaryPresentation.totalIsQuantity
+          {reportType === 'sales_by_product' && (productGrouped || reportBranchIds.length !== 1) ? null : <span>{summaryPresentation.totalLabel}: <strong className="tabular-nums text-ui-text">{summaryPresentation.totalIsQuantity
             ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(summary.total)
-            : formatFinancialCurrency(summary.total, currency, lang)}</strong></span>
-          <span>{summaryPresentation.countLabel}: <strong className="tabular-nums text-ui-text">{summary.count}</strong></span>
+            : formatFinancialCurrency(summary.total, currency, lang)}</strong></span>}
+          <span>{summaryPresentation.countLabel}: <strong className="tabular-nums text-ui-text">{productGrouped ? presentedRows.length : summary.count}</strong></span>
           {summaryPresentation.note && <p className="w-full" role="note">{summaryPresentation.note}</p>}
         </div>}
         <div className="mb-2 flex min-w-0 flex-wrap items-center gap-1.5 empty:hidden" data-testid="report-applied-filters">
@@ -1833,7 +1892,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         {showAnalysis ? (
           <ReportAnalysisPanel key={reportType} rows={presentedRows} columns={columns} measures={totalsByColumn}
             isAr={lang === 'ar'} selectedGroupBy={standalone ? groupBy : undefined} onGroupByChange={standalone ? setGroupBy : undefined} formatMoney={value => formatFinancialCurrency(value, currency, lang)}
-            countMeasures={cashierCountKeys} formatDimensionLabel={formatReportDimensionLabel} />
+            countMeasures={cashierCountKeys} formatDimensionLabel={formatReportDimensionLabel} prepared={productPivot ?? undefined}
+            onColumnChange={productGrouped ? setProductPivotColumn : undefined} onMeasureChange={productGrouped ? setProductPivotMeasure : undefined} />
         ) : loading ? (
           <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" /></div>
         ) : presentedRows.length === 0 ? (
