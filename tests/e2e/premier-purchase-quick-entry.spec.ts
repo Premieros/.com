@@ -124,11 +124,23 @@ async function verifyPurchaseLayout(page: Page, language: 'ar' | 'en', recoverPu
   expect(actionBox!.x+actionBox!.width).toBeLessThanOrEqual(tableArea!.x+tableArea!.width+1);
 
   await page.setViewportSize({ width: 390, height: 844 });
+  // The explicit list is now the default on reviewed mobile registers.
+  await expect(table).toBeVisible();
+  const mobileRow = table.getByRole('row').filter({hasText:'PUR-LAYOUT-01'});
+  await expect(mobileRow).toContainText('Test Supplier');
+  await expect(mobileRow).toContainText(/250/);
+  await expect.poll(()=>table.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+  const displayMode = listPanel.getByTestId('data-table-view-toggle');
+  await expect(displayMode).toBeVisible();
+  await displayMode.getByRole('button').nth(1).click();
   await expect(table).toBeHidden();
-  const mobileRecord = page.getByTestId('purchases-table-panel').locator('dl').filter({ hasText: 'PUR-LAYOUT-01' });
+  const mobileRecord = listPanel.getByTestId('data-table-mobile-rows').locator('dl').filter({ hasText: 'PUR-LAYOUT-01' });
   await expect(mobileRecord).toBeVisible();
   await expect(mobileRecord).toContainText('Test Supplier');
   await expect(mobileRecord).toContainText(/250/);
+  await displayMode.getByRole('button').first().click();
+  await expect(table).toBeVisible();
+  await expect(mobileRecord).toBeHidden();
   const dimensions = await searchPanel.evaluate(el => ({
     width: el.getBoundingClientRect().width, scroll: el.scrollWidth, viewport: document.documentElement.clientWidth,
   }));

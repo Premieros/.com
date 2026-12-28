@@ -28,6 +28,8 @@ vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSet
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mock.notice }) }));
 vi.mock('@/lib/audit', () => ({ logAudit: mock.log }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => 'branch' }));
+// The default view is now the real DataTable; retain the same single-branch fixture.
+vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [{ id: 'branch', name: 'Demo Branch' }], selectedBranchIds: ['branch'], selectedBranchSet: new Set(['branch']), scopeKey: 'branch' }) }));
 vi.mock('@/lib/permissions', () => ({ useCan: () => () => true }));
 vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: [{ id: 'branch', name: 'Demo Branch' }] }) }));
 vi.mock('@/components/RecordFocus', async (importOriginal) => ({ ...await importOriginal<typeof import('@/components/RecordFocus')>(), RecordFocus: () => null }));
@@ -107,8 +109,9 @@ it('shows the barcode alongside SKU and sends a barcode-only edit without replac
   // Not in the active raw options returned by the branch anymore.
   mock.rawComponents.mockResolvedValue({items:[{raw_material_id:'old-raw',quantity:2,wastage_percent:0}],yield_quantity:1,recipe_version:7});
   open();
-  expect(screen.getByText('OLD001', { selector: 'bdi' })).toBeInTheDocument();
-  expect(screen.getByText(/SKU-001/)).toBeInTheDocument();
+  const table = within(screen.getByTestId('data-table-scroll'));
+  expect(table.getByText('OLD001', { selector: 'bdi' })).toBeInTheDocument();
+  expect(table.getByText('SKU: SKU-001', { selector: 'bdi' })).toBeInTheDocument();
   fireEvent.click(screen.getAllByTitle('edit')[0]);
   const form = within(await screen.findByTestId('product-quick-editor'));
   fireEvent.change(form.getByTestId('quick-product-barcode'), { target: { value: '  000NEW02  ' } });
@@ -129,7 +132,7 @@ it('keeps archived products out of server pagination unless explicitly shown', (
   expect(screen.queryByText('Archived demo')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('checkbox',{name:'Show inactive items'}));
   expect(mock.listing).toHaveBeenLastCalledWith(expect.objectContaining({filters:undefined}));
-  expect(screen.getByText('Archived demo')).toBeInTheDocument();
+  expect(within(screen.getByTestId('data-table-scroll')).getByText('Archived demo')).toBeInTheDocument();
 });
 
 function openFromDetail() {

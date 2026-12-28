@@ -1,12 +1,7 @@
 /* Reviewed register groups: shared second-pass layout contract. All rules
    depend on the explicit route opt-in; no shared data, action or print logic. */
 @media screen {
-  /* Classic scrollbars must not move the header and sidebar when a short
-     register is replaced by a long one, or when a portal locks document scroll. */
-  html:has(:is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"])) {
-    scrollbar-gutter: stable;
-  }
-
+  /* The shared shell owns viewport geometry; do not reserve a route-specific root gutter. */
   :is([data-premier-catalog-supply="true"],[data-premier-reviewed-register="true"]) {
     --premier-list-gap: 8px;
     --premier-list-control: var(--premier-toolbar-control);
