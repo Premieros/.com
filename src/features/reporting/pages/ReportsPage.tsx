@@ -1301,7 +1301,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     setTablePage(1);
   };
 
-  const handleExportExcel = (detail = false) => {
+  const exportExcelOutput = (detail = false) => {
     if (!exportAllowed || loading || reportError || columns.length === 0 || exportJob.current) return;
     if (productScopePending || (productGrouped && !detail && !groupedOutput)) return;
     setExportMenuOpen(false);
@@ -1350,7 +1350,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       if (exportJob.current === controller) exportJob.current = null;
     });
   };
-  const handleExportCSV = (detail = false) => {
+  const exportCSVOutput = (detail = false) => {
     if (!exportAllowed || loading || reportError || columns.length === 0) return;
     if (productScopePending || (productGrouped && !detail && !groupedOutput)) return;
     setExportMenuOpen(false);
@@ -1583,6 +1583,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     );
   };
 
+  const handleExportExcel = () => exportExcelOutput();
+  const handleExportCSV = () => exportCSVOutput();
+
   const handlePrint = () => {
     if (loading || reportError || columns.length === 0 || !can('reports.print') || groupOutputUnavailable) return;
     if (productGrouped && groupedOutput && productPivot) {
@@ -1774,7 +1777,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           </label></>;
 
   const excelButton = (
-      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={() => handleExportExcel()}
+      <button type="button" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handleExportExcel}
         data-testid="report-quick-export-excel"
         title={t('exportExcel')}
         className="report-toolbar-control justify-start rounded-md bg-ui-primary px-3.5 text-ui-primary-fg disabled:cursor-not-allowed disabled:opacity-50">
@@ -1830,10 +1833,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       {standalone && can('reports.export') && <Modal open={exportMenuOpen} onClose={() => setExportMenuOpen(false)} title={lang === 'ar' ? 'تصدير التقرير' : 'Export report'} manageFocus>
         <div data-testid="report-export-options" className="grid gap-2" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
           {excelButton}
-          <Button variant="outline" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={() => handleExportCSV()}><FileDown className="w-4 h-4" /> {productGrouped ? (lang === 'ar' ? 'تصدير التجميع CSV' : 'Grouped CSV export') : t('exportCsv')}</Button>
+          <Button variant="outline" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0 || groupOutputUnavailable} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {productGrouped ? (lang === 'ar' ? 'تصدير التجميع CSV' : 'Grouped CSV export') : t('exportCsv')}</Button>
           {productGrouped ? <>
-            <Button data-testid="report-detail-export-excel" variant="outline" size="sm" className="w-full justify-start" onClick={() => handleExportExcel(true)} disabled={loading || reportError || columns.length === 0}><Download className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية Excel' : 'Original rows Excel export'}</Button>
-            <Button data-testid="report-detail-export-csv" variant="outline" size="sm" className="w-full justify-start" onClick={() => handleExportCSV(true)} disabled={loading || reportError || columns.length === 0}><FileDown className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية CSV' : 'Original rows CSV export'}</Button>
+            <Button data-testid="report-detail-export-excel" variant="outline" size="sm" className="w-full justify-start" onClick={() => exportExcelOutput(true)} disabled={loading || reportError || columns.length === 0}><Download className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية Excel' : 'Original rows Excel export'}</Button>
+            <Button data-testid="report-detail-export-csv" variant="outline" size="sm" className="w-full justify-start" onClick={() => exportCSVOutput(true)} disabled={loading || reportError || columns.length === 0}><FileDown className="w-4 h-4" /> {lang === 'ar' ? 'تصدير السجلات الأصلية CSV' : 'Original rows CSV export'}</Button>
             <p className="text-xs text-ui-muted">{lang === 'ar' ? 'التجميع يطابق الجدول الظاهر. السجلات الأصلية مطابقة للبحث قبل التجميع.' : 'Grouped export matches the visible table. Original rows match the search before grouping.'}</p>
           </> : showAnalysis && <p className="text-xs text-ui-muted">{lang === 'ar' ? 'التصدير يشمل السجلات الأصلية المطابقة للبحث.' : 'Export contains the original matching report rows.'}</p>}
         </div>
@@ -1853,8 +1856,8 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           />
           {!standalone && (can('reports.export') || can('reports.print')) && (
             <div className="grid gap-1">
-              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={() => handleExportExcel()}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
-              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={() => handleExportCSV()}><FileDown className="w-4 h-4" /> {t('exportCsv')}</Button>}
+              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportExcel}><Download className="w-4 h-4" /> {t('exportExcel')}</Button>}
+              {can('reports.export') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handleExportCSV}><FileDown className="w-4 h-4" /> {t('exportCsv')}</Button>}
               {can('reports.print') && <Button variant="ghost" size="sm" className="w-full justify-start" disabled={loading || reportError || columns.length === 0} onClick={handlePrint}><Printer className="w-4 h-4" /> {t('print')}</Button>}
             </div>
           )}
