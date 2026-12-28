@@ -34,7 +34,8 @@ import { useColumnPreferences } from '../useColumnPreferences';
 import { orderReportColumns, projectReportColumns } from '../reportColumnLayout';
 import { reportSummaryPresentation } from '../reportSummaryPresentation';
 import { filterAndSortReportRows, paginateReportRows, type ReportSortDirection } from '../reportTablePresentation';
-import { linkSourceSale, sourceSaleId } from '../reportSourceLinks';
+import { linkSourceSale, sourceSaleId, linkSourceClosedDay, sourceClosedDay, type ClosedDaySource } from '../reportSourceLinks';
+import { SavedBusinessDayEvidence } from '../components/SavedBusinessDayEvidence';
 import { APP_ROUTES } from '@/core/navigation/routes';
 import { ColumnPicker } from '../ColumnPicker';
 import { useCustomReports } from '../useCustomReports';
@@ -117,6 +118,9 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const returnKey = `${user?.id ?? ''}:${branchScope.scopeKey}:${location.key}:${controlledReportType ?? ''}`;
   const [restored] = useState(() => !lockDateRange && standalone && user?.id ? takeReportReturnView(returnKey) : undefined);
   const [reportType, setReportType] = useState<ReportType>(controlledReportType || 'sales');
+  const [closedDaySource,setClosedDaySource] = useState<ClosedDaySource | null>(null);
+  const canInspectSavedClose = can('reports.view') && can('reports.financial') && can('history.unlimited');
+  useEffect(()=>{setClosedDaySource(null);},[user?.id,branchScope.scopeKey,reportType,canInspectSavedClose]);
   const [from, setFrom] = useState(() => (lockDateRange ? controlledFrom : restored?.from || controlledFrom) || history.minDate || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10));
   const [to, setTo] = useState(() => (lockDateRange ? controlledTo : restored?.to || controlledTo) || todayISO());
   const [period, setPeriod] = useState<PeriodKey>('custom');
@@ -1025,7 +1029,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         }
         if (!current()) return;
         const recordedAmount = (value: unknown) => isRecordedNumber(value) ? Number(value) : '—';
-        const rows = results.flatMap(({ branchId, rows: dayRows }) => dayRows.map((row) => withBranch(branchId, {
+        const rows = results.flatMap(({ branchId, rows: dayRows }) => dayRows.map((row) => linkSourceClosedDay(withBranch(branchId, {
           [lang === 'ar' ? 'اليوم' : 'Business Date']: String(row.business_date || ''),
           [lang === 'ar' ? 'إجمالي المبيعات' : 'Gross Sales']: recordedAmount(row.gross_sales),
           [lang === 'ar' ? 'الخصومات' : 'Discounts']: recordedAmount(row.discounts),
@@ -1047,7 +1051,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             row.daily_close_status === 'closed'
               ? (lang === 'ar' ? 'مغلق' : 'Closed')
               : row.daily_close_status === 'open' ? (lang === 'ar' ? 'مفتوح' : 'Open') : '—',
-        })));
+        }),branchId,row.business_date,row.daily_close_status,scope,request)));
         setData(rows);
         setSummary({
           total: results.flatMap(result => result.rows).reduce((sum, row) => sum + (isRecordedNumber(row.net_sales) ? Number(row.net_sales) : 0), 0),
@@ -1565,11 +1569,22 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const productScopePending = (reportType === 'sales_by_product' && productResultScope.current !== activeReportScope.current) || (reportType === 'inventory' && inventoryResultScope.current !== inventoryScope);
   const groupOutputUnavailable = productScopePending || (productGrouped && !groupedOutput);
 
+  const isCurrentSavedClose = (source: ClosedDaySource | null): source is ClosedDaySource =>
+    !!source && canInspectSavedClose && reportType==='daily_closing_range' && !loading
+      && source.scope===activeReportScope.current && source.request===generation.current && reportBranchSet.has(source.branchId);
+  const activeSavedClose = isCurrentSavedClose(closedDaySource) ? closedDaySource : null;
+
   const renderReportCell = (row: Record<string, unknown>, key: string) => {
     const value = row[key];
     const display = typeof value === 'number' && moneyKeys.includes(key)
       ? formatFinancialCurrency(value, currency, lang)
       : formatReportDimensionLabel(key, String(value ?? ''));
+    const closedDay=sourceClosedDay(row);
+    if ((key==='Business Date'||key==='اليوم') && isCurrentSavedClose(closedDay)) {
+      return <button type="button" data-testid="open-saved-business-day" className="font-semibold text-ui-primary underline-offset-2 hover:underline focus-visible:underline"
+        aria-label={lang==='ar'?`عرض الإقفال المحفوظ ${closedDay.day} — ${branchNameById(closedDay.branchId)}`:`View saved close ${closedDay.day} — ${branchNameById(closedDay.branchId)}`}
+        onClick={()=>{if(isCurrentSavedClose(closedDay))setClosedDaySource(closedDay);}}>{display}</button>;
+    }
     const saleId = sourceSaleId(row);
     const isInvoice = key === 'الفاتورة' || key === 'رقم الفاتورة' || key === 'Invoice';
     if (!saleId || !isInvoice || !can('sales.view')) return display;
@@ -1901,6 +1916,11 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         </div>
       )}
 
+      {activeSavedClose && <Modal manageFocus open onClose={()=>setClosedDaySource(null)}
+        title={lang==='ar'?'تفاصيل اليوم المحفوظة':'Saved day details'} size="xl">
+        <SavedBusinessDayEvidence key={`${activeSavedClose.scope}:${activeSavedClose.request}:${activeSavedClose.branchId}:${activeSavedClose.day}`}
+          branchId={activeSavedClose.branchId} branchName={branchNameById(activeSavedClose.branchId)} day={activeSavedClose.day}/>
+      </Modal>}
       <Modal manageFocus open={detailFiltersOpen} onClose={closeDetailFilters}
         title={lang === 'ar' ? 'فلاتر التقرير' : 'Report filters'} size="xl">
         {filterPanel}

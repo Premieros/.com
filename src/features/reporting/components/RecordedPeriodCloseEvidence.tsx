@@ -1,18 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { reporting } from '@/api';
 import type { ClosedDayDetailKind, ClosedDayDetailPage, PeriodCloseEvidenceRow } from '@/api/domains/reporting';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatFinancialCurrency } from '@/lib/format';
 import type { MonthReviewPeriod } from '../monthCloseReview';
 
-function isPeriodCloseEvidence(
-  data: unknown, period: MonthReviewPeriod,
+export function isPeriodCloseEvidence(
+  data: unknown, period: Pick<MonthReviewPeriod, 'from' | 'to'>,
 ): data is PeriodCloseEvidenceRow[] {
   if (!Array.isArray(data)) return false;
   const dates = new Set<string>();
   return data.every((row: Partial<PeriodCloseEvidenceRow> | null) => {
     if (!row || typeof row.business_date !== 'string'
       || !/^\d{4}-\d{2}-\d{2}$/.test(row.business_date)
+      || !Number.isFinite(Date.parse(`${row.business_date}T00:00:00Z`))
+      || new Date(`${row.business_date}T00:00:00Z`).toISOString().slice(0,10) !== row.business_date
       || row.business_date < period.from || row.business_date > period.to
       || dates.has(row.business_date)
       || typeof row.closed_at !== 'string' || !Number.isFinite(Date.parse(row.closed_at))) return false;
@@ -25,7 +27,7 @@ function isPeriodCloseEvidence(
   });
 }
 
-const detailKinds = [
+export const detailKinds = [
   { value: 'sale_item', ar: 'أصناف الفواتير', en: 'Invoice items', fields: ['invoice_number','product_name','warehouse_name','quantity','total'] },
   { value: 'stock_movement', ar: 'حركات المخزون', en: 'Stock movements', fields: ['reference_number','product_name','warehouse_name','quantity','total_cost'] },
   { value: 'journal_line', ar: 'القيود المحاسبية', en: 'Journal lines', fields: ['entry_number','account_code','account_name','debit','credit'] },
@@ -37,14 +39,19 @@ const fieldLabels: Record<string, [string,string]> = {
   account_name:['الحساب','Account'], debit:['مدين','Debit'], credit:['دائن','Credit'],
 };
 
-function ClosedDayDetail({ branchId, day, kind, ar }: { branchId: string; day: string; kind: ClosedDayDetailKind; ar: boolean }) {
+export function ClosedDayDetail({ branchId, day, kind, ar }: { branchId: string; day: string; kind: ClosedDayDetailKind; ar: boolean }) {
   const [page, setPage] = useState<ClosedDayDetailPage | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const request = useRef(0);
+  const pending = useRef(false);
+  useEffect(() => () => { request.current++; pending.current=false; }, [branchId,day,kind]);
   const fields = detailKinds.find(x => x.value === kind)!.fields;
   const label = (field: string) => fieldLabels[field][ar ? 0 : 1];
   async function load(cursor: string | null) {
-    if (busy) return;
+    if (pending.current) return;
+    pending.current=true;
+    const generation=++request.current;
     setBusy(true);
     setFailed(false);
     try {
@@ -55,9 +62,10 @@ function ClosedDayDetail({ branchId, day, kind, ar }: { branchId: string; day: s
           || !Array.isArray(next.rows) || next.rows.length > 20
           || !next.rows.every(row => !!row && typeof row.source_id === 'string' && !!row.evidence && typeof row.evidence === 'object')
           || !(next.next_cursor === null || typeof next.next_cursor === 'string')))) throw new Error('DETAIL_UNAVAILABLE');
+      if (request.current!==generation) return;
       setPage(next);
-    } catch { setFailed(true); }
-    finally { setBusy(false); }
+    } catch { if(request.current===generation)setFailed(true); }
+    finally { if(request.current===generation){ pending.current=false; setBusy(false); } }
   }
   function value(field: string, row: Record<string, unknown>) {
     const sourceField = field === 'product_name' && row.product_name == null ? 'raw_material_name' : field;
