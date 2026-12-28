@@ -7,6 +7,9 @@ const branch = '00000000-0000-0000-0000-000000000082';
 
 for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
   test(`Premier departments follow ${role} permissions on desktop and touch`, async ({ page }) => {
+    // The manager now exercises each independent department as well as the
+    // existing mobile, product, sales and customer-service workflows.
+    if (role === 'branch_manager') test.setTimeout(60_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => {
       localStorage.setItem('pos_lang', 'ar');
@@ -42,7 +45,7 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
     await expect(page).toHaveURL(/#\/dashboard$/);
     const nav = page.getByTestId('app-navigation');
-    const mainSection = role === 'cashier' ? 'orders' : role === 'accountant' ? 'finance' : 'main';
+    const mainSection = role === 'cashier' ? 'sales' : role === 'accountant' ? 'finance' : 'main';
     const sections = nav.locator(':scope > section');
     await expect(sections.first()).toHaveAttribute('data-testid', `nav-group-${mainSection}`);
     await expect(page.getByTestId('workspace-main-tabs')).toHaveCount(0);
@@ -53,7 +56,7 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       if (await button.getAttribute('aria-expanded') === 'false') await button.click();
     };
     if (role === 'cashier') {
-      await openDepartment('orders');
+      await openDepartment('sales');
       await expect(nav.getByTestId('nav-item-pos')).toBeVisible();
       await expect(nav.getByTestId('nav-item-treasury')).toHaveCount(0);
     } else if (role === 'accountant') {
@@ -62,7 +65,11 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       await expect(nav.getByTestId('nav-item-pos')).toHaveCount(0);
     } else {
       await openDepartment('inventory');
-      await expect(nav.getByTestId('nav-item-purchase-invoices')).toBeVisible();
+      await expect(nav.getByTestId('nav-group-panel-inventory').getByTestId('nav-item-purchase-invoices')).toHaveCount(0);
+      await expect(nav.getByTestId('nav-group-panel-inventory').getByTestId('nav-item-stock-counts')).toBeVisible();
+      await openDepartment('procurement');
+      await expect(nav.getByTestId('nav-group-panel-procurement').getByTestId('nav-item-purchase-invoices')).toBeVisible();
+      await openDepartment('inventory');
       await expect(nav.getByTestId('nav-item-super-admin')).toHaveCount(0);
       const inventoryToggle = nav.getByTestId('nav-group-toggle-inventory');
       const financeToggle = nav.getByTestId('nav-group-toggle-finance');
@@ -73,7 +80,19 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       await expect(nav.locator('button[data-testid^="nav-group-toggle-"][aria-expanded="true"]')).toHaveCount(1);
       await expect(nav.locator('[data-testid^="nav-group-more-"]')).toHaveCount(0);
       await expect(nav.getByTestId('nav-item-journal')).toBeVisible();
+      await expect(nav.getByTestId('nav-group-panel-finance').getByTestId('nav-item-reports')).toHaveCount(0);
       await expect(financeToggle).toHaveAttribute('aria-expanded', 'true');
+      for (const [group, id, name] of [
+        ['sales', 'pos', 'المبيعات'], ['orders', 'order-board', 'الطلبات'],
+        ['catalog', 'products', 'الأصناف'],
+        ['reports', 'reports', 'التقارير'], ['centers', 'users', 'الإدارة'], ['settings', 'settings', 'الإعدادات'],
+      ]) {
+        await expect(nav.getByTestId('nav-group-toggle-' + group)).toHaveAccessibleName(name);
+        await openDepartment(group);
+        await expect(nav.getByTestId('nav-group-panel-' + group).getByTestId('nav-item-' + id)).toBeVisible();
+      }
+      await expect(nav.getByTestId('nav-group-toggle-production')).toHaveCount(0);
+      await openDepartment('finance');
       await expect(page).toHaveURL(/#\/dashboard$/);
     }
 
@@ -106,7 +125,8 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     if (role === 'branch_manager') {
       await openDepartment('inventory');
       await expect(nav.getByTestId('nav-group-toggle-finance')).toHaveAttribute('aria-expanded', 'false');
-      await expect(nav.getByTestId('nav-item-purchase-invoices')).toBeVisible();
+      await openDepartment('procurement');
+      await expect(nav.getByTestId('nav-group-panel-procurement').getByTestId('nav-item-purchase-invoices')).toBeVisible();
       await openDepartment('finance');
       await expect(nav.locator('[data-testid^="nav-group-more-"]')).toHaveCount(0);
       await expect(nav.getByTestId('nav-item-journal')).toBeVisible();

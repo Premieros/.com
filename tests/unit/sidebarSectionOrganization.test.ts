@@ -59,7 +59,7 @@ describe('Premier sidebar section organization', () => {
     });
   });
 
-  it('keeps POS in the Orders section without repeating its shortcut', () => {
+  it('keeps POS in the Sales section without repeating its shortcut', () => {
     const layout = readFileSync('src/components/Layout.tsx', 'utf8');
     expect(layout).not.toContain('data-testid="header-pos-shortcut"');
     expect(layout).toContain("const canOpenPos = visibleItems.some((item) => item.id === 'pos')");
@@ -79,25 +79,41 @@ describe('Premier sidebar section organization', () => {
     expect(routed).toEqual(ids);
   });
 
-  it('exposes six departments and the home shortcut without dropping any route', () => {
-    expect(NAVIGATION_SECTION_ORDER).toEqual(['main', 'orders', 'catalog', 'inventory', 'customers', 'finance', 'centers']);
+  it('exposes separate departments and the home shortcut without dropping any route', () => {
+    expect(NAVIGATION_SECTION_ORDER).toEqual(['main', 'sales', 'orders', 'catalog', 'production', 'inventory', 'procurement', 'customers', 'finance', 'reports', 'centers', 'settings']);
     const grouped = organizeNavigation(MENU_ITEMS);
     const ids = Object.values(grouped).flatMap(bucket => bucket.map(item => item.id));
     expect([...ids].sort()).toEqual(MENU_ITEMS.map(item => item.id).sort());
     expect(grouped.orders?.map(item => item.id)).toContain('delivery');
-    expect(grouped.inventory?.map(item => item.id)).toContain('purchase-invoices');
-    expect(grouped.finance?.map(item => item.id)).toContain('reports');
-    expect(grouped.finance?.map(item => item.id)).toContain('month-review');
+    const sections = {
+      sales: ['pos', 'sales-invoices'],
+      orders: ['order-board', 'active-orders', 'kitchen-display', 'delivery', 'operations-center'],
+      catalog: ['products', 'raw-materials', 'categories', 'pricing', 'product-modifiers', 'modifier-options'],
+      production: ['manufactured-units', 'production-orders'],
+      inventory: ['inventory-center', 'inventory', 'stock-counts', 'warehouses'],
+      procurement: ['procurement-center', 'purchase-invoices', 'purchase-requests', 'purchase-rfqs', 'purchase-receiving', 'suppliers'],
+      finance: ['finance-center', 'treasury', 'opening-balances', 'journal', 'payments'],
+      reports: ['reports', 'financial-reports', 'month-review', 'peak-hours', 'consumption-reports', 'period-documents'],
+      centers: ['administration-center', 'branches', 'users', 'permissions', 'approvals', 'audit-log', 'system-health', 'super-admin'],
+      settings: ['settings', 'kitchen-stations', 'import-export', 'integrations-hub', 'ai-connections'],
+    } as const;
+    for (const [section, expected] of Object.entries(sections)) {
+      const actual = grouped[section as keyof typeof grouped]?.map(item => item.id);
+      expect(actual, section).toEqual(expect.arrayContaining([...expected]));
+      for (const unwanted of Object.entries(sections).filter(([key]) => key !== section).flatMap(([, links]) => [...links])) {
+        expect(actual, section).not.toContain(unwanted);
+      }
+    }
   });
 
   it('does not add navigation links or hide permitted links for a restricted role', () => {
     const allowed = MENU_ITEMS.filter(item => ['pos', 'inventory-ledger'].includes(item.id));
     const sections = organizeNavigation(allowed);
-    expect(Object.keys(sections)).toEqual(['orders', 'inventory']);
+    expect(Object.keys(sections)).toEqual(['sales', 'inventory']);
     expect(sections.inventory?.map(item => item.id)).toEqual(['inventory-ledger']);
   });
 
-  it.each(['cashier', 'accountant', 'branch_manager'] as const)('keeps the exact permitted destinations for %s', role => {
+  it.each(['cashier', 'accountant', 'branch_manager', 'production_manager'] as const)('keeps the exact permitted destinations for %s', role => {
     const granted = new Set(DEFAULT_ROLE_PERMISSIONS[role]);
     const allowed = MENU_ITEMS.filter(item => !item.superAdminOnly
       && (!item.permission || granted.has(item.permission))
@@ -106,23 +122,33 @@ describe('Premier sidebar section organization', () => {
     const ids = Object.values(sections).flatMap(bucket => bucket.map(item => item.id));
     expect([...ids].sort()).toEqual(allowed.map(item => item.id).sort());
     if (role === 'cashier') {
-      expect(sections.orders?.[0].id).toBe('pos');
+      expect(sections.sales?.[0].id).toBe('pos');
       expect(ids).not.toContain('treasury');
     } else if (role === 'accountant') {
       expect(sections.finance?.[0].id).toBe('treasury');
       expect(ids).not.toContain('pos');
+    } else if (role === 'production_manager') {
+      expect(sections.production?.map(item => item.id)).toEqual(['manufactured-units', 'production-orders']);
+      expect(ids).not.toContain('super-admin');
+      expect(ids).not.toContain('pos');
     } else {
       expect(sections.main?.[0].id).toBe('dashboard');
       expect(ids).not.toContain('super-admin');
+      expect(sections.production).toBeUndefined();
     }
   });
 
-  it('orders by role on first use and retains the order of consolidated custom sections', () => {
-    expect(navigationSectionOrder([], 'cashier')[0]).toBe('orders');
+  it('orders by role on first use and retains custom section ordering through the split', () => {
+    expect(navigationSectionOrder([], 'cashier')[0]).toBe('sales');
     expect(navigationSectionOrder([], 'accountant')[0]).toBe('finance');
     expect(navigationSectionOrder([], 'super_admin')[0]).toBe('main');
-    expect(navigationSectionOrder(['reports', 'delivery', 'finance', 'procurement']).slice(0, 3))
-      .toEqual(['finance', 'orders', 'inventory']);
+    expect(navigationSectionOrder(['reports', 'delivery', 'finance', 'procurement']).slice(0, 5))
+      .toEqual(['reports', 'sales', 'orders', 'finance', 'procurement']);
+    expect(navigationSectionOrder(['orders', 'main', 'catalog', 'inventory', 'customers', 'finance', 'centers'], 'cashier')[0]).toBe('sales');
+    expect(navigationSectionOrder(['orders', 'sales', 'reports', 'production', 'settings']).slice(0, 5))
+      .toEqual(['orders', 'sales', 'reports', 'production', 'settings']);
+    expect(new Set(navigationSectionOrder(['finance', 'inventory', 'catalog', 'centers'])))
+      .toEqual(new Set(NAVIGATION_SECTION_ORDER));
   });
 
   it('lists every canonical authenticated workspace under a sidebar section', () => {
