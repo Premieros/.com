@@ -24,7 +24,8 @@ const tables:Record<string,Row[]>={
 };
 const requests:Array<{table:string;select:string;filters:Record<string,unknown>}>=[];
 function builder(table:string,forceForeign=false){
-  let values=tables[table]??[],select='',filters:Record<string,unknown>={};
+  let values=tables[table]??[],select='';
+  const filters:Record<string,unknown>={};
   const get=(row:Row,key:string)=>key.split('.').reduce<unknown>((value,part)=>value && typeof value==='object'?(value as Row)[part]:undefined,row);
   const q={
     select:(columns:string)=>{select=columns;return q;},
