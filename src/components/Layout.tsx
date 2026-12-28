@@ -2,6 +2,7 @@ import './premierWorkspaceClivo.css';
 import './design/premierFluidWorkspace.css';
 import './design/premierCatalogSupplyWorkspace.css';
 import { isCatalogSupplyWorkspace } from './design/catalogSupplyWorkspace';
+import { isFinanceRegisterWorkspace } from './design/financeRegisterWorkspace';
 import { WorkspaceDisclosure, WorkspaceFilterTarget, WorkspacePrimaryActionTarget, WorkspaceScrollRow, WorkspaceTitleTarget, WorkspaceToolbarTarget } from './WorkspaceToolbar';
 import { useBranchWebsitePublication } from '@/features/qr/useBranchWebsitePublication';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -387,7 +388,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
 
 
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-premier-center-workspace={centerWorkspace ? "true" : undefined} data-premier-stable-controls={stableWorkspace ? "true" : undefined} data-premier-catalog-supply={stableWorkspace && isCatalogSupplyWorkspace(location.pathname) ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
+    <div dir={ar ? 'rtl' : 'ltr'} className="premier-backoffice premier-clivo-workspace min-h-screen bg-ui-page text-ui-text overflow-x-clip" data-testid="app-shell" data-premier-fluid-workspace={fluidWorkspace ? "true" : undefined} data-premier-center-workspace={centerWorkspace ? "true" : undefined} data-premier-stable-controls={stableWorkspace ? "true" : undefined} data-premier-catalog-supply={stableWorkspace && isCatalogSupplyWorkspace(location.pathname) ? "true" : undefined} data-premier-finance-register={stableWorkspace && isFinanceRegisterWorkspace(location.pathname) ? "true" : undefined} data-premier-reviewed-register={stableWorkspace && (isCatalogSupplyWorkspace(location.pathname) || isFinanceRegisterWorkspace(location.pathname)) ? "true" : undefined} data-mobile-sidebar-open={mobileOpen ? true : undefined}>
       <header
         data-testid="app-header"
         className="premier-workspace-header fixed top-2.5 inset-x-2 sm:inset-x-4 lg:inset-x-5 z-[60] flex h-[68px] min-w-0 items-center justify-between gap-1.5 sm:gap-2 xl:gap-4 rounded-[26px] lg:rounded-full border border-ui-border px-2.5 shadow-ui sm:px-5"
