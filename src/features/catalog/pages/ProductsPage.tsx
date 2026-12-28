@@ -146,7 +146,7 @@ export function ProductsPage() {
   const imageImportScope=useRef({branchId:branchFilter,allowed:false});
   imageImportScope.current={branchId:branchFilter,allowed:can('products.view')&&can('products.import')&&can('products.create')};
 
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [composedOnly, setComposedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'price-desc' | 'price-asc'>('newest');
@@ -746,7 +746,7 @@ export function ProductsPage() {
   const removeUnit = (i: number) => setUnits(units.filter((_, idx) => idx !== i));
 
   const columns: Column<Product>[] = [
-    { key: 'name', header: t('productName'), render: (p) => <div className="flex items-center gap-2"><div className="w-9 h-9 rounded-lg bg-ui-page-alt flex items-center justify-center flex-shrink-0">{p.image_url ? <ProductImage src={p.image_url} name={p.name} category={productCategoryName(p)} className="h-full w-full rounded-lg bg-white" imgClassName="h-full w-full rounded-lg bg-white object-contain p-0.5" positionX={p.image_position_x} positionY={p.image_position_y} zoom={p.image_zoom} /> : <BarcodeIcon className="w-4 h-4 text-ui-subtle" />}</div><div><p className="font-medium text-ui-text"><Link to={detailPath(p.id)} onClick={event => event.stopPropagation()}>{p.name}</Link></p>{productSpecSummary(p) && <p className="text-xs text-ui-subtle">{productSpecSummary(p)}</p>}<p className="text-xs text-ui-subtle">{p.barcode || '-'}</p></div>{p.product_type === 'manufactured' && <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">{lang === 'ar' ? 'بمكونات' : 'With components'}</span>}</div> },
+    { key: 'name', header: t('productName'), render: (p) => <div className="flex items-center gap-2"><div className="w-9 h-9 rounded-lg bg-ui-page-alt flex items-center justify-center flex-shrink-0">{p.image_url ? <ProductImage src={p.image_url} name={p.name} category={productCategoryName(p)} className="h-full w-full rounded-lg bg-white" imgClassName="h-full w-full rounded-lg bg-white object-contain p-0.5" positionX={p.image_position_x} positionY={p.image_position_y} zoom={p.image_zoom} /> : <BarcodeIcon className="w-4 h-4 text-ui-subtle" />}</div><div><p className="font-medium text-ui-text"><Link to={detailPath(p.id)} onClick={event => event.stopPropagation()}>{p.name}</Link></p>{productSpecSummary(p) && <p className="text-xs text-ui-subtle">{productSpecSummary(p)}</p>}<p className="text-xs text-ui-subtle"><bdi dir="ltr">{p.barcode || '-'}</bdi>{p.sku && <> · <bdi dir="ltr">SKU: {p.sku}</bdi></>}</p></div>{p.product_type === 'manufactured' && <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">{lang === 'ar' ? 'بمكونات' : 'With components'}</span>}</div> },
     { key: 'category', header: t('category'), render: (p) => productCategoryName(p) || '-' },
     { key: 'branch', header: t('branch'), render: (p) => <BranchBadge name={branchLabel(p.branch_id)} /> },
     { key: 'cost_price', header: t('costPrice'), render: (p) => {

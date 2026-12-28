@@ -1,0 +1,218 @@
+/* Catalog, inventory, procurement: second-pass layout contract. All rules
+   depend on the explicit route opt-in; no shared data, action or print logic. */
+@media screen {
+  /* Do not reserve a route-specific root gutter: the shared shell owns
+     viewport geometry. Only each register owns its horizontal overflow. */
+  [data-premier-catalog-supply="true"] {
+    --premier-list-gap: 8px;
+    --premier-list-control: var(--premier-toolbar-control);
+    --premier-filter-top: calc(var(--premier-controls-top) + var(--premier-list-control) + 12px);
+  }
+
+  [data-premier-catalog-supply="true"] [data-testid="design-content-surface"] > .premier-page-tools {
+    min-block-size: calc(var(--premier-list-control) + 8px);
+    align-content: center;
+    gap: var(--premier-list-gap);
+    /* Follow the Premier frame, leaving a visible border between tools and records. */
+    background: rgb(var(--ui-page));
+  }
+
+  [data-premier-catalog-supply="true"] :is(
+    [data-testid="products-search-panel"], [data-testid="raw-materials-search-panel"],
+    [data-testid="pricing-search-panel"], [data-testid="transfers-search-panel"],
+    [data-testid="inventory-ledger-search-panel"], [data-testid="stock-counts-search-panel"],
+    [data-testid="batches-search-panel"], [data-testid="valuation-search-panel"],
+    [data-testid="alerts-search-panel"], [data-testid="purchases-search-panel"],
+    [data-testid="purchase-requests-search-panel"], [data-testid="rfqs-search-panel"],
+    [data-testid="raw-stock-filters"]
+  ) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  [data-premier-catalog-supply="true"] [data-testid="data-table-toolbar"] {
+    gap: var(--premier-list-gap);
+    flex-wrap: wrap;
+    align-items: center;
+    overflow: visible;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="data-table-toolbar"] > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* DataTable and native stock/pricing registers have different markup.
+     Give their existing scrolling containers identical horizontal ownership.
+     Do not alter the mobile card mode, table width, columns, rows or totals. */
+  [data-premier-catalog-supply="true"] :is(
+    [data-testid="data-table-scroll"], [data-testid="raw-stock-table"],
+    .premier-native-register .overflow-x-auto:has(> table)
+  ) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    border-radius: 10px;
+  }
+
+  /* Named register panels only: align table edges, preserving vertical padding
+     and keeping filters, summaries, pagination and other panels intact. */
+  [data-premier-catalog-supply="true"] :is(
+    [data-testid="raw-materials-table-panel"], [data-testid="transfers-table-panel"],
+    [data-testid="stock-counts-table-panel"], [data-testid="inventory-ledger-table-panel"],
+    [data-testid="batches-table-panel"], [data-testid="valuation-table-panel"],
+    [data-testid="purchase-requests-table-panel"], [data-testid="rfqs-table-panel"]
+  ):has([data-testid="data-table"]) > .premier-panel-body {
+    padding-inline: 0;
+  }
+
+  /* Shared Modal uses a body portal. Scope its presentation through the mounted
+     workspace, rather than changing Modal or its focus, close and save handlers. */
+  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-panel"] {
+    min-inline-size: 0;
+    max-block-size: min(92dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    font-family: Cairo, system-ui, sans-serif;
+  }
+  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] {
+    min-block-size: 56px;
+    gap: 8px;
+    padding: 8px 16px;
+    flex: 0 0 auto;
+  }
+  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] h2 {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    line-height: 1.5;
+    letter-spacing: normal;
+  }
+  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-body"] {
+    min-inline-size: 0;
+  }
+
+  @media (max-width: 767px) {
+    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="workspace-filters"] > div,
+    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
+      position: fixed;
+      inset-inline: 12px;
+      inset-block-start: var(--premier-disclosure-top, var(--premier-filter-top));
+      inset-block-end: auto;
+      inline-size: auto;
+      max-inline-size: none;
+      max-block-size: min(68dvh, 30rem, calc(100dvh - var(--premier-disclosure-top, var(--premier-filter-top)) - env(safe-area-inset-bottom) - 12px));
+      margin-block-start: 0;
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+    }
+
+    [data-premier-catalog-supply="true"] [data-testid="data-table-toolbar"] > * {
+      flex: 0 1 auto !important;
+    }
+  }
+  @media (max-height: 280px) {
+    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="workspace-filters"] > div,
+    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
+      inset-block-start: 8px;
+      max-block-size: calc(100dvh - 16px);
+    }
+  }
+}
+
+/* Reviewed registers: keep the selected table mode as a true horizontal table
+   at every width; explicit card mode still works. Scope is not global and
+   never changes rows, permissions, calculations or export. */
+@media screen {
+  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] table {
+    table-layout: auto; inline-size: 100%; min-inline-size: max-content;
+  }
+  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] :is(th,td) {
+    white-space: nowrap; overflow: visible; text-overflow: clip; overflow-wrap: normal; max-inline-size: none;
+  }
+  :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] :is(th,td) :is(.truncate,[class*="line-clamp-"]) {
+    display: block; max-inline-size: none; overflow: visible; text-overflow: clip; white-space: nowrap; -webkit-line-clamp: unset;
+  }
+  @media (max-width: 639px) {
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] {
+      display: block; max-block-size: none; min-inline-size: 0; max-inline-size: 100%; overflow-x: auto; overflow-y: auto; touch-action: pan-x pan-y;
+    }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] :is([data-table-mobile-cards],[data-table-mobile-total]) { display: none; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"] [data-testid="data-table-scroll"] tr > :first-child { position: static; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"] { display: inline-flex; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"] button { min-inline-size: 44px; min-block-size: 44px; }
+  }
+}
+
+
+/* Quiet register surfaces. Remove redundant decorative layers; one readable
+   primary table remains. Only the verified stock register and catalog list
+   are affected; never alter forms, live orders, receipt or modal surfaces. */
+@media screen {
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) {
+    border: 0; border-radius: 0; box-shadow: none; background: transparent; overflow: visible;
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) > .premier-center-navigation {
+    padding: 0; background: transparent; margin-block-end: 8px;
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) .premier-center-tab {
+    min-block-size: 44px; border-radius: 0; border-block-end: 3px solid transparent;
+    color: rgb(var(--ui-muted)); box-shadow: none;
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) .premier-center-tab[aria-current="page"] {
+    background: transparent; color: rgb(var(--ui-primary)); border-block-end-color: rgb(var(--ui-primary));
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) > .premier-center-content { padding: 0; }
+  .premier-register-workspace {
+    min-inline-size: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  }
+  .premier-register-heading { min-block-size: 40px; display: flex; align-items: center; margin: 0; }
+  .premier-register-content { margin-block-start: 8px; }
+  .premier-quiet-stock-register [data-testid="raw-stock-table"] { box-shadow: none; border-radius: 10px; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid:has(> .premier-stat-card) {
+    display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0;
+    overflow-x: auto; overscroll-behavior-inline: contain; max-inline-size: 100%;
+    border-block-end: 1px solid rgb(var(--ui-border));
+    padding-block: 4px; margin-block-end: 8px;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card {
+    flex: 1 0 auto; display: flex; align-items: center; gap: 10px;
+    border: 0; border-inline-end: 1px solid rgb(var(--ui-border)); border-radius: 0;
+    box-shadow: none; background: transparent; padding: 8px 12px; min-inline-size: max-content;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card:last-child { border-inline-end: 0; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card > div:first-child > p { white-space: nowrap; overflow: visible; text-overflow: clip; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card > div:nth-child(2) { margin: 0; flex-wrap: nowrap; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card > div:nth-child(2) > p { font-size: 1.125rem; white-space: nowrap; }
+}
+@media screen {
+  [data-premier-catalog-supply="true"] [data-testid="products-search-panel"] {
+    border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="products-search-panel"] [role="group"] {
+    border-radius: 8px; padding: 0; background: transparent; box-shadow: none;
+  }
+}
+@media screen {
+  .premier-quiet-stock-register { transition-property: none; }
+  .premier-register-workspace .premier-register-toolbar :is([role="tab"], input[type="search"], select) {
+    box-sizing: border-box; block-size: 40px; min-block-size: 40px; max-block-size: 40px; padding-block: 0;
+  }
+  @media (max-width: 1023px) {
+    .premier-register-workspace .premier-register-toolbar :is([role="tab"], input[type="search"], select) {
+      block-size: 44px; min-block-size: 44px; max-block-size: 44px;
+    }
+  }
+}
+@media screen {
+  /* The old stagger animation visibly displaced cards for 30–90 ms. A fixed
+     register must not shift its metric row during load, resize, or navigation. */
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card {
+    animation: none; transform: none; transition-property: none;
+  }
+  [data-premier-catalog-supply="true"]:has([data-testid="raw-material-branch-stock-panel"]) [data-testid="workspace-section-navigation"] .premier-section-title {
+    position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+}
