@@ -24,6 +24,8 @@ describe('Premier Reports Center: reuse, access and truthful presentation', () =
     expect(center).toContain('report.permissions.every');
     expect(center).toContain('businessReportAllowed(runtime');
     expect(center).toContain('businessFinancialViewAllowed(runtime');
+    expect(center).toContain('useBranchScope()');
+    expect(center).toContain('branchScope.selectedBranchIds.length === 0');
     expect(center).not.toContain('<ReportsShowcase');
     expect(layout).toContain('data-testid="page-branch-wrapper"');
     expect(layout).toContain('!branchScope.loading && branchScope.organizationBranches.length > 0');

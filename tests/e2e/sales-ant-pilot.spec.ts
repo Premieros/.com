@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import * as XLSX from 'xlsx';
 import { readFileSync } from 'node:fs';
-import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS } from '../../src/lib/permissionDefs';
+import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS, type Permission } from '../../src/lib/permissionDefs';
 
 const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
 const uid = '00000000-0000-4000-8000-000000009001';
@@ -16,7 +16,7 @@ const rows = Array.from({ length: 21 }, (_, i) => ({
   customer:{name:`Synthetic customer ${i+1}`}, source_order:null, sale_items:[],
 }));
 
-async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false, role:'super_admin'|'owner'|'cashier'='super_admin',cashPreview=false) {
+async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaurant=false, role:'super_admin'|'owner'|'cashier'='super_admin',cashPreview=false, grants?: Permission[]) {
   const email='sales-ui-fixture@example.test';
   const user={id:uid,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
   const base64=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -54,7 +54,7 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(cashPreview&&url.pathname.endsWith('/settings'))return json({id:1,currency:'EGP',tax_enabled:false,tax_rate:0,language:'en'});
     if(cashPreview&&url.pathname.endsWith('/branch_settings'))return json([{branch_id:branch,tax_enabled:false,tax_rate:0}]);
     if(url.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Sales fixture',role,is_active:true,branch_id:branch}]);
-    if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,scope:'global',branch_id:null,permissions:role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role]}]);
+    if(url.pathname.endsWith('/roles'))return json([{role,name_ar:role,name_en:role,is_active:true,scope:'global',branch_id:null,permissions:grants ?? (role==='owner'?ALL_PERMISSIONS:DEFAULT_ROLE_PERMISSIONS[role])}]);
     if(restaurant&&url.pathname.endsWith('/organizations'))return route.fulfill({status:403,json:{message:'Direct organization read is denied for this branch-only fixture'}});
     if(restaurant&&url.pathname.endsWith('/get_active_shift'))return json({open:true,shift:{id:'00000000-0000-4000-8000-000000009099',opening_amount:0,expected:0,opened_at:new Date().toISOString()}});
     if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})}]);
@@ -266,6 +266,46 @@ test('Reports entry has no KPI/charts and selected report exports the same autho
   expect(cells).toContain('DEMO-121');
   expect(cells).not.toContain('DEMO-120');
   expect(overviewRequests).toEqual([]);
+  expect(writes).toEqual([]);
+});
+
+test('Reports picker preserves restricted grants and exact authorized branch scope without overview reads', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  // Synthetic cashier explicitly granted operational report view only; financial and export remain denied.
+  const grants:Permission[]=[...DEFAULT_ROLE_PERMISSIONS.cashier,'reports.view'];
+  const foreignBranch='00000000-0000-4000-8000-000000099999';
+  await page.addInitScript(({foreignBranch})=>{
+    localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[foreignBranch]}));
+  },{foreignBranch});
+  const {queries,writes}=await fixture(page,'en','light',true,'cashier',false,grants);
+  const forbiddenSummaryCalls:string[]=[];
+  await page.route('**/rest/v1/rpc/get_dashboard_sales_snapshot', async route => {
+    if(page.url().includes('#/reports')) forbiddenSummaryCalls.push('dashboard');
+    await route.fallback();
+  });
+  await page.route('**/rest/v1/rpc/get_income_statement', async route => {
+    if(page.url().includes('#/reports')) forbiddenSummaryCalls.push('income');
+    await route.fallback();
+  });
+  await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+  await expect(page.getByTestId('premier-reports-content')).toContainText('Select a report and date range');
+  await page.getByTestId('toggle-reports-directory').click();
+  const directory=page.getByTestId('premier-reports-directory');
+  await expect(directory.getByRole('button',{name:'Income Statement',exact:true})).toHaveCount(0);
+  await expect(directory.getByRole('button',{name:'Trial Balance',exact:true})).toHaveCount(0);
+  queries.length=0;
+  await directory.getByRole('searchbox').fill('Sales Report');
+  await directory.getByRole('button',{name:/Sales Report Comprehensive sales summary/i}).click();
+  const table=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  await expect(page.getByTestId('report-quick-export-excel')).toHaveCount(0);
+  const reportReads=queries.filter(url=>(url.searchParams.get('select')||'').includes('cashier:users!fk_sales_cashier'));
+  expect(reportReads.length).toBeGreaterThan(0);
+  expect(reportReads.every(url=>['eq.'+branch,'in.('+branch+')'].includes(url.searchParams.get('branch_id')||''))).toBe(true);
+  await page.goto('/#/reports/view?section=financial&view=income&from=2026-12-19&to=2026-12-21');
+  await expect(page.getByRole('alert')).toContainText('Report unavailable for your permissions or business type');
+  await expect(page.getByTestId('financial-reports-page')).toHaveCount(0);
+  expect(forbiddenSummaryCalls).toEqual([]);
   expect(writes).toEqual([]);
 });
 

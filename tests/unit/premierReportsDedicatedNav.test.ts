@@ -48,7 +48,8 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(center).toContain("dir={isAr ? 'rtl' : 'ltr'}");
     expect(center).toContain("report.permissions.every");
     expect(center).toContain('businessReportAllowed(runtime');
-    expect(center).not.toContain('useBranchScope()');
+    expect(center).toContain('useBranchScope()');
+    expect(center).toContain('branchScope.selectedBranchIds.length === 0');
   });
 
   it('lists only the authorized reports in one searchable favorites picker', () => {

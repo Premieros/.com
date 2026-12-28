@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Search, Star, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan, type Permission } from '@/lib/permissions';
+import { useBranchScope } from '@/lib/branchScope';
 import { useHistoryAccess } from '@/lib/useHistoryAccess';
 import { addIsoDays, businessDateISO } from '@/lib/businessTime';
 import { useLanguage } from '@/context/LanguageContext';
@@ -34,6 +35,7 @@ function validDate(value: string) {
 
 export function ReportsCenterPage() {
   const can = useCan();
+  const branchScope = useBranchScope();
   const history = useHistoryAccess();
   const [params, setParams] = useSearchParams();
   const today = businessDateISO();
@@ -334,7 +336,11 @@ export function ReportsCenterPage() {
         <div className="min-w-0" data-testid="reports-workspace-layout">
         <main dir={isAr ? 'rtl' : 'ltr'} className="min-w-0" data-testid="premier-reports-content">
           <p className="rounded-lg border border-ui-border bg-ui-surface px-4 py-3 text-sm text-ui-muted" role="status">
-            {isAr ? 'اختر التقرير والفترة لعرض النتائج أو تصديرها إلى Excel حسب صلاحياتك.' : 'Select a report and date range to view results or export to Excel according to your permissions.'}
+            {branchScope.loading
+              ? (isAr ? 'جارٍ التحقق من نطاق الفروع المتاح.' : 'Checking your authorized branch scope.')
+              : branchScope.selectedBranchIds.length === 0
+                ? (isAr ? 'لا يوجد فرع مصرح به حاليًا لعرض نتائجه.' : 'No authorized branch is currently available for report results.')
+                : (isAr ? 'اختر التقرير والفترة لعرض النتائج أو تصديرها إلى Excel حسب صلاحياتك.' : 'Select a report and date range to view results or export to Excel according to your permissions.')}
           </p>
         </main>
         </div>
