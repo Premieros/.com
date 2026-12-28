@@ -36,7 +36,7 @@ for(const mode of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',the
         const scope=u.searchParams.get('branch_id')??'';scopeReads.push({table:name,scope});
         if(method!=='GET'&&method!=='HEAD'){writes.push(u.pathname);return route.fulfill({status:403,json:{message:'No mutation in fixture'}});}
         if(scope!=='in.('+branch+')')return json([]);
-        let rows=name==='purchases'?purchases.filter(p=>p.is_superseded_purchase_revision===(u.searchParams.get('is_superseded_purchase_revision')==='eq.true')):name==='purchase_requests'?requests:rfqs;
+        let rows: Array<(typeof purchases)[number] | (typeof requests)[number] | (typeof rfqs)[number]>=name==='purchases'?purchases.filter(p=>p.is_superseded_purchase_revision===(u.searchParams.get('is_superseded_purchase_revision')==='eq.true')):name==='purchase_requests'?requests:rfqs;
         const query=u.searchParams.get('or')??'';
         if(query.includes('TWO'))rows=rows.filter(row=>JSON.stringify(row).includes('TWO'));
         return route.fulfill({json:rows,headers:{'content-range':'0-'+Math.max(0,rows.length-1)+'/'+rows.length}});
