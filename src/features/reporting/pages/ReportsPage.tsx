@@ -7,7 +7,6 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { DeferredDesktopTable, OptionalDesktopTableBoundary } from '@/components/design/OptionalDesktopTable';
 import { useDesktopPresentation } from '@/components/design/useDesktopPresentation';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ResponsiveContainer, BarChart as RechartsBarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { Download, TrendingUp, ShoppingCart, Receipt, Package, BarChart3, CreditCard, Users, List, Layers, AlertTriangle, FileDown, Printer, UserCheck, RotateCcw, SlidersHorizontal, Trash2, Table2, Columns3 } from 'lucide-react';
 import { costing, reporting, supabase } from '@/api';
 import { useAuth } from '@/context/AuthContext';
@@ -131,7 +130,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     () => paginateReportRows(presentedRows, tablePage, tablePageSize),
     [presentedRows, tablePage, tablePageSize],
   );
-  const [chartData, setChartData] = useState<{ name: string; value: number }[]>([]);
   const [summary, setSummary] = useState({ total: 0, count: 0 });
   const [loading, setLoading] = useState(false);
   const [reportError, setReportError] = useState(false);
@@ -352,7 +350,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
     const request = ++generation.current;
     const scope = activeReportScope.current;
     const current = () => request === generation.current && scope === activeReportScope.current;
-    if (reportType === 'sales_by_product') { setData([]); setChartData([]); setSummary({total:0,count:0}); }
+    if (reportType === 'sales_by_product') { setData([]); setSummary({total:0,count:0}); }
     appliedReport.current = { from, to, filters };
     setLoading(true);
     setReportError(false);
@@ -408,7 +406,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           }), sale.id);
         });
         setData(rows);
-        setChartData(sales.slice(0, 10).map((sale: Record<string, unknown>) => ({ name: String(sale.invoice_number), value: netSaleAmount(sale) })));
         setSummary({ total: sales.reduce((sum: number, sale: Record<string, unknown>) => sum + netSaleAmount(sale), 0), count: sales.length });
       } else if (reportType === 'purchases') {
         const purchases = await loadPurchaseReportRows({
@@ -427,7 +424,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'صافي المشتريات' : 'Net Purchases']: netPurchaseAmount(purchase),
         }));
         setData(rows);
-        setChartData(purchases.slice(0, 10).map((purchase: Record<string, unknown>) => ({ name: String(purchase.invoice_number), value: netPurchaseAmount(purchase) })));
         setSummary({ total: purchases.reduce((sum: number, purchase: Record<string, unknown>) => sum + netPurchaseAmount(purchase), 0), count: purchases.length });
       } else if (reportType === 'expenses') {
         const expenses = await loadExpenseReportRows({
@@ -444,9 +440,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'المبلغ' : 'Amount']: Number(expense.amount || 0),
         }));
         setData(rows);
-        const catMap = new Map<string, number>();
-        expenses.forEach((expense: Record<string, unknown>) => catMap.set(String(expense.category || ''), (catMap.get(String(expense.category || '')) || 0) + Number(expense.amount || 0)));
-        setChartData(Array.from(catMap.entries()).map(([name, value]) => ({ name: name || (lang === 'ar' ? 'غير محدد' : 'Other'), value })));
         setSummary({ total: expenses.reduce((sum: number, expense: Record<string, unknown>) => sum + Number(expense.amount || 0), 0), count: expenses.length });
       } else if (reportType === 'profit') {
         const targetBranches = reportBranches;
@@ -466,7 +459,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         }));
         const netProfit = results.reduce((sum, row) => sum + Number(row.statement?.net_income || 0), 0);
         setData(rows);
-        setChartData(rows.map((row) => ({ name: String(row[branchColumn]), value: Number(row[lang === 'ar' ? 'صافي الربح' : 'Net Profit'] || 0) })));
         setSummary({ total: netProfit, count: rows.length });
       } else if (reportType === 'inventory') {
         const { rawRows, unitRows } = await loadInventoryBatchRows({
@@ -521,7 +513,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             [lang === 'ar' ? 'الكمية' : 'Quantity']: row.quantity,
           }));
         setData(rows);
-        setChartData(rows.slice(0, 10).map((row) => ({ name: String(row[lang === 'ar' ? 'الصنف' : 'Item']), value: Number(row[lang === 'ar' ? 'الكمية' : 'Quantity']) })));
         setSummary({ total: rows.reduce((sum, row) => sum + Number(row[lang === 'ar' ? 'الكمية' : 'Quantity'] || 0), 0), count: rows.length });
       } else if (reportType === 'sales_by_payment') {
         const targetBranchIds = reportBranchIds;
@@ -578,10 +569,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
                 : (lang === 'ar' ? 'تفاصيل الدفع' : 'Payment details'),
         }));
         setData(rows);
-        setChartData(methodRows.map((row) => ({
-          name: `${branchNameById(row.branchId)} — ${methodLabels[row.method] || row.method}`,
-          value: row.total,
-        })));
         setSummary({
           total: paymentSummaryTotal,
           count: paymentInvoiceCount,
@@ -604,7 +591,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'متوسط الفاتورة' : 'Avg Invoice']: employee.invoice_count > 0 ? employee.net_sales / employee.invoice_count : 0,
         }));
         setData(rows);
-        setChartData(sorted.slice(0, 10).map(employee => ({ name: label(employee), value: employee.net_sales })));
         setSummary({
           total: sales.reduce((sum, employee) => sum + employee.net_sales, 0),
           count: sales.reduce((sum, employee) => sum + employee.invoice_count, 0),
@@ -620,7 +606,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'صافي البنود المسجل' : 'Recorded Line Net']: product.total,
         }));
         setData(rows);
-        setChartData([]);
         setSummary({ total: products.reduce((sum, product) => sum + product.total, 0), count: rows.length });
       } else if (reportType === 'sales_by_product') {
         const productScope = { branchId: effectiveBranchFilter || null, branchIds: reportBranchIds, fromTs, toExclusiveTs, filters };
@@ -633,7 +618,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             [lang === 'ar' ? 'صافي الكمية' : 'Net Quantity']: product.quantity,
             [lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue']: product.net_cents / 100,
           })));
-          setChartData(summary.slice(0, 10).map(product => ({ name: productName(product), value: product.net_cents / 100 })));
           setSummary({ total: summary.reduce((sum, product) => sum + product.net_cents, 0) / 100, count: summary.length });
         } else {
           // Compatibility only for databases awaiting the additive migration.
@@ -667,7 +651,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             [lang === 'ar' ? 'صافي الإيراد' : 'Net Revenue']: product.total,
           }));
           setData(rows);
-          setChartData(Array.from(prodMap.values()).sort((a, b) => b.total - a.total).slice(0, 10).map((product) => ({ name: product.name, value: product.total })));
           setSummary({ total: Array.from(prodMap.values()).reduce((sum, product) => sum + product.total, 0), count: rows.length });
         }
       } else if (reportType === 'detailed_invoices') {
@@ -695,7 +678,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           }), sale.id);
         });
         setData(rows);
-        setChartData([]);
         setSummary({ total: sales.reduce((sum: number, sale: Record<string, unknown>) => sum + netSaleAmount(sale), 0), count: rows.length });
       } else if (reportType === 'component_consumption') {
         const tx = await loadComponentConsumptionRows({
@@ -724,7 +706,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'عدد الحركات' : 'Movements']: row.count,
         }));
         setData(rows);
-        setChartData(rows.slice(0, 10).map((row) => ({ name: String(row[lang === 'ar' ? 'المكوّن' : 'Component']), value: Number(row[lang === 'ar' ? 'الكمية المستهلكة' : 'Consumed Qty']) })));
         setSummary({ total: Array.from(map.values()).reduce((sum, row) => sum + row.cost, 0), count: rows.length });
       } else if (reportType === 'top_consumed_components') {
         const tx = await loadTopConsumedComponentRows({
@@ -748,7 +729,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'الكمية المستهلكة' : 'Consumed Qty']: row.qty,
         }));
         setData(rows);
-        setChartData(rows.slice(0, 10).map((row) => ({ name: String(row[lang === 'ar' ? 'المكوّن' : 'Component']), value: Number(row[lang === 'ar' ? 'الكمية المستهلكة' : 'Consumed Qty']) })));
         setSummary({ total: rows.length, count: rows.length });
       } else if (reportType === 'top_consumed_products') {
         const items = await loadTopConsumedProductItems({
@@ -773,7 +753,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'صافي الكمية' : 'Net Quantity']: product.quantity,
         }));
         setData(rows);
-        setChartData(rows.slice(0, 10).map((row) => ({ name: String(row[lang === 'ar' ? 'المنتج' : 'Product']), value: Number(row[lang === 'ar' ? 'صافي الكمية' : 'Net Quantity']) })));
         setSummary({ total: rows.length, count: rows.length });
       } else if (reportType === 'recipe_costs') {
         const overviewResults = await Promise.all(
@@ -831,7 +810,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             });
           });
         setData(rows);
-        setChartData(rows.slice(0, 10).map((row) => ({ name: String(row[lang === 'ar' ? 'المنتج' : 'Product']), value: Number(row[lang === 'ar' ? 'الهامش' : 'Margin']) })));
         setSummary({ total: rows.reduce((sum, row) => sum + Number(row[lang === 'ar' ? 'تكلفة المكونات' : 'Component Cost'] || 0), 0), count: rows.length });
       } else if (reportType === 'low_stock') {
         const { rawMasters, rawBalances, unitMasters, unitBatches } = await loadLowStockSources(
@@ -884,7 +862,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             [lang === 'ar' ? 'الحد الأدنى' : 'Low Stock Threshold']: row.threshold,
           }));
         setData(rows);
-        setChartData(rows.slice(0, 10).map((row) => ({ name: String(row[lang === 'ar' ? 'الصنف' : 'Item']), value: Number(row[lang === 'ar' ? 'الكمية' : 'Quantity']) })));
         setSummary({ total: 0, count: rows.length });
       } else if (reportType === 'cashier_performance') {
         const sales = await loadCashierPerformanceRows({
@@ -916,7 +893,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'نسبة المرتجعات' : 'Refund Rate']: employee.count > 0 ? `${Math.round((employee.refundCount / employee.count) * 100)}%` : '0%',
         }));
         setData(rows);
-        setChartData(Array.from(empMap.values()).sort((a, b) => b.total - a.total).slice(0, 10).map((employee) => ({ name: employee.name, value: employee.total })));
         setSummary({ total: Array.from(empMap.values()).reduce((sum, employee) => sum + employee.total, 0), count: Array.from(empMap.values()).reduce((sum, employee) => sum + employee.count, 0) });
       } else if (reportType === 'returns') {
         const returns = await loadReturnRows({
@@ -942,7 +918,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           }), sale.id);
         });
         setData(rows);
-        setChartData([]);
         setSummary({ total: rows.reduce((sum, row) => sum + Number(row[lang === 'ar' ? 'المبلغ المرتجع' : 'Refunded Amount'] || 0), 0), count: rows.length });
       } else if (reportType === 'financial_reconciliation') {
         const targetBranchIds = reportBranchIds;
@@ -989,7 +964,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           });
         });
         setData(reconciliationRows);
-        setChartData([]);
         setSummary({ total: totalNetSales, count: mismatchCount });
       } else if (reportType === 'daily_closing_range') {
         const targetBranches = reportBranches;
@@ -1032,7 +1006,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
               : row.daily_close_status === 'open' ? (lang === 'ar' ? 'مفتوح' : 'Open') : '—',
         })));
         setData(rows);
-        setChartData([]);
         setSummary({
           total: results.flatMap(result => result.rows).reduce((sum, row) => sum + (isRecordedNumber(row.net_sales) ? Number(row.net_sales) : 0), 0),
           count: rows.length,
@@ -1073,7 +1046,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'قيمة آخر المدة' : 'Closing Value']: Number(row.closing_value || 0),
         })));
         setData(rows);
-        setChartData([]);
         setSummary({
           total: rows.reduce((sum, row) => sum + Number(row[lang === 'ar' ? 'قيمة الاستهلاك' : 'Consumption Value'] || 0), 0),
           count: rows.length,
@@ -1101,7 +1073,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           [lang === 'ar' ? 'مصدر التكلفة' : 'Cost Source']: item.source,
         }));
         setData(rows);
-        setChartData([]);
         setSummary({
           total: [...grouped.values()].reduce((sum, row) => sum + row.value, 0),
           count: rows.length,
@@ -1156,7 +1127,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           return [summaryRow, ...detailRows];
         });
         setData(rows);
-        setChartData([]);
         setSummary({
           total: results.reduce((sum, result) => sum + Number(result.summary.net_sales || 0), 0),
           count: results.reduce((sum, result) => sum + result.rows.length, 0),
@@ -1224,7 +1194,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           return [summaryRow, ...detailRows];
         });
         setData(rows);
-        setChartData([]);
         setSummary({
           total: results.reduce((sum, result) => sum + Number(result.summary.theoretical_value || 0), 0),
           count: results.reduce((sum, result) => sum + Number(result.summary.mismatched_raws || 0), 0),
@@ -1249,7 +1218,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           });
         });
         setData(rows);
-        setChartData(rows.slice(0, 10).map((row) => ({ name: String(row[lang === 'ar' ? 'المنتج' : 'Product']), value: Number(row[lang === 'ar' ? 'التكلفة الإجمالية' : 'Total Cost']) })));
         setSummary({ total: rows.reduce((sum, row) => sum + Number(row[lang === 'ar' ? 'التكلفة الإجمالية' : 'Total Cost'] || 0), 0), count: rows.length });
       }
     } catch (cause) {
@@ -1259,7 +1227,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
       setReportFailure(failure);
       if (import.meta.env.DEV) console.warn('[ReportsPage] Failed to load report', { type: reportType, kind: failure.kind, code: failure.code });
       setData([]);
-      setChartData([]);
       setSummary({ total: 0, count: 0 });
       setReportError(true);
     } finally {
@@ -1671,7 +1638,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   );
 
   const viewControls = (<div className="inline-flex shrink-0 flex-nowrap items-center gap-1 rounded-lg border border-ui-border bg-ui-page-alt p-1" role="group" aria-label={lang === 'ar' ? 'طريقة عرض التقرير' : 'Report view'}>
-            {([{key:'list',icon:List,ar:'قائمة',en:'List'},{key:'pivot',icon:Table2,ar:'محوري',en:'Pivot'},{key:'graph',icon:BarChart3,ar:'رسم بياني',en:'Graph'}] as const).map(view =>
+            {([{key:'list',icon:List,ar:'قائمة',en:'List'},{key:'pivot',icon:Table2,ar:'محوري',en:'Pivot'}] as const).map(view =>
               <button key={view.key} type="button" data-testid={`report-view-${view.key}`} aria-label={lang === 'ar' ? view.ar : view.en} title={lang === 'ar' ? view.ar : view.en} aria-pressed={(showAnalysis ? analysisView : 'list') === view.key}
                 disabled={view.key !== 'list' && !canAnalyze}
                 onClick={() => setAnalysisView(view.key)}
@@ -1808,32 +1775,6 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         {filterPanel}
       </Modal>
 
-      {/* Reuse the existing report loader's series; never compute a second
-          financial truth from a partial table/page or unrelated SQL. */}
-      {['sales_by_payment', 'sales_by_product', 'sales_by_employee', 'cashier_performance'].includes(reportType)
-        && !loading && !reportError && chartData.length > 0 && (
-        <details className="mb-3 rounded-xl border border-ui-border bg-ui-surface p-3 shadow-ui-sm" aria-label={lang === 'ar' ? 'رسم بياني للتقرير' : 'Report chart'} data-testid="premier-report-chart">
-          <summary className="cursor-pointer text-sm font-semibold">{lang === 'ar' ? 'عرض الرسم البياني' : 'Show report chart'}</summary>
-          <div className="mb-3 mt-3">
-            <h3 className="text-sm font-bold text-ui-text">{lang === 'ar' ? 'تحليل بصري من نفس بيانات التقرير' : 'Chart from the same report source'}</h3>
-            <p className="mt-1 text-xs text-ui-muted">{lang === 'ar'
-              ? 'يعرض السجلات/التجميعات التي يعيدها مصدر التقرير الحالي فقط، وليس إجماليًا مستقلًا.'
-              : 'Displays the records or groups returned by this report source, not an independent total.'}</p>
-          </div>
-          <div className="h-60 w-full" dir="ltr">
-            <ResponsiveContainer width="100%" height="100%">
-              <RechartsBarChart data={chartData.slice(0, 12)} margin={{ top: 8, right: 8, left: 0, bottom: 16 }}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                <XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} tickFormatter={(value: string) => String(value).slice(0, 12)} />
-                <YAxis tick={{ fontSize: 10 }} width={48} />
-                <Tooltip formatter={(value: number) => [value.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US'), lang === 'ar' ? 'القيمة' : 'Value']} />
-                <Bar dataKey="value" fill="var(--ui-primary, #2563eb)" radius={[4, 4, 0, 0]} />
-              </RechartsBarChart>
-            </ResponsiveContainer>
-          </div>
-        </details>
-      )}
-
       <Card className="p-3 border-ui-border bg-ui-surface shadow-ui">
         <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-ui-border pb-2" data-testid="report-view-toolbar">
           <div className="min-w-0">
@@ -1842,18 +1783,12 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
           </div>
           {!standalone && viewControls}
         </div>
-        {!loading && !reportError && <div data-testid="report-source-summary" className="mb-3 grid grid-cols-2 gap-2">
-          <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-2">
-            <p className="text-xs font-semibold text-ui-muted">{summaryPresentation.totalLabel}</p>
-            <strong className="mt-0.5 block break-words text-base sm:text-xl tabular-nums text-ui-text">{summaryPresentation.totalIsQuantity
-              ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(summary.total)
-              : formatFinancialCurrency(summary.total, currency, lang)}</strong>
-          </div>
-          <div className="rounded-lg border border-ui-border bg-ui-page-alt px-3 py-2">
-            <p className="text-xs font-semibold text-ui-muted">{summaryPresentation.countLabel}</p>
-            <strong className="mt-0.5 block text-base sm:text-xl tabular-nums text-ui-text">{summary.count}</strong>
-          </div>
-          {summaryPresentation.note && <p className="text-xs text-ui-muted col-span-2" role="note">{summaryPresentation.note}</p>}
+        {!loading && !reportError && <div data-testid="report-source-summary" className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-ui-border pb-2 text-xs text-ui-muted">
+          <span>{summaryPresentation.totalLabel}: <strong className="tabular-nums text-ui-text">{summaryPresentation.totalIsQuantity
+            ? new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { maximumFractionDigits: 3 }).format(summary.total)
+            : formatFinancialCurrency(summary.total, currency, lang)}</strong></span>
+          <span>{summaryPresentation.countLabel}: <strong className="tabular-nums text-ui-text">{summary.count}</strong></span>
+          {summaryPresentation.note && <p className="w-full" role="note">{summaryPresentation.note}</p>}
         </div>}
         <div className="mb-2 flex min-w-0 flex-wrap items-center gap-1.5 empty:hidden" data-testid="report-applied-filters">
           {REPORT_FILTER_DIMS[reportType].flatMap(dim => {
@@ -1878,7 +1813,7 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
         </div>
         {showAnalysis ? (
           <ReportAnalysisPanel key={reportType} rows={presentedRows} columns={columns} measures={totalsByColumn}
-            isAr={lang === 'ar'} view={analysisView} formatMoney={value => formatFinancialCurrency(value, currency, lang)}
+            isAr={lang === 'ar'} formatMoney={value => formatFinancialCurrency(value, currency, lang)}
             countMeasures={cashierCountKeys} formatDimensionLabel={formatReportDimensionLabel} />
         ) : loading ? (
           <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" /></div>

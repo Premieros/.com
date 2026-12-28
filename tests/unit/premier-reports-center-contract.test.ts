@@ -24,7 +24,7 @@ describe('Premier Reports Center: reuse, access and truthful presentation', () =
     expect(center).toContain('report.permissions.every');
     expect(center).toContain('businessReportAllowed(runtime');
     expect(center).toContain('businessFinancialViewAllowed(runtime');
-    expect(center).toContain('useBranchScope()');
+    expect(center).not.toContain('<ReportsShowcase');
     expect(layout).toContain('data-testid="page-branch-wrapper"');
     expect(layout).toContain('!branchScope.loading && branchScope.organizationBranches.length > 0');
     expect(branchSelector).toContain('useBranchScope()');
@@ -32,9 +32,12 @@ describe('Premier Reports Center: reuse, access and truthful presentation', () =
     expect(center).toContain("can('reports.financial')");
     expect(center).not.toContain('from(\'sales\')');
   });
-  it('only displays the existing report series and retains export/print permissions', () => {
-    expect(report).toContain('setChartData(');
-    expect(report).toContain('chartData.slice(0, 12)');
+  it('displays tabular results without charts, retaining export/print permissions', () => {
+    expect(report).not.toContain('setChartData(');
+    expect(report).not.toContain('premier-report-chart');
+    expect(report).not.toContain("key:'graph'");
+    expect(report).toContain('setData(rows)');
+    expect(report).toContain('projectReportColumns(presentedRows, columns)');
     expect(report).toContain('!reportError');
     expect(report).toContain("can('reports.export')");
     expect(report).toContain("can('reports.print')");

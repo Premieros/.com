@@ -25,7 +25,7 @@ export function ReportTypeSelect({ isAr, value, operational, financial, onPick }
         if (item) onPick({ type: item.key });
         else if (fin) onPick({ section: 'financial', view: fin.key });
       }}>
-      <option value="overview">{isAr ? 'ملخص التقارير' : 'Reports overview'}</option>
+      <option value="overview">{isAr ? 'اختر تقريرًا آخر' : 'Choose another report'}</option>
       {!available && <option value="unavailable" disabled>{isAr ? 'تقرير غير متاح' : 'Unavailable report'}</option>}
       {categories.map(([key, category]) => {
         const reports = operational.filter(report => report.category === key);

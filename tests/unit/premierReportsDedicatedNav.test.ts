@@ -48,23 +48,15 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(center).toContain("dir={isAr ? 'rtl' : 'ltr'}");
     expect(center).toContain("report.permissions.every");
     expect(center).toContain('businessReportAllowed(runtime');
-    expect(center).toContain('useBranchScope()');
+    expect(center).not.toContain('useBranchScope()');
   });
 
-  it('only shows quick-entry report panels allowed by the existing registry', () => {
-    expect(center).toContain('allowedReportTypes={allowedReportTypes}');
-    expect(showcase).not.toContain('onSelectReport');
-    expect(showcase).toContain('PANELS.filter((panel) => allowedReportTypes.has(panel.report))');
-    expect(showcase).toContain('data-testid={`report-shortcut-${panel.id}`}');
-    expect(showcase).toContain('loadDashboardSalesSnapshot({');
-    expect(showcase).toContain("can('dashboard.view')");
-    expect(showcase).toContain("granularity: 'day'");
-    expect(showcase).toContain('hasAuthorizedBranches');
-    expect(showcase).toContain('data-testid="load-overview-charts"');
+  it('lists only the authorized reports in one searchable favorites picker', () => {
+    expect(center).toContain('permittedOperational');
+    expect(center).toContain('filteredOperational');
+    expect(center).toContain('filteredFinancial');
     expect(center).toContain('data-testid="apply-summary-filters"');
-    expect(center).toContain('controlledFrom={dateRange.from}');
     expect(center).toContain('data-testid="reports-filters-popup"');
-    // The overview uses a single searchable, categorized favorites picker, not a second native dropdown.
     expect(center).not.toContain('<ReportTypeSelect');
     expect(center.match(/data-testid="toggle-reports-directory"/g)).toHaveLength(1);
     expect(center).toContain('primaryAction={<button type="button" data-testid="toggle-reports-directory"');
@@ -72,19 +64,14 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(center).toContain('type="search"');
     expect(full).toContain('<ReportTypeSelect');
     expect(center).not.toContain('data-testid="reports-inline-directory"');
-    expect(showcase).not.toContain("supabase.from(");
-    expect(showcase).not.toMatch(/(?:579,300|66,550|4,892)/);
+    expect(center).not.toContain('LEGACY_HIDDEN_REPORTS');
   });
 
-  it('loads actual dashboard and accounting results on entry, never showing sample numbers', () => {
-    expect(showcase).toContain('data-testid="reports-performance-summary"');
-    expect(showcase).toContain('data-testid={`overview-kpi-${card.id}`}');
-    expect(showcase).toContain('void load();');
-    expect(showcase).toContain('current?.orderTypes');
-    expect(showcase).toContain('reports-top-products-data');
-    expect(showcase).toContain('{error && <p role="alert"');
-    expect(center).not.toContain('LEGACY_HIDDEN_REPORTS');
-    expect(kpis).toContain('void run();');
+  it('opens no dashboard or accounting summary until the user selects a report', () => {
+    expect(center).not.toContain('ReportsShowcase');
+    expect(center).not.toContain('ReportsExecutiveKpis');
+    expect(center).not.toContain('loadDashboardSalesSnapshot');
+    expect(center).toContain('Select a report and date range to view results or export to Excel');
   });
 
   it('uses the existing detailed-report handlers for header actions', () => {
@@ -97,13 +84,13 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(detail).toContain('save: handleSaveCustomReport');
   });
 
-  it('preserves the existing income statement KPI completeness workflow', () => {
+  it('preserves the income statement validation implementation without mounting KPI decoration', () => {
     expect(kpis).toContain('assessIncomeReadiness(');
     expect(kpis).toContain('income-completion-checklist');
     expect(kpis).toContain('income-branch-values');
     expect(kpis).toContain('يلزم استكمال البيانات');
     expect(kpis).toContain('bg-gradient-to-br');
-    expect(center).toContain('onVerifiedTotal={setVerifiedIncome}');
+    expect(center).not.toContain('onVerifiedTotal={setVerifiedIncome}');
     expect(showcase).toContain('verifiedIncome: IncomeKpiVerified | null');
     expect(showcase).toContain('comparableIncome.cogs');
     expect(showcase).toContain('comparableIncome.net_income');

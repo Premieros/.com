@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import * as XLSX from 'xlsx';
+import { readFileSync } from 'node:fs';
 import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS } from '../../src/lib/permissionDefs';
 
 const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
@@ -185,7 +187,7 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await expect(page.getByTestId('reports-inline-directory')).toHaveCount(0);
   const overviewPicker=page.getByTestId('toggle-reports-directory');
   await expect(overviewPicker).toHaveCount(1);
-  await expect(overviewPicker).toHaveText('Reports overview');
+  await expect(overviewPicker).toHaveText('Select report');
   await overviewPicker.focus();
   await page.keyboard.press('Enter');
   const directory=page.getByTestId('premier-reports-directory');
@@ -216,13 +218,54 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await expect(page.getByTestId('report-pivot-grand-total')).toContainText('120');
   await info.attach('pivot-workspace',{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
   await page.screenshot({path:'/tmp/premier-odoo-pivot.png',animations:'disabled'});
-  await page.getByTestId('report-view-graph').click();
-  await expect(page.getByTestId('report-pivot-graph')).toBeVisible();
-  await expect(page.getByTestId('report-analysis-total')).toContainText('120');
+  await expect(page.getByTestId('report-view-graph')).toHaveCount(0);
+  await expect(page.getByTestId('report-pivot-graph')).toHaveCount(0);
+  await expect(page.getByTestId('report-pivot-grand-total')).toContainText('120');
   await page.getByTestId('report-view-list').click();
   const results=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
   await expect(results.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
   await expect(results.locator('xpath=ancestor::*[@data-table-viewport][1]')).toHaveCSS('overscroll-behavior-y','auto');
+  expect(writes).toEqual([]);
+});
+
+test('Reports entry has no KPI/charts and selected report exports the same authorized rows', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  const {writes}=await fixture(page,'en','light');
+  const overviewRequests:string[]=[];
+  await page.route('**/rest/v1/rpc/get_dashboard_sales_snapshot', async route => {
+    if (page.url().includes('#/reports')) overviewRequests.push('dashboard');
+    await route.fallback();
+  });
+  await page.route('**/rest/v1/rpc/get_income_statement', async route => {
+    if (page.url().includes('#/reports')) overviewRequests.push('income');
+    await route.fallback();
+  });
+  await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+  await expect(page.getByTestId('premier-reports-content')).toContainText('Select a report and date range');
+  await expect(page.getByTestId('reports-performance-summary')).toHaveCount(0);
+  await expect(page.getByTestId('reports-daily-sales-chart')).toHaveCount(0);
+  await expect(page.getByTestId('income-completion-checklist')).toHaveCount(0);
+  await page.getByTestId('toggle-reports-directory').click();
+  const directory=page.getByTestId('premier-reports-directory');
+  await directory.getByRole('searchbox').fill('Sales Report');
+  await directory.getByRole('button',{name:/Sales Report Comprehensive sales summary/i}).click();
+  const table=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(table.getByRole('button',{name:'Open source sale DEMO-121'})).toBeVisible();
+  await expect(page.getByTestId('report-view-graph')).toHaveCount(0);
+  await expect(page.getByTestId('premier-report-chart')).toHaveCount(0);
+  await page.getByTestId('report-table-search').fill('DEMO-121');
+  await expect(table.locator('tbody tr[data-row-key]')).toHaveCount(1);
+  const downloadPromise=page.waitForEvent('download');
+  await page.getByTestId('report-quick-export-excel').click();
+  const download=await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/report_sales.*\.xlsx$/);
+  const path=await download.path();
+  const workbook=XLSX.read(readFileSync(path!), { type: 'buffer' });
+  const worksheet=workbook.Sheets[workbook.SheetNames[0]];
+  const cells=JSON.stringify(XLSX.utils.sheet_to_json(worksheet,{header:1}));
+  expect(cells).toContain('DEMO-121');
+  expect(cells).not.toContain('DEMO-120');
+  expect(overviewRequests).toEqual([]);
   expect(writes).toEqual([]);
 });
 
@@ -285,7 +328,7 @@ for(const lang of ['ar','en'] as const) {
 }
 
 for (const lang of ['ar','en'] as const) {
-  test(`Cashier refund counts stay counts in list, pivot, graph and print; closing refunds remain money (${lang})`, async ({page}) => {
+  test(`Cashier refund counts stay counts in list, pivot and print; closing refunds remain money (${lang})`, async ({page}) => {
     await page.setViewportSize({width:1440,height:900});
     const {writes}=await fixture(page,lang,'light',true);
     const cashiers = ['Cashier A','Cashier B'];
@@ -327,11 +370,9 @@ for (const lang of ['ar','en'] as const) {
     await expect(pivot.getByRole('row').filter({hasText:'Cashier A'}).locator('td').last()).toHaveText('2');
     await expect(pivot.getByRole('row').filter({hasText:'Cashier B'}).locator('td').last()).toHaveText('1');
     await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('3');
-    await page.getByTestId('report-view-graph').click();
-    const graph=page.getByTestId('report-pivot-graph');
-    await expect(graph.getByRole('listitem').filter({hasText:'Cashier A'}).locator('strong')).toHaveText('2');
-    await expect(graph.getByRole('listitem').filter({hasText:'Cashier B'}).locator('strong')).toHaveText('1');
-    await expect(page.getByTestId('report-analysis-total')).toHaveText('3');
+    await expect(page.getByTestId('report-view-graph')).toHaveCount(0);
+    await expect(page.getByTestId('report-pivot-graph')).toHaveCount(0);
+    await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('3');
     const printRows=async(column:string)=>{
       await page.evaluate(()=>{
         window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;
@@ -373,7 +414,7 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     const picker=page.getByTestId('reports-single-type-select');
     const overviewPicker=page.getByTestId('toggle-reports-directory');
     await expect(picker).toHaveCount(0);
-    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'ملخص التقارير':'Reports overview');
+    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'اختر التقرير':'Select report');
     await expect(page.getByTestId('reports-inline-directory')).toHaveCount(0);
     await overviewPicker.click();
     const directory=page.getByTestId('premier-reports-directory');
@@ -386,6 +427,7 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     const input=tools.getByTestId('report-table-search');
     await expect(input).toBeVisible();
     await expect(tools.getByTestId('report-view-pivot')).toBeVisible();
+    await expect(tools.getByTestId('report-view-graph')).toHaveCount(0);
     await expect(tools.getByTestId('report-quick-export-excel')).toBeEnabled();
     await expect(tools.getByTestId('report-quick-print')).toBeEnabled();
     if(mode.width<640) {
@@ -416,7 +458,7 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await expect(picker).toHaveValue('sales_by_payment');
     await expect(page).toHaveURL(/type=sales_by_payment&from=2026-12-20&to=2026-12-21/);
     await picker.selectOption('overview');
-    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'ملخص التقارير':'Reports overview');
+    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'اختر التقرير':'Select report');
     await expect(picker).toHaveCount(0);
     await expect(page.getByTestId('premier-reports-content')).toBeVisible();
     await overviewPicker.click();
