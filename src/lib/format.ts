@@ -163,6 +163,20 @@ export function formatRegisterDate(date: string | Date, lang: Language): string 
   });
 }
 
+/** Same reviewed register date convention, with the existing local clock. */
+export function formatRegisterDateTime(date: string | Date, lang: Language): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  return d.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', {
+    calendar: 'gregory',
+    numberingSystem: 'latn',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export function formatDateTime(date: string | Date, lang: Language = 'ar'): string {
   const d = typeof date === 'string' ? new Date(date) : date;
   return d.toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-US', {

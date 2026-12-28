@@ -613,3 +613,57 @@ for (const locale of ['ar','en'] as const) {
     expect(writes).toEqual([]);
   });
 }
+
+for(const mode of [{lang:'ar',motion:'no-preference'},{lang:'en',motion:'reduce'}] as const){
+  test(`mobile WebKit scroll layout: reviewed register motion ${mode.lang} ${mode.motion}`,async({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await page.emulateMedia({reducedMotion:mode.motion});
+    await page.addInitScript(()=>{
+      const w=window as Window & {__registerMotionEvents?:string[]};
+      w.__registerMotionEvents=[];
+      document.addEventListener('animationstart',event=>{
+        if(event.animationName==='premier-register-reveal' && event.target instanceof HTMLElement)
+          w.__registerMotionEvents?.push(event.target.getAttribute('data-testid')??'');
+      });
+    });
+    const {writes}=await fixture(page,mode.lang,'light','default',true);
+    await page.goto('/#/treasury');
+    const header=page.getByTestId('app-header');await expect(header).toBeVisible();
+    const tools=page.getByTestId('page-top-controls');await expect(tools).toBeVisible();
+    const shell=page.getByTestId('app-shell');await expect(shell).toHaveAttribute('data-premier-register-motion','true');
+    const treasury=page.getByTestId('treasury-page');await expect(treasury).toBeVisible();
+    await expect(treasury).toHaveCSS('animation-name',mode.motion==='reduce'?'none':'premier-register-reveal');
+    await expect(tools).toHaveCSS('animation-name','none');
+    await expect(header).toHaveCSS('animation-name','none');
+    await expect.poll(()=>treasury.evaluate(el=>getComputedStyle(el).opacity)).toBe('1');
+    const bounds=await header.boundingBox();
+    await header.evaluate(el=>el.setAttribute('data-motion-stable-header','1'));
+    const journalLink=page.getByTestId('workspace-section-journal');
+    await journalLink.scrollIntoViewIfNeeded();await journalLink.click();
+    await expect(page).toHaveURL(/#\/journal$/);
+    const journalPage=page.getByTestId('journal-page');await expect(journalPage).toBeVisible();
+    await expect(journalPage).toHaveCSS('animation-name',mode.motion==='reduce'?'none':'premier-register-reveal');
+    await expect(header).toHaveAttribute('data-motion-stable-header','1');
+    expect(await header.boundingBox()).toEqual(bounds);
+    const treasuryLink=page.getByTestId('workspace-section-treasury');
+    await treasuryLink.scrollIntoViewIfNeeded();await treasuryLink.click();
+    await expect(page).toHaveURL(/#\/treasury$/);
+    await expect(treasury).toBeVisible();
+    await expect(header).toHaveAttribute('data-motion-stable-header','1');
+    await expect.poll(()=>treasury.evaluate(el=>getComputedStyle(el).opacity)).toBe('1');
+    expect(await header.boundingBox()).toEqual(bounds);
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    const events=()=>page.evaluate(()=>(window as Window & {__registerMotionEvents?: string[]}).__registerMotionEvents??[]);
+    if(mode.motion==='reduce') expect(await events()).toEqual([]);
+    else {await expect.poll(events).toContain('journal-page');await expect.poll(events).toContain('treasury-page');}
+    const count=(await events()).length;
+    const register=page.getByTestId('treasury-register');const main=register.getByTestId('treasury-register-tools').getByRole('button',{name:mode.lang==='ar'?'الخزنة الرئيسية':'Main Treasury',exact:true});
+    const branchButton=register.getByTestId('treasury-register-tools').getByRole('button',{name:mode.lang==='ar'?'خزنة الفرع':'Branch Treasury',exact:true});
+    await main.scrollIntoViewIfNeeded();await main.click();
+    await expect(register.getByTestId('treasury-day-close-reconciliation-panel')).toHaveCount(0);
+    await branchButton.scrollIntoViewIfNeeded();await branchButton.click();
+    await expect(register.getByTestId('treasury-day-close-reconciliation-panel')).toBeVisible();
+    expect((await events()).length).toBe(count);
+    expect(writes).toEqual([]);
+  });
+}
