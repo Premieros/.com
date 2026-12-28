@@ -83,6 +83,23 @@ for (const lang of ['ar', 'en'] as const) {
           const geometry = await table.evaluate(el => ({ width: el.getBoundingClientRect().width, page: document.documentElement.clientWidth }));
           expect(geometry.width).toBeLessThanOrEqual(geometry.page + 1);
         }
+        if (path === '/inventory-ledger') {
+          const filters = page.getByTestId('workspace-filters');
+          const trigger = filters.locator('summary');
+          await expect(trigger).toBeVisible();
+          await trigger.click();
+          await expect(page.getByTestId('inventory-ledger-search-panel')).toBeVisible();
+          const dropdown = filters.locator(':scope > div');
+          const filterBox = await dropdown.boundingBox();
+          expect(filterBox).not.toBeNull();
+          if (filterBox) {
+            expect(filterBox.x).toBeGreaterThanOrEqual(-1);
+            expect(filterBox.x + filterBox.width).toBeLessThanOrEqual(width + 1);
+            expect(filterBox.y + filterBox.height).toBeLessThanOrEqual(height + 1);
+          }
+          await trigger.click();
+          await expect(dropdown).toBeHidden();
+        }
         if (path === '/categories') {
           // The actual shared portal, not a fabricated mock modal. Open/close
           // without entering data or saving. No focus or permission changes.
