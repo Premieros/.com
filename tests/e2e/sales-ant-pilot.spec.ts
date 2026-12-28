@@ -674,3 +674,139 @@ test('Grouped product report matches the complete authorized searched results in
   expect(reads).toBeGreaterThan(0);
   expect(writes).toEqual([]);
 });
+
+const inventoryWarehouseB='00000000-0000-4000-8000-000000009023';
+const inventoryPositions=[
+  {branch_id:branch,warehouse_id:warehouse,item_type:'product',item_id:'product-1',item_name:'Ready boxes',quantity:-2,unit_cost:12,current_stock_value:-24,cost_source:'product_catalog_cost'},
+  {branch_id:branch,warehouse_id:warehouse,item_type:'raw',item_id:'raw-1',item_name:'Approved zero raw',quantity:3.5,unit_cost:0,current_stock_value:0,cost_source:'published_raw_price'},
+  {branch_id:secondReportBranch,warehouse_id:inventoryWarehouseB,item_type:'raw',item_id:'raw-2',item_name:'Missing price raw',quantity:7,unit_cost:0,current_stock_value:0,cost_source:'no_published_price_zero'},
+  {branch_id:secondReportBranch,warehouse_id:inventoryWarehouseB,item_type:'manufactured',item_id:'unit-1',item_name:'Manufactured unit',quantity:5,unit_cost:4,current_stock_value:20,cost_source:'inventory_unit_catalog_cost'},
+];
+async function setupInventoryReport(page:Page, mode:'cost'|'quantity'|'legacy'){
+  await page.addInitScript(({branch,secondReportBranch,foreignReportBranch})=>{
+    localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branch,secondReportBranch,foreignReportBranch]}));
+  },{branch,secondReportBranch,foreignReportBranch});
+  const grants:Permission[]=[...DEFAULT_ROLE_PERMISSIONS.cashier.filter(p=>p!=='inventory.view'),'reports.view','reports.export','reports.print',...(mode==='quantity'?['inventory.view' as const]:[])];
+  const {writes}=await fixture(page,'en','light',false,mode==='cost'?'super_admin':'cashier',false,mode==='cost'?undefined:grants,true);
+  const reads:string[]=[];
+  const metadata:Record<string,Array<Record<string,unknown>>>={
+    warehouses:[{id:warehouse,branch_id:branch,name:'Warehouse A'},{id:inventoryWarehouseB,branch_id:secondReportBranch,name:'Warehouse B'}],
+    products:[{id:'product-1',branch_id:branch,sku:'SKU-1'}],
+    raw_materials:[{id:'raw-1',branch_id:branch,code:'R1',unit_id:'kg'},{id:'raw-2',branch_id:secondReportBranch,code:'R2',unit_id:'litre'}],
+    inventory_units:[{id:'unit-1',branch_id:secondReportBranch,code:'M1'}],
+    measurement_units:[{id:'kg',name:'Kilogram',symbol:'kg'},{id:'litre',name:'Litre',symbol:'L'}],
+    product_units:[{id:'base-1',product_id:'product-1',unit_name:'box',is_base:true,conversion_factor:1,product:{branch_id:branch}}],
+    branch_settings:[{branch_id:branch,currency:'EGP'},{branch_id:secondReportBranch,currency:'USD'}],
+  };
+  await page.route('**/rest/v1/*',async route=>{
+    const url=new URL(route.request().url()),table=url.pathname.split('/').pop()||'';
+    const scope=url.searchParams.get('branch_id')||'',select=url.searchParams.get('select')||'';
+    if(table==='v_current_stock_position'||table==='v_stock_balances_unified'){
+      reads.push(table);
+      expect(route.request().method()).toBe('GET');
+      expect(scope).toBe(`in.(${branch},${secondReportBranch})`);
+      expect(table).toBe(mode==='cost'?'v_current_stock_position':'v_stock_balances_unified');
+      if(mode!=='cost')expect(select).not.toContain('unit_cost');
+      const warehouseFilter=url.searchParams.get('warehouse_id');
+      const rows=inventoryPositions.filter(row=>!warehouseFilter||warehouseFilter==='eq.'+row.warehouse_id);
+      return route.fulfill({json:rows.map(row=>mode==='cost'?row:{
+        branch_id:row.branch_id,warehouse_id:row.warehouse_id,item_type:row.item_type,item_id:row.item_id,item_name:row.item_name,quantity:row.quantity,
+      }),headers:{'content-range':`0-${Math.max(rows.length-1,0)}/${rows.length}`}});
+    }
+    if(table==='raw_material_batches'||table==='inventory_unit_batches'){
+      reads.push(table);expect(mode).toBe('legacy');expect(scope).toBe(`in.(${branch},${secondReportBranch})`);
+      return route.fulfill({json:table==='raw_material_batches'?[{branch_id:branch,warehouse_id:warehouse,quantity:3.5,raw_material:{id:'raw-1',name:'Legacy raw',code:'R1'},warehouse:{name:'Warehouse A'}}]:[{branch_id:secondReportBranch,warehouse_id:inventoryWarehouseB,quantity:5,unit:{id:'unit-1',name:'Legacy unit',barcode:'M1'},warehouse:{name:'Warehouse B'}}]});
+    }
+    if(table in metadata && (scope.startsWith('eq.')||scope.startsWith('in.')||table==='measurement_units'||table==='product_units')){
+      if(table==='branch_settings')expect(mode).toBe('cost');
+      const rows=metadata[table].filter(row=>!scope||scope.includes(String(row.branch_id)));
+      return route.fulfill({json:rows,headers:{'content-range':`0-${Math.max(rows.length-1,0)}/${rows.length}`}});
+    }
+    await route.fallback();
+  });
+  await page.goto('/#/reports/view?type=inventory&from=2026-12-01&to=2026-12-31');
+  await expect(page.getByTestId('inventory-current-source')).toBeVisible();
+  const result=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
+  await expect(result.getByText(mode==='legacy'?'Legacy raw':'Approved zero raw',{exact:true})).toBeVisible();
+  return {writes,reads,result};
+}
+test('Inventory current levels keep different units and currencies separate and export the visible result',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const {writes,reads,result}=await setupInventoryReport(page,'cost');
+  const labels=await result.locator('thead th').allTextContents();
+  const index=(key:string)=>labels.findIndex(value=>value.startsWith(key));
+  const cell=(name:string,key:string)=>result.locator('tbody tr[data-row-key]').filter({hasText:name}).locator('td').nth(index(key));
+  await expect(cell('Ready boxes','Measurement unit')).toHaveText('box');
+  await expect(cell('Ready boxes','Quantity')).toHaveText('-2');
+  await expect(cell('Approved zero raw','Measurement unit')).toHaveText('kg');
+  await expect(cell('Approved zero raw','Current unit cost')).toHaveText('0');
+  await expect(cell('Missing price raw','Measurement unit')).toHaveText('L');
+  await expect(cell('Missing price raw','Current stock value')).toHaveText('Unavailable');
+  await expect(cell('Manufactured unit','Measurement unit')).toHaveText('Not recorded');
+  await expect(cell('Manufactured unit','Current currency')).toHaveText('USD');
+  await expect(result.getByText('Forbidden')).toHaveCount(0);
+  await expect(page.getByTestId('report-view-toolbar')).not.toContainText('2026-12-31');
+  await page.getByTestId('report-group-by').selectOption('Type');
+  await page.getByTestId('report-pivot-column').selectOption('Branch');
+  await expect(page.getByTestId('report-pivot-measure').locator('option')).toHaveCount(1);
+  const pivot=page.getByTestId('report-pivot-table');
+  await expect(page.getByTestId('report-pivot-grand-total')).toHaveText('4');
+  const rows=await pivot.locator('tbody tr').evaluateAll(values=>values.map(row=>Array.from(row.querySelectorAll('th,td')).map(cell=>cell.textContent)));
+  const download=async(button:string)=>{
+    await page.getByTestId('report-export-menu').click();
+    const promise=page.waitForEvent('download');
+    await page.getByTestId(button).click();
+    return await promise;
+  };
+  const grouped=await download('report-quick-export-excel');
+  const wb=XLSX.read(readFileSync((await grouped.path())!),{type:'buffer'});
+  const table=XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets.Grouped,{header:1});
+  expect(table.slice(1,-1).map(row=>row.map(String))).toEqual(rows);
+  expect(table[table.length-1]).toEqual(['Total',2,2,4]);
+  expect(JSON.stringify(wb.Sheets.Summary)).toContain('Current snapshot read');
+  expect(JSON.stringify(wb.Sheets.Summary)).not.toContain('2026-12-31');
+  const detail=await download('report-detail-export-excel');
+  const db=XLSX.read(readFileSync((await detail.path())!),{type:'buffer'});
+  const detailRows=XLSX.utils.sheet_to_json<Record<string,unknown>>(db.Sheets[db.SheetNames[db.SheetNames.length-1]]);
+  expect(detailRows).toEqual(expect.arrayContaining([
+    expect.objectContaining({Item:'Approved zero raw','Current unit cost':0,'Current stock value':0}),
+    expect.objectContaining({Item:'Missing price raw','Current stock value':'Unavailable'}),
+    expect.objectContaining({Item:'Ready boxes',Quantity:-2,'Current currency':'EGP'}),
+  ]));
+  await page.getByTestId('report-export-menu').click();
+  const csvPromise=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Grouped CSV export',exact:true}).click();
+  const csv=await csvPromise;
+  const csvRows=readFileSync((await csv.path())!,'utf8').split('\n');
+  expect(csvRows[csvRows.length-1]).toBe('Total,2,2,4');
+  await page.evaluate(()=>{window.open=(()=>({closed:true,document:{write:(html:string)=>{document.body.dataset.syntheticPrint=html;},close:()=>{}}})) as unknown as typeof window.open;});
+  await page.getByTestId('report-quick-print').click();
+  const printed=await page.evaluate(()=>{
+    const doc=new DOMParser().parseFromString(document.body.dataset.syntheticPrint||'','text/html');
+    return {rows:Array.from(doc.querySelectorAll('tbody tr')).map(row=>Array.from(row.querySelectorAll('td')).map(cell=>cell.textContent)),subtitle:doc.querySelector('.subtitle')?.textContent};
+  });
+  expect(printed.rows.slice(0,-1)).toEqual(rows);
+  expect(printed.rows[printed.rows.length-1]).toEqual(['Total','2','2','4']);
+  expect(printed.subtitle).toContain('Current snapshot read');
+  expect(reads).toContain('v_current_stock_position');
+  expect(writes).toEqual([]);
+});
+for(const mode of ['quantity','legacy'] as const){
+  test(`Inventory Report retains ${mode} access without requesting costs`,async({page})=>{
+    await page.setViewportSize({width:1440,height:900});
+    const {writes,reads,result}=await setupInventoryReport(page,mode);
+    await expect(result).not.toContainText('Current unit cost');
+    await expect(result).not.toContainText('Current stock value');
+    expect(reads).not.toContain('v_current_stock_position');
+    if(mode==='legacy'){
+      await expect(page.getByTestId('inventory-current-source')).toContainText('Legacy report visibility');
+      await expect(result.getByText('Legacy unit',{exact:true})).toBeVisible();
+      expect(reads).toContain('raw_material_batches');
+      expect(reads).not.toContain('v_stock_balances_unified');
+    }else{
+      await expect(result.getByText('Ready boxes',{exact:true})).toBeVisible();
+      expect(reads).toContain('v_stock_balances_unified');
+    }
+    expect(writes).toEqual([]);
+  });
+}
