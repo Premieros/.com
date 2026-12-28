@@ -103,11 +103,11 @@
     [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
       position: fixed;
       inset-inline: 12px;
-      inset-block-start: var(--premier-filter-top);
+      inset-block-start: var(--premier-disclosure-top, var(--premier-filter-top));
       inset-block-end: auto;
       inline-size: auto;
       max-inline-size: none;
-      max-block-size: min(68dvh, 30rem, calc(100dvh - var(--premier-filter-top) - env(safe-area-inset-bottom) - 12px));
+      max-block-size: min(68dvh, 30rem, calc(100dvh - var(--premier-disclosure-top, var(--premier-filter-top)) - env(safe-area-inset-bottom) - 12px));
       margin-block-start: 0;
       overflow-y: auto;
       overscroll-behavior-y: contain;
