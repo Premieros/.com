@@ -50,7 +50,24 @@ for (const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height
     await page.goto('/#/products');
     const root=page.getByTestId('products-page');
     await expect(root).toBeVisible();
-    await page.getByTitle(mode.lang==='ar'?'عرض الجدول':'List view').click();
+    const list=page.getByTitle(mode.lang==='ar'?'عرض الجدول':'List view');
+    const grid=page.getByTitle(mode.lang==='ar'?'عرض الشبكة':'Grid view');
+    await expect(list).toHaveAttribute('aria-pressed','true');
+    const metrics=root.locator('section.dashboard-fill-grid');
+    const metricCards=metrics.locator(':scope > .premier-stat-card');
+    await expect(metricCards).toHaveCount(4);
+    await expect(metrics).toHaveCSS('display','flex');
+    await expect(metrics).toHaveCSS('flex-wrap','nowrap');
+    for(const metric of await metricCards.all()){
+      await expect(metric).toHaveCSS('box-shadow','none');
+      await expect(metric).toHaveCSS('animation-name','none');
+      expect((await metric.boundingBox())!.height).toBeLessThan(70);
+    }
+    await expect.poll(async()=>{
+      const bounds=await Promise.all((await metricCards.all()).map(metric=>metric.boundingBox()));
+      if(bounds.some(b=>!b))return Infinity;
+      return Math.max(...bounds.map(b=>Math.abs(b!.y-bounds[0]!.y)));
+    }).toBeLessThanOrEqual(1);
     const table=root.getByTestId('data-table-scroll');
     await expect(table).toBeVisible();
     await expect(table.locator('tbody tr')).toHaveCount(20);
@@ -74,6 +91,12 @@ for (const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height
       await expect(table).toBeVisible();
       await expect(root.getByTestId('data-table-mobile-rows')).toBeHidden();
     }
+    await grid.click();
+    await expect(grid).toHaveAttribute('aria-pressed','true');
+    await expect(root.getByRole('heading',{name:longName,exact:true})).toBeVisible();
+    await expect(table).toHaveCount(0);
+    await list.click();
+    await expect(table.locator('tbody tr')).toHaveCount(20);
     expect(writes).toEqual([]);
   });
 }

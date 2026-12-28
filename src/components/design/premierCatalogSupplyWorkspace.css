@@ -149,3 +149,74 @@
     :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"] button { min-inline-size: 44px; min-block-size: 44px; }
   }
 }
+
+
+/* Quiet register surfaces. Remove redundant decorative layers; one readable
+   primary table remains. Only the verified stock register and catalog list
+   are affected; never alter forms, live orders, receipt or modal surfaces. */
+@media screen {
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) {
+    border: 0; border-radius: 0; box-shadow: none; background: transparent; overflow: visible;
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) > .premier-center-navigation {
+    padding: 0; background: transparent; margin-block-end: 8px;
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) .premier-center-tab {
+    min-block-size: 44px; border-radius: 0; border-block-end: 3px solid transparent;
+    color: rgb(var(--ui-muted)); box-shadow: none;
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) .premier-center-tab[aria-current="page"] {
+    background: transparent; color: rgb(var(--ui-primary)); border-block-end-color: rgb(var(--ui-primary));
+  }
+  .premier-center-frame:has(> .premier-center-content .premier-quiet-stock-register) > .premier-center-content { padding: 0; }
+  .premier-register-workspace {
+    min-inline-size: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  }
+  .premier-register-heading { min-block-size: 40px; display: flex; align-items: center; margin: 0; }
+  .premier-register-content { margin-block-start: 8px; }
+  .premier-quiet-stock-register [data-testid="raw-stock-table"] { box-shadow: none; border-radius: 10px; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid:has(> .premier-stat-card) {
+    display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0;
+    overflow-x: auto; overscroll-behavior-inline: contain; max-inline-size: 100%;
+    border-block-end: 1px solid rgb(var(--ui-border));
+    padding-block: 4px; margin-block-end: 8px;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card {
+    flex: 1 0 auto; display: flex; align-items: center; gap: 10px;
+    border: 0; border-inline-end: 1px solid rgb(var(--ui-border)); border-radius: 0;
+    box-shadow: none; background: transparent; padding: 8px 12px; min-inline-size: max-content;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card:last-child { border-inline-end: 0; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card > div:first-child > p { white-space: nowrap; overflow: visible; text-overflow: clip; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card > div:nth-child(2) { margin: 0; flex-wrap: nowrap; }
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card > div:nth-child(2) > p { font-size: 1.125rem; white-space: nowrap; }
+}
+@media screen {
+  [data-premier-catalog-supply="true"] [data-testid="products-search-panel"] {
+    border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0;
+  }
+  [data-premier-catalog-supply="true"] [data-testid="products-search-panel"] [role="group"] {
+    border-radius: 8px; padding: 0; background: transparent; box-shadow: none;
+  }
+}
+@media screen {
+  .premier-quiet-stock-register { transition-property: none; }
+  .premier-register-workspace .premier-register-toolbar :is([role="tab"], input[type="search"], select) {
+    box-sizing: border-box; block-size: 40px; min-block-size: 40px; max-block-size: 40px; padding-block: 0;
+  }
+  @media (max-width: 1023px) {
+    .premier-register-workspace .premier-register-toolbar :is([role="tab"], input[type="search"], select) {
+      block-size: 44px; min-block-size: 44px; max-block-size: 44px;
+    }
+  }
+}
+@media screen {
+  /* The old stagger animation visibly displaced cards for 30–90 ms. A fixed
+     register must not shift its metric row during load, resize, or navigation. */
+  [data-premier-catalog-supply="true"] [data-testid="products-page"] > section.dashboard-fill-grid > .premier-stat-card {
+    animation: none; transform: none; transition-property: none;
+  }
+  [data-premier-catalog-supply="true"]:has([data-testid="raw-material-branch-stock-panel"]) [data-testid="workspace-section-navigation"] .premier-section-title {
+    position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+}

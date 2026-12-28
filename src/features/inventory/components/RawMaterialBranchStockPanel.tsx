@@ -5,9 +5,8 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranches } from '@/hooks/useBranches';
 import { formatRawMaterialQuantity } from '@/lib/format';
-import { DesignPanel } from '@/components/design';
+import { RegisterWorkspace } from '@/components/design/RegisterWorkspace';
 import { Select } from '@/components/Input';
-import { WorkspaceScrollRow } from '@/components/WorkspaceToolbar';
 
 type MeasurementUnit = {
   name?: string | null;
@@ -183,13 +182,12 @@ export function RawMaterialBranchStockPanel() {
   const showBranchColumn = !selectedBranchId && branches.length > 1;
 
   return (
-    <DesignPanel
+    <RegisterWorkspace
       title={isAr ? 'خامات المخزون' : 'Raw Material Inventory'}
       testId="raw-material-branch-stock-panel"
-    >
-      <div className="space-y-4">
-        <div data-testid="raw-stock-filters" className="min-w-0 border-b border-ui-border pb-2">
-          <WorkspaceScrollRow className="raw-stock-toolbar" activePath="raw-stock">
+      className="premier-quiet-stock-register"
+      toolbarTestId="raw-stock-filters"
+      toolbar={<>
             <div role="tablist" aria-label={isAr ? 'حالة المخزون' : 'Stock status'}
               data-testid="raw-stock-status-tabs" className="flex shrink-0 items-center gap-1">
               {([
@@ -233,9 +231,8 @@ export function RawMaterialBranchStockPanel() {
                 {visibleWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
               </Select>
             </div>
-          </WorkspaceScrollRow>
-        </div>
-
+      </>}
+    >
         {branchesLoading || loading ? (
           <div className="py-6 text-center text-sm text-ui-muted">{isAr ? 'جاري تحميل الخامات...' : 'Loading raw materials...'}</div>
         ) : error ? (
@@ -301,7 +298,6 @@ export function RawMaterialBranchStockPanel() {
           </div>
           </>
         )}
-      </div>
-    </DesignPanel>
+    </RegisterWorkspace>
   );
 }

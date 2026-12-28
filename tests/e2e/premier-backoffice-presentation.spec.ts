@@ -443,7 +443,7 @@ test('company knowledge uses explicit branch and draft consent in the actual set
 });
 
 for (const lang of ['ar','en'] as const) {
-  test(`mobile WebKit scroll layout: raw inventory one row toolbar ${lang}`,async({page})=>{
+  test(`mobile WebKit scroll layout: raw inventory one row toolbar ${lang}`,async({page}, info)=>{
     test.setTimeout(90_000);
     await page.setViewportSize({width:1280,height:1024});
     const {writes}=await fixture(page,lang,'light','restaurant');
@@ -461,6 +461,16 @@ for (const lang of ['ar','en'] as const) {
       await expect(panel).toBeVisible();
       const row1=panel.getByTestId(`raw-stock-row-${material1}-${warehouse}`);
       const row2=panel.getByTestId(`raw-stock-row-${material2}-${warehouse}`);
+      await expect(panel).toHaveCSS('box-shadow','none');
+      await expect(panel).toHaveCSS('border-top-width','0px');
+      await expect(panel).toHaveCSS('padding-left','0px');
+      await expect(panel.locator(':scope > .premier-register-heading')).toBeVisible();
+      await expect(panel.locator('.premier-panel-surface')).toHaveCount(0);
+      if(path.startsWith('/operations')) {
+        await expect(page.locator('.premier-center-frame')).toHaveCSS('box-shadow','none');
+        await expect(page.locator('.premier-center-frame')).toHaveCSS('border-top-width','0px');
+        await expect(page.locator('.premier-center-content')).toHaveCSS('padding-left','0px');
+      }
       const toolbar=panel.getByTestId('raw-stock-filters');
       const tabs=toolbar.getByTestId('raw-stock-status-tabs');
       const all=tabs.getByRole('tab',{name:lang==='ar'?'الكل':'All',exact:true});
@@ -472,12 +482,12 @@ for (const lang of ['ar','en'] as const) {
       for(const width of [1280,390,320]) {
         await page.setViewportSize({width,height:width===1280?1024:844});
         const expectedHeight=width>=1024?40:44;
-        const bounds=await Promise.all([all,zero,search,select].map(control=>control.boundingBox()));
-        expect(bounds.every(Boolean)).toBe(true);
-        for(const b of bounds) {
-          expect(Math.abs(b!.y-bounds[0]!.y),path).toBeLessThanOrEqual(1);
-          expect(Math.abs(b!.height-expectedHeight),path).toBeLessThanOrEqual(1);
-        }
+        // Measure settled geometry, not an intermediate browser resize frame.
+        await expect.poll(async()=>{
+          const bounds=await Promise.all([all,zero,search,select].map(control=>control.boundingBox()));
+          if(bounds.some(b=>!b))return Infinity;
+          return Math.max(...bounds.map(b=>Math.max(Math.abs(b!.y-bounds[0]!.y),Math.abs(b!.height-expectedHeight))));
+        },{message:path+' '+width+' fixed row geometry'}).toBeLessThanOrEqual(1);
         await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
         await select.scrollIntoViewIfNeeded();
         await select.selectOption(warehouse);
@@ -498,6 +508,7 @@ for (const lang of ['ar','en'] as const) {
         await select.selectOption('');
       }
       await page.setViewportSize({width:1280,height:1024});
+      await info.attach(`quiet-raw-stock-${lang}-${path.startsWith('/operations')?'embedded':'direct'}`,{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
     }
     expect(writes).toEqual([]);
   });
