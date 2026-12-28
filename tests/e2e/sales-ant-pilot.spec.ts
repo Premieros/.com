@@ -61,6 +61,10 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     if(restaurant&&url.pathname.endsWith('/organizations'))return route.fulfill({status:403,json:{message:'Direct organization read is denied for this branch-only fixture'}});
     if(restaurant&&url.pathname.endsWith('/get_active_shift'))return json({open:true,shift:{id:'00000000-0000-4000-8000-000000009099',opening_amount:0,expected:0,opened_at:new Date().toISOString()}});
     if(url.pathname.endsWith('/branches'))return json([{id:branch,name:'Synthetic branch',is_active:true,...(restaurant?{organization_id:branch}:{})},...(groupedProductFixture?[{id:secondReportBranch,name:'Synthetic branch B',is_active:true,...(restaurant?{organization_id:branch}:{})}]:[])]);
+    if(restaurant&&groupedProductFixture&&url.pathname.endsWith('/rpc/get_organization_module_catalog')){
+      expect(route.request().postDataJSON()).toEqual({p_organization_id:branch});
+      return json([{feature_key:'inventory',enabled:true},{feature_key:'reports',enabled:true},{feature_key:'catalog',enabled:true}]);
+    }
     if(restaurant&&url.pathname.endsWith('/rpc/get_branch_business_runtime')){
       expect(route.request().postDataJSON()).toEqual({p_branch_id:branch});
       return json({name:cashPreview?'Synthetic Retail':'Synthetic Restaurant',business_type:cashPreview?'retail':'restaurant',business_profile:{}});
@@ -687,7 +691,7 @@ async function setupInventoryReport(page:Page, mode:'cost'|'quantity'|'legacy'){
     localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branch,secondReportBranch,foreignReportBranch]}));
   },{branch,secondReportBranch,foreignReportBranch});
   const grants:Permission[]=[...DEFAULT_ROLE_PERMISSIONS.cashier.filter(p=>p!=='inventory.view'),'reports.view','reports.export','reports.print',...(mode==='quantity'?['inventory.view' as const]:[])];
-  const {writes}=await fixture(page,'en','light',false,mode==='cost'?'super_admin':'cashier',false,mode==='cost'?undefined:grants,true);
+  const {writes}=await fixture(page,'en','light',true,mode==='cost'?'super_admin':'cashier',false,mode==='cost'?undefined:grants,true);
   const reads:string[]=[];
   const metadata:Record<string,Array<Record<string,unknown>>>={
     warehouses:[{id:warehouse,branch_id:branch,name:'Warehouse A'},{id:inventoryWarehouseB,branch_id:secondReportBranch,name:'Warehouse B'}],
@@ -725,6 +729,7 @@ async function setupInventoryReport(page:Page, mode:'cost'|'quantity'|'legacy'){
     await route.fallback();
   });
   await page.goto('/#/reports/view?type=inventory&from=2026-12-01&to=2026-12-31');
+  await expect(page.getByTestId('reports-single-type-select')).toHaveValue('inventory');
   await expect(page.getByTestId('inventory-current-source')).toBeVisible();
   const result=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
   await expect(result.getByText(mode==='legacy'?'Legacy raw':'Approved zero raw',{exact:true})).toBeVisible();
