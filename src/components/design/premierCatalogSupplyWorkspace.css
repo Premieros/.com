@@ -1,19 +1,19 @@
-/* Catalog, inventory, procurement: second-pass layout contract. All rules
+/* Reviewed register groups: shared second-pass layout contract. All rules
    depend on the explicit route opt-in; no shared data, action or print logic. */
 @media screen {
   /* Classic scrollbars must not move the header and sidebar when a short
      register is replaced by a long one, or when a portal locks document scroll. */
-  html:has([data-premier-catalog-supply="true"]) {
+  html:has([data-premier-reviewed-register="true"]) {
     scrollbar-gutter: stable;
   }
 
-  [data-premier-catalog-supply="true"] {
+  [data-premier-reviewed-register="true"] {
     --premier-list-gap: 8px;
     --premier-list-control: var(--premier-toolbar-control);
     --premier-filter-top: calc(var(--premier-controls-top) + var(--premier-list-control) + 12px);
   }
 
-  [data-premier-catalog-supply="true"] [data-testid="design-content-surface"] > .premier-page-tools {
+  [data-premier-reviewed-register="true"] [data-testid="design-content-surface"] > .premier-page-tools {
     min-block-size: calc(var(--premier-list-control) + 8px);
     align-content: center;
     gap: var(--premier-list-gap);
@@ -21,26 +21,28 @@
     background: rgb(var(--ui-page));
   }
 
-  [data-premier-catalog-supply="true"] :is(
+  [data-premier-reviewed-register="true"] :is(
     [data-testid="products-search-panel"], [data-testid="raw-materials-search-panel"],
     [data-testid="pricing-search-panel"], [data-testid="transfers-search-panel"],
     [data-testid="inventory-ledger-search-panel"], [data-testid="stock-counts-search-panel"],
     [data-testid="batches-search-panel"], [data-testid="valuation-search-panel"],
     [data-testid="alerts-search-panel"], [data-testid="purchases-search-panel"],
     [data-testid="purchase-requests-search-panel"], [data-testid="rfqs-search-panel"],
-    [data-testid="raw-stock-filters"]
+    [data-testid="raw-stock-filters"], [data-testid="expenses-search-panel"],
+    [data-testid="payments-search-panel"], [data-testid="accounts-search-panel"],
+    [data-testid="journal-search-panel"], [data-testid="costing-search-panel"]
   ) {
     min-inline-size: 0;
     max-inline-size: 100%;
   }
 
-  [data-premier-catalog-supply="true"] [data-testid="data-table-toolbar"] {
+  [data-premier-reviewed-register="true"] [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) {
     gap: var(--premier-list-gap);
     flex-wrap: wrap;
     align-items: center;
     overflow: visible;
   }
-  [data-premier-catalog-supply="true"] [data-testid="data-table-toolbar"] > * {
+  [data-premier-reviewed-register="true"] [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) > * {
     min-inline-size: 0;
     max-inline-size: 100%;
   }
@@ -48,10 +50,10 @@
   /* DataTable and native stock/pricing registers have different markup.
      Give their existing scrolling containers identical horizontal ownership.
      Do not alter the mobile card mode, table width, columns, rows or totals. */
-  [data-premier-catalog-supply="true"] :is(
+  [data-premier-reviewed-register="true"] :is(
     [data-testid="data-table-scroll"], [data-testid="raw-stock-table"],
     .premier-native-register .overflow-x-auto:has(> table)
-  ) {
+  ):not([data-testid="journal-expanded-table"] *) {
     min-inline-size: 0;
     max-inline-size: 100%;
     overflow-x: auto;
@@ -61,46 +63,49 @@
 
   /* Named register panels only: align table edges, preserving vertical padding
      and keeping filters, summaries, pagination and other panels intact. */
-  [data-premier-catalog-supply="true"] :is(
+  [data-premier-reviewed-register="true"] :is(
     [data-testid="raw-materials-table-panel"], [data-testid="transfers-table-panel"],
     [data-testid="stock-counts-table-panel"], [data-testid="inventory-ledger-table-panel"],
     [data-testid="batches-table-panel"], [data-testid="valuation-table-panel"],
-    [data-testid="purchase-requests-table-panel"], [data-testid="rfqs-table-panel"]
+    [data-testid="purchase-requests-table-panel"], [data-testid="rfqs-table-panel"],
+    [data-testid="expenses-table-panel"], [data-testid="accounts-table-panel"],
+    [data-testid="journal-table-panel"], [data-testid="reconciliation-table-panel"],
+    [data-testid="payments-ar-table-panel"]
   ):has([data-testid="data-table"]) > .premier-panel-body {
     padding-inline: 0;
   }
 
   /* Shared Modal uses a body portal. Scope its presentation through the mounted
      workspace, rather than changing Modal or its focus, close and save handlers. */
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-panel"] {
+  body:has([data-premier-reviewed-register="true"]) > [data-testid="modal-root"] [data-testid="modal-panel"] {
     min-inline-size: 0;
     max-block-size: min(92dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
     font-family: Cairo, system-ui, sans-serif;
   }
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] {
+  body:has([data-premier-reviewed-register="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] {
     min-block-size: 56px;
     gap: 8px;
     padding: 8px 16px;
     flex: 0 0 auto;
   }
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] h2 {
+  body:has([data-premier-reviewed-register="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] h2 {
     white-space: normal;
     overflow-wrap: anywhere;
     text-overflow: clip;
     line-height: 1.5;
     letter-spacing: normal;
   }
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] button {
+  body:has([data-premier-reviewed-register="true"]) > [data-testid="modal-root"] [data-testid="modal-header"] button {
     min-block-size: 44px;
     min-inline-size: 44px;
   }
-  body:has([data-premier-catalog-supply="true"]) > [data-testid="modal-root"] [data-testid="modal-body"] {
+  body:has([data-premier-reviewed-register="true"]) > [data-testid="modal-root"] [data-testid="modal-body"] {
     min-inline-size: 0;
   }
 
   @media (max-width: 767px) {
-    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="workspace-filters"] > div,
-    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
+    [data-premier-reviewed-register="true"] .premier-page-tools [data-testid="workspace-filters"] > div,
+    [data-premier-reviewed-register="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
       position: fixed;
       inset-inline: 12px;
       inset-block-start: var(--premier-filter-top);
@@ -113,13 +118,13 @@
       overscroll-behavior-y: contain;
     }
 
-    [data-premier-catalog-supply="true"] [data-testid="data-table-toolbar"] > * {
+    [data-premier-reviewed-register="true"] [data-testid="data-table-toolbar"]:not([data-testid="journal-expanded-table"] *) > * {
       flex: 0 1 auto !important;
     }
   }
   @media (max-height: 280px) {
-    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="workspace-filters"] > div,
-    [data-premier-catalog-supply="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
+    [data-premier-reviewed-register="true"] .premier-page-tools [data-testid="workspace-filters"] > div,
+    [data-premier-reviewed-register="true"] .premier-page-tools [data-testid="branch-scope-menu"] {
       inset-block-start: 8px;
       max-block-size: calc(100dvh - 16px);
     }
