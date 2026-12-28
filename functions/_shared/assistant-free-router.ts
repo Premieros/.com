@@ -113,7 +113,7 @@ export async function routeFreeText(input:{system:string;prompt:string;classific
           if(cost!==undefined&&Number(cost)!==0){
             // A violated zero-price contract must not cause another request.
             deps.onDiagnostic?.('NONZERO_COST_REJECTED');
-            await deps.setCooldown(route.provider,route.accountId,deps.now()+86400000);
+            try{await deps.setCooldown(route.provider,route.accountId,deps.now()+86400000);}catch{/* Billing rejection remains terminal even when cooldown storage is unavailable. */}
             return {ok:false,reason:'SERVICE_UNAVAILABLE'};
           }
         }
