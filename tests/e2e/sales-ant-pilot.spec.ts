@@ -1018,7 +1018,12 @@ for (const mode of [{lang:'en', width:320},{lang:'ar',width:390},{lang:'en',widt
       expect(records).toHaveLength(2);
       expect(records[0].Invoice).toBe('DEMO-121');
       expect(records[1].Branch).toBe('Filtered results total');
-      expect(records[1]['Net Sales']).toBe(100);
+      expect(records[1]['Net Collection']).toBe(100);
+      expect(records[1]['Subtotal']).toBe(100);
+      expect(records[1]['Discount']).toBe(0);
+      expect(records[1]['Tax']).toBe(0);
+      expect(records[1]['Invoice Total']).toBe(100);
+      expect(records[1]['Paid']).toBe(100);
       await page.getByTestId('report-export-menu').click();
       const csvEvent=page.waitForEvent('download');
       await page.getByTestId('report-export-options').getByRole('button',{name:/CSV/i}).click();

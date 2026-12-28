@@ -1417,6 +1417,10 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
   const integerKeys = getReportExcelProfile(reportType, lang as 'ar' | 'en').integerColumns;
   const cashierCountKeys = additiveReportCountKeys(reportType, lang as 'ar' | 'en');
   const moneyKeys = [
+    // The sales list exposes the actual recorded sales amounts, not the legacy export-profile aliases.
+    ...(reportType === 'sales' ? (lang === 'ar'
+      ? ['قبل الخصم والضريبة', 'الخصم', 'الضريبة', 'إجمالي الفاتورة', 'المدفوع', 'صافي التحصيل']
+      : ['Subtotal', 'Discount', 'Tax', 'Invoice Total', 'Paid', 'Net Collection']) : []),
     lang === 'ar' ? 'الإجمالي' : 'Total', lang === 'ar' ? 'المبلغ' : 'Amount',
     lang === 'ar' ? 'الإجمالي الأصلي' : 'Original Total', lang === 'ar' ? 'المرتجع' : 'Refunded',
     lang === 'ar' ? 'صافي المبيعات' : 'Net Sales', lang === 'ar' ? 'مرتجع المشتريات' : 'Returned',
