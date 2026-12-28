@@ -1017,7 +1017,7 @@ for (const mode of [{lang:'en', width:320},{lang:'ar',width:390},{lang:'en',widt
       const records=XLSX.utils.sheet_to_json<Record<string,unknown>>(workbook.Sheets[workbook.SheetNames[workbook.SheetNames.length-1]]);
       expect(records).toHaveLength(2);
       expect(records[0].Invoice).toBe('DEMO-121');
-      expect(records[1].Branch).toBe('Filtered results total');
+      expect(records[1].Invoice).toBe('Filtered results total');
       expect(records[1]['Net Collection']).toBe(100);
       expect(records[1]['Subtotal']).toBe(100);
       expect(records[1]['Discount']).toBe(0);
