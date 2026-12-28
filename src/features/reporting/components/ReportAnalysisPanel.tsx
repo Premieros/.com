@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { aggregateAuthorizedReportRows, reportPivotDimensions, REPORT_ROW_COUNT } from '../reportPivot';
+import { REPORT_ROW_COUNT } from '../reportPivot';
+import { prepareReportPivotOutput, type PreparedReportPivot } from '../reportPivotOutput';
 
 export type ReportAnalysisView = 'list' | 'pivot';
 
-export function ReportAnalysisPanel({ rows, columns, measures, isAr, formatMoney, countMeasures, formatDimensionLabel, selectedGroupBy, onGroupByChange }: {
+export function ReportAnalysisPanel({ rows, columns, measures, isAr, formatMoney, countMeasures, formatDimensionLabel, selectedGroupBy, onGroupByChange, prepared, onColumnChange, onMeasureChange }: {
   rows: ReadonlyArray<Record<string, unknown>>;
   columns: readonly string[];
   measures: ReadonlyMap<string, number>;
@@ -12,23 +13,19 @@ export function ReportAnalysisPanel({ rows, columns, measures, isAr, formatMoney
   onGroupByChange?: (dimension: string) => void;
   formatMoney: (value: number) => string;
   countMeasures?: ReadonlySet<string>;
+  prepared?: PreparedReportPivot;
+  onColumnChange?: (dimension: string) => void;
+  onMeasureChange?: (measure: string) => void;
   formatDimensionLabel?: (key: string, value: string) => string;
 }) {
-  const dimensions = useMemo(() => reportPivotDimensions(rows, columns), [rows, columns]);
   const [selectedRow, setSelectedRow] = useState('');
   const [selectedColumn, setSelectedColumn] = useState('');
   const [selectedMeasure, setSelectedMeasure] = useState(REPORT_ROW_COUNT);
-  const requestedRow = selectedGroupBy ?? selectedRow;
-  const rowDimension = dimensions.includes(requestedRow) ? requestedRow : dimensions[0] ?? '';
-  const columnDimension = dimensions.includes(selectedColumn) && selectedColumn !== rowDimension ? selectedColumn : null;
-  const measure = selectedMeasure === REPORT_ROW_COUNT || measures.has(selectedMeasure) ? selectedMeasure : REPORT_ROW_COUNT;
-  const result = useMemo(() => aggregateAuthorizedReportRows(rows, rowDimension, columnDimension, measure, measures),
-    [rows, rowDimension, columnDimension, measure, measures]);
-  const countLabel = isAr ? 'عدد الصفوف المحمّلة' : 'Loaded row count';
-  const groupLabel = (key: string, value: string | null) => value === null ? (isAr ? 'غير محدد' : 'Unspecified') : (formatDimensionLabel?.(key, value) ?? value);
-  const formatter = (amount: number) => measure === REPORT_ROW_COUNT
-    ? amount.toLocaleString(isAr ? 'ar-EG' : 'en-US') : countMeasures?.has(measure) ? amount.toLocaleString('en-US') : formatMoney(amount);
-  const measureLabel = measure === REPORT_ROW_COUNT ? countLabel : measure;
+  const fallback = useMemo(() => prepared ?? prepareReportPivotOutput(rows, columns, measures, {
+    row: selectedGroupBy ?? selectedRow, column: selectedColumn, measure: selectedMeasure,
+  }, isAr, formatDimensionLabel ?? ((_, value) => value)), [prepared, rows, columns, measures, selectedGroupBy, selectedRow, selectedColumn, selectedMeasure, isAr, formatDimensionLabel]);
+  const { dimensions, rowDimension, columnDimension, measure, measureLabel, countLabel, totalLabel, result, output } = fallback;
+  const formatter = (amount: number) => measure === REPORT_ROW_COUNT || countMeasures?.has(measure) ? amount.toLocaleString('en-US') : formatMoney(amount);
   const controlClass = 'min-h-10 w-full min-w-0 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-sm text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring';
   return <section className="min-w-0 space-y-4" data-testid="report-analysis-panel">
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -40,23 +37,23 @@ export function ReportAnalysisPanel({ rows, columns, measures, isAr, formatMoney
       </label>
       <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-ui-muted">
         {isAr ? 'تجميع الأعمدة حسب' : 'Group columns by'}
-        <select data-testid="report-pivot-column" value={columnDimension ?? ''} onChange={e => setSelectedColumn(e.target.value)} className={controlClass}>
+        <select data-testid="report-pivot-column" value={columnDimension ?? ''} onChange={e => onColumnChange ? onColumnChange(e.target.value) : setSelectedColumn(e.target.value)} className={controlClass}>
           <option value="">{isAr ? 'بدون' : 'None'}</option>
           {dimensions.filter(key => key !== rowDimension).map(key => <option key={key} value={key}>{key}</option>)}
         </select>
       </label>
       <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-ui-muted">
         {isAr ? 'المقياس' : 'Measure'}
-        <select data-testid="report-pivot-measure" value={measure} onChange={e => setSelectedMeasure(e.target.value)} className={controlClass}>
+        <select data-testid="report-pivot-measure" value={measure} onChange={e => onMeasureChange ? onMeasureChange(e.target.value) : setSelectedMeasure(e.target.value)} className={controlClass}>
           <option value={REPORT_ROW_COUNT}>{countLabel}</option>
           {[...measures.keys()].map(key => <option key={key} value={key}>{key}</option>)}
         </select>
       </label>
     </div>
     <p className="text-xs leading-relaxed text-ui-muted">
-      {isAr ? 'التحليل يشمل نتائج البحث المحمّلة والمصرّح بها فقط، وليس أرقامًا مالية جديدة. التصدير والطباعة يظلان من سجل التقرير الأصلي.' : 'Analysis uses only loaded, authorized search results, not new financial totals. Export and printing continue to use the original report rows.'}
+      {prepared ? (isAr ? 'التجميع حسب التسميات الظاهرة لجميع نتائج البحث المصرح بها. التصدير والطباعة يطابقان هذا الجدول؛ ويمكن تصدير السجلات الأصلية بشكل منفصل.' : 'Grouping by displayed labels uses all authorized matching rows. Export and print match this table; original rows can be exported separately.') : (isAr ? 'التحليل يشمل نتائج البحث المحمّلة والمصرّح بها فقط، وليس أرقامًا مالية جديدة. التصدير والطباعة يظلان من سجل التقرير الأصلي.' : 'Analysis uses only loaded, authorized search results, not new financial totals. Export and printing continue to use the original report rows.')}
     </p>
-    {!result.ok ? <p role="status" className="rounded-lg border border-ui-border bg-ui-page-alt p-3 text-sm text-ui-muted">
+    {!result.ok || !output ? <p role="status" className="rounded-lg border border-ui-border bg-ui-page-alt p-3 text-sm text-ui-muted">
       {isAr ? 'لا يمكن تجميع هذه النتائج بأمان. اختر حقلًا آخر أو ضيّق الفترة أو البحث.' : 'These results cannot be grouped safely. Choose another field or narrow the date range or search.'}
     </p> : <>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ui-border px-1 pb-3">
@@ -66,16 +63,16 @@ export function ReportAnalysisPanel({ rows, columns, measures, isAr, formatMoney
         <table data-testid="report-pivot-table" className="w-full min-w-max text-sm tabular-nums">
           <thead className="bg-ui-page-alt text-ui-muted"><tr>
             <th scope="col" className="px-3 py-2 text-start">{rowDimension}</th>
-            {columnDimension && result.data.columns.map((key, index) => <th key={index} scope="col" className="px-3 py-2 text-end">{groupLabel(columnDimension, key)}</th>)}
+            {columnDimension && output.cellHeaders.map((key, index) => <th key={index} scope="col" className="px-3 py-2 text-end">{key}</th>)}
             <th scope="col" className="px-3 py-2 text-end">{measureLabel}</th>
           </tr></thead>
           <tbody>{result.data.groups.map((group, index) => <tr key={index} className="border-t border-ui-border hover:bg-ui-page-alt">
-            <th scope="row" className="px-3 py-2 text-start font-medium text-ui-text">{groupLabel(rowDimension, group.label)}</th>
+            <th scope="row" className="px-3 py-2 text-start font-medium text-ui-text">{String(output.data[index][rowDimension] ?? '')}</th>
             {columnDimension && group.values.map((amount, i) => <td key={i} className="px-3 py-2 text-end">{formatter(amount)}</td>)}
             <td className="px-3 py-2 text-end font-semibold">{formatter(group.total)}</td>
           </tr>)}</tbody>
           <tfoot className="border-t-2 border-ui-border-strong bg-ui-page-alt font-bold"><tr>
-            <th scope="row" className="px-3 py-2 text-start">{isAr ? 'الإجمالي' : 'Total'}</th>
+            <th scope="row" className="px-3 py-2 text-start">{totalLabel}</th>
             {columnDimension && result.data.columnTotals.map((amount, i) => <td key={i} className="px-3 py-2 text-end">{formatter(amount)}</td>)}
             <td data-testid="report-pivot-grand-total" className="px-3 py-2 text-end">{formatter(result.data.grandTotal)}</td>
           </tr></tfoot>
