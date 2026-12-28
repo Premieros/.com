@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { reportDatePreset } from '../../src/features/reporting/reportDatePresets';
 
 const project = process.env.VITE_SUPABASE_URL || 'https://hvqlkapynjfjikqithvd.supabase.co';
 const uid = '00000000-0000-0000-0000-000000000041';
@@ -224,21 +225,33 @@ for (const lang of ['ar', 'en'] as const) {
     }
     await page.setViewportSize({ width: 360, height: 460 });
 
-    const today = pageTools.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true });
+    await filters.click();
+    await expect(filterDialog).toBeVisible();
+    const today = filterDialog.getByRole('button', { name: lang === 'ar' ? 'اليوم' : 'Today', exact: true });
+    const todayRange = reportDatePreset('today');
     await today.click();
-    await expect(today).toHaveAttribute('aria-pressed', 'true');
+    await expect(filterDialog.getByLabel(lang === 'ar' ? 'من تاريخ' : 'From', { exact: true })).toHaveValue(todayRange.from);
+    await expect(filterDialog.getByLabel(lang === 'ar' ? 'إلى تاريخ' : 'To', { exact: true })).toHaveValue(todayRange.to);
+    await filterDialog.getByTestId('apply-summary-filters').click();
+    await expect(filterDialog).toHaveCount(0);
+    await expect(filters).toHaveAttribute('aria-expanded', 'false');
+    await expect(filters.getByTestId('reports-applied-range')).toHaveText(`${todayRange.from} — ${todayRange.to}`);
     if (process.env.CLIVO_SCREENSHOT_DIR) {
       await page.screenshot({ path: `${process.env.CLIVO_SCREENSHOT_DIR}/Premier-Reports-${lang}.png` });
     }
 
-    await expect(page).toHaveURL(/#\/reports\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
+    await expect(page).toHaveURL(new RegExp(`#/reports\\?from=${todayRange.from}&to=${todayRange.to}$`));
     const overviewUrl = page.url();
     await directory.click();
     const reportList = page.getByTestId('premier-reports-directory');
     await reportList.getByRole('button', { name: lang === 'ar' ? /^المبيعات حسب طريقة الدفع/ : /^Sales by Payment/ }).click();
-    await expect(page).toHaveURL(/#\/reports\/view\?type=sales_by_payment&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
-    await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'المبيعات حسب طريقة الدفع' : 'Sales by Payment');
-    await pageTools.getByTestId('report-back-to-center').click();
+    await expect(page).toHaveURL(new RegExp(`#/reports/view\\?type=sales_by_payment&from=${todayRange.from}&to=${todayRange.to}$`));
+    const reportPicker = header.getByTestId('page-title').getByRole('combobox', { name: lang === 'ar' ? 'اختر التقرير' : 'Select report' });
+    await expect(reportPicker).toHaveValue('sales_by_payment');
+    await expect(reportPicker.locator('option:checked')).toHaveText(lang === 'ar' ? 'المبيعات حسب طريقة الدفع' : 'Sales by Payment');
+    const back = page.getByRole('button', { name: lang === 'ar' ? 'العودة إلى التقارير' : 'Back to reports' });
+    await expect(back).toBeVisible();
+    await back.click();
     await expect(page).toHaveURL(overviewUrl);
 
     await page.goto('/#/floor-plan');
