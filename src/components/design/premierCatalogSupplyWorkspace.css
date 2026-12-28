@@ -1,12 +1,8 @@
 /* Catalog, inventory, procurement: second-pass layout contract. All rules
    depend on the explicit route opt-in; no shared data, action or print logic. */
 @media screen {
-  /* Classic scrollbars must not move the header and sidebar when a short
-     register is replaced by a long one, or when a portal locks document scroll. */
-  html:has([data-premier-catalog-supply="true"]) {
-    scrollbar-gutter: stable;
-  }
-
+  /* Do not reserve a route-specific root gutter: the shared shell owns
+     viewport geometry. Only each register owns its horizontal overflow. */
   [data-premier-catalog-supply="true"] {
     --premier-list-gap: 8px;
     --premier-list-control: var(--premier-toolbar-control);
