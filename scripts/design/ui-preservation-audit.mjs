@@ -94,6 +94,16 @@ if(base){
          fingerprint === "Button onClick={() => { if (!can('accounting.reconciliation.manage')) return; setLineForm({ statement_date: todayISO(), description: '', amount: '', reference: '' }); setAddLineOpen(true); }}") {
        reviewedActionMapping = fingerprint.replace('accounting.reconciliation.manage', 'accounting.reconciliation.edit');
      }
+     // Reconciliation's existing header/footer close controls now invalidate
+     // outstanding detail reads as well as closing the same modal.
+     if (baseline.file.endsWith('/ReconciliationPage.tsx')) {
+       if (fingerprint === "Modal onClose={() => setDetail(null)} | title={detail?.header ? `${detail.header.account_name} - ${t('reconciliation')}` : ''}") {
+         reviewedActionMapping = fingerprint.replace('onClose={() => setDetail(null)}', 'onClose={closeDetail}');
+       }
+       if (fingerprint === 'Button onClick={() => setDetail(null)}') {
+         reviewedActionMapping = 'Button onClick={closeDetail}';
+       }
+     }
      if (baseline.file.endsWith('/SalesPage.tsx') &&
          fingerprint === "input data-testid=\"sales-global-invoice-search\" | onChange={(event) => { setSearchAllInvoices(event.target.checked); setSearch(''); }}") {
        reviewedActionMapping = 'input data-testid="sales-global-invoice-search" | onChange={(event) => setSearchAllInvoices(event.target.checked)}';

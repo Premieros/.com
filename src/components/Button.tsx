@@ -60,7 +60,7 @@ export function Button({ variant = 'primary', size = 'md', children, className =
       data-pending={busy ? 'true' : undefined}
       aria-busy={busy || announceBusy || undefined}
       disabled={unavailable}
-      className={`relative min-h-11 lg:min-h-0 touch-manipulation select-none overflow-hidden inline-flex items-center justify-center gap-2 font-medium transition-colors duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-ring focus-visible:ring-offset-1 focus-visible:ring-offset-ui-page disabled:opacity-50 disabled:cursor-not-allowed ${variants[variant]} ${sizes[size]} ${className}`}
+      className={`relative min-h-11 lg:min-h-0 touch-manipulation select-none overflow-hidden inline-flex items-center justify-center gap-2 font-medium transition-colors duration-150 motion-safe:active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-ring focus-visible:ring-offset-1 focus-visible:ring-offset-ui-page disabled:opacity-50 disabled:cursor-not-allowed ${variants[variant]} ${sizes[size]} ${className}`}
       onPointerDown={(event) => {
         if (!unavailable && event.isPrimary && event.button === 0) setPressed(true);
         onPointerDown?.(event);

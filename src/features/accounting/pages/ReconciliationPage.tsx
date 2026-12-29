@@ -56,6 +56,15 @@ export function ReconciliationPage() {
   const [addLineOpen, setAddLineOpen] = useState(false);
   const [matchSelections, setMatchSelections] = useState<Record<string, string>>({});
 
+  const detailRead = useRef<{ sequence: number; id: string | null }>({ sequence: 0, id: null });
+  useEffect(() => () => { detailRead.current = { sequence: detailRead.current.sequence + 1, id: null }; }, []);
+  const closeDetail = () => {
+    detailRead.current = { sequence: detailRead.current.sequence + 1, id: null };
+    setDetailLoading(false);
+    setDetail(null);
+    setMatchSelections({});
+  };
+
   const accountsRequest = useRef(0);
   const loadAccounts = useCallback(async () => {
     const request = ++accountsRequest.current;
@@ -72,15 +81,24 @@ export function ReconciliationPage() {
 
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
 
-  const openDetail = async (id: string) => {
+  const openDetail = async (id: string, refresh = false) => {
+    if (refresh && detailRead.current.id !== id) return;
+    const request = detailRead.current.sequence + 1;
+    detailRead.current = { sequence: request, id };
     setDetailLoading(true);
-    const { data, error } = await api.accounting.getBankReconciliation( { p_reconciliation_id: id });
-    setDetailLoading(false);
-    if (error) { show(error.message, 'error'); return; }
-    const d = data as ReconciliationDetail;
-    if (!d?.success) { show(d?.error || t('error'), 'error'); return; }
-    setDetail(d);
-    setMatchSelections({});
+    try {
+      const { data, error } = await api.accounting.getBankReconciliation({ p_reconciliation_id: id });
+      if (request !== detailRead.current.sequence) return;
+      if (error) { show(error.message, 'error'); return; }
+      const d = data as ReconciliationDetail;
+      if (!d?.success) { show(d?.error || t('error'), 'error'); return; }
+      setDetail(d);
+      setMatchSelections({});
+    } catch {
+      if (request === detailRead.current.sequence) show(isAr ? 'تعذر تحميل تفاصيل التسوية البنكية.' : 'Could not load reconciliation details.', 'error');
+    } finally {
+      if (request === detailRead.current.sequence) setDetailLoading(false);
+    }
   };
 
   const createRecon = async () => {
@@ -121,7 +139,7 @@ export function ReconciliationPage() {
     if (!r?.success) { show(r?.detail || r?.error || t('error'), 'error'); return; }
     setAddLineOpen(false);
     setLineForm({ statement_date: todayISO(), description: '', amount: '', reference: '' });
-    if (detail?.header) openDetail(detail.header.id);
+    if (detail?.header) void openDetail(detail.header.id, true);
   };
 
   const matchLine = async (lineId: string) => {
@@ -138,7 +156,7 @@ export function ReconciliationPage() {
     const r = data as { success: boolean; error?: string; detail?: string } | null;
     if (!r?.success) { show(r?.detail || r?.error || t('error'), 'error'); return; }
     show(t('matched'), 'success');
-    if (detail?.header) openDetail(detail.header.id);
+    if (detail?.header) void openDetail(detail.header.id, true);
   };
 
   const complete = async () => {
@@ -151,7 +169,7 @@ export function ReconciliationPage() {
     if (!r?.success) { show(r?.detail || r?.error || t('error'), 'error'); return; }
     show(t('complete'), 'success');
     await logAudit('update', 'bank_reconciliations', detail.header.id, { status: 'completed' });
-    setDetail(null);
+    if (detailRead.current.id === detail.header.id) closeDetail();
     reloadRecon();
   };
 
@@ -220,7 +238,7 @@ export function ReconciliationPage() {
         </div>
       </Modal>
 
-      <Modal open={!!detail} onClose={() => setDetail(null)} title={detail?.header ? `${detail.header.account_name} - ${t('reconciliation')}` : ''} size="2xl">
+      <Modal open={!!detail} onClose={closeDetail} title={detail?.header ? `${detail.header.account_name} - ${t('reconciliation')}` : ''} size="2xl">
         {detailLoading ? (
           <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" /></div>
         ) : detail?.header ? (
@@ -327,7 +345,7 @@ export function ReconciliationPage() {
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="secondary" onClick={() => setDetail(null)}>{t('close')}</Button>
+              <Button variant="secondary" onClick={closeDetail}>{t('close')}</Button>
               {detail.header.status === 'open' && can('accounting.reconciliation.complete') && (
                 <Button onClick={complete} disabled={saving}><CheckCircle2 className="w-4 h-4" /> {saving ? t('loading') : t('complete')}</Button>
               )}

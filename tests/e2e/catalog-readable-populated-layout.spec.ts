@@ -12,6 +12,8 @@ const email='catalog-readable-fixture@example.test';
 
 for (const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height:844},{lang:'en',width:1024,height:768}] as const) {
   test(`mobile WebKit scroll layout: populated catalog view-only ${mode.lang} ${mode.width}`,async({page})=>{
+    // Includes a deliberately held initial read and the existing full filter/view-switch workflow.
+    test.setTimeout(60_000);
     await page.setViewportSize({width:mode.width,height:mode.height});
     const longName=mode.lang==='ar'?'اسم صنف تجريبي طويل جدًا يجب أن يظهر كاملاً في الجدول من غير قص':'A very long synthetic product name that must remain readable from start to end without cutting text';
     const products=Array.from({length:20},(_,i)=>({id:`00000000-0000-4000-8000-${String(9950+i).padStart(12,'0')}`,branch_id:branch,name:i===0?longName:`Synthetic product ${i+1}`,name_en:i===0?longName:`Synthetic product ${i+1}`,barcode:`554433221${i}`,sku:`SKU-${i}`,is_active:true,created_at:date,product_type:'ready',category_id:null,cost_price:10+i,sale_price:20+i,wholesale_price:15+i}));
@@ -20,6 +22,10 @@ for (const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height
     const enc=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
     const session={access_token:[enc({alg:'none',typ:'JWT'}),enc({...user,sub:uid,exp}),'synthetic-signature'].join('.'),refresh_token:'synthetic-refresh',expires_in:3600,expires_at:exp,token_type:'bearer',user};
     const reads:string[]=[];const writes:string[]=[];
+    let holdProducts=false;
+    let releaseProducts!:()=>void;
+    const pendingProducts=new Promise<void>(resolve=>{releaseProducts=resolve;});
+    if(mode.width<640) await page.emulateMedia({reducedMotion:mode.width===320?'reduce':'no-preference'});
     await page.addInitScript(lang=>{localStorage.setItem('pos_lang',lang);localStorage.setItem('pos_lang_preference_locked','1');},mode.lang);
     await page.routeWebSocket(/\/realtime\/v1\/websocket/,ws=>ws.onMessage(()=>{}));
     await page.route('**/*',async route=>{
@@ -37,6 +43,7 @@ for (const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height
         if(method!=='GET'&&method!=='HEAD'){writes.push(method);return route.fulfill({status:403,json:{message:'No product writes in fixture'}});}
         const scope=u.searchParams.get('branch_id')??'';reads.push(scope);
         if(scope!==`eq.${branch}`)return json([]);
+        if(holdProducts) await pendingProducts;
         return route.fulfill({json:products,headers:{'content-range':'0-19/20'}});
       }
       if(u.pathname.endsWith('/rpc/get_branch_business_runtime'))return json({business_type:'restaurant',business_profile:null});
@@ -47,9 +54,25 @@ for (const mode of [{lang:'ar',width:320,height:640},{lang:'en',width:390,height
     await page.locator('#login-pin').fill('1234');
     await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();
     await expect(page).toHaveURL(/#\/dashboard$/);
+    holdProducts=mode.width<640;
     await page.goto('/#/products');
     const root=page.getByTestId('products-page');
-    await expect(root).toBeVisible();
+    try {
+      await expect(root).toBeVisible();
+      if(holdProducts){
+        const loading=root.getByTestId('table-loading');
+        const tableSkeleton=loading.getByTestId('data-table-loading-skeleton');
+        await expect(loading).toHaveAttribute('aria-busy','true');
+        await expect(tableSkeleton).toBeVisible();
+        await expect(loading.getByTestId('data-table-mobile-loading')).toBeHidden();
+        await expect(tableSkeleton.locator('tbody tr')).toHaveCount(7);
+        await expect(tableSkeleton.getByTestId('skeleton-placeholder').first()).toHaveCSS('animation-name',mode.width===320?'none':'pulse');
+        await expect(root.getByText(longName,{exact:true})).toHaveCount(0);
+        await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+      }
+    } finally {
+      holdProducts=false; releaseProducts();
+    }
     const list=page.getByTitle(mode.lang==='ar'?'عرض الجدول':'List view');
     const grid=page.getByTitle(mode.lang==='ar'?'عرض الشبكة':'Grid view');
     await expect(list).toHaveAttribute('aria-pressed','true');
