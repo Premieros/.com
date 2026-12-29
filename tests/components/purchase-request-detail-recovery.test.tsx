@@ -16,7 +16,7 @@ vi.mock('@/api', () => ({
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en', t: (key: string) => key }) }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'operator', branch_id: 'branch-a' } }) }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => 'branch-a' }));
-vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ selectedBranchIds: ['branch-a'] }) }));
+vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [{ id: 'branch-a', name: 'A' }], selectedBranchIds: ['branch-a'], selectedBranchSet: new Set(['branch-a']) }) }));
 vi.mock('@/lib/useHistoryAccess', () => ({ useHistoryAccess: () => ({ minIso: null }) }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mocks.show }) }));
 vi.mock('@/lib/permissions', () => ({ useCan: () => () => false }));
@@ -39,7 +39,7 @@ const close = async () => {
 };
 
 describe('purchase request detail read recovery', () => {
-  beforeEach(() => mocks.details.mockReset());
+  beforeEach(() => { mocks.details.mockReset(); });
 
   it('never displays delayed request A lines in the new request B dialog', async () => {
     let finishA!: (value: unknown) => void;
@@ -55,6 +55,18 @@ describe('purchase request detail read recovery', () => {
     expect(dialog.getByText('REQ-B')).toBeVisible();
     expect(dialog.queryByText('Late A item')).not.toBeInTheDocument();
     expect(dialog.getByText('B item')).toBeVisible();
+  });
+
+  it('opens a row with the labelled view button using only one detail read and distinguishes an empty response', async () => {
+    mocks.details.mockResolvedValueOnce({ data: [], error: null });
+    render(<MemoryRouter><PurchaseRequestsPage /></MemoryRouter>);
+    const row = await screen.findByRole('row', { name: /REQ-A/ });
+    fireEvent.click(within(row).getByRole('button', { name: 'View purchase request' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('noData')).toBeVisible();
+    expect(dialog.getByText('REQ-A')).toBeVisible();
+    expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mocks.details.mock.calls.map(call => call[0])).toEqual(['a']);
   });
 
   it('clears previously displayed lines while loading and allows an explicit read retry after failure', async () => {
