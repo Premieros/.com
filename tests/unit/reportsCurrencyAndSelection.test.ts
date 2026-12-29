@@ -32,7 +32,10 @@ describe('reports currency and detail selection', () => {
     expect(picker).toContain('{isAr ? report.ar : report.en}');
     expect(detail).toContain('controlledReportType={allowedReport.key as ReportType}');
     expect(report).toContain('reportTypes.filter((item) => item.key === reportType)');
-    expect(hub).toContain('navigate(`/reports/view?${new URLSearchParams({ ...report, from: dateRange.from, to: dateRange.to })}`)');
+    expect(hub).toContain("const route = pathname === '/reports/view' ? pathname : '/reports'");
+    expect(hub).toContain('navigate(`${route}?${new URLSearchParams({ ...(report ?? {}), from:dates.from, to:dates.to })}`)');
+    expect(hub).toContain('{hasSelection ? <ReportFullPage embedded');
+    expect(hub).toContain('value={selectionKey} operational={permittedOperational} financial={permittedFinancial}');
     expect(hub).toContain('onClick={() => openReport({ type: report.key })}');
   });
 });

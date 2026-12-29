@@ -225,6 +225,10 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await page.keyboard.press('Enter');
   const directory=page.getByTestId('premier-reports-directory');
   await expect(directory).toBeVisible();
+  await expect(directory.getByTestId('open-consumption-workspace')).toBeEnabled();
+  await expect(directory.getByTestId('open-month-review')).toBeEnabled();
+  await expect(page.getByTestId('open-consumption-workspace')).toHaveCount(1);
+  await expect(page.getByTestId('open-month-review')).toHaveCount(1);
   const search=directory.getByRole('searchbox');
   await search.fill('Sales Report');
   const sale=directory.getByRole('button',{name:/Sales Report Comprehensive sales summary/i});

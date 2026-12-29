@@ -187,6 +187,22 @@ export function ReportsCenterPage() {
             className="h-10 w-full rounded-lg border border-ui-border bg-ui-page-alt ps-9 pe-3 text-sm text-ui-text outline-none focus-visible:ring-2 focus-visible:ring-ui-ring"
           />
         </label>
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={isAr?'مسارات المراجعة المتخصصة':'Specialist review workflows'}>
+          {canAccessPath(APP_ROUTES.consumptionReport) && can('reports.view') && permittedOperational.some(report => report.key === 'component_consumption' || report.key === 'raw_material_consumption' || report.key === 'top_consumed_components') && (
+            <button type="button" data-testid="open-consumption-workspace"
+              onClick={() => navigate('/reports/consumption')}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
+              {isAr ? 'تقارير الاستهلاك' : 'Consumption reports'}
+            </button>
+          )}
+          {canAccessPath(APP_ROUTES.monthReview) && can('reports.view') && permittedOperational.some(report => ['sales', 'purchases', 'expenses', 'financial_reconciliation', 'profit'].includes(report.key)) && (
+            <button type="button" data-testid="open-month-review"
+              onClick={() => navigate('/reports/month-review')}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ui-border px-3 text-xs font-bold text-ui-text">
+              {isAr ? 'مراجعة نهاية الشهر' : 'Month-end review'}
+            </button>
+          )}
+        </div>
         <div className="mt-3 flex flex-wrap gap-1.5">
           <button type="button" aria-pressed={favoritesOnly} data-testid="reports-favorites-only"
             onClick={() => setFavoritesOnly(value => !value)}
@@ -284,7 +300,7 @@ export function ReportsCenterPage() {
         subtitle={isAr ? 'التقارير' : 'Reports'}
         primaryAction={<button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory} aria-haspopup="dialog"
           aria-controls="reports-type-directory" onClick={() => setShowDirectory(true)}
-          aria-label={isAr ? 'بحث ومفضلة التقارير' : 'Find and favorite reports'}
+          aria-label={isAr ? 'اختر التقرير' : 'Select report'}
           className="report-type-picker inline-flex h-10 shrink-0 min-w-0 items-center justify-between gap-2 rounded-lg border border-ui-border-strong bg-ui-surface px-2.5 text-sm font-bold text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring">
           <span className="truncate">{isAr ? 'بحث ومفضلة' : 'Find & favorites'}</span>
           <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />

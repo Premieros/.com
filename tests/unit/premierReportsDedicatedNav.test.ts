@@ -16,7 +16,8 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
   it('adds the primary sidebar entry, protected by the existing reporting permissions and route', () => {
     expect(menu).toContain("id: 'reports', route: APP_ROUTES.reports, icon: 'reports'");
     expect(menu).toContain("label: { ar: 'التقارير', en: 'Reports' }");
-    expect(center).toContain("title={isAr ? 'التقارير' : 'Reports'}");
+    expect(center).toContain("subtitle={isAr ? 'التقارير' : 'Reports'}");
+    expect(center).toContain('title={<ReportTypeSelect heading');
     expect(menu).toContain("permissionsAny: ['reports.view', 'reports.financial'], group: 'main'");
     expect(layout).toContain('data-testid={`nav-item-${item.id}`}');
     expect(layout).toContain('const fullWidthContent = true');
@@ -58,7 +59,15 @@ describe('Dedicated Reports Center navigation and reference-inspired UI', () => 
     expect(center).toContain('filteredFinancial');
     expect(center).toContain('data-testid="apply-summary-filters"');
     expect(center).toContain('data-testid="reports-filters-popup"');
-    expect(center).not.toContain('<ReportTypeSelect');
+    expect(center.match(/<ReportTypeSelect heading/g)).toHaveLength(1);
+    expect(center).toContain('operational={permittedOperational} financial={permittedFinancial} special={permittedSpecial} onPick={openReport}');
+    expect(center).toContain('{hasSelection ? <ReportFullPage embedded');
+    expect(full).toContain('{!embedded && <PageHeader');
+    expect(center).toContain('canAccessPath(APP_ROUTES.consumptionReport)');
+    expect(center).toContain('canAccessPath(APP_ROUTES.orderHours)');
+    expect(center).toContain("can('reports.costing')");
+    expect(center).toContain('data-testid="open-consumption-workspace"');
+    expect(center).toContain('data-testid="open-month-review"');
     expect(center.match(/data-testid="toggle-reports-directory"/g)).toHaveLength(1);
     expect(center).toContain('primaryAction={<button type="button" data-testid="toggle-reports-directory"');
     expect(center).toContain('data-testid="reports-favorites-only"');
