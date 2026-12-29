@@ -19,7 +19,7 @@ import { Button } from '@/components/Button';
 import { Input, Select } from '@/components/Input';
 import { Modal } from '@/components/Modal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { formatNumber, formatDateTime } from '@/lib/format';
+import { formatNumber, formatRegisterDateTime } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
 import { requireSuccessfulMutation, requireCountedQuantity } from '@/lib/operationalWriteGuards';
 import { exportToExcelAdvanced, importFromExcel } from '@/lib/excel';
@@ -345,7 +345,7 @@ export function StockCountsPage() {
     actors.column('created_by', lang === 'ar' ? 'أنشأ الجرد' : 'Created by', lang === 'ar'),
     actors.column('submitted_by', lang === 'ar' ? 'أرسل الجرد' : 'Submitted by', lang === 'ar'),
     actors.column('approved_by', lang === 'ar' ? 'اعتمد الجرد' : 'Approved by', lang === 'ar'),
-    { key: 'number', header: t('countNumber'), render: (c) => <div className="text-sm"><p className="font-medium text-ui-text">{c.count_number || '#' + String(c.id).slice(0, 8)}</p><p className="text-xs text-ui-subtle">{formatDateTime(c.created_at, lang)}</p></div> },
+    { key: 'number', header: t('countNumber'), render: (c) => <div className="text-sm"><p className="font-medium text-ui-text">{c.count_number || '#' + String(c.id).slice(0, 8)}</p><p className="text-xs text-ui-subtle">{formatRegisterDateTime(c.created_at, lang)}</p></div> },
     { key: 'branch', header: t('branch'), render: (c) => c.branch?.name || '-' },
     { key: 'warehouse', header: t('warehouse'), render: (c) => c.warehouse?.name || '-' },
     { key: 'count_type', header: t('countType'), render: (c) => typePill(c.count_type) },
