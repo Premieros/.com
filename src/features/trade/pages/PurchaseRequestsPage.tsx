@@ -2,7 +2,7 @@ import { ProcurementRegisterTools } from '../components/ProcurementRegisterTools
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, Eye, Send, Check, X, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/api';
@@ -74,6 +74,9 @@ export function PurchaseRequestsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [viewModal, setViewModal] = useState<PurchaseRequestRow | null>(null);
   const [viewItems, setViewItems] = useState<{ name: string; quantity: number; estimated_cost: number | null }[]>([]);
+  const [viewState, setViewState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const viewSequence = useRef(0);
+  useEffect(() => () => { viewSequence.current += 1; }, []);
   const [saving, setSaving] = useState(false);
 
   const [form, setForm] = useState({
@@ -155,14 +158,33 @@ export function PurchaseRequestsPage() {
     navigate('/purchases/rfqs');
   };
 
+  const closeView = () => {
+    viewSequence.current += 1;
+    setViewModal(null);
+    setViewItems([]);
+  };
+
   const viewRequest = async (r: PurchaseRequestRow) => {
+    const request = ++viewSequence.current;
     setViewModal(r);
-    const { data } = await supabase.from('purchase_request_items').select('*, product:products(name), raw_material:raw_materials(name)').eq('request_id', r.id);
-    setViewItems((data || []).map((i: Record<string, unknown>) => ({
-      name: (i.product as { name: string })?.name || (i.raw_material as { name: string })?.name || '-',
-      quantity: Number(i.quantity),
-      estimated_cost: i.estimated_cost != null ? Number(i.estimated_cost) : null,
-    })));
+    setViewItems([]);
+    setViewState('loading');
+    try {
+      const { data, error } = await supabase.from('purchase_request_items').select('*, product:products(name), raw_material:raw_materials(name)').eq('request_id', r.id);
+      if (request !== viewSequence.current) return;
+      if (error) {
+        setViewState('error');
+        return;
+      }
+      setViewItems((data || []).map((i: Record<string, unknown>) => ({
+        name: (i.product as { name: string })?.name || (i.raw_material as { name: string })?.name || '-',
+        quantity: Number(i.quantity),
+        estimated_cost: i.estimated_cost != null ? Number(i.estimated_cost) : null,
+      })));
+      setViewState('ready');
+    } catch {
+      if (request === viewSequence.current) setViewState('error');
+    }
   };
 
   const actors = useMovementActors('purchase_requests', items);
@@ -194,7 +216,7 @@ export function PurchaseRequestsPage() {
         {(r.status === 'draft' || r.status === 'submitted') && can('purchases.manage') && (
           <button title={t('cancel')} onClick={() => changeStatus(r.id, 'cancelled')} className="p-1.5 rounded-md hover:bg-ui-page-alt dark:hover:bg-ui-page-alt text-ui-subtle"><X className="w-4 h-4" /></button>
         )}
-        <button onClick={() => viewRequest(r)} className="ui-icon-action ui-icon-action-info"><Eye className="w-4 h-4" /></button>
+        <button type="button" aria-label={lang === 'ar' ? 'عرض طلب الشراء' : 'View purchase request'} onClick={(event) => { event.stopPropagation(); void viewRequest(r); }} className="ui-icon-action ui-icon-action-info"><Eye className="w-4 h-4" /></button>
       </div>
     )},
   ];
@@ -276,7 +298,7 @@ export function PurchaseRequestsPage() {
         </div>
       </Modal>
 
-      <Modal open={!!viewModal} onClose={() => setViewModal(null)} title={t('requestNumber')} size="lg">
+      <Modal open={!!viewModal} onClose={closeView} title={t('requestNumber')} size="lg">
         {viewModal && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4 text-sm">
@@ -286,7 +308,9 @@ export function PurchaseRequestsPage() {
               <div><span className="text-ui-subtle">{t('date')}: </span><span className="font-medium">{formatDate(viewModal.created_at, lang)}</span></div>
             </div>
             <div className="border-t border-ui-border pt-3">
-              <table className="w-full text-sm">
+              {viewState === 'loading' ? <p role="status">{t('loading')}</p> : viewState === 'error' ? (
+                <div role="alert" className="space-y-2"><p>{lang === 'ar' ? 'تعذر تحميل بنود طلب الشراء.' : 'Could not load purchase request items.'}</p><Button size="sm" variant="outline" onClick={() => { void viewRequest(viewModal); }}>{lang === 'ar' ? 'إعادة المحاولة' : 'Try again'}</Button></div>
+              ) : viewItems.length === 0 ? <p>{t('noData')}</p> : <table className="w-full text-sm">
                 <thead><tr className="border-b border-ui-border">
                   <th className="text-start py-2 font-semibold text-ui-muted">{t('productName')}</th>
                   <th className="text-center py-2 font-semibold text-ui-muted">{t('quantity')}</th>
@@ -301,7 +325,7 @@ export function PurchaseRequestsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table>}
             </div>
           </div>
         )}
