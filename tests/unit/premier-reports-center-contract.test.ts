@@ -19,7 +19,7 @@ describe('Premier Reports Center: reuse, access and truthful presentation', () =
     expect(center).toContain("const route = pathname === '/reports/view' ? pathname : '/reports'");
     expect(center).toContain('navigate(`${route}?${new URLSearchParams({ ...(report ?? {}), from:dates.from, to:dates.to })}`)');
     expect(center).toContain('{hasSelection ? <ReportFullPage embedded');
-    expect(center.match(/<ReportTypeSelect heading/g)).toHaveLength(1);
+    expect(center.match(/<ReportTypeSelect isAr=/g)).toHaveLength(1);
     expect(routeSource).toContain('<Route path="/reports/view" element={<ProtectedRoute permissionsAny={["reports.view", "reports.financial"]}><ReportsCenterPage /></ProtectedRoute>} />');
     expect(center).toContain('data-testid="toggle-reports-filters"');
   });

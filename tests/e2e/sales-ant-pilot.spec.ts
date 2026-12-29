@@ -225,10 +225,9 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   await page.keyboard.press('Enter');
   const directory=page.getByTestId('premier-reports-directory');
   await expect(directory).toBeVisible();
-  await expect(directory.getByTestId('open-consumption-workspace')).toBeEnabled();
-  await expect(directory.getByTestId('open-month-review')).toBeEnabled();
-  await expect(page.getByTestId('open-consumption-workspace')).toHaveCount(1);
-  await expect(page.getByTestId('open-month-review')).toHaveCount(1);
+  // This fixture has no loaded restaurant organization; consumption is not
+  // asserted available until the explicitly authorized restaurant test.
+  await expect(directory.getByTestId('open-consumption-workspace')).toHaveCount(0);
   const search=directory.getByRole('searchbox');
   await search.fill('Sales Report');
   const sale=directory.getByRole('button',{name:/Sales Report Comprehensive sales summary/i});
@@ -337,6 +336,8 @@ test('Reports picker preserves restricted grants and exact authorized branch sco
   const directory=page.getByTestId('premier-reports-directory');
   await expect(directory.getByRole('button',{name:'Income Statement',exact:true})).toHaveCount(0);
   await expect(directory.getByRole('button',{name:'Trial Balance',exact:true})).toHaveCount(0);
+  await expect(directory.getByTestId('open-consumption-workspace')).toHaveCount(0);
+  await expect(page.getByTestId('reports-single-type-select').locator('option[value="special:recorded_raw_consumption"]')).toHaveCount(0);
   queries.length=0;
   await directory.getByRole('searchbox').fill('Sales Report');
   await directory.getByRole('button',{name:/Sales Report Comprehensive sales summary/i}).click();
@@ -558,8 +559,10 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await page.keyboard.press('Escape');
     const [bar, select, search, summary, printed]=await Promise.all([tools.boundingBox(),picker.boundingBox(),input.boundingBox(),page.getByTestId('report-source-summary').boundingBox(),printRow.boundingBox()]);
     expect(bar && select && search && summary && printed).toBeTruthy();
-    // Reference layout: the report chooser is itself the heading, above the compact tool rail.
-    await expect(page.getByTestId('page-title').getByTestId('reports-single-type-select')).toHaveCount(1);
+    // Stable localized heading; one actual report selector in visible primary tools.
+    await expect(page.getByTestId('page-title')).toHaveText(mode.lang==='ar'?'التقارير':'Reports');
+    await expect(page.getByTestId('workspace-primary-target').getByTestId('reports-single-type-select')).toHaveCount(1);
+    await expect(page.getByTestId('reports-single-type-select')).toHaveCount(1);
     expect(select!.x).toBeGreaterThanOrEqual(0);
     expect(select!.x+select!.width).toBeLessThanOrEqual(mode.width);
     expect(select!.y).toBeLessThan(search!.y);
@@ -1087,6 +1090,7 @@ for (const mode of [{lang:'en', width:320},{lang:'ar',width:390},{lang:'en',widt
 }
 
 test('Unified report workspace switches recorded consumption and peak hours without parallel tables or stale rows', async ({page})=>{
+  test.setTimeout(60_000);
   await page.setViewportSize({width:390,height:844});
   const {writes}=await fixture(page,'en','light',true);
   const reportReads:Record<string,unknown>[]=[];
@@ -1108,7 +1112,18 @@ test('Unified report workspace switches recorded consumption and peak hours with
     return route.fulfill({json:[{weekday:1,hour:10,order_type:'quick',channel:'pos',orders:9}]});
   });
   await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
-  const workspace=page.getByTestId('unified-reports-center'),picker=workspace.getByTestId('reports-single-type-select'),results=workspace.getByTestId('premier-reports-content');
+  const workspace=page.getByTestId('unified-reports-center'),picker=page.getByTestId('reports-single-type-select'),results=workspace.getByTestId('premier-reports-content');
+  await expect(page.getByTestId('workspace-primary-target').getByTestId('reports-single-type-select')).toHaveCount(1);
+  await expect(picker).toHaveCount(1);
+  await expect(picker.locator('option[value="special:recorded_raw_consumption"]')).toHaveCount(1);
+  await page.getByTestId('toggle-reports-directory').click();
+  const finder=page.getByTestId('premier-reports-directory');
+  await expect(finder.getByTestId('open-consumption-workspace')).toBeEnabled();
+  await expect(finder.getByTestId('open-month-review')).toBeEnabled();
+  await expect(page.getByTestId('open-consumption-workspace')).toHaveCount(1);
+  await expect(page.getByTestId('open-month-review')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(finder).toHaveCount(0);
   await workspace.evaluate(el=>el.setAttribute('data-fixture-mounted','same-workspace'));
   await picker.selectOption('special:recorded_raw_consumption');
   await expect(results.getByTestId('recorded-raw-consumption')).toContainText('Recorded material A');

@@ -1,7 +1,7 @@
 import { PageHeader } from '@/components/PageHeader';
 import { Modal } from '@/components/Modal';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Search, Star, SlidersHorizontal, ChevronDown } from 'lucide-react';
+import { Search, Star, SlidersHorizontal } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan, type Permission } from '@/lib/permissions';
 import { useBranchScope } from '@/lib/branchScope';
@@ -296,15 +296,18 @@ export function ReportsCenterPage() {
 
   return (
     <section className="space-y-3" dir={isAr ? 'rtl' : 'ltr'} data-testid="unified-reports-center">
-      <PageHeader title={<ReportTypeSelect heading isAr={isAr} value={selectionKey} operational={permittedOperational} financial={permittedFinancial} special={permittedSpecial} onPick={openReport} />}
-        subtitle={isAr ? 'التقارير' : 'Reports'}
-        primaryAction={<button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory} aria-haspopup="dialog"
+      <PageHeader title={isAr ? 'التقارير' : 'Reports'}
+        subtitle={isAr ? 'اختر التقرير المطلوب' : 'Choose a report'}
+        primaryAction={<div data-testid="report-picker-row" className="flex min-w-0 max-w-full flex-nowrap items-center gap-1.5">
+          <ReportTypeSelect isAr={isAr} value={selectionKey} operational={permittedOperational} financial={permittedFinancial} special={permittedSpecial} onPick={openReport} />
+          <button type="button" data-testid="toggle-reports-directory" aria-expanded={showDirectory} aria-haspopup="dialog"
           aria-controls="reports-type-directory" onClick={() => setShowDirectory(true)}
           aria-label={isAr ? 'اختر التقرير' : 'Select report'}
-          className="report-type-picker inline-flex h-10 shrink-0 min-w-0 items-center justify-between gap-2 rounded-lg border border-ui-border-strong bg-ui-surface px-2.5 text-sm font-bold text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring">
-          <span className="truncate">{isAr ? 'بحث ومفضلة' : 'Find & favorites'}</span>
-          <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
-        </button>}
+          className="inline-flex h-10 shrink-0 min-w-0 items-center justify-between gap-2 rounded-lg border border-ui-border-strong bg-ui-surface px-2.5 text-sm font-bold text-ui-text focus-visible:ring-2 focus-visible:ring-ui-ring">
+          <span className="sr-only sm:not-sr-only">{isAr ? 'بحث ومفضلة' : 'Find & favorites'}</span>
+          <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </button>
+        </div>}
         actions={<div className="flex min-w-0 flex-nowrap items-center gap-1.5" data-testid="reports-header-actions" data-report-page-tools="true">
           {hasSelection && <button type="button" data-testid="report-back-to-center" aria-label={isAr?'العودة إلى التقارير':'Back to reports'} onClick={()=>openReport(null)} className="inline-flex min-h-9 items-center rounded-lg border border-ui-border px-3 text-xs font-bold">{isAr?'مسح الاختيار':'Clear selection'}</button>}
           {!hasSelection && <button ref={dateAnchor} type="button" data-testid="toggle-reports-filters" aria-expanded={filtersOpen} aria-haspopup="dialog"
