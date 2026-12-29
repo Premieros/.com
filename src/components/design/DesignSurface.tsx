@@ -1,6 +1,7 @@
 import { WorkspaceControls, WorkspaceToolbarTarget } from '@/components/WorkspaceToolbar';
 import { useContext, type ReactNode } from 'react';
 import clsx from 'clsx';
+import { useEmbeddedCenterPage } from './EmbeddedCenterPage';
 import { PageHeader, type BreadcrumbItem } from '@/components/PageHeader';
 
 export type DesignBreadcrumb = BreadcrumbItem;
@@ -39,6 +40,13 @@ export function DesignPageHeader({
   breadcrumbs?: DesignBreadcrumb[];
 }) {
   return <PageHeader title={title} subtitle={subtitle ?? description} actions={actions} primaryAction={primaryAction} breadcrumbs={breadcrumbs} />;
+}
+
+/** Only a top-level workspace moves ordinary register controls to its toolbar. */
+export function useDirectWorkspaceControls() {
+  const embedded = useEmbeddedCenterPage();
+  const target = useContext(WorkspaceToolbarTarget);
+  return !embedded && target !== undefined;
 }
 
 export function DesignFilterBar({ children }: { children: ReactNode }) {
