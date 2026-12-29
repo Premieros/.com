@@ -11,6 +11,8 @@ import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel, DesignPagination } from '@/components/design';
+import { useDirectWorkspaceControls } from '@/components/design/DesignSurface';
+import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { StatCard } from '@/components/PageHeader';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
@@ -36,6 +38,7 @@ const ACCOUNT_TYPES: { value: AccountType; labelKey: 'typeAsset' | 'typeLiabilit
 
 export function AccountsPage() {
   const { t, lang } = useLanguage();
+  const direct = useDirectWorkspaceControls();
   const { user } = useAuth();
   const navigate = useNavigate();
   const { show } = useToast();
@@ -178,6 +181,14 @@ export function AccountsPage() {
     ) },
   ];
 
+  const searchControl = (
+        <div data-testid="accounts-search-panel" className={direct ? "w-56 shrink-0" : "mb-3"}>
+          <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
+            <DesignSearch value={search} onChange={setSearch} className="flex-1 w-full" label={t('search')} placeholder={t('search')} testId="accounts-search" />
+          </div>
+        </div>
+  );
+
   return (
     <DesignSurface testId="accounts-page">
       <DesignPageHeader title={t('chartOfAccounts')} subtitle={t('accounts')}
@@ -196,6 +207,7 @@ export function AccountsPage() {
           </>
         } />
 
+      {direct && <WorkspaceControls>{searchControl}</WorkspaceControls>}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatCard title={t('accounts')} value={String(items.length)} icon={<Landmark className="w-5 h-5" />} color="brand" />
         <StatCard title={t('typeAsset')} value={String(items.filter((a) => a.account_type === 'asset').length)} icon={<Landmark className="w-5 h-5" />} color="blue" />
@@ -210,11 +222,7 @@ export function AccountsPage() {
       )}
 
       <DesignPanel testId="accounts-table-panel">
-        <div data-testid="accounts-search-panel" className="mb-3">
-          <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-            <DesignSearch value={search} onChange={setSearch} className="flex-1 w-full" label={t('search')} placeholder={t('search')} testId="accounts-search" />
-          </div>
-        </div>
+        {!direct && searchControl}
         <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} />
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>

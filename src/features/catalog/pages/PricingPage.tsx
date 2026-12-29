@@ -6,6 +6,8 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/components/Toast';
 import { Button } from '@/components/Button';
 import { DesignPanel, DesignPageHeader, DesignSearch, DesignSurface } from '@/components/design';
+import { useDirectWorkspaceControls } from '@/components/design/DesignSurface';
+import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useCan } from '@/lib/permissions';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranches } from '@/hooks/useBranches';
@@ -55,6 +57,7 @@ const safePrice = (value: number | string | null | undefined) => {
 
 export function PricingPage() {
   const { lang } = useLanguage();
+  const direct = useDirectWorkspaceControls();
   const ar = lang === 'ar';
   const { show } = useToast();
   const can = useCan();
@@ -296,6 +299,41 @@ export function PricingPage() {
       ? visibleManufactured.length
       : visibleProducts.length;
 
+  const controls = (
+    <>
+      <div className={direct ? "flex flex-nowrap shrink-0 gap-2" : "flex flex-wrap gap-2"} data-testid="pricing-tabs" role="group" aria-label={ar ? "أنواع التسعير" : "Pricing categories"}>
+        {visibleTabs.map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            aria-pressed={tab === key}
+            className={`flex shrink-0 whitespace-nowrap items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${tab === key ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-surface text-ui-muted hover:bg-ui-page-alt'}`}
+          >
+            {tabMeta[key].icon}
+            {tabMeta[key].label}
+          </button>
+        ))}
+      </div>
+
+      <div data-testid="pricing-search-panel" className={direct ? "shrink-0" : "mb-3"}>
+        <div className={direct ? "flex flex-nowrap shrink-0 items-center gap-2" : "flex flex-col gap-3 sm:flex-row sm:items-center"}>
+          <DesignSearch
+            value={search}
+            onChange={setSearch}
+            label={ar ? 'بحث في التسعير' : 'Search pricing'}
+            placeholder={ar ? 'ابحث بالاسم أو الكود...' : 'Search by name or code...'}
+            testId="pricing-search"
+            className={direct ? "w-56 shrink-0" : "flex-1"}
+          />
+          <div className="shrink-0 whitespace-nowrap rounded-xl border border-ui-border bg-ui-page-alt px-3 py-2 text-sm text-ui-muted">
+            {ar ? `${currentCount} عنصر` : `${currentCount} items`}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <DesignSurface testId="pricing-page" className="premier-native-register">
       <DesignPageHeader
@@ -311,35 +349,7 @@ export function PricingPage() {
         )}
       />
 
-      <div className="flex flex-wrap gap-2" data-testid="pricing-tabs">
-        {visibleTabs.map((key) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${tab === key ? 'bg-ui-primary text-ui-primary-fg shadow-ui-sm' : 'border border-ui-border bg-ui-surface text-ui-muted hover:bg-ui-page-alt'}`}
-          >
-            {tabMeta[key].icon}
-            {tabMeta[key].label}
-          </button>
-        ))}
-      </div>
-
-      <div data-testid="pricing-search-panel" className="mb-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <DesignSearch
-            value={search}
-            onChange={setSearch}
-            label={ar ? 'بحث في التسعير' : 'Search pricing'}
-            placeholder={ar ? 'ابحث بالاسم أو الكود...' : 'Search by name or code...'}
-            testId="pricing-search"
-            className="flex-1"
-          />
-          <div className="shrink-0 rounded-xl border border-ui-border bg-ui-page-alt px-3 py-2 text-sm text-ui-muted">
-            {ar ? `${currentCount} عنصر` : `${currentCount} items`}
-          </div>
-        </div>
-      </div>
+      {direct ? <WorkspaceControls>{controls}</WorkspaceControls> : controls}
 
       <DesignPanel testId="pricing-table-panel">
         {!branchId ? (
