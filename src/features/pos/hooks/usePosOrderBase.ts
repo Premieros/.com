@@ -745,6 +745,7 @@ export function usePosOrder(input: UsePosOrderInput) {
 
       const res = await sendOrderToKitchen({
         p_order_id: targetOrderId, p_sent_by: null, p_branch_id: branchId,
+        branchName: branchName === branchId ? undefined : branchName,
         kitchenDesign: effSettings ? { width: effSettings.kitchenReceiptWidthOverride, heading: effSettings.kitchenReceiptHeading } : undefined,
       });
       if (!res.success) {
@@ -798,6 +799,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         if (effSettings && !res.dispatch) {
           try {
             const printed = await printPosKitchenTicket({
+            branchName: branchName === branchId ? undefined : branchName,
             orderNumber: targetOrderNumber || activeOrderNumber,
             tableName: activeTable?.name || null,
             orderTypeLabel: t(ORDER_TYPE_KEY[orderType]),
@@ -825,7 +827,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       mutationLockRef.current = false;
       setKitchenSending(false);
     }
-  }, [cart.length, completing, orderLoading, kitchenSending, branchId, orderType, tableId, activeOrderId, activeOrderNumber, persistCart, effSettings, activeTable, guestCount, orderNotes, t, isAr, onInventoryChanged, show, showKitchenPrintError]);
+  }, [cart.length, completing, orderLoading, kitchenSending, branchId, branchName, orderType, tableId, activeOrderId, activeOrderNumber, persistCart, effSettings, activeTable, guestCount, orderNotes, t, isAr, onInventoryChanged, show, showKitchenPrintError]);
 
   const printKitchenTicket = useCallback(async (stationCode: string) => {
     if (!effSettings || !branchId || !activeOrderId || !canPrintKitchen || manualKitchenPrintLock.current || mutationLockRef.current || orderLoading || kitchenSending || completing) return;
@@ -837,7 +839,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     manualKitchenPrintLock.current = true;
     try {
       const printed = await printPosKitchenTicket({
-        branchName, orderNumber: activeOrderNumber,
+        branchName: branchName === branchId ? undefined : branchName, orderNumber: activeOrderNumber,
         tableName: activeTable?.name || null,
         orderTypeLabel: t(ORDER_TYPE_KEY[orderType]),
         guestCount, orderNote: orderNotes || null,

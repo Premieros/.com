@@ -17,6 +17,7 @@ export interface KitchenPrintDesign {
 }
 
 export interface LocalKitchenPrintContext {
+  branchName?: string | null;
   kitchenDesign?: KitchenPrintDesign;
   orderNote?: string | null;
   orderNumber?: string | null;
@@ -382,7 +383,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
 <body>
   <main class="receipt">
     ${logo ? `<img class="brand-logo" src="${e(logo)}" alt="">` : ''}
-    <div class="brand">${e(template.storeName || (kitchen ? "JOHNA'S" : ''))}</div>
+    <div class="brand">${e(template.storeName || (kitchen ? 'Premier' : ''))}</div>
     ${(template.storeSubtitle || kitchen) ? `<div class="brand-sub">${e(template.storeSubtitle || 'RESTAURANT')}</div>` : ''}
     <div class="title-row"><div class="title-rule"></div><div class="title">${e(template.title)}</div><div class="title-rule"></div></div>
     ${template.subtitle ? `<div class="subtitle">${e(template.subtitle)}</div>` : ''}
@@ -584,7 +585,7 @@ export function buildKitchenFixedTemplate(
     kind: 'kitchen',
     isAr: ar,
     paperWidthMm: Number(paperWidthMm || 80),
-    storeName: "JOHNA'S",
+    storeName: safeText(ctx.branchName) || 'Premier',
     storeSubtitle: 'RESTAURANT',
     title: ar ? 'تذكرة المطبخ' : 'KITCHEN TICKET',
     subtitle: ar ? 'نسخة المطبخ' : 'KITCHEN COPY',
@@ -610,6 +611,7 @@ export function buildStationTicketText(
   const divider = '--------------------------------';
   const lines: string[] = [];
 
+  lines.push(safeText(ctx.branchName) || 'Premier');
   lines.push(normalizeKitchenHeading(ctx.kitchenDesign?.heading) || (ar ? 'تذكرة المطبخ' : 'KITCHEN TICKET'));
   lines.push(ar ? 'المحطة' : 'STATION');
   lines.push(safeText(station));

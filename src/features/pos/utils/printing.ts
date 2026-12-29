@@ -782,13 +782,13 @@ export async function printPosKitchenTicket(
     const selected = stationCode ? groups.find(([station]) => station === stationCode) : groups[0];
     if (!selected) return { success: false, error: 'KITCHEN_STATION_ASSIGNMENT_REQUIRED' };
     const template = buildKitchenFixedTemplate(selected[0], selected[1], {
-      isAr: params.isAr, orderNumber: params.orderNumber, tableName: params.tableName,
+      isAr: params.isAr, branchName: params.branchName, orderNumber: params.orderNumber, tableName: params.tableName,
       orderType: params.orderTypeLabel, guestCount: params.guestCount, orderNote: params.orderNote,
       kitchenDesign: { width: params.s.kitchenReceiptWidthOverride, heading: params.s.kitchenReceiptHeading },
     }, receiptWidthMm(params.s.receipt_width_mm || 80));
     // A browser dialog deliberately targets only one selected station; the operator chooses the printer.
     // Never expose the cart, an inferred station, or the legacy fixed template brand.
-    const html = buildFixedThermalTemplateHtml({ ...template, storeName: safeThermalText(params.branchName || params.s.store_name) || 'Premier' });
+    const html = buildFixedThermalTemplateHtml(template);
     return openBrowserPrintDocument(html, template.paperWidthMm)
       ? { success: true }
       : { success: false, error: 'BROWSER_PRINT_BLOCKED' };
@@ -799,7 +799,7 @@ export async function printPosKitchenTicket(
 
   for (const [station, items] of groups) {
     const template = buildKitchenFixedTemplate(station, items, {
-      isAr: params.isAr, orderNumber: params.orderNumber, tableName: params.tableName,
+      isAr: params.isAr, branchName: params.branchName, orderNumber: params.orderNumber, tableName: params.tableName,
       orderType: params.orderTypeLabel, guestCount: params.guestCount, orderNote: params.orderNote,
       kitchenDesign: { width: params.s.kitchenReceiptWidthOverride, heading: params.s.kitchenReceiptHeading },
     });
@@ -826,7 +826,7 @@ export function buildKitchenTicketHtml(params: {
   const { kitchenReceiptHeading, kitchenReceiptWidthOverride } = params.s;
   if (kitchenReceiptHeading || kitchenReceiptWidthOverride) {
     const ctx = {
-      isAr: params.isAr, orderNumber: params.orderNumber, tableName: params.tableName,
+      isAr: params.isAr, branchName: params.branchName, orderNumber: params.orderNumber, tableName: params.tableName,
       guestCount: params.guestCount, orderType: params.orderTypeLabel, orderNote: params.orderNote,
       kitchenDesign: { width: kitchenReceiptWidthOverride, heading: kitchenReceiptHeading },
     };
@@ -1003,7 +1003,7 @@ export function buildKitchenTicketHtml(params: {
     </head>
     <body>
       <main class="ticket">
-        <div class="center header">${escapeHtml(params.s.store_name)}</div>
+        <div class="center header">${escapeHtml(safeThermalText(params.branchName) || 'Premier')}</div>
         <div class="center ticket-title">${isAr ? 'تذكرة المطبخ' : 'Kitchen Ticket'}</div>
         <div class="divider"></div>
         <div class="meta-row">${isAr ? 'التاريخ' : 'Date'}: ${escapeHtml(now)}</div>

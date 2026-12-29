@@ -18,8 +18,11 @@ function withKitchenInstructions(item: KitchenSendItem): KitchenSendItem {
   return { ...item, product_name: `${item.product_name || '—'} • ${parts.join(' • ')}` };
 }
 
-export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: string | null; p_branch_id?: string | null; kitchenDesign?: KitchenPrintDesign }): Promise<KitchenSendResult> {
+export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: string | null; p_branch_id?: string | null; branchName?: string | null; kitchenDesign?: KitchenPrintDesign }): Promise<KitchenSendResult> {
   const orderId = p.p_order_id;
+  // Capture the selected branch label with the same request scope before awaiting the send.
+  const requestBranchId = p.p_branch_id;
+  const requestBranchName = requestBranchId && p.branchName !== requestBranchId ? p.branchName : undefined;
   if (!orderId) return { success: false, error: 'NO_ORDER_ID', detail: 'Order ID is required' };
   if (activeSendLocks.has(orderId)) return { success: false, error: 'SEND_IN_PROGRESS', detail: 'Kitchen send is already in progress for this order' };
 
@@ -29,7 +32,7 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
     // Windows Chrome is not the portable print application.
     const portable = Boolean(portableBridge());
     const activeBranch = portable ? getActiveBranchId() : null;
-    if (portable && (!activeBranch || (p.p_branch_id && p.p_branch_id !== activeBranch))) {
+    if (portable && (!activeBranch || (requestBranchId && requestBranchId !== activeBranch))) {
       return { success: false, error: 'PRINT_BRANCH_MISMATCH', detail: 'Select the active branch in Premier' };
     }
     const rpcRes = await rpc<{
@@ -58,12 +61,13 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
         orderType: result.order_type || null,
         guestCount: result.guest_count || null,
         isAr,
+        branchName: requestBranchName,
         kitchenDesign: p.kitchenDesign,
       };
       try {
         dispatch = await dispatchKitchenStations({
           orderId,
-          branchId: portable ? activeBranch : p.p_branch_id,
+          branchId: portable ? activeBranch : requestBranchId,
           items: rawSentItems,
           context,
         });
