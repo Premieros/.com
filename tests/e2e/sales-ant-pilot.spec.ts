@@ -27,12 +27,13 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
   const session={access_token:[base64({alg:'none',typ:'JWT'}),base64({...user,sub:uid,exp}),'mock-sales-signature'].join('.'),refresh_token:'mock-sales-refresh',expires_in:3600,expires_at:exp,token_type:'bearer',user};
   const queries:URL[]=[];
   const writes:string[]=[];
-  await page.addInitScript(({lang,theme})=>{
+  const installFixture=async(target:Page)=>{
+  await target.addInitScript(({lang,theme})=>{
     localStorage.setItem('pos_lang',lang);localStorage.setItem('pos_lang_preference_locked','1');
     localStorage.setItem('pos_theme',theme);localStorage.setItem('pos_theme_preference_locked','1');
   },{lang,theme});
-  await page.routeWebSocket(/\/realtime\/v1\/websocket/,ws=>ws.onMessage(()=>{}));
-  await page.route('**/*',async route=>{
+  await target.routeWebSocket(/\/realtime\/v1\/websocket/,ws=>ws.onMessage(()=>{}));
+  await target.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(['127.0.0.1','localhost'].includes(url.hostname))return route.continue();
     const json=(value:unknown)=>route.fulfill({json:value});
@@ -99,12 +100,34 @@ async function fixture(page:Page, lang:'ar'|'en', theme:'light'|'dark', restaura
     }
     return json([]);
   });
+  };
+  await installFixture(page);
   await page.goto('/#/login');
   await page.locator('#login-username').fill('sales-ui-fixture');
   await page.locator('#login-pin').fill('1234');
   await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();
   await expect(page).toHaveURL(/#\/dashboard$/);
-  return { queries,writes };
+  // Only the report-boundary tests opt in. Close the authenticated dashboard
+  // document before registering observers on a fresh page in the same context.
+  const openReportPage=async()=>{
+    const context=page.context(),viewport=page.viewportSize();
+    await page.close();
+    const next=await context.newPage();
+    if(viewport)await next.setViewportSize(viewport);
+    await installFixture(next);
+    return next;
+  };
+  return { queries,writes,openReportPage };
+}
+
+async function expectFixtureActor(page:Page){
+  // Supabase persists the session from the real synthetic login in localStorage.
+  // Read only the user ID, never the token or credential values.
+  const actor=await page.evaluate(()=>{
+    const key=Object.keys(localStorage).find(key=>key.startsWith('sb-')&&key.endsWith('-auth-token'));
+    return key?JSON.parse(localStorage.getItem(key)||'null')?.user?.id:null;
+  });
+  expect(actor).toBe(uid);
 }
 for(const mode of [{lang:'en',theme:'light',width:1440},{lang:'ar',theme:'dark',width:390}] as const){
  test(`Sales UI pilot preserves all four indicators, invoice actions and authorized source scope (${mode.lang}/${mode.width})`,async({page},info)=>{
@@ -288,18 +311,23 @@ test('Reports picker preserves restricted grants and exact authorized branch sco
   await page.addInitScript(({foreignBranch})=>{
     localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[foreignBranch]}));
   },{foreignBranch});
-  const {queries,writes}=await fixture(page,'en','light',true,'cashier',false,grants);
+  const {queries,writes,openReportPage}=await fixture(page,'en','light',true,'cashier',false,grants);
+  page=await openReportPage();
+  await page.addInitScript(({foreignBranch})=>{
+    localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[foreignBranch]}));
+  },{foreignBranch});
   const forbiddenSummaryCalls:string[]=[];
   await page.route('**/rest/v1/rpc/get_dashboard_sales_snapshot', async route => {
-    if(page.url().includes('#/reports')) forbiddenSummaryCalls.push('dashboard');
+    forbiddenSummaryCalls.push('dashboard');
     await route.fallback();
   });
   await page.route('**/rest/v1/rpc/get_income_statement', async route => {
-    if(page.url().includes('#/reports')) forbiddenSummaryCalls.push('income');
+    forbiddenSummaryCalls.push('income');
     await route.fallback();
   });
   await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
   await expect(page.getByTestId('premier-reports-content')).toContainText('Select a report and date range');
+  await expectFixtureActor(page);
   await page.getByTestId('toggle-reports-directory').click();
   const directory=page.getByTestId('premier-reports-directory');
   await expect(directory.getByRole('button',{name:'Income Statement',exact:true})).toHaveCount(0);
@@ -736,7 +764,13 @@ async function setupInventoryReport(page:Page, mode:'cost'|'quantity'|'legacy'){
     localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branch,secondReportBranch,foreignReportBranch]}));
   },{branch,secondReportBranch,foreignReportBranch});
   const grants:Permission[]=[...DEFAULT_ROLE_PERMISSIONS.cashier.filter(p=>p!=='inventory.view'),'reports.view','reports.export','reports.print',...(mode==='quantity'?['inventory.view' as const]:[])];
-  const {writes}=await fixture(page,'en','light',true,mode==='cost'?'super_admin':'cashier',false,mode==='cost'?undefined:grants,true);
+  const {writes,openReportPage}=await fixture(page,'en','light',true,mode==='cost'?'super_admin':'cashier',false,mode==='cost'?undefined:grants,true);
+  if(mode==='quantity'){
+    page=await openReportPage();
+    await page.addInitScript(({branch,secondReportBranch,foreignReportBranch})=>{
+      localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branch,secondReportBranch,foreignReportBranch]}));
+    },{branch,secondReportBranch,foreignReportBranch});
+  }
   const reads:string[]=[];
   const metadata:Record<string,Array<Record<string,unknown>>>={
     warehouses:[{id:warehouse,branch_id:branch,name:'Warehouse A'},{id:inventoryWarehouseB,branch_id:secondReportBranch,name:'Warehouse B'}],
@@ -778,6 +812,7 @@ async function setupInventoryReport(page:Page, mode:'cost'|'quantity'|'legacy'){
   await expect(page.getByTestId('inventory-current-source')).toBeVisible();
   const result=page.locator('[data-testid="report-results-table"][data-premier-ant-table="true"]');
   await expect(result.getByText(mode==='legacy'?'Legacy raw':'Approved zero raw',{exact:true})).toBeVisible();
+  if(mode==='quantity')await expectFixtureActor(page);
   return {writes,reads,result};
 }
 test('Inventory current levels keep different units and currencies separate and export the visible result',async({page})=>{
