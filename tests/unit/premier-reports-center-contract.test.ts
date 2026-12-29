@@ -16,7 +16,11 @@ describe('Premier Reports Center: reuse, access and truthful presentation', () =
     expect(full).toContain('<ReportsPage key={allowedReport.key}');
     expect(full).toContain('<FinancialReportsPage hideViewPicker compactFilters key={routePeriodKey}');
     expect(routeSource).toContain('path="/reports/view"');
-    expect(center).toContain('navigate(`/reports/view?${new URLSearchParams({ ...report, from: dateRange.from, to: dateRange.to })}`');
+    expect(center).toContain("const route = pathname === '/reports/view' ? pathname : '/reports'");
+    expect(center).toContain('navigate(`${route}?${new URLSearchParams({ ...(report ?? {}), from:dates.from, to:dates.to })}`)');
+    expect(center).toContain('{hasSelection ? <ReportFullPage embedded');
+    expect(center.match(/<ReportTypeSelect isAr=/g)).toHaveLength(1);
+    expect(routeSource).toContain('<Route path="/reports/view" element={<ProtectedRoute permissionsAny={["reports.view", "reports.financial"]}><ReportsCenterPage /></ProtectedRoute>} />');
     expect(center).toContain('data-testid="toggle-reports-filters"');
   });
   it('uses the existing registry and the organization and permission gates', () => {

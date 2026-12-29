@@ -245,17 +245,25 @@ for (const lang of ['ar', 'en'] as const) {
 
     await expect(page).toHaveURL(new RegExp(`#/reports\\?from=${todayRange.from}&to=${todayRange.to}$`));
     const overviewUrl = page.url();
+    const sameWorkspace = page.getByTestId('unified-reports-center');
+    await sameWorkspace.evaluate(el => el.setAttribute('data-fixture-mounted', 'same-report-workspace'));
     await directory.click();
     const reportList = page.getByTestId('premier-reports-directory');
     await reportList.getByRole('button', { name: lang === 'ar' ? /^المبيعات حسب طريقة الدفع/ : /^Sales by Payment/ }).click();
-    await expect(page).toHaveURL(new RegExp(`#/reports/view\\?type=sales_by_payment&from=${todayRange.from}&to=${todayRange.to}$`));
-    const reportPicker = header.getByTestId('page-title').getByRole('combobox', { name: lang === 'ar' ? 'اختر التقرير' : 'Select report' });
+    await expect(page).toHaveURL(new RegExp(`#/reports\\?type=sales_by_payment&from=${todayRange.from}&to=${todayRange.to}$`));
+    const reportPicker = pageTools.getByTestId('reports-single-type-select');
+    await expect(reportPicker).toHaveAccessibleName(lang === 'ar' ? 'اختر التقرير' : 'Select report');
+    await expect(page.getByTestId('reports-single-type-select')).toHaveCount(1);
+    await expect(header.getByTestId('page-title')).toHaveText(lang === 'ar' ? 'التقارير' : 'Reports');
+    await expect(sameWorkspace).toHaveAttribute('data-fixture-mounted', 'same-report-workspace');
     await expect(reportPicker).toHaveValue('sales_by_payment');
     await expect(reportPicker.locator('option:checked')).toHaveText(lang === 'ar' ? 'المبيعات حسب طريقة الدفع' : 'Sales by Payment');
     const back = page.getByRole('button', { name: lang === 'ar' ? 'العودة إلى التقارير' : 'Back to reports' });
     await expect(back).toBeVisible();
     await back.click();
     await expect(page).toHaveURL(overviewUrl);
+    await expect(sameWorkspace).toHaveAttribute('data-fixture-mounted', 'same-report-workspace');
+    await expect(reportPicker).toHaveValue('overview');
 
     await page.goto('/#/floor-plan');
     const mapTable = page.getByTestId(`dining-map-table-${tableId}`);

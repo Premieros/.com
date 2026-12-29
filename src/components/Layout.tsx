@@ -295,9 +295,12 @@ function AccountLayout({ children }: { children: ReactNode }) {
       document.removeEventListener('keydown', handleEsc);
     };
   }, [quickNewOpen]);
-  const grouped = useMemo(() => organizeNavigation(visibleItems), [visibleItems]);
+  // Keep ACL/deep links and standalone audit flows; pure reports are workspace choices.
+  const grouped = useMemo(() => organizeNavigation(visibleItems.some(item=>item.id==='reports')
+    ? visibleItems.filter(item=>!['peak-hours','consumption-reports','financial-reports'].includes(item.id))
+    : visibleItems), [visibleItems]);
   const workspace = workspaceSectionForPath(location.pathname);
-  const sectionLinks = workspace && !SECTION_NAV_EXCLUDED.has(workspace.route)
+  const sectionLinks = workspace && workspace.section.anchor !== APP_ROUTES.reports && !SECTION_NAV_EXCLUDED.has(workspace.route)
     ? workspace.section.links.flatMap(link => {
         const item = visibleItems.find(entry => entry.route === link.route);
         return item ? [{ ...link, item }] : [];
