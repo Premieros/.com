@@ -104,10 +104,13 @@ describe('POS Windows print contracts', () => {
   });
   it('uses one exactly named configured station and never prints non-prep or cashier items', async () => {
     const {printSilent,popup}=device(true,{main:'Default',kitchen:'Named kitchen'});
-    expect(await printPosKitchenTicket(kitchenParams,[makeItem('Soup','kitchen'),makeItem('Retail water'),makeItem('Cashier line','cashier')])).toEqual({success:true});
+    expect(await printPosKitchenTicket({...kitchenParams,branchName:'BUNKER'},[makeItem('Soup','kitchen'),makeItem('Retail water'),makeItem('Cashier line','cashier')])).toEqual({success:true});
     expect(printSilent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({printerName:'Named kitchen',paperWidthMm:58,html:expect.stringContaining('Prep only')}));
     const html=printSilent.mock.calls[0][0].html;
     expect(html).toContain('Soup');
+    expect(html).toContain('BUNKER');
+    expect(html).not.toContain('La Grill');
+    expect(html).not.toContain('JOHNA');
     expect(html).not.toContain('Retail water');
     expect(html).not.toContain('Cashier line');
     expect(popup).not.toHaveBeenCalled();

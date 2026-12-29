@@ -53,8 +53,16 @@ describe('branch kitchen print from an authenticated staff phone', () => {
   });
   it('keeps the existing local dispatch only for branches that have not opted in', async () => {
     mocks.rpc.mockResolvedValueOnce({ error: null, data: reply });
-    await sendOrderToKitchen({ p_order_id: 'order', p_branch_id: 'b2' });
-    expect(mocks.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ branchId: 'b2', items: sent }));
+    let finish!: (data: { error: null; data: typeof reply }) => void;
+    mocks.rpc.mockReset().mockImplementationOnce(() => new Promise(resolve => { finish=resolve; }));
+    const request = { p_order_id: 'order', p_branch_id: 'b2', branchName: 'La Grill' };
+    const pending = sendOrderToKitchen(request);
+    // A later branch selection must not rename or reroute the earlier confirmed send.
+    request.p_branch_id='b1'; request.branchName='BUNKER';
+    finish({error:null,data:reply});
+    await pending;
+    expect(mocks.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ branchId: 'b2', items: sent, context:expect.objectContaining({branchName:'La Grill'}) }));
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('send_to_kitchen_with_branch_print', {p_order_id:'order',p_sent_by:null,p_is_ar:expect.any(Boolean)});
   });
 
   it('keeps the confirmed send when optional printing throws and never resubmits', async () => {

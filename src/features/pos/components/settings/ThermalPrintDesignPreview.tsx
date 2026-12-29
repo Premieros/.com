@@ -36,7 +36,7 @@ export function buildThermalDesignSample(
     modifiers: [{ option_name: 'جبنة إضافية', option_name_en: 'Extra cheese' } as NonNullable<KitchenSendItem['modifiers']>[number]],
   };
   return buildKitchenFixedTemplate(isAr ? 'المطبخ' : 'Kitchen', [item], {
-    isAr, orderNumber: 'POS-101', tableName: isAr ? 'طاولة ١' : 'Table 1', orderType: 'dine_in', guestCount: 2,
+    isAr, branchName, orderNumber: 'POS-101', tableName: isAr ? 'طاولة ١' : 'Table 1', orderType: 'dine_in', guestCount: 2,
     kitchenDesign: { width: settings.kitchenReceiptWidthOverride, heading: settings.kitchenReceiptHeading },
   });
 }

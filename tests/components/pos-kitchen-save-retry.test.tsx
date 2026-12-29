@@ -58,6 +58,7 @@ describe('POS kitchen send after a confirmed new order save', () => {
       }));
       expect(send.mock.calls).toEqual(Array.from({ length: 2 }, () => [{
         p_order_id: 'saved', p_sent_by: null, p_branch_id: 'pilot',
+        branchName: 'Pilot', kitchenDesign: undefined,
       }]));
     },
   );

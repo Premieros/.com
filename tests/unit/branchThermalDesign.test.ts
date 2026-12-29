@@ -35,10 +35,15 @@ describe('branch print design', () => {
       fireEvent.change(customer.getByLabelText('لغة المعاينة'), {target:{value:'en'}});
       expect(customerFrame().srcdoc).toContain('dir="ltr"');
       expect(kitchenFrame().srcdoc).toContain('dir="rtl"');
+      expect(kitchenFrame().srcdoc).toContain('Branch A');
+      expect(kitchenFrame().srcdoc).not.toContain('JOHNA');
       rerender(pair(b,'Branch B'));
       expect(customerFrame().srcdoc).toContain('Branch B');
       expect(customerFrame().srcdoc).not.toContain('Branch A');
       expect(kitchenFrame().srcdoc).toContain('Kitchen B');
+      expect(kitchenFrame().srcdoc).toContain('Branch B');
+      expect(kitchenFrame().srcdoc).not.toContain('Branch A');
+      expect(kitchenFrame().srcdoc).not.toContain('JOHNA');
       expect(kitchenFrame().srcdoc).not.toContain('Prep • A');
       expect(print).not.toHaveBeenCalled();
     } finally { print.mockRestore(); }
@@ -52,6 +57,12 @@ describe('branch print design', () => {
     expect(aCustomer.customerLayout).toBe('compact');
     expect(bCustomer.customerLayout).toBe('standard');
     expect([aKitchen.title,bKitchen.title]).toEqual(['Prep • A','Kitchen B']);
+    expect([aKitchen.storeName,bKitchen.storeName]).toEqual(['Branch A','Branch B']);
+    const neutral = buildThermalDesignSample('kitchen',global,{},'  ',false);
+    expect(neutral.storeName).toBe('Premier');
+    const legacyBlank = buildFixedThermalTemplateHtml({...neutral,storeName:''});
+    expect(legacyBlank).toContain('Premier');
+    expect(legacyBlank).not.toContain('JOHNA');
     expect(aCustomer.totals?.map((row)=>row.value)).toContain('114 EGP');
     expect(aCustomer.totals?.map((row)=>row.value)).toContain('14 EGP');
     expect(aCustomer.meta[0].value).toBe('#101');
