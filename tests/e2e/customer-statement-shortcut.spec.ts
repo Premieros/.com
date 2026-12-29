@@ -210,7 +210,15 @@ test('kitchen full-screen mode hides the app frame and restores it with Escape',
 test('customer statement A4 and day totals use posted rows and the invoice drill-down stays scoped', async ({ page }) => {
   const { invoiceReads } = await login(page, true, false, true);
   await page.goto(`/#/reports/view?section=financial&view=party_statement&customer=${customer}&from=2026-11-27&to=2026-12-03`);
+  const root=page.getByTestId('financial-reports-page');
+  const tableView=root.getByTestId('party-statement-table-view');
+  await expect(tableView).toHaveValue('transactions');
+  await expect(root.locator('table')).toHaveCount(1);
+  await expect(root.getByText('FIXTURE-INV-1',{exact:true})).toBeVisible();
+  await tableView.selectOption('days');
   await expect(page.getByRole('table', { name: 'Accounting day totals' })).toBeVisible();
+  await expect(root.locator('table')).toHaveCount(1);
+  await expect(root.getByText('FIXTURE-INV-1',{exact:true})).toHaveCount(0);
   await page.evaluate(() => {
     window.open = (() => ({
       document: {
@@ -225,6 +233,9 @@ test('customer statement A4 and day totals use posted rows and the invoice drill
   expect(printHtml).toContain('Accounting day total');
   expect(printHtml).toContain(label);
 
+  await tableView.selectOption('transactions');
+  await expect(root.locator('table')).toHaveCount(1);
+  await expect(root.getByText('FIXTURE-INV-1',{exact:true})).toBeVisible();
   await page.getByRole('button', { name: 'Open invoice #101' }).click();
   await expect(page).toHaveURL(new RegExp(`#/sales\\?saleId=${invoice}`));
   await expect(page.getByTestId('source-sale-lookup')).toContainText('Original sale loaded');

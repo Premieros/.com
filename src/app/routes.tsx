@@ -68,7 +68,6 @@ const ExpensesPage = lazy(() => import('../features/trade/pages/ExpensesPage').t
 const SalesPage = lazy(() => import('../features/trade/pages/SalesPage').then(m => ({ default: m.SalesPage })));
 const ShiftsPage = lazy(() => import('../features/trade/pages/ShiftsPage').then(m => ({ default: m.ShiftsPage })));
 const ReportsCenterPage = lazy(() => import('../features/reporting/pages/ReportsCenterPage').then(m => ({ default: m.ReportsCenterPage })));
-const ReportFullPage = lazy(() => import('../features/reporting/pages/ReportFullPage').then(m => ({ default: m.ReportFullPage })));
 const ConsumptionReportPage = lazy(() => import('../features/reporting/pages/ConsumptionReportPage').then(m => ({ default: m.ConsumptionReportPage })));
 const MonthCloseReviewPage = lazy(() => import('../features/reporting/pages/MonthCloseReviewPage').then(m => ({ default: m.MonthCloseReviewPage })));
 const PeriodCloseDocumentsPage = lazy(() => import('../features/reporting/pages/PeriodCloseDocumentsPage').then(m => ({ default: m.PeriodCloseDocumentsPage })));
@@ -267,7 +266,7 @@ export function AppRoutes() {
         <Route path={APP_ROUTES.shifts} element={<ProtectedRoute permission="shifts.view"><ShiftsPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.orderHours} element={<ProtectedRoute permission="reports.view"><OrderHoursPage /></ProtectedRoute>} />
         <Route path={APP_ROUTES.reports} element={<ProtectedRoute permissionsAny={["reports.view", "reports.financial"]}><ReportsCenterPage /></ProtectedRoute>} />
-        <Route path="/reports/view" element={<ProtectedRoute permissionsAny={["reports.view", "reports.financial"]}><ReportFullPage /></ProtectedRoute>} />
+        <Route path="/reports/view" element={<ProtectedRoute permissionsAny={["reports.view", "reports.financial"]}><ReportsCenterPage /></ProtectedRoute>} />
         <Route path="/reports/consumption" element={<ProtectedRoute permission="reports.view"><ConsumptionReportPage /></ProtectedRoute>} />
         <Route path="/reports/month-review" element={<ProtectedRoute permission="reports.view"><MonthCloseReviewPage /></ProtectedRoute>} />
         <Route path="/reports/period-documents" element={<ProtectedRoute permission="reports.view"><PeriodCloseDocumentsPage /></ProtectedRoute>} />

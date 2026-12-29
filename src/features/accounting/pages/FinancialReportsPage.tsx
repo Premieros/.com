@@ -96,6 +96,7 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [partySide, setPartySide] = useState<'ar' | 'ap'>('ar');
+  const [partyTable, setPartyTable] = useState<'transactions' | 'days'>('transactions');
   const [partyId, setPartyId] = useState('');
   useEffect(() => {
     if (hasCustomerPreset) {
@@ -1023,14 +1024,12 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold bg-ui-danger-soft text-ui-danger"><BadgeAlert className="w-4 h-4" /> {t('notBalanced')}</span>
                 )}
               </div>
-              <dl data-testid="financial-statement-values" className="mb-4 border-t border-ui-border">
-                {statementValue(t('assets'), sheet.assets)}
-                {statementValue(t('liabilities'), sheet.liabilities)}
-                {statementValue(t('equity'), sheet.equity)}
-                {statementValue(t('capital'), sheet.capital)}
-                {statementValue(t('retainedEarnings'), sheet.retained)}
-                {statementValue(t('netIncome'), sheet.net_income, 'text-brand-600 dark:text-brand-400')}
-              </dl>
+              <div className="overflow-x-auto"><table data-testid="financial-statement-values" className="w-full text-sm">
+                <tbody>{[
+                  [t('assets'), sheet.assets], [t('liabilities'), sheet.liabilities], [t('equity'), sheet.equity],
+                  [t('capital'), sheet.capital], [t('retainedEarnings'), sheet.retained], [t('netIncome'), sheet.net_income],
+                ].map(([label,value])=><tr key={String(label)} className="border-b border-ui-border"><th scope="row" className="px-4 py-3 text-start text-ui-text">{label}</th><td className="px-4 py-3 text-end font-semibold text-ui-text">{formatCurrency(Number(value),currency,lang)}</td></tr>)}</tbody>
+              </table></div>
             </>
           )}
         </Card>
@@ -1183,7 +1182,8 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
                 {statementValue(t('runningBalance'), partyStmt.rows.length ? partyStmt.rows[partyStmt.rows.length - 1].balance : partyStmt.opening)}
                 {statementValue(t('asOf'), formatDate(to, lang))}
               </dl>
-              <div className="overflow-x-auto">
+              {partySide==='ar' && dailyStatement.length>0 && <label className="mb-3 inline-flex items-center gap-2 text-xs font-semibold">{isAr?'عرض الكشف':'Statement view'}<select data-testid="party-statement-table-view" value={partyTable} onChange={event=>setPartyTable(event.target.value as 'transactions' | 'days')} className="rounded-lg border border-ui-border bg-ui-surface px-3 py-2"><option value="transactions">{isAr?'تفاصيل الحركات':'Transactions'}</option><option value="days">{isAr?'إجماليات الأيام المحاسبية':'Accounting day totals'}</option></select></label>}
+              {(partySide!=='ar' || partyTable==='transactions' || dailyStatement.length===0) && <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-ui-border">
@@ -1223,13 +1223,13 @@ export function FinancialReportsPage({ hideViewPicker = false, compactFilters = 
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </div>}
               {partySide === 'ar' && (
                 <div className="mt-5 space-y-3">
                   <Button variant="outline" size="sm" disabled={loading || reportError} onClick={printCustomerStatement}>
                     {isAr ? 'طباعة A4' : 'Print A4'}
                   </Button>
-                  {dailyStatement.length > 0 && (
+                  {dailyStatement.length > 0 && partyTable==='days' && (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
                         <caption className="py-2 text-start font-semibold">{isAr ? 'إجماليات الأيام المحاسبية' : 'Accounting day totals'}</caption>

@@ -13,7 +13,7 @@ const orderLabels: Record<string, [string, string]> = {
   drive_thru: ['سيارات', 'Drive-through'], car: ['سيارة', 'Car'], quick: ['سريع', 'Quick'],
 };
 
-export function OrderHoursPage() {
+export function OrderHoursPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
   const can = useCan();
@@ -59,9 +59,9 @@ export function OrderHoursPage() {
 
   return (
     <DesignSurface testId="order-hours-page">
-      <DesignPageHeader title={ar ? 'أوقات الذروة' : 'Peak order hours'} subtitle={ar
+      {!embedded && <DesignPageHeader title={ar ? 'أوقات الذروة' : 'Peak order hours'} subtitle={ar
         ? 'الطلبات المكتملة حسب وقت إنشائها بتوقيت القاهرة، مجمّعة حسب اليوم والساعة.'
-        : 'Completed orders grouped by the weekday and hour when they were created, in Cairo time.'} />
+        : 'Completed orders grouped by the weekday and hour when they were created, in Cairo time.'} />}
       {!allowed || !branch ? (
         <p role="status">{!allowed
           ? (ar ? 'تحتاج إلى صلاحية عرض نقطة البيع.' : 'Point-of-sale viewing access is required.')

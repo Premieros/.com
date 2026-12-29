@@ -216,11 +216,11 @@ test('Odoo-style report directory preserves authorized report selection, favorit
   const {writes}=await fixture(page,'en','light');
   await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
   const selector=page.getByTestId('reports-single-type-select');
-  await expect(selector).toHaveCount(0);
+  await expect(selector).toHaveValue('overview');
   await expect(page.getByTestId('reports-inline-directory')).toHaveCount(0);
   const overviewPicker=page.getByTestId('toggle-reports-directory');
   await expect(overviewPicker).toHaveCount(1);
-  await expect(overviewPicker).toHaveText('Select report');
+  await expect(overviewPicker).toHaveText('Find & favorites');
   await overviewPicker.focus();
   await page.keyboard.press('Enter');
   const directory=page.getByTestId('premier-reports-directory');
@@ -501,8 +501,9 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
     const picker=page.getByTestId('reports-single-type-select');
     const overviewPicker=page.getByTestId('toggle-reports-directory');
-    await expect(picker).toHaveCount(0);
-    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'اختر التقرير':'Select report');
+    await expect(picker).toHaveValue('overview');
+    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'بحث ومفضلة':'Find & favorites');
+    await page.getByTestId('unified-reports-center').evaluate(el=>el.setAttribute('data-fixture-mounted','same-workspace'));
     await expect(page.getByTestId('reports-inline-directory')).toHaveCount(0);
     await overviewPicker.click();
     const directory=page.getByTestId('premier-reports-directory');
@@ -510,7 +511,8 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await directory.getByRole('button',{name:mode.lang==='ar'?/تقرير المبيعات ملخص شامل/i:/Sales Report Comprehensive sales summary/i}).click();
     await expect(picker).toHaveValue('sales');
     await expect(picker.locator('option:checked')).toHaveText(mode.lang==='ar'?'تقرير المبيعات':'Sales Report');
-    await expect(page).toHaveURL(/type=sales&from=2026-12-19&to=2026-12-21/);
+    await expect(page).toHaveURL(/#\/reports\?type=sales&from=2026-12-19&to=2026-12-21/);
+    await expect(page.getByTestId('unified-reports-center')).toHaveAttribute('data-fixture-mounted','same-workspace');
     await expect(page.getByTestId('report-source-summary')).toBeVisible();
     const tools=page.getByTestId('workspace-actions');
     const tableActions=page.getByTestId('report-table-actions');
@@ -598,16 +600,21 @@ for(const mode of [{lang:'en',width:1440},{lang:'ar',width:390}] as const) {
     await picker.selectOption('financial:trial_balance');
     await expect(picker).toHaveValue('financial:trial_balance');
     await expect(picker.locator('option:checked')).toHaveText(mode.lang==='ar'?'ميزان المراجعة':'Trial Balance');
-    await expect(page).toHaveURL(/section=financial&view=trial_balance&from=2026-12-20&to=2026-12-21/);
+    await expect(page).toHaveURL(/#\/reports\?section=financial&view=trial_balance&from=2026-12-20&to=2026-12-21/);
+    await expect(page.getByTestId('unified-reports-center')).toHaveAttribute('data-fixture-mounted','same-workspace');
+    await expect(page.getByTestId('report-results-table')).toHaveCount(0);
     await expect(page.getByTestId('financial-reports-page')).toBeVisible();
     await expect(page.getByTestId('report-date-range')).toBeVisible();
     await picker.selectOption('sales_by_payment');
     await expect(picker).toHaveValue('sales_by_payment');
     await expect(picker.locator('option:checked')).toHaveText(mode.lang==='ar'?'المبيعات حسب طريقة الدفع':'Sales by Payment');
-    await expect(page).toHaveURL(/type=sales_by_payment&from=2026-12-20&to=2026-12-21/);
+    await expect(page).toHaveURL(/#\/reports\?type=sales_by_payment&from=2026-12-20&to=2026-12-21/);
+    await expect(page.getByTestId('financial-reports-page')).toHaveCount(0);
+    await expect(page.getByTestId('unified-reports-center')).toHaveAttribute('data-fixture-mounted','same-workspace');
     await picker.selectOption('overview');
-    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'اختر التقرير':'Select report');
-    await expect(picker).toHaveCount(0);
+    await expect(overviewPicker).toHaveText(mode.lang==='ar'?'بحث ومفضلة':'Find & favorites');
+    await expect(picker).toHaveValue('overview');
+    await expect(page.getByTestId('report-full-page')).toHaveCount(0);
     await expect(page.getByTestId('premier-reports-content')).toBeVisible();
     await overviewPicker.click();
     await expect(page.getByTestId('premier-reports-directory')).toBeVisible();
@@ -1074,3 +1081,52 @@ for (const mode of [{lang:'en', width:320},{lang:'ar',width:390},{lang:'en',widt
     expect(writes).toEqual([]);
   });
 }
+
+test('Unified report workspace switches recorded consumption and peak hours without parallel tables or stale rows', async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {writes}=await fixture(page,'en','light',true);
+  const reportReads:Record<string,unknown>[]=[];
+  const common={consumed_quantity:7,returned_quantity:2,net_quantity:5,consumption_value:25,zero_cost_movements:0,unit_name:'kg'};
+  await page.route('**/rpc/get_recorded_raw_consumption_report',async route=>{
+    const args=route.request().postDataJSON(); reportReads.push(args);
+    return route.fulfill({json:{branch_id:branch,pricing_basis:'recorded_ledger',history_unlimited:true,from:args.p_from_date,to:args.p_to_date,
+      summary:{count:1,total:25,zero_cost_movements:0,fingerprint:'1234567890abcdef1234567890abcdef'},
+      rows:[{...common,raw_material_id:'fixture-material',raw_material_name:'Recorded material A',raw_material_code:'RAW-A'}]}});
+  });
+  await page.route('**/rpc/get_recorded_consumption_breakdown',async route=>{
+    const args=route.request().postDataJSON(); reportReads.push(args);
+    return route.fulfill({json:{branch_id:branch,pricing_basis:'recorded_ledger',history_unlimited:true,group_by:args.p_group_by,from:args.p_from_date,to:args.p_to_date,
+      summary:{count:1,total:25,zero_cost_movements:0,unattributed_count:0,fingerprint:'1234567890abcdef1234567890abcdef'},
+      rows:[{...common,item_id:'fixture-item',item_name:args.p_group_by==='unit'?'Recorded manufactured unit':'Recorded material B',item_code:'ITEM-B',product_id:args.p_group_by==='unit'?null:'fixture-product',product_name:args.p_group_by==='unit'?null:'Fixture product'}]}});
+  });
+  await page.route('**/rpc/get_workspace_order_hours',async route=>{
+    const args=route.request().postDataJSON(); reportReads.push(args);
+    return route.fulfill({json:[{weekday:1,hour:10,order_type:'quick',channel:'pos',orders:9}]});
+  });
+  await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
+  const workspace=page.getByTestId('unified-reports-center'),picker=workspace.getByTestId('reports-single-type-select'),results=workspace.getByTestId('premier-reports-content');
+  await workspace.evaluate(el=>el.setAttribute('data-fixture-mounted','same-workspace'));
+  await picker.selectOption('special:recorded_raw_consumption');
+  await expect(results.getByTestId('recorded-raw-consumption')).toContainText('Recorded material A');
+  await expect(results.locator('table')).toHaveCount(1);
+  await expect(results.locator('table tfoot')).toContainText('25');
+  await picker.selectOption('special:recorded_product_consumption');
+  await expect(results).toContainText('Recorded material B');
+  await expect(results).toContainText('Fixture product');
+  await expect(results.getByText('Recorded material A',{exact:true})).toHaveCount(0);
+  await expect(results.locator('table')).toHaveCount(1);
+  await picker.selectOption('special:recorded_unit_consumption');
+  await expect(results).toContainText('Recorded manufactured unit');
+  await expect(results.getByText('Fixture product',{exact:true})).toHaveCount(0);
+  await expect(results.locator('table')).toHaveCount(1);
+  await picker.selectOption('special:peak_hours');
+  await expect(results.getByTestId('order-hours-page')).toContainText('Total · 9');
+  await expect(results.locator('table')).toHaveCount(1);
+  await expect(results.getByTestId('recorded-raw-consumption')).toHaveCount(0);
+  await expect(workspace).toHaveAttribute('data-fixture-mounted','same-workspace');
+  await expect(page).toHaveURL(/#\/reports\?section=special&view=peak_hours/);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(reportReads.length).toBeGreaterThanOrEqual(4);
+  expect(reportReads.every(args=>args.p_branch_id===branch || args.p_branch===branch)).toBe(true);
+  expect(writes).toEqual([]);
+});

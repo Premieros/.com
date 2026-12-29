@@ -27,4 +27,11 @@ export const FINANCIAL_REPORTS: Array<{ key: FinancialView; ar: string; en: stri
   { key: 'party_statement', ar: 'كشف حساب عميل / مورد', en: 'Party Statement' },
 ];
 
-export type ReportSelection = { type: ReportType } | { section: 'financial'; view: FinancialView };
+export const SPECIAL_REPORTS = [
+  { key: 'recorded_raw_consumption', ar: 'صافي استهلاك الخامات المسجل', en: 'Recorded net raw consumption' },
+  { key: 'recorded_product_consumption', ar: 'استهلاك الخامات المسجّل حسب المنتج', en: 'Recorded raw consumption by product' },
+  { key: 'recorded_unit_consumption', ar: 'استهلاك الوحدات المصنّعة المسجّل', en: 'Recorded manufactured-unit consumption' },
+  { key: 'peak_hours', ar: 'أوقات الذروة', en: 'Peak hours' },
+] as const;
+export type SpecialReport = (typeof SPECIAL_REPORTS)[number]['key'];
+export type ReportSelection = { type: ReportType } | { section: 'financial'; view: FinancialView } | { section: 'special'; view: SpecialReport };
