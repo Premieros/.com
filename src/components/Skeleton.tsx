@@ -12,7 +12,7 @@ function SkeletonLine({ className = '', width, height }: { className?: string; w
   const style: CSSProperties = {};
   if (width) style.width = typeof width === 'number' ? `${width}px` : width;
   if (height) style.height = typeof height === 'number' ? `${height}px` : height;
-  return <div className={`animate-pulse rounded-lg bg-ui-page-alt ${className}`} style={style} />;
+  return <div data-testid="skeleton-placeholder" aria-hidden="true" className={`motion-safe:animate-pulse rounded-lg bg-ui-page-alt ${className}`} style={style} />;
 }
 
 export function Skeleton({ className = '', variant = 'text', width, height, lines }: SkeletonProps) {

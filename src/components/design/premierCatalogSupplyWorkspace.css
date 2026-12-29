@@ -146,6 +146,9 @@
       display: block; max-block-size: none; min-inline-size: 0; max-inline-size: 100%; overflow-x: auto; overflow-y: auto; touch-action: pan-x pan-y;
     }
     :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) :is([data-table-mobile-cards],[data-table-mobile-total]) { display: none; }
+    /* A pending register follows the same presentation as its loaded table. */
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="table-loading"][data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-loading-skeleton"] { display: block; }
+    :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="table-loading"][data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-mobile-loading"] { display: none; }
     :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-table-display-mode="table"]:not([data-testid="journal-expanded-table"] *) [data-testid="data-table-scroll"] tr > :first-child { position: static; }
     :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"]:not([data-testid="journal-expanded-table"] *) { display: inline-flex; }
     :is([data-premier-catalog-supply="true"], [data-premier-reviewed-register="true"]) [data-testid="data-table-view-toggle"]:not([data-testid="journal-expanded-table"] *) button { min-inline-size: 44px; min-block-size: 44px; }
