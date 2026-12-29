@@ -20,6 +20,8 @@ import { sendOrderToKitchen } from '../services/kitchen';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
 import { receiptPrintFailureMessage, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
+import { isRunningInElectron } from '../services/localPrintAgent';
+import { portableBridge } from '../services/portablePrint';
 import { processSaleForOrder, nextInvoiceNumber, fetchBranchWarehouseId, createSaleOperationKey, type ProcessSalePayload } from '../services/payment';
 import { browserCheckoutStorage, checkoutAttemptStorageKey, checkoutRejectionConfirmsNoSale, clearCheckoutAttempt, getOrCreateCheckoutAttempt, hasStoredCheckoutAttempt } from '../services/checkoutAttempt';
 import type { KitchenSendItem, KitchenStationDispatchSummary, PosItemTransferResult } from '../types';
@@ -53,6 +55,7 @@ interface PersistResult {
 }
 
 const EMPTY_CART: CartItem[] = [];
+const EMPTY_KITCHEN_SENT: KitchenSendItem[] = [];
 
 const VALID_PAYMENT_METHODS: PosPaymentMethod[] = ['cash', 'card', 'transfer', 'instapay', 'bank_transfer', 'credit'];
 
@@ -72,6 +75,8 @@ export function usePosOrder(input: UsePosOrderInput) {
     }
     const detail = error === 'KITCHEN_STATION_ASSIGNMENT_REQUIRED'
       ? (isAr ? 'أرسل أصناف التحضير للمطبخ أولًا بعد تحديد المحطة.' : 'Assign the station and send prep items to the kitchen first.')
+      : error === 'BROWSER_PRINT_BLOCKED'
+        ? (isAr ? 'اسمح للنوافذ المنبثقة من المتصفح ثم اضغط طباعة المحطة مرة أخرى.' : 'Allow popups in your browser, then select the station again.')
       : error === 'NATIVE_PRINT_UPGRADE_REQUIRED'
         ? (isAr ? 'حدّث برنامج ويندوز لدعم الطباعة المباشرة.' : 'Update the Windows app to use silent printing.')
         : (error || (isAr ? 'الطابعة غير متاحة.' : 'Printer unavailable.'));
@@ -116,15 +121,21 @@ export function usePosOrder(input: UsePosOrderInput) {
   const [settledOrderId, setSettledOrderId] = useState<string | null>(null);
   const orderLoading = !!orderId && settledOrderId !== orderId;
   const [kitchenSending, setKitchenSending] = useState(false);
-  const [kitchenSentItems, setKitchenSentItems] = useState<KitchenSendItem[]>([]);
   const [lastKitchenDispatch, setKitchenDispatch] = useState<{
     branchId: string;
     orderId: string;
-    summary: KitchenStationDispatchSummary;
+    summary: KitchenStationDispatchSummary | null;
+    sent: KitchenSendItem[];
   } | null>(null);
-  const kitchenDispatch = lastKitchenDispatch && lastKitchenDispatch.branchId === branchId && lastKitchenDispatch.orderId === activeOrderId
-    ? lastKitchenDispatch.summary
-    : null;
+  const scopedKitchenSnapshot = lastKitchenDispatch && lastKitchenDispatch.branchId === branchId && lastKitchenDispatch.orderId === activeOrderId
+    ? lastKitchenDispatch : null;
+  const kitchenDispatch = scopedKitchenSnapshot?.summary ?? null;
+  const kitchenSentItems = scopedKitchenSnapshot?.sent ?? EMPTY_KITCHEN_SENT;
+  const manualKitchenPrintLock = useRef(false);
+  const manualKitchenRequested = useRef<{scope:string;stations:Set<string>}>({scope:'',stations:new Set()});
+  const manualKitchenStations = !isRunningInElectron() && !portableBridge() && canPrintKitchen && kitchenDispatch && !kitchenDispatch.outcome_unconfirmed
+    ? kitchenDispatch.stations.filter(station => station.state === 'failed' && station.detail === EXPLICIT_PRINT_REQUIRED && kitchenSentItems.some(item => item.station_code === station.station_code && station.station_code.toLowerCase() !== 'cashier')).map(station => station.station_code)
+    : [];
   const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
   const [receiptSaleId, setReceiptSaleId] = useState<string | null>(null);
 
@@ -441,7 +452,6 @@ export function usePosOrder(input: UsePosOrderInput) {
     setPaidAmount(0);
     setCheckoutOpen(false);
     // Authoritative kitchen send rows must replace any old session-only deltas.
-    setKitchenSentItems([]);
     setKitchenDispatch(null);
     if (source.status !== 'open' && source.status !== 'held') {
       setActiveOrderId(null);
@@ -601,15 +611,11 @@ export function usePosOrder(input: UsePosOrderInput) {
           : prev.map((i) => cartLineKey(i) === lineKey ? { ...i, quantity: remaining } : i)
       );
 
-      setKitchenSentItems((prev) =>
-        prev
-          .map((i) => {
-            if (i.order_item_id !== orderItemId) return i;
-            const qty = Number(i.quantity || 0) - voidQuantity;
-            return { ...i, quantity: Math.max(0, qty) };
-          })
-          .filter((i) => Number(i.quantity || 0) > 0)
-      );
+      // A void changes the authoritative send lines; invalidate their original printable delta.
+      setKitchenDispatch(previous => previous?.branchId === branchId && previous.orderId === activeOrderId
+        ? { ...previous, summary: null, sent: previous.sent.map(i => i.order_item_id !== orderItemId ? i
+          : { ...i, quantity: Math.max(0, Number(i.quantity || 0) - voidQuantity) }).filter(i => Number(i.quantity || 0) > 0) }
+        : previous);
 
       const cancelNote = `[إلغاء مطبخ: ${voidQuantity} × ${item.product.name} - السبب: ${reason}]`;
       setOrderNotes((prev) => (prev ? `${prev}\n${cancelNote}` : cancelNote));
@@ -627,7 +633,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       show(err instanceof Error ? err.message : 'Failed to void item', 'error');
       return false;
     }
-  }, [activeOrderId, cart, isAr, onInventoryChanged, show]);
+  }, [activeOrderId, branchId, cart, isAr, onInventoryChanged, show]);
 
   const persistCart = useCallback(async (status: 'open' | 'held'): Promise<PersistResult> => {
     if (!branchId) { show(t('selectBranchFirst'), 'error'); return { ok: false, orderId: null, orderNumber: null }; }
@@ -756,10 +762,11 @@ export function usePosOrder(input: UsePosOrderInput) {
         }
         return false;
       }
-      setKitchenSentItems(res.sent || []);
       const sentCount = res.items_sent_count || 0;
       if (sentCount > 0) {
-        setKitchenDispatch(res.dispatch ? { branchId, orderId: targetOrderId, summary: res.dispatch } : null);
+        // Keep the confirmed delta and its dispatch result in the same branch/order snapshot.
+        // A zero-new-items replay must not erase the previous printable delta.
+        setKitchenDispatch({ branchId, orderId: targetOrderId, summary: res.dispatch ?? null, sent: res.sent || [] });
       }
       if (sentCount > 0) {
         onInventoryChanged?.();
@@ -820,25 +827,42 @@ export function usePosOrder(input: UsePosOrderInput) {
     }
   }, [cart.length, completing, orderLoading, kitchenSending, branchId, orderType, tableId, activeOrderId, activeOrderNumber, persistCart, effSettings, activeTable, guestCount, orderNotes, t, isAr, onInventoryChanged, show, showKitchenPrintError]);
 
-  const printKitchenTicket = useCallback(async () => {
-    if (cart.length === 0 || !effSettings || !branchId) return;
-    if (!canPrintKitchen) {
-      show(isAr ? 'لا توجد صلاحية لطباعة تذكرة المطبخ.' : 'Kitchen ticket printing permission is required.', 'error');
-      return;
-    }
-    const printed = await printPosKitchenTicket({
-      orderNumber: activeOrderNumber,
-      tableName: activeTable?.name || null,
-      orderTypeLabel: t(ORDER_TYPE_KEY[orderType]),
-      guestCount,
-      orderNote: orderNotes || null,
-      items: cart.map((i) => ({ name: i.product.name, qty: i.quantity, unit_name: i.unit_name, note: i.item_note || null })),
-      s: effSettings,
-      isAr,
-    }, kitchenDispatch ? kitchenSentItems : undefined);
-    if (!printed.success) showKitchenPrintError(printed.error);
-  }, [cart, effSettings, branchId, canPrintKitchen, activeOrderNumber, activeTable, orderType,
-    guestCount, orderNotes, t, isAr, kitchenDispatch, kitchenSentItems, show, showKitchenPrintError]);
+  const printKitchenTicket = useCallback(async (stationCode: string) => {
+    if (!effSettings || !branchId || !activeOrderId || !canPrintKitchen || manualKitchenPrintLock.current || mutationLockRef.current || orderLoading || kitchenSending || completing) return;
+    if (isRunningInElectron() || portableBridge() || !kitchenDispatch || kitchenDispatch.outcome_unconfirmed ||
+        !kitchenDispatch.stations.some(station => station.station_code === stationCode && station.state === 'failed' && station.detail === EXPLICIT_PRINT_REQUIRED)) return;
+    const requestScope = JSON.stringify([branchId, activeOrderId, kitchenSentItems.map(item => [item.send_id, item.order_item_id, item.quantity])]);
+    if (manualKitchenRequested.current.scope !== requestScope) manualKitchenRequested.current = {scope:requestScope,stations:new Set()};
+    if (manualKitchenRequested.current.stations.has(stationCode)) return;
+    manualKitchenPrintLock.current = true;
+    try {
+      const printed = await printPosKitchenTicket({
+        branchName, orderNumber: activeOrderNumber,
+        tableName: activeTable?.name || null,
+        orderTypeLabel: t(ORDER_TYPE_KEY[orderType]),
+        guestCount, orderNote: orderNotes || null,
+        items: [], s: effSettings, isAr,
+      }, kitchenSentItems, { stationCode });
+      if (!printed.success) { showKitchenPrintError(printed.error); return; }
+      manualKitchenRequested.current.stations.add(stationCode);
+      setKitchenDispatch(previous => {
+        if (!previous?.summary || previous !== lastKitchenDispatch) return previous;
+        const stations = previous.summary.stations.map(station => station.station_code === stationCode
+          ? { ...station, state: 'browser_requested' as const, detail: undefined } : station);
+        const failed_stations = stations.filter(station => station.state === 'failed').map(station => station.station_code);
+        return { ...previous, summary: { ...previous.summary, stations, failed_stations,
+          status: failed_stations.length || previous.summary.missing_station_items ? 'partial' : 'complete' } };
+      });
+      show(isAr ? 'تم فتح الطباعة لهذه المحطة. اختر الطابعة وتحقق من خروج الورقة.' : 'Printing opened for this station. Choose the printer and verify the paper.', 'info');
+    } catch {
+      // A thrown popup/document error can occur after submission; do not offer another copy.
+      manualKitchenRequested.current.stations.add(stationCode);
+      setKitchenDispatch(previous => previous?.summary && previous === lastKitchenDispatch
+        ? { ...previous, summary: { ...previous.summary, outcome_unconfirmed: true } } : previous);
+      showKitchenPrintError(isAr ? 'نتيجة الطباعة غير مؤكدة. راجع الطابعة قبل التكرار.' : 'Print outcome is unknown. Check the printer before reprinting.');
+    } finally { manualKitchenPrintLock.current = false; }
+  }, [effSettings, branchId, branchName, activeOrderId, canPrintKitchen, orderLoading, kitchenSending, completing, kitchenDispatch, lastKitchenDispatch, kitchenSentItems,
+    activeOrderNumber, activeTable, orderType, guestCount, orderNotes, t, isAr, show, showKitchenPrintError]);
 
   const completeSale = useCallback(async (splitPayments?: readonly SplitTenderInput[]): Promise<boolean> => {
     if (mutationLockRef.current || cart.length === 0 || completing) return false;
@@ -1134,7 +1158,6 @@ export function usePosOrder(input: UsePosOrderInput) {
     setActiveOrderNumber(null);
     setActiveTable(null);
     setCheckoutOpen(false);
-    setKitchenSentItems([]);
     setKitchenDispatch(null);
   }, []);
 
@@ -1151,7 +1174,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     guestCount, setGuestCount,
     activeOrderId, activeOrderNumber, activeTable,
     checkoutOpen, setCheckoutOpen,
-    completing, orderLoading, kitchenSending, kitchenSentItems, kitchenDispatch,
+    completing, orderLoading, kitchenSending, kitchenSentItems, kitchenDispatch, manualKitchenStations,
     mutationLockRef, hasUnresolvedCheckout,
     qrRevision,
     lastReceipt, receiptSaleId, closeReceipt,

@@ -85,3 +85,35 @@ it('keeps the dispatch warning on an empty retry and hides it after changing bra
   rerender({ branchId: 'other' });
   expect(result.current.kitchenDispatch).toBeNull();
 });
+
+it('keeps the confirmed station delta on zero-new replay and requests exactly one browser copy', async () => {
+  vi.clearAllMocks();
+  const browserPrint = await import('@/features/pos/services/browserPrint');
+  const print = vi.spyOn(browserPrint, 'openBrowserPrintDocument').mockReturnValue(true);
+  createOrder.mockResolvedValue({data:{success:true,order_id:'saved',order_number:'ORDER-42'}});
+  updateOrder.mockResolvedValue({data:{success:true}});
+  const prep = {send_id:'send-soup',order_item_id:'item-soup',product_id:'soup',product_name:'Soup',unit_name:null,station_code:'kitchen',quantity:1,unit_price:20,discount_amount:0,bonus_quantity:0,total:20,notes:null};
+  const dispatch = {status:'failed',stations:[{station_code:'kitchen',item_count:1,state:'failed',detail:'EXPLICIT_PRINT_REQUIRED'}],failed_stations:['kitchen'],missing_station_items:0};
+  send.mockResolvedValueOnce({success:true,sent:[prep],items_sent_count:1,dispatch});
+  send.mockResolvedValue({success:true,sent:[],items_sent_count:0});
+  const product = {id:'soup',name:'Soup',sale_price:20} as Product;
+  const { result,rerender } = renderHook(({branchId}) => usePosOrder({
+    branchId,branchName:branchId,orderId:null,customers:[],effSettings:{store_name:'Pilot',currency:'EGP',receipt_width_mm:80} as import('@/lib/types').Settings,
+    activeShift:null,products:[product],stockMap:{soup:5},canPrintKitchen:true,
+  }),{initialProps:{branchId:'pilot'}});
+  try {
+    act(()=>result.current.addToCart(product));
+    await act(async()=>{expect(await result.current.sendToKitchen()).toBe(true);});
+    expect(result.current.manualKitchenStations).toEqual(['kitchen']);expect(print).not.toHaveBeenCalled();
+    await act(async()=>{expect(await result.current.sendToKitchen()).toBe(true);});
+    expect(result.current.kitchenSentItems).toEqual([prep]);expect(result.current.manualKitchenStations).toEqual(['kitchen']);
+    await act(async()=>{await Promise.all([result.current.printKitchenTicket('kitchen'),result.current.printKitchenTicket('kitchen')]);});
+    expect(print).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Soup'),80);
+    expect(result.current.manualKitchenStations).toEqual([]);
+    await act(async()=>{expect(await result.current.sendToKitchen()).toBe(true);});
+    await act(async()=>{await result.current.printKitchenTicket('kitchen');});
+    expect(print).toHaveBeenCalledOnce();
+    rerender({branchId:'other'});
+    expect(result.current.kitchenSentItems).toEqual([]);expect(result.current.manualKitchenStations).toEqual([]);
+  } finally {print.mockRestore();}
+});
