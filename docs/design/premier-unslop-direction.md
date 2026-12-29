@@ -50,3 +50,9 @@ On these two direct routes, share a single natural-width page tool row for the e
 
 ## Inventory batches, movement and stock-count registers
 The FIFO batches, stock movements and stock counts now share one natural-width visible search control and a separate advanced disclosure. Stock movements and stock counts previously required opening that disclosure for ordinary search; expose those same inputs without duplicating them, while preserving all original status/branch/warehouse selectors, search callbacks, scopes, pagination and embedded-center/standalone placement. The existing table companion row and opacity-only reduced-motion-aware navigation apply only on these three exact direct routes. Stock count creation, approval, image/Excel import and adjustment remain unchanged; no inventory/ledger mutation or accounting behavior changes.
+
+## Procurement registers continuation
+Promote unchanged purchases, purchase requests, RFQs and receiving register controls to the shared natural-width page toolbar; direct routes only, embedded/standalone inline fallback retained. Existing branch-scoped search, audit revision switch, receiving tab order, create and workflow permissions, totals and pagination are unchanged. No purchase/receiving/OCR/payment/printing logic changes. Test actual populated synthetic routes in Arabic/English light/dark at mobile and desktop widths with reduced motion.
+
+## Coverage boundary
+There are 50 named stable workspace routes at the inventory-wave baseline. Twelve direct register routes already opted in; the four procurement routes raise this to sixteen after verification. The other 38 stable routes at the baseline are not all automatic migration requirements: five procurement (including a mixed center), fourteen stock/catalog, six finance, eleven admin/other, two protected sales/shifts. Mixed centers, reports and protected operations remain deferred. Expand only when actual usability evidence warrants a coherent safe change.

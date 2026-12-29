@@ -1,3 +1,4 @@
+import { ProcurementRegisterTools } from '../components/ProcurementRegisterTools';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
@@ -61,7 +62,7 @@ export function RfqsPage() {
   const history = useHistoryAccess();
   const { show } = useToast();
   const can = useCan();
-  const { branches } = useBranches();
+  const { branches, loading: branchesLoading } = useBranches();
   const { effectiveSettings } = useSettings();
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
   const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
@@ -79,7 +80,7 @@ export function RfqsPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [rawMaterials, setRawMaterials] = useState<RawMaterial[]>([]);
-  const [requests, setRequests] = useState<PurchaseRequestRow[]>([]);
+  const [requestLookup, setRequestLookup] = useState<{ branchId: string; rows: PurchaseRequestRow[] } | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [quoteModal, setQuoteModal] = useState<RfqRow | null>(null);
   const [compareModal, setCompareModal] = useState<RfqRow | null>(null);
@@ -103,18 +104,41 @@ export function RfqsPage() {
   const [quoteItems, setQuoteItems] = useState<QuotationFormItem[]>([{ ...EMPTY_QUOTE_LINE }]);
 
   async function loadMeta() {
-    const [s, pr, rm, rq] = await Promise.all([
+    const [s, pr, rm] = await Promise.all([
       supabase.from('suppliers').select('*').order('name'),
       supabase.from('products').select('*').eq('is_active', true).order('name'),
       supabase.from('raw_materials').select('*').eq('is_active', true).order('name'),
-      supabase.from('purchase_requests').select('*').eq('status', 'approved').order('request_number', { ascending: false }),
     ]);
     setSuppliers((s.data as Supplier[]) || []);
     setProducts((pr.data as Product[]) || []);
     setRawMaterials((rm.data as RawMaterial[]) || []);
-    setRequests((rq.data as PurchaseRequestRow[]) || []);
   }
   useEffect(() => { loadMeta(); }, []);
+
+  // The create form may choose any branch already available to this user.
+  // Only load approved requests for that specific branch, never the whole directory.
+  const requestBranch = modalOpen && can('purchases.manage') && !branchesLoading
+    && branches.some(branch => branch.id === form.branch_id) ? form.branch_id : '';
+  const requests = requestBranch && requestLookup?.branchId === requestBranch ? requestLookup.rows : [];
+  useEffect(() => {
+    let active = true;
+    setRequestLookup(null);
+    // Retain the original branch selector contract. A branch/open-scope change
+    // invalidates both the old lookup and any chosen request. Before this
+    // effect runs, the branch-stamped rows and save guard already deny stale choices.
+    setForm(current => current.request_id ? { ...current, request_id: '' } : current);
+    if (requestBranch) {
+      void (async () => {
+        const { data, error } = await supabase.from('purchase_requests').select('*')
+          .eq('branch_id', requestBranch).eq('status', 'approved').order('request_number', { ascending: false });
+        if (active && !error) setRequestLookup({
+          branchId: requestBranch,
+          rows: ((data as PurchaseRequestRow[]) || []).filter(row => row.branch_id === requestBranch && row.status === 'approved'),
+        });
+      })();
+    }
+    return () => { active = false; };
+  }, [requestBranch]);
 
 
   const openAdd = () => {
@@ -128,7 +152,8 @@ export function RfqsPage() {
   const removeLine = (i: number) => setLineItems(lineItems.filter((_, idx) => idx !== i));
 
   const save = async () => {
-    if (!form.branch_id) { show(t('required') + ': ' + t('branch'), 'error'); return; }
+    if (!requestBranch) { show(t('required') + ': ' + t('branch'), 'error'); return; }
+    if (form.request_id && !requests.some(request => request.id === form.request_id)) { show(t('required') + ': ' + t('createRfqFromRequest'), 'error'); return; }
     const validItems = lineItems.filter((l) => (l.line_type === 'product' ? l.product_id : l.raw_material_id) && l.quantity > 0);
     if (!form.request_id && validItems.length === 0) { show(t('required') + ': ' + t('addItem'), 'error'); return; }
 
@@ -260,9 +285,9 @@ export function RfqsPage() {
         can('purchases.manage') && <Button size="sm" onClick={openAdd}><Plus className="w-4 h-4" /> {t('createRfq')}</Button>
       } />
       <DesignPanel testId="rfqs-table-panel">
-        <div data-testid="rfqs-search-panel" className="mb-3">
+        <ProcurementRegisterTools testId="rfqs-search-panel" inlineClassName="mb-3">
           <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} label={t('search')} placeholder={t('search')} testId="rfqs-search" />
-        </div>
+        </ProcurementRegisterTools>
         <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading || applyingSearch} error={error} emptyMessage={t('noData')} />
         {!applyingSearch && <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />}
       </DesignPanel>

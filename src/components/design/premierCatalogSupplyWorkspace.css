@@ -444,3 +444,20 @@
     inline-size: 224px; flex: 0 0 224px; min-inline-size: 224px !important;
   }
 }
+
+/* Keep procurement tools in a natural-width row without changing the controls. */
+@media screen {
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-procurement-register-tools] {
+    flex: 0 0 auto; flex-wrap: nowrap; min-inline-size: max-content;
+    max-inline-size: none; justify-content: start; gap: 8px;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-procurement-register-tools] > div {
+    flex: 0 0 auto; min-inline-size: 224px;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-procurement-register-tools] [data-premier-design-search] {
+    inline-size: 224px; min-inline-size: 224px; flex: 0 0 224px;
+  }
+  [data-premier-single-row-tools="true"] .premier-page-tools [data-procurement-register-tools] :is(label,button) {
+    white-space: nowrap; flex-shrink: 0;
+  }
+}

@@ -1,3 +1,4 @@
+import { ProcurementRegisterTools } from '../components/ProcurementRegisterTools';
 import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
@@ -1074,9 +1075,9 @@ export function PurchasesPage() {
       <DesignListPanel testId="purchases-table-panel" busy={loading || loadingMore}
         className="ui-accent-purchase min-w-0 [&_thead_th]:border-y [&_thead_th]:border-ui-border-strong [&_thead_th]:bg-ui-page-alt"
         footer={<DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />}>
-        <div role="group" aria-label={lang === 'ar' ? 'بحث وفلاتر المشتريات' : 'Purchase search and filters'}
-          data-testid="purchases-search-panel"
-          className="mb-2 flex min-w-0 flex-col items-stretch gap-1.5 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
+        <ProcurementRegisterTools label={lang === 'ar' ? 'بحث وفلاتر المشتريات' : 'Purchase search and filters'}
+          testId="purchases-search-panel"
+          inlineClassName="mb-2 flex min-w-0 flex-col items-stretch gap-1.5 rounded-xl border border-ui-border-strong bg-ui-page-alt p-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
           <div className="min-w-0 flex-1 sm:min-w-56">
             <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch}
               label={lang === 'ar' ? 'ابحث برقم الفاتورة أو المورد' : 'Search by invoice number or supplier'}
@@ -1086,7 +1087,7 @@ export function PurchasesPage() {
             <input type="checkbox" checked={showAuditRevisions} onChange={(event) => setShowAuditRevisions(event.target.checked)} className="h-4 w-4 shrink-0" />
             {lang === 'ar' ? 'نسخ الفواتير السابقة للمراجعة فقط' : 'Audit revisions only'}
           </label>
-        </div>
+        </ProcurementRegisterTools>
         <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')} onRowClick={viewPurchase}
           columnTotals={!showAuditRevisions && branchScope.selectedBranchIds.length === 1 ? [
             { key: 'total', label: lang === 'ar' ? 'إجمالي المشتريات المعروضة' : 'Visible purchases total', value: (row) => Number(row.total), format: (sum) => formatFinancialCurrency(sum, currency, lang) },

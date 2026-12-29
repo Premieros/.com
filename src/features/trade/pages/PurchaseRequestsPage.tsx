@@ -1,3 +1,4 @@
+import { ProcurementRegisterTools } from '../components/ProcurementRegisterTools';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
@@ -204,9 +205,9 @@ export function PurchaseRequestsPage() {
         can('procurement.request.create') && <Button size="sm" onClick={openAdd}><Plus className="w-4 h-4" /> {t('createRequest')}</Button>
       } />
       <DesignPanel testId="purchase-requests-table-panel">
-        <div data-testid="purchase-requests-search-panel" className="mb-3">
+        <ProcurementRegisterTools testId="purchase-requests-search-panel" inlineClassName="mb-3">
           <DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} label={t('search')} placeholder={t('search')} testId="purchase-requests-search" />
-        </div>
+        </ProcurementRegisterTools>
         <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading || applyingSearch} error={error} emptyMessage={t('noData')} onRowClick={viewRequest} />
         {!applyingSearch && <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />}
       </DesignPanel>
