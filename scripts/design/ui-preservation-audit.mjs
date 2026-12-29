@@ -130,6 +130,16 @@ if(base){
          if ((current.records['Button onClick={closeProductEditor}'] ?? 0) >= 2) reviewedActionMapping = 'Button onClick={closeProductEditor}';
        }
      }
+     // Preserve the purchase-request view and close controls while invalidating stale detail reads.
+     // Both controls remain behavior-tested by purchase-request-detail-recovery.test.tsx.
+     if (baseline.file === 'src/features/trade/pages/PurchaseRequestsPage.tsx') {
+       if (fingerprint === 'button onClick={() => viewRequest(r)}') {
+         reviewedActionMapping = "button aria-label={lang === 'ar' ? 'عرض طلب الشراء' : 'View purchase request'} | onClick={(event) => { event.stopPropagation(); void viewRequest(r); }}";
+       }
+       if (fingerprint === "Modal onClose={() => setViewModal(null)} | title={t('requestNumber')}") {
+         reviewedActionMapping = "Modal onClose={closeView} | title={t('requestNumber')}";
+       }
+     }
      // Same guarded close behavior for supplier saves, with the title and callback intact.
      if (baseline.file.endsWith('/SuppliersPage.tsx') &&
          fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? `${t('edit')} — ${supplierLabel}` : `${t('add')} — ${supplierLabel}`}") {
