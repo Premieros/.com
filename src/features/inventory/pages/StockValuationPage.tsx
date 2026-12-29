@@ -1,4 +1,4 @@
-import { WorkspaceControls } from '@/components/WorkspaceToolbar';
+import { InventoryRegisterTools } from '../components/InventoryRegisterTools';
 import { lazy, useEffect, useState } from 'react';
 import { supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
@@ -173,16 +173,14 @@ export function StockValuationPage() {
         )}
       </DesignPanel>
 
-      <WorkspaceControls filters><div data-testid="valuation-search-panel">
-        <div className="flex flex-col sm:flex-row gap-3">
-          <DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="valuation-search" />
+      <InventoryRegisterTools testId="valuation-search-panel" filterClassName="flex flex-col sm:flex-row gap-3" searchInitiallyInFilters
+        search={<DesignSearch value={search} onChange={setSearch} className="flex-1" label={t('search')} placeholder={t('search')} testId="valuation-search" />}>
           <span className="text-sm text-ui-muted">{branches.find((b) => b.id === branchFilter)?.name || (isAr ? 'الفرع النشط' : 'Active branch')}</span>
           <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="sm:w-44">
             <option value="">{t('all')} - {t('warehouses')}</option>
             {warehouses.filter((w) => w.branch_id === branchFilter).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </Select>
-        </div>
-      </div></WorkspaceControls>
+      </InventoryRegisterTools>
 
       <DesignPanel testId="valuation-table-panel">
         <DataTable columns={columns} data={filtered} loading={loading} error={error} emptyMessage={t('noData')}
