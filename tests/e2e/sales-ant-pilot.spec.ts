@@ -266,18 +266,23 @@ test('Odoo-style report directory preserves authorized report selection, favorit
 
 test('Reports entry has no KPI/charts and selected report exports the same authorized rows', async ({page}) => {
   await page.setViewportSize({width:1440,height:900});
-  const {writes}=await fixture(page,'en','light');
+  const {queries,writes,openReportPage}=await fixture(page,'en','light');
+  // Close the dashboard document before installing the report-only observers.
+  // Hash navigation alone may overlap its already-started async overview reads.
+  page=await openReportPage();
+  queries.length=0;
   const overviewRequests:string[]=[];
   await page.route('**/rest/v1/rpc/get_dashboard_sales_snapshot', async route => {
-    if (page.url().includes('#/reports')) overviewRequests.push('dashboard');
+    overviewRequests.push('dashboard');
     await route.fallback();
   });
   await page.route('**/rest/v1/rpc/get_income_statement', async route => {
-    if (page.url().includes('#/reports')) overviewRequests.push('income');
+    overviewRequests.push('income');
     await route.fallback();
   });
   await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
   await expect(page.getByTestId('premier-reports-content')).toContainText('Select a report and date range');
+  await expectFixtureActor(page);
   await expect(page.getByTestId('reports-performance-summary')).toHaveCount(0);
   await expect(page.getByTestId('reports-daily-sales-chart')).toHaveCount(0);
   await expect(page.getByTestId('income-completion-checklist')).toHaveCount(0);
@@ -303,6 +308,9 @@ test('Reports entry has no KPI/charts and selected report exports the same autho
   const cells=JSON.stringify(workbook.SheetNames.map(name => XLSX.utils.sheet_to_json(workbook.Sheets[name],{header:1})));
   expect(cells).toContain('DEMO-121');
   expect(cells).not.toContain('DEMO-120');
+  const reportReads=queries.filter(url=>(url.searchParams.get('select')||'').includes('cashier:users!fk_sales_cashier'));
+  expect(reportReads.length).toBeGreaterThan(0);
+  expect(reportReads.every(url=>['eq.'+branch,'in.('+branch+')'].includes(url.searchParams.get('branch_id')||''))).toBe(true);
   expect(overviewRequests).toEqual([]);
   expect(writes).toEqual([]);
 });
