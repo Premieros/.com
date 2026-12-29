@@ -36,6 +36,8 @@ interface PosOrderHeaderBarProps {
   completing: boolean;
   hasUnsentItems: boolean;
   kitchenDispatch?: KitchenStationDispatchSummary | null;
+  manualKitchenStations?: string[];
+  onPrintKitchenStation?: (station: string) => void;
   customerName?: string | null;
   operatorName?: string | null;
   onOpenTransferModal?: () => void;
@@ -63,6 +65,8 @@ export function PosOrderHeaderBar({
   completing,
   hasUnsentItems,
   kitchenDispatch,
+  manualKitchenStations = [],
+  onPrintKitchenStation,
   customerName,
   operatorName,
   onOpenTransferModal,
@@ -188,6 +192,16 @@ export function PosOrderHeaderBar({
             <span className="inline">{isAr ? 'طباعة' : 'Print'}</span>
           </button>
         )}
+
+        {perms.canPrintKitchen && onPrintKitchenStation && manualKitchenStations.map(station => (
+          <button key={station} type="button" disabled={kitchenActionBusy}
+            data-testid={`pos-action-print-kitchen-${station}`}
+            onClick={() => onPrintKitchenStation(station)}
+            className="flex items-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2.5 py-1.5 font-black text-ui-text hover:bg-ui-page-alt transition active:scale-95 shadow-ui-xs">
+            <Printer className="h-3.5 w-3.5 text-ui-primary" />
+            {isAr ? `طباعة المحطة: ${station}` : `Print station: ${station}`}
+          </button>
+        ))}
 
         {perms.canHoldOrder && itemsCount > 0 && (
           <button

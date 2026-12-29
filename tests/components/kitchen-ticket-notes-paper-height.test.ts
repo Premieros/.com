@@ -13,7 +13,10 @@ describe('kitchen ticket notes and paper height', () => {
     expect(printing).toContain('order-note');
     expect(hook).toContain('orderNote: orderNotes || null');
     expect(hook).toContain('note: i.notes || null');
-    expect(hook).toContain('note: i.item_note || null');
+    // Explicit browser tickets must use confirmed send notes, never mutable
+    // cart notes (the station-rendering test verifies the actual resulting HTML).
+    expect(hook).toContain('}, kitchenSentItems, { stationCode });');
+    expect(printing).toContain('buildKitchenFixedTemplate(selected[0], selected[1]');
   });
 
   it('uses compact content-based paper height instead of an 80mm minimum', () => {

@@ -1166,6 +1166,8 @@ export function PosWorkspacePage() {
             completing={pos.completing}
             hasUnsentItems={hasUnsentItems}
             kitchenDispatch={pos.kitchenDispatch}
+            manualKitchenStations={posSurface.showKitchen ? pos.manualKitchenStations : []}
+            onPrintKitchenStation={(station) => void pos.printKitchenTicket(station)}
             customerName={pos.customerId ? customerById[pos.customerId]?.name || null : null}
             operatorName={activeOrderOperatorName}
             onOpenTransferModal={() => {

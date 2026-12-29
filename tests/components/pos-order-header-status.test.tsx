@@ -1,13 +1,13 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { PosOrderHeaderBar } from '@/features/pos/components/order/PosOrderHeaderBar';
 
-const fixture = vi.hoisted(() => ({ lang: 'en', canPay: true, canPrint: true }));
+const fixture = vi.hoisted(() => ({ lang: 'en', canPay: true, canPrint: true, canPrintKitchen:true }));
 vi.mock('@/context/LanguageContext', () => ({
   useLanguage: () => ({ lang: fixture.lang, t: (key: string) => key }),
 }));
 vi.mock('@/features/pos/hooks/usePosPermissions', () => ({
-  usePosPermissions: () => ({ canSendKitchen: true, canPay: fixture.canPay, canPrint: fixture.canPrint }),
+  usePosPermissions: () => ({ canSendKitchen: true, canPay: fixture.canPay, canPrint: fixture.canPrint, canPrintKitchen:fixture.canPrintKitchen }),
 }));
 
 const noop = () => {};
@@ -48,4 +48,17 @@ it('distinguishes saving, kitchen recording and queue acceptance with permission
   expect(status().getByText('إضافات بانتظار الإرسال')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'طباعة' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'دفع' })).toBeVisible();
+});
+
+
+it('exposes station-specific manual printing only to permitted operators', () => {
+  fixture.lang='en';fixture.canPrintKitchen=true;
+  const print=vi.fn();
+  const {rerender}=render(<PosOrderHeaderBar {...props} orderId="order" manualKitchenStations={['kitchen','bar']} onPrintKitchenStation={print}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Print station: kitchen'}));
+  expect(print).toHaveBeenCalledExactlyOnceWith('kitchen');
+  expect(screen.getByRole('button',{name:'Print station: bar'})).toBeVisible();
+  fixture.canPrintKitchen=false;
+  rerender(<PosOrderHeaderBar {...props} orderId="order" manualKitchenStations={['kitchen','bar']} onPrintKitchenStation={print}/>);
+  expect(screen.queryByRole('button',{name:'Print station: kitchen'})).not.toBeInTheDocument();
 });
