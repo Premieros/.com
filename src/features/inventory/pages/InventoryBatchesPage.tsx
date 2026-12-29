@@ -9,7 +9,7 @@ import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel, DesignPagin
 import { DataTable, type Column } from '@/components/DataTable';
 import { Select } from '@/components/Input';
 import { BranchBadge } from '@/components/BranchBadge';
-import { formatDate, formatNumber } from '@/lib/format';
+import { formatRegisterDate, formatNumber } from '@/lib/format';
 import { daysUntilExpiry, expiryStatus } from '@/lib/inventoryExpiry';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import type { Branch, Warehouse, RawMaterial } from '@/lib/types';
@@ -84,7 +84,7 @@ export function InventoryBatchesPage() {
     { key: 'branch', header: t('branch'), render: (batch) => <BranchBadge name={batch.branch?.name || '-'} /> },
     { key: 'quantity', header: t('quantity'), render: (batch) => formatNumber(Number(batch.quantity)) },
     { key: 'unit_cost', header: t('unitCost'), render: (batch) => formatNumber(Number(batch.unit_cost), 2) },
-    { key: 'expiry_date', header: t('expiryDate'), render: (batch) => batch.expiry_date ? formatDate(batch.expiry_date, lang) : '-' },
+    { key: 'expiry_date', header: t('expiryDate'), render: (batch) => batch.expiry_date ? formatRegisterDate(batch.expiry_date, lang) : '-' },
     { key: 'status', header: t('status'), render: (batch) => statusPill(batch.days) },
     { key: 'source_type', header: t('batchSource'), render: (batch) => <span className="rounded-full bg-ui-page-alt px-2 py-0.5 text-xs font-medium text-ui-muted">{batch.source_type || '-'}</span> },
   ];

@@ -13,7 +13,7 @@ import { DesignSurface, DesignPageHeader, DesignSearch, DesignPanel, DesignPagin
 import { DataTable, type Column } from '@/components/DataTable';
 import { BranchBadge } from '@/components/BranchBadge';
 import { Select } from '@/components/Input';
-import { formatNumber, formatDateTime } from '@/lib/format';
+import { formatNumber, formatRegisterDateTime } from '@/lib/format';
 import { exportToExcel } from '@/lib/excel';
 
 const PAGE_SIZE = 50;
@@ -233,7 +233,7 @@ export function InventoryLedgerPage() {
     actors.column('created_by', lang === 'ar' ? 'منفّذ حركة المخزون' : 'Performed by', lang === 'ar'),
     { key: 'created_at', header: t('from'), render: (r) => (
       <div className="text-sm">
-        <p className="text-ui-text">{formatDateTime(r.created_at, lang)}</p>
+        <p className="text-ui-text">{formatRegisterDateTime(r.created_at, lang)}</p>
         <p className="text-xs text-ui-subtle">#{r.id}</p>
       </div>
     )},

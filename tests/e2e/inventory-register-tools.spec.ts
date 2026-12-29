@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// Verify the visible local clock in both browser engines without relying on host timezone.
+test.use({timezoneId:'Africa/Cairo'});
+
 const project=process.env.VITE_SUPABASE_URL || 'https://premier-browser-fixture.invalid';
 const uid='00000000-0000-4000-8000-000000001251',branch='00000000-0000-4000-8000-000000001252',other='00000000-0000-4000-8000-000000001253',org='00000000-0000-4000-8000-000000001254';
 const warehouse='00000000-0000-4000-8000-000000001255',warehouse2='00000000-0000-4000-8000-000000001256',date='2026-12-28T08:00:00Z',email='inventory-register-fixture@example.test';
@@ -50,6 +53,19 @@ for(const mode of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',the
     });
     await page.goto('/#/login');await page.locator('#login-username').fill('inventory-register-fixture');await page.locator('#login-pin').fill('1234');await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();await expect(page).toHaveURL(/#\/dashboard$/);
     const shell=page.getByTestId('app-shell'),top=page.getByTestId('page-top-controls'),header=page.getByTestId('app-header');let headerWidth:number|undefined;
+    // The expected display uses the fixture dates, explicitly Gregorian and Latin,
+    // independently of the application formatter. Cairo local clock is 10:00.
+    const expectedDates=await page.evaluate(({lang,date})=>{
+      const locale=lang==='ar'?'ar-EG':'en-US';
+      const opts={calendar:'gregory',numberingSystem:'latn',year:'numeric',month:'short',day:'numeric'} as const;
+      return {
+        expiry:new Intl.DateTimeFormat(locale,opts).format(new Date('2020-01-01')),
+        stamp:new Intl.DateTimeFormat(locale,{...opts,hour:'2-digit',minute:'2-digit'}).format(new Date(date)),
+      };
+    },{lang:mode.lang,date});
+    expect(expectedDates.expiry).toContain('2020');expect(expectedDates.stamp).toContain('2026');expect(expectedDates.stamp).toContain('10:00');
+    expect(expectedDates.expiry+expectedDates.stamp).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9]/);
+
     for(const route of [{path:'/inventory-batches',root:'inventory-batches-page',prefix:'batches',query:'BATCH-TWO',filter:'expired',row:'BATCH-ONE',column:'warehouse'},{path:'/inventory-ledger',root:'inventory-ledger-page',prefix:'inventory-ledger',query:'MOVE-TWO',filter:'adjustment',row:'MOVE-TWO',column:'warehouse'},{path:'/stock-counts',root:'stock-counts-page',prefix:'stock-counts',query:'COUNT-2',filter:'submitted',row:'COUNT-2',column:'warehouse'}]){
       await page.goto('/#'+route.path);const root=page.getByTestId(route.root);await expect(root).toBeVisible();
       await expect(shell).toHaveAttribute('data-premier-register-motion','true');await expect(shell).toHaveAttribute('data-premier-single-row-tools','true');
@@ -57,6 +73,10 @@ for(const mode of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',the
       await expect(header).toHaveCSS('height','56px');const width=(await header.boundingBox())?.width;if(headerWidth!==undefined)expect(width).toBe(headerWidth);headerWidth=width;
       await expect(top).toHaveCSS('flex-wrap','nowrap');const search=top.getByTestId(route.prefix+'-search');await expect(search).toBeVisible();await expect(page.getByTestId(route.prefix+'-search')).toHaveCount(1);
       const table=root.getByTestId('data-table-scroll');await expect(table.locator('tbody tr')).toHaveCount(3);
+      const actualDate=table.locator('tbody tr').filter({hasText:route.row}).getByText(route.prefix==='batches'?expectedDates.expiry:expectedDates.stamp,{exact:true});
+      await expect(actualDate).toBeVisible();
+      expect(await actualDate.innerText()).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9]/);
+
       if(route.prefix!=='stock-counts')await expect(table.locator('tbody td').filter({hasText:long}).first()).toHaveText(new RegExp(long));
       await search.scrollIntoViewIfNeeded();await search.fill(route.query);if(route.prefix==='stock-counts')await search.press('Enter');await expect(table.locator('tbody tr')).toHaveCount(1);await expect(table.locator('tbody tr')).toContainText(route.query);await search.clear();await expect(table.locator('tbody tr')).toHaveCount(3);
       const filters=top.getByTestId('workspace-filters'),trigger=filters.locator('summary');await trigger.scrollIntoViewIfNeeded();await trigger.click();const panel=filters.getByTestId(route.prefix+'-search-panel');await expect(panel).toBeVisible();await expect(panel.getByTestId(route.prefix+'-search')).toHaveCount(0);
