@@ -123,6 +123,10 @@ export function RfqsPage() {
   useEffect(() => {
     let active = true;
     setRequestLookup(null);
+    // Retain the original branch selector contract. A branch/open-scope change
+    // invalidates both the old lookup and any chosen request. Before this
+    // effect runs, the branch-stamped rows and save guard already deny stale choices.
+    setForm(current => current.request_id ? { ...current, request_id: '' } : current);
     if (requestBranch) {
       void (async () => {
         const { data, error } = await supabase.from('purchase_requests').select('*')
@@ -291,7 +295,7 @@ export function RfqsPage() {
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={t('createRfq')} size="xl">
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <Select label={t('branch')} value={form.branch_id} onChange={(e) => { setRequestLookup(null); setForm({ ...form, branch_id: e.target.value, request_id: '' }); }} required>
+            <Select label={t('branch')} value={form.branch_id} onChange={(e) => setForm({ ...form, branch_id: e.target.value })} required>
               <option value="">--</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>

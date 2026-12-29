@@ -21,7 +21,7 @@ for(const mode of [{lang:'ar',theme:'light',width:320,height:640,create:false},{
     const lookupReads:{scope:string;status:string;order:string}[]=[];
     let heldBranchB=false;let releaseBranchB!:()=>void;
     const pendingBranchB=new Promise<void>(resolve=>{releaseBranchB=resolve;});
-    await page.addInitScript(({lang,theme,branch})=>{localStorage.setItem('pos_lang',lang);localStorage.setItem('pos_lang_preference_locked','1');localStorage.setItem('pos_theme',theme);localStorage.setItem('pos_theme_preference_locked','1');localStorage.setItem('premier_active_branch',branch);},{lang:mode.lang,theme:mode.theme,branch});
+    await page.addInitScript(({lang,theme,branch})=>{localStorage.setItem('pos_lang',lang);localStorage.setItem('pos_lang_preference_locked','1');localStorage.setItem('pos_theme',theme);localStorage.setItem('pos_theme_preference_locked','1');localStorage.setItem('premier_active_branch',branch);localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branch]}));},{lang:mode.lang,theme:mode.theme,branch});
     await page.routeWebSocket(/\/realtime\/v1\/websocket/,ws=>ws.onMessage(()=>{}));
     await page.route(/^https?:\/\//,async route=>{
       const req=route.request(),u=new URL(req.url()),method=req.method(),json=(v:unknown)=>route.fulfill({json:v});
@@ -31,9 +31,11 @@ for(const mode of [{lang:'ar',theme:'light',width:320,height:640,create:false},{
       if(u.pathname.endsWith('/auth/v1/user'))return json(user);
       if(u.pathname.endsWith('/get_login_email'))return json({success:true,email});
       if(u.pathname.endsWith('/record_login_success'))return json({success:true});
-      if(u.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Procurement reviewer',role:'review_procurement',branch_id:branch,organization_id:org,is_active:true,created_at:date,username:'procurement-register'}]);
-      if(u.pathname.endsWith('/roles'))return json([{role:'review_procurement',name_ar:'عرض فقط',name_en:'View only',scope:'branch',branch_id:branch,is_active:true,permissions:['dashboard.view','purchases.view','purchases.requests','purchases.rfq','purchases.receiving',...(mode.create?['purchases.manage']:[])],updated_at:date}]);
-      if(u.pathname.endsWith('/branches'))return json([site,{...site,id:other,name:'Other Branch B'}]);
+      if(u.pathname.endsWith('/users'))return json([{id:uid,email,full_name:mode.create?'Authorized multi-branch administrator':'Procurement reviewer',role:mode.create?'super_admin':'review_procurement',branch_id:branch,organization_id:org,is_active:true,created_at:date,username:'procurement-register'}]);
+      if(u.pathname.endsWith('/roles'))return json([{role:'review_procurement',name_ar:'عرض فقط',name_en:'View only',scope:'branch',branch_id:branch,is_active:true,permissions:['dashboard.view','purchases.view','purchases.requests','purchases.rfq','purchases.receiving'],updated_at:date}]);
+      // Branch directory mirrors the backend-authorized actor: only A for the
+      // branch reviewer; A and B for the existing platform super-admin role.
+      if(u.pathname.endsWith('/branches'))return json(mode.create?[site,{...site,id:other,name:'Other Branch B'}]:[site]);
       const name=u.pathname.split('/').pop()??'';
       // Approved-request lookup is distinct from the paginated register list.
       // An unscoped lookup or a view-only lookup is explicitly rejected.
