@@ -131,7 +131,7 @@ export function ReportFullPage({ embedded = false, allowedSpecial, onPeriodChang
       ) : specialAllowed === 'peak_hours' ? (
         <OrderHoursPage key={routePeriodKey} embedded />
       ) : specialAllowed ? (
-        <RecordedRawConsumptionPage key={routePeriodKey} mode={specialAllowed === 'recorded_product_consumption' ? 'product' : specialAllowed === 'recorded_unit_consumption' ? 'unit' : 'raw'} initialFrom={from} initialTo={to} autoRun />
+        <RecordedRawConsumptionPage key={routePeriodKey} mode={specialAllowed === 'recorded_product_consumption' ? 'product' : specialAllowed === 'recorded_unit_consumption' ? 'unit' : 'raw'} initialFrom={from} initialTo={to} autoRun onAppliedPeriodChange={rememberPeriod} />
       ) : financialAllowed ? (
         <FinancialReportsPage hideViewPicker compactFilters key={routePeriodKey} onAppliedPeriodChange={rememberPeriod} />
       ) : !isFinancial && params.get('section') !== 'special' && allowedReport ? (

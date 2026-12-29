@@ -36,9 +36,10 @@ function hasRecordedValues(rows: RecordedRawConsumption['rows']): boolean {
   });
 }
 
-export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence,autoRun=false,mode='raw'}:{
+export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence,autoRun=false,mode='raw',onAppliedPeriodChange}:{
  mode?: 'raw' | RecordedConsumptionMode;
  initialFrom?:string|null; initialTo?:string|null; autoRun?:boolean;
+ onAppliedPeriodChange?: (range:{from:string;to:string})=>void;
  evidence?: { branchId:string; period:MonthReviewPeriod };
 }) {
  const {lang}=useLanguage(); const {user}=useAuth(); const activeBranch=useBranchFilter(); const branch=evidence?.branchId ?? activeBranch;
@@ -56,6 +57,11 @@ export function RecordedRawConsumptionPage({initialFrom,initialTo,evidence,autoR
  const active=useRef(key); active.current=key;
  const request=useRef(0);
  const result=snapshot?.key===key?snapshot:null;
+ // Only a validated, currently scoped server result establishes the workspace
+ // period. Date edits, failed runs and export reads do not update it.
+ useEffect(()=>{
+  if(result)onAppliedPeriodChange?.({from:result.report.from,to:result.report.to});
+ },[result,onAppliedPeriodChange]);
  const busy=pending===key;
  const tr=(ar:string,en:string)=>lang==='ar'?ar:en;
  const valid=!!branch&&from<=to&&Number.isFinite(Date.parse(to)-Date.parse(from))&&Date.parse(to)-Date.parse(from)<=366*86_400_000;
