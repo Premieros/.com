@@ -41,8 +41,8 @@ describe('automated POS actions in the browser', () => {
   });
   it('prints only the explicitly selected confirmed prep station, with branch and paper width', async () => {
     const popup=vi.spyOn(browserPrint,'openBrowserPrintDocument').mockReturnValue(true);
-    const items=[makeItem('Soup','kitchen'),makeItem('Coffee','bar'),makeItem('Retail water'),makeItem('Cashier item','cashier')];
-    const params={...kitchenParams,branchName:'La Grill',items:[{name:'Unsent cake',qty:8}]};
+    const items=[{...makeItem('Soup','kitchen'),notes:'Confirmed soup note'}, {...makeItem('Coffee','bar'),notes:'Confirmed coffee note'}, {...makeItem('Retail water'),notes:'Retail note'},makeItem('Cashier item','cashier')];
+    const params={...kitchenParams,branchName:'La Grill',orderNote:'Confirmed order note',items:[{name:'Unsent cake',qty:8,note:'Unsent cake note'}]};
     expect(await printPosKitchenTicket(params,items)).toEqual({success:false,error:'KITCHEN_STATION_SELECTION_REQUIRED'});
     expect(await printPosKitchenTicket(params,items,{stationCode:'missing'})).toEqual({success:false,error:'KITCHEN_STATION_ASSIGNMENT_REQUIRED'});
     expect(popup).not.toHaveBeenCalled();
@@ -51,10 +51,14 @@ describe('automated POS actions in the browser', () => {
     const html=popup.mock.calls[0][0];
     expect(html).toContain('La Grill');expect(html).toContain('kitchen');expect(html).toContain('Prep only');
     expect(html).not.toContain('Coffee');expect(html).not.toContain('Retail water');expect(html).not.toContain('Cashier item');
-    expect(html).not.toContain('Unsent cake');expect(html).not.toContain("JOHNA'S");
+    expect(html).toContain('Confirmed order note');expect(html).toContain('Confirmed soup note');
+    expect(html).not.toContain('Confirmed coffee note');expect(html).not.toContain('Retail note');
+    expect(html).not.toContain('Unsent cake');expect(html).not.toContain('Unsent cake note');expect(html).not.toContain("JOHNA'S");
     popup.mockClear();
     expect(await printPosKitchenTicket(params,items,{stationCode:'bar'})).toEqual({success:true});
     expect(popup).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Coffee'),58);
+    expect(popup.mock.calls[0][0]).toContain('Confirmed coffee note');
+    expect(popup.mock.calls[0][0]).not.toContain('Confirmed soup note');
     expect(popup.mock.calls[0][0]).not.toContain('Soup');
   });
   it('does not treat plain Windows Chrome as a native printer for automatic receipts', async () => {
