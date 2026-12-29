@@ -178,8 +178,9 @@ test('stock valuation pilot retains current-cost indicators, branch scope, wareh
   await expect(page.getByTestId('valuation-summary-panel')).toContainText('9');
   await expect(panel.getByText('Synthetic Stock A',{exact:true}).filter({visible:true}).first()).toBeVisible();
   await expect(panel.getByText('Synthetic Stock B',{exact:true}).filter({visible:true}).first()).toBeVisible();
-  await page.getByTestId('workspace-filters').locator('summary').click();
-  await page.getByTestId('valuation-search').fill('12345');
+  const valuationSearch = page.getByTestId('page-top-controls').getByTestId('valuation-search');
+  await expect(valuationSearch).toBeVisible();
+  await valuationSearch.fill('12345');
   await expect(panel.getByTestId('premier-ant-table').locator('tbody tr[data-row-key]')).toHaveCount(1);
   await expect(page.getByTestId('valuation-summary-panel')).toContainText('55');
   await expect(page.getByRole('button',{name:/Export.*Excel/i}).first()).toBeEnabled();

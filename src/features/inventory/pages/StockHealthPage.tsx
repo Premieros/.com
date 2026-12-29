@@ -1,3 +1,5 @@
+import { WorkspaceControls } from '@/components/WorkspaceToolbar';
+import { useDirectInventoryToolbar } from '../components/InventoryRegisterTools';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -29,6 +31,7 @@ type StockHealthRow = {
 
 export function StockHealthPage() {
   const { lang } = useLanguage();
+  const direct = useDirectInventoryToolbar();
   const ar = lang === 'ar';
   const can = useCan();
   const { canAccessPath } = useOrganizationModules();
@@ -100,6 +103,15 @@ export function StockHealthPage() {
     ) },
   ];
 
+  const modeControls = (
+    <div className={direct ? "flex flex-nowrap gap-2" : "mb-3 flex flex-wrap gap-2"} role="group" aria-label={ar ? 'تحليلات المخزون' : 'Stock analyses'}>
+      {(history ? ['cover', 'idle', 'expiry'] as const : ['expiry'] as const).map((item) => (
+        <Button key={item} size="sm" variant={mode === item ? 'primary' : 'outline'} aria-pressed={mode === item}
+          onClick={() => setParams({ view: item })}>{modeLabels[item]}</Button>
+      ))}
+    </div>
+  );
+
   return (
     <DesignSurface testId="stock-health-page">
       <DesignPageHeader title={ar ? 'صحة المخزون' : 'Stock health'} actions={
@@ -107,12 +119,7 @@ export function StockHealthPage() {
           {ar ? 'تحديث' : 'Refresh'}
         </Button>
       } />
-      <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label={ar ? 'تحليلات المخزون' : 'Stock analyses'}>
-        {(history ? ['cover', 'idle', 'expiry'] as const : ['expiry'] as const).map((item) => (
-          <Button key={item} size="sm" variant={mode === item ? 'primary' : 'outline'} aria-pressed={mode === item}
-            onClick={() => setParams({ view: item })}>{modeLabels[item]}</Button>
-        ))}
-      </div>
+      {direct ? <WorkspaceControls>{modeControls}</WorkspaceControls> : modeControls}
       <p className="mb-3 text-xs text-ui-muted">
         {mode === 'expiry'
           ? (ar ? 'التشغيلات ذات الرصيد الموجب المنتهية أو التي تنتهي خلال 30 يومًا.' : 'Positive-balance lots that have expired or expire within 30 days.')

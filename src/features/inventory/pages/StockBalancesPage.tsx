@@ -1,5 +1,6 @@
 import '@/components/design/premierNativeRegister.css';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
+import { useDirectInventoryToolbar } from '../components/InventoryRegisterTools';
 import { RecordFocus, useRecordFocus } from '@/components/RecordFocus';
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
@@ -34,6 +35,7 @@ async function allRows(table: string, columns: string, branchIds: string[], item
 export function StockBalancesPage() {
   const { lang } = useLanguage();
   const record = useRecordFocus();
+  const direct = useDirectInventoryToolbar();
   const [params] = useSearchParams();
   const fromDashboard = params.get('scope') === 'selected';
   const { selectedBranchIds } = useBranchScope();
@@ -94,11 +96,18 @@ export function StockBalancesPage() {
   const warehouseName = new Map(warehouses.map(w => [w.id, w.name]));
   const branchName = new Map(branches.map(b => [b.id, b.name]));
   const label = (k: Balance['kind']) => k === 'raw' ? (ar ? 'خام' : 'Raw') : k === 'manufactured' ? (ar ? 'مصنّع' : 'Manufactured') : (ar ? 'منتج' : 'Product');
+  const searchControl = (
+    <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-ui-border bg-ui-page-alt px-3 sm:max-w-sm">
+      <Search size={16} className="shrink-0 text-ui-muted" />
+      <input aria-label={ar ? 'بحث' : 'Search'} placeholder={ar ? 'بحث بالاسم' : 'Search by name'} value={search} onChange={e=>setSearch(e.target.value)} className="h-10 w-full min-w-0 bg-transparent text-sm text-ui-text outline-none"/>
+    </div>
+  );
   return <DesignSurface testId="stock-balances-page" className="premier-native-register">
     {record.id && <RecordFocus onClear={record.clear} />}
     <DesignPageHeader title={ar ? 'الأرصدة المتاحة' : 'Available stock balances'} subtitle={ar ? 'المنتجات والخامات والمصنّعات — بما فيها الأرصدة الموجبة والسالبة والصفرية' : 'Products, raw materials and manufactured units — including positive, negative and zero balances'} actions={
 <button type="button" onClick={()=>setRevision(n=>n+1)} className="rounded-lg border border-ui-border p-2 flex items-center gap-2"><RefreshCw size={16}/>{ar ? 'تحديث' : 'Refresh'}</button>
     } />
+    {!record.id && direct && <WorkspaceControls><div data-inventory-register-search="">{searchControl}</div></WorkspaceControls>}
     {!record.id && (
       <WorkspaceControls filters active={!!branch || !!warehouse || kind !== 'all' || status !== 'all'}>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -112,10 +121,7 @@ export function StockBalancesPage() {
     <div className="space-y-3 rounded-2xl border border-ui-border bg-ui-surface p-3 sm:p-4">
       {!record.id && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-ui-border bg-ui-page-alt px-3 sm:max-w-sm">
-            <Search size={16} className="shrink-0 text-ui-muted" />
-            <input aria-label={ar ? 'بحث' : 'Search'} placeholder={ar ? 'بحث بالاسم' : 'Search by name'} value={search} onChange={e=>setSearch(e.target.value)} className="h-10 w-full min-w-0 bg-transparent text-sm text-ui-text outline-none"/>
-          </div>
+          {!direct && searchControl}
           <div className="text-xs font-medium text-ui-muted sm:text-sm">{ar ? 'عدد الأرصدة المعروضة:' : 'Shown balances:'} {result.length} · {ar ? 'السالبة:' : 'Negative:'} {result.filter(r=>r.quantity<0).length} · {ar ? 'الموجبة:' : 'Positive:'} {result.filter(r=>r.quantity>0).length}</div>
         </div>
       )}
