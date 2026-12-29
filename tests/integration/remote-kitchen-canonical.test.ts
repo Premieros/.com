@@ -79,9 +79,11 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       const jobs=(await q("select branch_id,station_code,status,payload,idempotency_key from public.cloud_print_jobs where branch_id=any($1::uuid[])",[[branch,second]])).rows;
       expect(jobs).toHaveLength(1);
       expect(jobs[0]).toMatchObject({branch_id:branch,station_code:'drinks',status:'pending',payload:{
-        template:{items:[{qty:'1',name:'قهوة',notes:'دون سكر'}]},
+        template:{storeName:'Print A',items:[{qty:'1',name:'قهوة',notes:'دون سكر'}]},
       }});
       expect(jobs[0].idempotency_key).toMatch(/^kitchen:[a-f0-9]{64}$/);
+      expect(jobs[0].payload.text).toMatch(/^Print A\n/);
+      expect(jobs[0].payload.template.storeName).not.toBe('Print B');
       expect((await q("select count(*)::int n from public.order_kitchen_inventory_events where order_id=$1",[order])).rows[0].n).toBe(2);
       expect((await q("select has_function_privilege('anon','public.send_to_kitchen_with_branch_print(uuid,uuid,boolean)','EXECUTE') ok")).rows[0].ok).toBe(false);
 
@@ -162,6 +164,9 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
         .toEqual({status:'failed',last_error:'PRINT_OUTCOME_UNKNOWN'});
       expect((await q("select has_function_privilege('anon','public.desktop_print_claim(uuid,uuid)','EXECUTE') ok")).rows[0].ok).toBe(false);
       // The same phone endpoint now routes two real prep deltas into separate exact queues.
+      // New tickets reflect the branch name at enqueue; old snapshots stay unchanged.
+      await authenticate(admin);
+      await q('update public.branches set name=$2 where id=$1',[branch,'Print A renamed']);
       const secondCategory=randomUUID();
       await authenticate(admin);
       await q("insert into public.categories(id,name,branch_id,kitchen_station_id) values($1,'CI main prep',$2,$3)",
@@ -191,9 +196,11 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       await q('set local role authenticated');
       const drinkJob=(await q("select public.desktop_portable_exact_station_claim($1,array[$2::uuid]) r",[branch,station.id])).rows[0].r.job;
       const prepJob=(await q("select public.desktop_portable_exact_station_claim($1,array[$2::uuid]) r",[branch,otherStation])).rows[0].r.job;
-      expect(drinkJob).toMatchObject({stationId:station.id,template:{items:[{name:'قهوة'}]}});
-      expect(prepJob).toMatchObject({stationId:otherStation,template:{items:[{name:'CI Retail water'}]}});
+      expect(drinkJob).toMatchObject({stationId:station.id,template:{storeName:'Print A renamed',items:[{name:'قهوة'}]}});
+      expect(prepJob).toMatchObject({stationId:otherStation,template:{storeName:'Print A renamed',items:[{name:'CI Retail water'}]}});
       await q('reset role');
+      const historicalJob=(await q('select payload from public.cloud_print_jobs where branch_id=$1 and idempotency_key=$2',[branch,jobs[0].idempotency_key])).rows[0];
+      expect(historicalJob.payload).toEqual(jobs[0].payload);
       // Exact station mode must also honor the master switch; saving a route
       // must never override an explicit off state.
       await authenticate(admin);
@@ -231,6 +238,32 @@ const isLocal = !!url && ['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       expect((await q('select kitchen_receipt_print_enabled from public.branch_settings where branch_id=$1',[branch])).rows[0].kitchen_receipt_print_enabled).toBe(true);
       expect((await q('select count(*)::int n from premier_native_print.exact_station_jobs where branch_id=$1',[branch])).rows[0].n).toBe(4);
       await q('ROLLBACK TO SAVEPOINT reverse_reapply');
+
+      // Positive sibling-branch fixture uses its own authenticated cashier and
+      // explicit station, product, warehouse and order; never inherits A's label.
+      const [whB,categoryB,productB] = Array.from({length:3},()=>randomUUID());
+      await authenticate(admin);
+      await q('select public.seed_account_mappings($1)',[second]);
+      await q("insert into public.warehouses(id,name,branch_id,is_active,is_default) values($1,'Print B WH',$2,true,true)",[whB,second]);
+      await q('update public.branch_settings set remote_kitchen_print_enabled=true where branch_id=$1',[second]);
+      const stationB=(await q("select id,code from public.kitchen_stations where branch_id=$1 and code='drinks' and is_active",[second])).rows[0];
+      expect(stationB?.code).toBe('drinks');
+      await q("insert into public.categories(id,name,branch_id,kitchen_station_id) values($1,'CI second prep',$2,$3)",[categoryB,second,stationB.id]);
+      await q("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id,category_id) values($1,'CI Second cup',$2,5,20,20,true,'ready',$3,$4)",[productB,'SKU-'+productB,second,categoryB]);
+      const purchaseB=(await q("select public.process_purchase($1,null,$2,$3,10,0,0,10,10,'cash','completed','CI stock',jsonb_build_array(jsonb_build_object('product_id',$4::text,'quantity',2,'unit_cost',5,'unit_name','piece','batch_number',$5::text))) result",['PUR-'+productB,second,whB,productB,'LOT-'+productB])).rows[0].result;
+      expect(purchaseB,JSON.stringify(purchaseB)).toMatchObject({success:true});
+      const orderB=(await q("insert into public.orders(order_number,branch_id,order_type,status,cashier_id,subtotal,total) values($1,$2,'takeaway','open',$3,20,20) returning id",['ORDER-'+tag+'-b',second,foreignStaff])).rows[0].id;
+      await q('insert into public.order_items(order_id,product_id,quantity,unit_price,total) values($1,$2,1,20,20)',[orderB,productB]);
+      await authenticate(foreignStaff);
+      await q('set local role authenticated');
+      expect(await send(orderB)).toMatchObject({success:true,items_sent_count:1,branch_print_handled:true,branch_print_stations:[{station_code:'drinks',item_count:1,state:'queued'}]});
+      expect(await send(orderB)).toMatchObject({success:true,sent:[],branch_print_stations:[]});
+      await q('reset role');
+      const jobsB=(await q('select branch_id,payload from public.cloud_print_jobs where branch_id=$1',[second])).rows;
+      expect(jobsB).toHaveLength(1);
+      expect(jobsB[0]).toMatchObject({branch_id:second,payload:{template:{storeName:'Print B',items:[{name:'CI Second cup'}]}}});
+      expect(jobsB[0].payload.text).toMatch(/^Print B\n/);
+      expect(jobsB[0].payload.template.storeName).not.toContain('Print A');
 
 
     } finally { await q('rollback'); }
