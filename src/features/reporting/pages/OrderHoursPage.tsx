@@ -108,21 +108,21 @@ export function OrderHoursPage({ embedded = false }: { embedded?: boolean } = {}
       ) : (
         <DesignPanel>
           <div className="mb-3 flex flex-wrap items-end gap-3">
-            <label className="grid gap-1 text-xs">{ar ? 'الفترة' : 'Period'}
-              <select value={days} onChange={(event) => setDays(Number(event.target.value))} className={filterClass}>
+            <label className="grid gap-1 text-xs"><span id="peak-hours-period-label">{ar ? 'الفترة' : 'Period'}</span>
+              <select aria-labelledby="peak-hours-period-label" value={days} onChange={(event) => setDays(Number(event.target.value))} className={filterClass}>
                 <option value={7}>{ar ? 'آخر 7 أيام' : 'Last 7 days'}</option>
                 {can('history.unlimited') && <option value={30}>{ar ? 'آخر 30 يومًا' : 'Last 30 days'}</option>}
               </select>
             </label>
-            <label className="grid gap-1 text-xs">{ar ? 'المصدر' : 'Source'}
-              <select value={channel} onChange={(event) => setChannel(event.target.value)} className={filterClass}>
+            <label className="grid gap-1 text-xs"><span id="peak-hours-source-label">{ar ? 'المصدر' : 'Source'}</span>
+              <select aria-labelledby="peak-hours-source-label" value={channel} onChange={(event) => setChannel(event.target.value)} className={filterClass}>
                 <option value="">{sourceLabels['']}</option>
                 <option value="pos">{sourceLabels.pos}</option>
                 <option value="website">{sourceLabels.website}</option>
               </select>
             </label>
-            <label className="grid gap-1 text-xs">{ar ? 'نوع الطلب' : 'Order type'}
-              <select value={orderType} onChange={(event) => setOrderType(event.target.value)} className={filterClass}>
+            <label className="grid gap-1 text-xs"><span id="peak-hours-order-type-label">{ar ? 'نوع الطلب' : 'Order type'}</span>
+              <select aria-labelledby="peak-hours-order-type-label" value={orderType} onChange={(event) => setOrderType(event.target.value)} className={filterClass}>
                 <option value="">{ar ? 'كل الأنواع' : 'All types'}</option>
                 {orderType && !types.includes(orderType) && <option value={orderType}>{orderLabels[orderType]?.[ar ? 0 : 1] ?? orderType}</option>}
                 {types.map((type) => <option key={type} value={type}>{orderLabels[type]?.[ar ? 0 : 1] ?? type}</option>)}
