@@ -104,7 +104,7 @@ for (const mode of [
     await expect(page).toHaveURL(/#\/dashboard$/);
     const top=page.getByTestId('page-top-controls'),shell=page.getByTestId('app-shell'),header=page.getByTestId('app-header');
     let headerWidth:number|undefined;
-    async function layout(root:Locator){
+    async function layout(root:Locator, requiresMobileOverflow=true){
       await expect(root).toBeVisible();
       await expect(shell).toHaveAttribute('data-premier-single-row-tools','true');
       await expect(top).toHaveCSS('flex-wrap','nowrap');
@@ -115,7 +115,11 @@ for (const mode of [
       await expect(root).toHaveCSS('animation-name',mode.theme==='dark'?'none':'premier-register-reveal');
       await expect(root).toHaveCSS('transform','none');
       await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
-      if(mode.width<400)await expect.poll(()=>top.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeGreaterThan(0);
+      if(mode.width<400){
+        const overflow=()=>top.evaluate(el=>el.scrollWidth-el.clientWidth);
+        if(requiresMobileOverflow)await expect.poll(overflow).toBeGreaterThan(0);
+        else await expect.poll(overflow).toBeLessThanOrEqual(1);
+      }
     }
     await page.goto('/#/stock-valuation');
     const valuationRoot=page.getByTestId('stock-valuation-page'),valuationTable=valuationRoot.getByTestId('data-table-scroll');
@@ -160,7 +164,8 @@ for (const mode of [
 
     await page.goto('/#/stock-health?view=cover');
     const healthRoot=page.getByTestId('stock-health-page');
-    await layout(healthRoot);
+    // Expiry-only viewers have fewer tools; they should fit rather than require scrolling.
+    await layout(healthRoot,mode.history);
     const group=top.getByRole('group',{name:ar?'تحليلات المخزون':'Stock analyses'});
     const expiry=group.getByRole('button',{name:ar?'الصلاحية':'Expiry',exact:true});
     await expect(expiry).toBeVisible();
@@ -174,6 +179,26 @@ for (const mode of [
       await reachable(expiry);await expiry.click();
     }else{
       await expect(group.getByRole('button')).toHaveCount(1);
+      await expect(top.getByRole('button',{name:ar?'أيام التغطية':'Days of cover',exact:true})).toHaveCount(0);
+      await expect(top.getByRole('button',{name:ar?'أرصدة بلا صرف خلال 30 يومًا':'Stock with no issues in 30 days',exact:true})).toHaveCount(0);
+      const refresh=top.getByRole('button',{name:ar?'تحديث':'Refresh',exact:true});
+      // Both allowed controls must be completely within the tool row without
+      // scrolling, and hit testing must prove each can be reached.
+      for(const control of [expiry,refresh]){
+        await expect(control).toBeEnabled();
+        await expect.poll(()=>control.evaluate(el=>{
+          const row=el.closest('[data-testid="page-top-controls"]');
+          if(!row)return false;
+          const item=el.getBoundingClientRect(),bounds=row.getBoundingClientRect();
+          return item.width>0 && item.height>0 && item.left>=bounds.left-1 && item.right<=bounds.right+1
+            && item.top>=bounds.top-1 && item.bottom<=bounds.bottom+1;
+        })).toBe(true);
+        await reachable(control);
+      }
+      await expect(healthRoot).toContainText('LOT-TEST-1');
+      const before=healthReads.length;
+      await refresh.click();
+      await expect.poll(()=>healthReads.length).toBeGreaterThan(before);
     }
     await expect(expiry).toHaveAttribute('aria-pressed','true');
     await expect(healthRoot).toContainText('LOT-TEST-1');
