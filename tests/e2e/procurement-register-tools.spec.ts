@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 
 const project=process.env.VITE_SUPABASE_URL || 'https://premier-browser-fixture.invalid';
 const uid='00000000-0000-4000-8000-000000001351',branch='00000000-0000-4000-8000-000000001352',other='00000000-0000-4000-8000-000000001353',org='00000000-0000-4000-8000-000000001354',date='2026-12-28T08:00:00Z',email='procurement-register@example.test';
-for(const mode of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',theme:'light',width:390,height:844},{lang:'en',theme:'light',width:1024,height:768},{lang:'ar',theme:'dark',width:390,height:844}] as const){
-  test('mobile WebKit scroll layout: procurement register tools '+mode.lang+' '+mode.theme+' '+mode.width,async({page})=>{
+for(const mode of [{lang:'ar',theme:'light',width:320,height:640,create:false},{lang:'en',theme:'light',width:390,height:844,create:false},{lang:'en',theme:'light',width:1024,height:768,create:false},{lang:'ar',theme:'dark',width:390,height:844,create:false},{lang:'en',theme:'light',width:1024,height:768,create:true}] as const){
+  test('mobile WebKit scroll layout: procurement register tools '+mode.lang+' '+mode.theme+' '+mode.width+(mode.create?' create branch switch':''),async({page})=>{
     test.setTimeout(60_000);
     await page.setViewportSize({width:mode.width,height:mode.height});await page.emulateMedia({reducedMotion:mode.theme==='dark'?'reduce':'no-preference'});
     const site={id:branch,name:'Authorized Branch A',is_active:true,organization_id:org,created_at:date};
@@ -18,6 +18,9 @@ for(const mode of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',the
     const exp=Math.floor(Date.now()/1000)+3600,enc=(v:object)=>Buffer.from(JSON.stringify(v)).toString('base64url');
     const session={access_token:[enc({alg:'none',typ:'JWT'}),enc({...user,sub:uid,exp}),'synthetic-signature'].join('.'),refresh_token:'synthetic-refresh',expires_in:3600,expires_at:exp,token_type:'bearer',user};
     const scopeReads:{table:string;scope:string}[]=[],rpcReads:{name:string;branch:string}[]=[],writes:string[]=[];
+    const lookupReads:{scope:string;status:string;order:string}[]=[];
+    let heldBranchB=false;let releaseBranchB!:()=>void;
+    const pendingBranchB=new Promise<void>(resolve=>{releaseBranchB=resolve;});
     await page.addInitScript(({lang,theme,branch})=>{localStorage.setItem('pos_lang',lang);localStorage.setItem('pos_lang_preference_locked','1');localStorage.setItem('pos_theme',theme);localStorage.setItem('pos_theme_preference_locked','1');localStorage.setItem('premier_active_branch',branch);},{lang:mode.lang,theme:mode.theme,branch});
     await page.routeWebSocket(/\/realtime\/v1\/websocket/,ws=>ws.onMessage(()=>{}));
     await page.route(/^https?:\/\//,async route=>{
@@ -29,9 +32,19 @@ for(const mode of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',the
       if(u.pathname.endsWith('/get_login_email'))return json({success:true,email});
       if(u.pathname.endsWith('/record_login_success'))return json({success:true});
       if(u.pathname.endsWith('/users'))return json([{id:uid,email,full_name:'Procurement reviewer',role:'review_procurement',branch_id:branch,organization_id:org,is_active:true,created_at:date,username:'procurement-register'}]);
-      if(u.pathname.endsWith('/roles'))return json([{role:'review_procurement',name_ar:'عرض فقط',name_en:'View only',scope:'branch',branch_id:branch,is_active:true,permissions:['dashboard.view','purchases.view','purchases.requests','purchases.rfq','purchases.receiving'],updated_at:date}]);
+      if(u.pathname.endsWith('/roles'))return json([{role:'review_procurement',name_ar:'عرض فقط',name_en:'View only',scope:'branch',branch_id:branch,is_active:true,permissions:['dashboard.view','purchases.view','purchases.requests','purchases.rfq','purchases.receiving',...(mode.create?['purchases.manage']:[])],updated_at:date}]);
       if(u.pathname.endsWith('/branches'))return json([site,{...site,id:other,name:'Other Branch B'}]);
       const name=u.pathname.split('/').pop()??'';
+      // Approved-request lookup is distinct from the paginated register list.
+      // An unscoped lookup or a view-only lookup is explicitly rejected.
+      if(name==='purchase_requests'&&u.searchParams.get('status')==='eq.approved'&&!u.searchParams.has('offset')){
+        const scope=u.searchParams.get('branch_id')??'',status=u.searchParams.get('status')??'',order=u.searchParams.get('order')??'';
+        lookupReads.push({scope,status,order});
+        if(method!=='GET'&&method!=='HEAD'){writes.push(u.pathname);return route.fulfill({status:403,json:{message:'No mutation in fixture'}});}
+        if(!mode.create||!['eq.'+branch,'eq.'+other].includes(scope))return route.fulfill({status:403,json:{message:'Missing authorized create lookup scope'}});
+        if(scope==='eq.'+other&&!heldBranchB){heldBranchB=true;await pendingBranchB;}
+        return json([{id:scope==='eq.'+branch?'approved-a':'approved-b',request_number:scope==='eq.'+branch?'APPROVED-A':'APPROVED-B',branch_id:scope.slice(3),status:'approved',created_at:date,priority:'normal'}]);
+      }
       if(['purchases','purchase_requests','rfqs'].includes(name)){
         const scope=u.searchParams.get('branch_id')??'';scopeReads.push({table:name,scope});
         if(method!=='GET'&&method!=='HEAD'){writes.push(u.pathname);return route.fulfill({status:403,json:{message:'No mutation in fixture'}});}
@@ -51,6 +64,33 @@ for(const mode of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',the
     });
     await page.goto('/#/login');await page.locator('#login-username').fill('procurement-register');await page.locator('#login-pin').fill('1234');await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();await expect(page).toHaveURL(/#\/dashboard$/);
     const shell=page.getByTestId('app-shell'),top=page.getByTestId('page-top-controls'),header=page.getByTestId('app-header');let headerWidth:number|undefined;
+    if(mode.create){
+      await page.goto('/#/purchases/rfqs');
+      await expect(page.getByTestId('rfqs-page').getByTestId('data-table-scroll').locator('tbody tr')).toHaveCount(2);
+      expect(lookupReads).toEqual([]);
+      const create=top.getByRole('button',{name:'Create RFQ',exact:true});await create.scrollIntoViewIfNeeded();await create.click();
+      const dialog=page.getByRole('dialog',{name:'Create RFQ'}),branchSelect=dialog.getByLabel('Branch',{exact:false}),requestSelect=dialog.getByLabel('Create RFQ from Request',{exact:true});
+      await expect(branchSelect).toHaveValue(branch);
+      await expect(requestSelect.locator('option')).toHaveCount(2);await expect(requestSelect).toContainText('APPROVED-A');
+      await requestSelect.selectOption('approved-a');
+      const staleResponse=page.waitForResponse(response=>{const url=new URL(response.url());return url.pathname.endsWith('/purchase_requests')&&url.searchParams.get('branch_id')==='eq.'+other&&url.searchParams.get('status')==='eq.approved';});
+      try {
+        await branchSelect.selectOption(other);await expect(requestSelect).toHaveValue('');
+        await expect.poll(()=>lookupReads.some(x=>x.scope==='eq.'+other)).toBe(true);
+        await expect(requestSelect.locator('option')).toHaveCount(1);
+        await branchSelect.selectOption(branch);await expect(requestSelect.locator('option')).toHaveCount(2);
+        await expect(requestSelect).toContainText('APPROVED-A');
+      } finally {releaseBranchB();}
+      await staleResponse;await expect(requestSelect).toContainText('APPROVED-A');await expect(requestSelect).not.toContainText('APPROVED-B');
+      await branchSelect.selectOption(other);await expect(requestSelect).toHaveValue('');
+      await expect(requestSelect.locator('option')).toHaveCount(2);await expect(requestSelect).toContainText('APPROVED-B');await expect(requestSelect).not.toContainText('APPROVED-A');
+      await requestSelect.selectOption('approved-b');await branchSelect.selectOption('');
+      await expect(requestSelect).toHaveValue('');await expect(requestSelect.locator('option')).toHaveCount(1);
+      expect(lookupReads.map(x=>x.scope)).toEqual(['eq.'+branch,'eq.'+other,'eq.'+branch,'eq.'+other]);
+      expect(lookupReads.every(x=>x.status==='eq.approved'&&x.order==='request_number.desc')).toBe(true);
+      expect(scopeReads.length).toBeGreaterThan(0);expect(scopeReads.filter(x=>x.scope!=='in.('+branch+')')).toEqual([]);
+      expect(writes).toEqual([]);return;
+    }
     for(const r of [{path:'purchases',root:'purchases-page',prefix:'purchases',query:'PUR-TWO'},{path:'purchases/requests',root:'purchase-requests-page',prefix:'purchase-requests',query:'REQ-TWO'},{path:'purchases/rfqs',root:'rfqs-page',prefix:'rfqs',query:'RFQ-TWO'},{path:'purchases/receiving',root:'receiving-page',prefix:'receiving',query:''}]){
       await page.goto('/#/'+r.path);const root=page.getByTestId(r.root);await expect(root).toBeVisible();
       await expect(shell).toHaveAttribute('data-premier-register-motion','true');await expect(shell).toHaveAttribute('data-premier-single-row-tools','true');
@@ -79,6 +119,11 @@ for(const mode of [{lang:'ar',theme:'light',width:320,height:640},{lang:'en',the
       await expect(root.getByTestId('data-table-tools-row')).toHaveCSS('flex-wrap','nowrap');
       await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     }
-    expect(new Set(scopeReads.map(x=>x.table))).toEqual(new Set(['purchases','purchase_requests','rfqs']));expect(scopeReads.every(x=>x.scope==='in.('+branch+')')).toBe(true);expect(rpcReads.every(x=>x.branch===branch)).toBe(true);expect(new Set(rpcReads.map(x=>x.name))).toEqual(new Set(['get_purchase_backorders','get_purchase_receipts','get_supplier_evaluation']));expect(writes).toEqual([]);
+    expect(new Set(scopeReads.map(x=>x.table))).toEqual(new Set(['purchases','purchase_requests','rfqs']));
+    expect(scopeReads.filter(x=>x.scope!=='in.('+branch+')')).toEqual([]);
+    expect(rpcReads.filter(x=>x.branch!==branch)).toEqual([]);
+    expect(new Set(rpcReads.map(x=>x.name))).toEqual(new Set(['get_purchase_backorders','get_purchase_receipts','get_supplier_evaluation']));
+    expect(lookupReads).toEqual([]);
+    expect(writes).toEqual([]);
   });
 }

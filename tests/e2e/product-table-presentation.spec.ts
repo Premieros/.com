@@ -264,9 +264,10 @@ test('Catalog, inventory and procurement desktop registers use the shared presen
       await expect(panel.getByTestId('premier-ant-table')).toBeVisible();
     }
     if (route === 'purchases/receiving') {
-      await panel.getByRole('button',{name:'Receipts',exact:true}).click();
+      const receivingTools=page.getByTestId('page-top-controls').getByTestId('receiving-register-tools');
+      await receivingTools.getByRole('button',{name:'Receipts',exact:true}).click();
       await expect(panel.getByTestId('receipts-panel').getByTestId('premier-ant-table')).toBeVisible();
-      await panel.getByRole('button',{name:'Supplier Evaluation',exact:true}).click();
+      await receivingTools.getByRole('button',{name:'Supplier Evaluation',exact:true}).click();
       await expect(panel.getByTestId('evaluation-panel').getByTestId('premier-ant-table')).toBeVisible();
     }
   }

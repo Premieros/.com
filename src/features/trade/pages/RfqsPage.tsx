@@ -62,7 +62,7 @@ export function RfqsPage() {
   const history = useHistoryAccess();
   const { show } = useToast();
   const can = useCan();
-  const { branches } = useBranches();
+  const { branches, loading: branchesLoading } = useBranches();
   const { effectiveSettings } = useSettings();
   const currency = effectiveSettings(branchFilter)?.currency || 'EGP';
   const { search, setSearch, searchTerm, submitSearch } = useServerListSearch();
@@ -80,7 +80,7 @@ export function RfqsPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [rawMaterials, setRawMaterials] = useState<RawMaterial[]>([]);
-  const [requests, setRequests] = useState<PurchaseRequestRow[]>([]);
+  const [requestLookup, setRequestLookup] = useState<{ branchId: string; rows: PurchaseRequestRow[] } | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [quoteModal, setQuoteModal] = useState<RfqRow | null>(null);
   const [compareModal, setCompareModal] = useState<RfqRow | null>(null);
@@ -104,18 +104,37 @@ export function RfqsPage() {
   const [quoteItems, setQuoteItems] = useState<QuotationFormItem[]>([{ ...EMPTY_QUOTE_LINE }]);
 
   async function loadMeta() {
-    const [s, pr, rm, rq] = await Promise.all([
+    const [s, pr, rm] = await Promise.all([
       supabase.from('suppliers').select('*').order('name'),
       supabase.from('products').select('*').eq('is_active', true).order('name'),
       supabase.from('raw_materials').select('*').eq('is_active', true).order('name'),
-      supabase.from('purchase_requests').select('*').eq('status', 'approved').order('request_number', { ascending: false }),
     ]);
     setSuppliers((s.data as Supplier[]) || []);
     setProducts((pr.data as Product[]) || []);
     setRawMaterials((rm.data as RawMaterial[]) || []);
-    setRequests((rq.data as PurchaseRequestRow[]) || []);
   }
   useEffect(() => { loadMeta(); }, []);
+
+  // The create form may choose any branch already available to this user.
+  // Only load approved requests for that specific branch, never the whole directory.
+  const requestBranch = modalOpen && can('purchases.manage') && !branchesLoading
+    && branches.some(branch => branch.id === form.branch_id) ? form.branch_id : '';
+  const requests = requestBranch && requestLookup?.branchId === requestBranch ? requestLookup.rows : [];
+  useEffect(() => {
+    let active = true;
+    setRequestLookup(null);
+    if (requestBranch) {
+      void (async () => {
+        const { data, error } = await supabase.from('purchase_requests').select('*')
+          .eq('branch_id', requestBranch).eq('status', 'approved').order('request_number', { ascending: false });
+        if (active && !error) setRequestLookup({
+          branchId: requestBranch,
+          rows: ((data as PurchaseRequestRow[]) || []).filter(row => row.branch_id === requestBranch && row.status === 'approved'),
+        });
+      })();
+    }
+    return () => { active = false; };
+  }, [requestBranch]);
 
 
   const openAdd = () => {
@@ -129,7 +148,8 @@ export function RfqsPage() {
   const removeLine = (i: number) => setLineItems(lineItems.filter((_, idx) => idx !== i));
 
   const save = async () => {
-    if (!form.branch_id) { show(t('required') + ': ' + t('branch'), 'error'); return; }
+    if (!requestBranch) { show(t('required') + ': ' + t('branch'), 'error'); return; }
+    if (form.request_id && !requests.some(request => request.id === form.request_id)) { show(t('required') + ': ' + t('createRfqFromRequest'), 'error'); return; }
     const validItems = lineItems.filter((l) => (l.line_type === 'product' ? l.product_id : l.raw_material_id) && l.quantity > 0);
     if (!form.request_id && validItems.length === 0) { show(t('required') + ': ' + t('addItem'), 'error'); return; }
 
@@ -271,7 +291,7 @@ export function RfqsPage() {
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={t('createRfq')} size="xl">
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <Select label={t('branch')} value={form.branch_id} onChange={(e) => setForm({ ...form, branch_id: e.target.value })} required>
+            <Select label={t('branch')} value={form.branch_id} onChange={(e) => { setRequestLookup(null); setForm({ ...form, branch_id: e.target.value, request_id: '' }); }} required>
               <option value="">--</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
