@@ -266,18 +266,23 @@ test('Odoo-style report directory preserves authorized report selection, favorit
 
 test('Reports entry has no KPI/charts and selected report exports the same authorized rows', async ({page}) => {
   await page.setViewportSize({width:1440,height:900});
-  const {writes}=await fixture(page,'en','light');
+  const {queries,writes,openReportPage}=await fixture(page,'en','light');
+  // Close the dashboard document before installing the report-only observers.
+  // Hash navigation alone may overlap its already-started async overview reads.
+  page=await openReportPage();
+  queries.length=0;
   const overviewRequests:string[]=[];
   await page.route('**/rest/v1/rpc/get_dashboard_sales_snapshot', async route => {
-    if (page.url().includes('#/reports')) overviewRequests.push('dashboard');
+    overviewRequests.push('dashboard');
     await route.fallback();
   });
   await page.route('**/rest/v1/rpc/get_income_statement', async route => {
-    if (page.url().includes('#/reports')) overviewRequests.push('income');
+    overviewRequests.push('income');
     await route.fallback();
   });
   await page.goto('/#/reports?from=2026-12-19&to=2026-12-21');
   await expect(page.getByTestId('premier-reports-content')).toContainText('Select a report and date range');
+  await expectFixtureActor(page);
   await expect(page.getByTestId('reports-performance-summary')).toHaveCount(0);
   await expect(page.getByTestId('reports-daily-sales-chart')).toHaveCount(0);
   await expect(page.getByTestId('income-completion-checklist')).toHaveCount(0);
@@ -303,6 +308,9 @@ test('Reports entry has no KPI/charts and selected report exports the same autho
   const cells=JSON.stringify(workbook.SheetNames.map(name => XLSX.utils.sheet_to_json(workbook.Sheets[name],{header:1})));
   expect(cells).toContain('DEMO-121');
   expect(cells).not.toContain('DEMO-120');
+  const reportReads=queries.filter(url=>(url.searchParams.get('select')||'').includes('cashier:users!fk_sales_cashier'));
+  expect(reportReads.length).toBeGreaterThan(0);
+  expect(reportReads.every(url=>['eq.'+branch,'in.('+branch+')'].includes(url.searchParams.get('branch_id')||''))).toBe(true);
   expect(overviewRequests).toEqual([]);
   expect(writes).toEqual([]);
 });
@@ -1165,5 +1173,84 @@ test('Unified report workspace switches recorded consumption and peak hours with
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(reportReads.length).toBeGreaterThanOrEqual(4);
   expect(reportReads.every(args=>args.p_branch_id===branch || args.p_branch===branch)).toBe(true);
+  expect(writes).toEqual([]);
+});
+
+for(const mode of [{lang:'en',width:1280},{lang:'ar',width:390}] as const){
+  test(`Peak hours Excel exactly matches filtered on-screen counts (${mode.lang})`,async({page})=>{
+    test.setTimeout(60_000);
+    const ar=mode.lang==='ar';
+    await page.setViewportSize({width:mode.width,height:844});
+    const {writes}=await fixture(page,mode.lang,'light',true);
+    const reads:Record<string,unknown>[]=[];
+    let held:import('@playwright/test').Route|undefined;
+    await page.route('**/rpc/get_workspace_order_hours',async route=>{
+      const args=route.request().postDataJSON() as Record<string,unknown>;reads.push(args);
+      if(args.p_days===30){held=route;return;}
+      return route.fulfill({json:[
+        {weekday:1,hour:10,order_type:'quick',channel:'pos',orders:2},
+        {weekday:1,hour:10,order_type:'quick',channel:'pos',orders:3},
+        {weekday:2,hour:14,order_type:'quick',channel:'pos',orders:4},
+        {weekday:1,hour:10,order_type:'dine_in',channel:'website',orders:8},
+        {weekday:4,hour:20,order_type:'delivery',channel:'pos',orders:7},
+      ]});
+    });
+    await page.goto('/#/reports?section=special&view=peak_hours&from=2026-12-19&to=2026-12-21');
+    const root=page.getByTestId('order-hours-page'),table=root.locator('table'),excel=root.getByTestId('peak-hours-export-excel');
+    await expect(table).toHaveCount(1);
+    const source=root.getByLabel(ar?'المصدر':'Source',{exact:true}),type=root.getByLabel(ar?'نوع الطلب':'Order type',{exact:true});
+    await source.selectOption('pos');await type.selectOption('quick');
+    await expect(root).toContainText(ar?/الإجمالي · [٩9]/:'Total · 9');
+    await expect(excel).toBeEnabled();
+    const header=await table.locator('thead th').allTextContents();
+    const display=await table.locator('tbody tr').evaluateAll(rows=>rows.map(row=>Array.from(row.querySelectorAll('th,td')).map((cell,i)=>{
+      const value=(cell.textContent||'').trim();
+      return i===0?value:Number(value.replace(/[٠-٩]/g,digit=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[٬,]/g,''));
+    })));
+    expect(header).toHaveLength(25);expect(display).toHaveLength(7);
+    expect(display.every(row=>row.length===25)).toBe(true);
+    expect(display.flatMap(row=>row.slice(1)).reduce<number>((sum,cell)=>sum+Number(cell),0)).toBe(9);
+    const before=reads.length;
+    const downloadPromise=page.waitForEvent('download');await excel.click();const download=await downloadPromise;
+    expect(download.suggestedFilename()).toBe('report_peak_hours_7d.xlsx');
+    const path=await download.path();
+    const workbook=XLSX.read(readFileSync(path!),{type:'buffer'});
+    const data=XLSX.utils.sheet_to_json(workbook.Sheets[ar?'أوقات الذروة':'Peak hours'],{header:1});
+    expect(data).toEqual([header,...display]);
+    const summary=XLSX.utils.sheet_to_json(workbook.Sheets[ar?'ملخص':'Summary'],{header:1});
+    expect(summary).toContainEqual([ar?'الإجمالي':'Total','9']);
+    expect(JSON.stringify(summary)).toContain(ar?'آخر 7 أيام':'Last 7 days');
+    expect(JSON.stringify(summary)).toContain(ar?'نقطة البيع':'Point of sale');
+    expect(JSON.stringify(summary)).toContain(ar?'سريع':'Quick');
+    expect(reads).toHaveLength(before);
+    await source.selectOption('website');
+    await expect(table).toHaveCount(0);await expect(excel).toBeDisabled();
+    await source.selectOption('pos');await expect(excel).toBeEnabled();
+    await root.getByLabel(ar?'الفترة':'Period',{exact:true}).selectOption('30');
+    await expect.poll(()=>!!held).toBe(true);
+    await expect(excel).toBeDisabled();await expect(table).toHaveCount(0);
+    await held!.fulfill({status:500,json:{message:'Synthetic unavailable report'}});
+    await expect(root.getByRole('alert')).toBeVisible();await expect(excel).toBeDisabled();
+    expect(reads.every(args=>args.p_branch===branch)).toBe(true);
+    expect(reads.map(args=>args.p_days)).toEqual([7,30]);
+    expect(writes).toEqual([]);
+  });
+}
+
+test('Peak hours legacy link remains readable without granting Excel or extended history',async({page})=>{
+  const grants:Permission[]=[...DEFAULT_ROLE_PERMISSIONS.cashier,'reports.view'];
+  const {writes,openReportPage}=await fixture(page,'en','light',true,'cashier',false,grants);
+  page=await openReportPage();
+  const reads:Record<string,unknown>[]=[];
+  await page.route('**/rpc/get_workspace_order_hours',async route=>{
+    reads.push(route.request().postDataJSON());
+    return route.fulfill({json:[{weekday:1,hour:10,order_type:'quick',channel:'pos',orders:9}]});
+  });
+  await page.goto('/#/reports/peak-hours');
+  const root=page.getByTestId('order-hours-page');
+  await expect(root.locator('table')).toHaveCount(1);await expect(root).toContainText('Total · 9');
+  await expect(root.getByTestId('peak-hours-export-excel')).toHaveCount(0);
+  await expect(root.getByLabel('Period',{exact:true}).locator('option[value="30"]')).toHaveCount(0);
+  expect(reads).toEqual([{p_branch:branch,p_days:7}]);
   expect(writes).toEqual([]);
 });
