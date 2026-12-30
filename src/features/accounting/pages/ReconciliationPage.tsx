@@ -4,6 +4,8 @@ import { Plus, Eye, Link2, CheckCircle2, CircleDashed } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
+import { AuthorizedTestSaleWorkflow } from '../components/AuthorizedTestSaleWorkflow';
 import { useToast } from '@/components/Toast';
 import { DesignSurface, DesignPageHeader, DesignPanel, DesignPagination } from '@/components/design';
 import { DataTable, type Column } from '@/components/DataTable';
@@ -28,12 +30,35 @@ export function ReconciliationPage() {
   const branchScope = useBranchScope();
   const history = useHistoryAccess();
   const can = useCan();
+  const { user, session } = useAuth();
   const { effectiveSettings } = useSettings();
   const branches = branchScope.organizationBranches;
   const isAr = lang === 'ar';
 
   const [accountScope, setAccountScope] = useState<{ branchId: string | null; accounts: TreasuryAccount[] }>({ branchId: null, accounts: [] });
   const effectiveBranchFilter = branchScope.actionBranchId;
+  // Exact server-approved case availability; only a global authenticated
+  // Super Admin in the currently selected authorized branch may see a button.
+  const reviewEligible = user?.role === 'super_admin' && user.is_active === true &&
+    !!session?.user?.id && session.user.id === user.id && can('accounting.reconciliation.manage') &&
+    !branchScope.loading && !!effectiveBranchFilter && branchScope.selectedBranchIds.includes(effectiveBranchFilter);
+  const reviewScopeKey = reviewEligible ? user!.id + ':' + effectiveBranchFilter : '';
+  const [caseAvailability, setCaseAvailability] = useState<{ key: string; available: boolean } | null>(null);
+  const [caseReviewOpen, setCaseReviewOpen] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setCaseAvailability(null);
+    setCaseReviewOpen(false);
+    if (reviewEligible && effectiveBranchFilter) {
+      void Promise.resolve(supabase.rpc('has_authorized_test_sale_case', { p_branch: effectiveBranchFilter }))
+        .then(({ data, error }) => {
+          if (current) setCaseAvailability({ key: reviewScopeKey, available: !error && data === true });
+        }).catch(() => { if (current) setCaseAvailability({ key: reviewScopeKey, available: false }); });
+    }
+    return () => { current = false; };
+  }, [reviewScopeKey, reviewEligible, effectiveBranchFilter]);
+  const canShowCaseReview = !!reviewEligible && caseAvailability?.key === reviewScopeKey && caseAvailability.available;
+
   const accounts = accountScope.branchId === effectiveBranchFilter ? accountScope.accounts : [];
   const currency = effectiveSettings(effectiveBranchFilter)?.currency || 'EGP';
   const { rows: items, loading, error, total, hasMore, loadMore, loadingMore, refresh: reloadRecon } = usePaginatedRows<BankReconciliation>({
@@ -200,8 +225,13 @@ export function ReconciliationPage() {
       <DesignPageHeader
         title={t('bankReconciliation')}
         subtitle={t('reconciliation')}
-        actions={can('accounting.reconciliation.create') && (
-          <Button size="sm" onClick={() => { setCreateForm({ treasury_account_id: '', statement_date: todayISO(), statement_balance: '' }); setCreateOpen(true); }}><Plus className="w-4 h-4" /> {t('reconciliation')}</Button>
+        actions={(can('accounting.reconciliation.create') || canShowCaseReview) && (
+          <>
+            {canShowCaseReview && <Button size="sm" variant="secondary" onClick={() => setCaseReviewOpen(true)}>
+              {isAr ? 'مراجعة حالة اختبار معتمدة' : 'Review authorized test case'}
+            </Button>}
+            {can('accounting.reconciliation.create') && <Button size="sm" onClick={() => { setCreateForm({ treasury_account_id: '', statement_date: todayISO(), statement_balance: '' }); setCreateOpen(true); }}><Plus className="w-4 h-4" /> {t('reconciliation')}</Button>}
+          </>
         )}
       />
 
@@ -222,6 +252,12 @@ export function ReconciliationPage() {
         <DataTable renderDesktopTable={renderPremierDesktopTable} columns={columns} data={items} loading={loading} error={error} emptyMessage={t('noData')} />
         <DesignPagination loaded={items.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} />
       </DesignPanel>
+
+      {canShowCaseReview && caseReviewOpen && effectiveBranchFilter && (
+        <Modal open={true} onClose={() => setCaseReviewOpen(false)} title={isAr ? 'مراجعة حالة اختبار محددة' : 'Authorized test-sale review'} size="lg">
+          <AuthorizedTestSaleWorkflow key={reviewScopeKey} branchId={effectiveBranchFilter} isAr={isAr} />
+        </Modal>
+      )}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title={t('reconciliation')}>
         <div className="space-y-4">
