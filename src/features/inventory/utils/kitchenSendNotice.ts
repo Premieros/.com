@@ -15,10 +15,21 @@ export type KitchenTransferNotice = {
 /** One sent kitchen line may move between orders or be partially split,
  * but its original sent_at stays unchanged. New sends to an existing order
  * must still ring. Legacy rows without send time do not trigger false bells. */
+function kitchenSends(items: KitchenQueueItem[]) {
+  return items.flatMap(ticket => ticket.items.flatMap(line => {
+    if (!line.order_item_id) return [];
+    // New quantity sent on an existing line retains its original sent_at.
+    // The queue's recorded send parts expose the additional sends individually.
+    const parts = line.send_parts?.length ? line.send_parts : [line];
+    return parts.filter(part => part.sent_at && part.quantity > 0).map(part => ({
+      key: `${ticket.station}:${line.order_item_id}:${part.sent_at}`,
+      sent: Date.parse(part.sent_at!),
+    }));
+  }));
+}
+
 export function kitchenSentLineKeys(items: KitchenQueueItem[]): Set<string> {
-  return new Set(items.flatMap(ticket => ticket.items
-    .filter(line => line.order_item_id && line.sent_at)
-    .map(line => `${ticket.station}:${line.order_item_id}:${line.sent_at}`)));
+  return new Set(kitchenSends(items).filter(send => Number.isFinite(send.sent)).map(send => send.key));
 }
 
 export function hasGenuinelyNewKitchenSend(
@@ -27,12 +38,8 @@ export function hasGenuinelyNewKitchenSend(
   previousReadAt: number | null,
 ): boolean {
   if (!previous || previousReadAt == null) return false;
-  return current.some(ticket => ticket.items.some(line => {
-    if (!line.order_item_id || !line.sent_at) return false;
-    const sent = Date.parse(line.sent_at);
-    // A partial move can clone a send row with a fresh ID but retains its
-    // earlier sent_at. It must not ring as a newly prepared kitchen order.
-    return Number.isFinite(sent) && sent > previousReadAt
-      && !previous.has(`${ticket.station}:${line.order_item_id}:${line.sent_at}`);
-  }));
+  // A partial move can clone a send row with a fresh ID but retains its
+  // earlier sent_at. It must not ring as a newly prepared kitchen order.
+  return kitchenSends(current).some(send => Number.isFinite(send.sent)
+    && send.sent > previousReadAt && !previous.has(send.key));
 }
