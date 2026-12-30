@@ -11,7 +11,7 @@ const { createOrder, updateOrder, send, show, t } = vi.hoisted(() => ({
   t: (key: string) => key,
 }));
 vi.mock('@/api', () => ({
-  supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) }) },
+  supabase: { from: () => { const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: null }) }; return query; } },
   floorPlan: { createOrder, updateOrder },
 }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'cashier' } }) }));
