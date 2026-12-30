@@ -219,7 +219,7 @@ export function ShiftsPage() {
     setCloseForm({ actual_amount: expected, notes: '' });
   };
 
-  const finishClose = async (res: ShiftCloseResult, preservedOpenOrders: boolean) => {
+  const finishClose = async (res: ShiftCloseResult, preservedOpenOrders: boolean, autoReportScope: ReportPrintScope) => {
     if (!closeTarget) return;
     await logAudit('update', 'shifts', closeTarget.id, {
       expected: res.expected,
@@ -237,7 +237,7 @@ export function ShiftsPage() {
       branchId: closeTarget.branch_id,
       currency: effectiveSettings(closeTarget.branch_id)?.currency || currency,
       lang,
-      scope: scopeForReport(closeTarget.branch_id),
+      scope: autoReportScope,
     });
     if (!zQueued.accepted) {
       show(
@@ -264,6 +264,7 @@ export function ShiftsPage() {
 
   const closeShift = async () => {
     if (!closeTarget || closing) return;
+    const autoReportScope=scopeForReport(closeTarget.branch_id);
     setClosing(true);
     try {
       const { data, error: closeError } = await api.shifts.close({
@@ -291,7 +292,7 @@ export function ShiftsPage() {
         show(res?.detail || res?.error || t('error'), 'error');
         return;
       }
-      await finishClose(res, false);
+      await finishClose(res, false, autoReportScope);
     } finally {
       setClosing(false);
     }
@@ -299,6 +300,7 @@ export function ShiftsPage() {
 
   const closeShiftWithOpenOrders = async () => {
     if (!closeTarget || closing || !can('shifts.close') || !can('shifts.close_with_open_orders')) return;
+    const autoReportScope=scopeForReport(closeTarget.branch_id);
     setClosing(true);
     try {
       const { data, error: closeError } = await api.shifts.closeWithOpenOrders({
@@ -312,7 +314,7 @@ export function ShiftsPage() {
         show(res?.detail || res?.error || t('error'), 'error');
         return;
       }
-      await finishClose(res, true);
+      await finishClose(res, true, autoReportScope);
     } finally {
       setClosing(false);
     }
@@ -357,11 +359,11 @@ export function ShiftsPage() {
       : dayDate;
   };
 
-  const printDayReport = async (reportDateOverride?: string) => {
+  const printDayReport = async (reportDateOverride?: string, autoScope?: { branchId:string; scope:ReportPrintScope }) => {
     if (!targetBranchId) { show(t('selectBranchFirst'), 'error'); return; }
     if(printingRef.current)return;
-    const requestedBranch=targetBranchId;
-    const scope=scopeForReport(requestedBranch);
+    const requestedBranch=autoScope?.branchId||targetBranchId;
+    const scope=autoScope?.scope||scopeForReport(requestedBranch);
     if(!scope.current())return;
     printingRef.current=true;
     try {
@@ -379,6 +381,7 @@ export function ShiftsPage() {
 
   const closeDay = async () => {
     if (!targetBranchId || dayClosing) { if (!targetBranchId) show(t('selectBranchFirst'), 'error'); return; }
+    const autoScope={branchId:targetBranchId,scope:scopeForReport(targetBranchId)};
     setDayClosing(true);
     try {
       const { data, error: closeError } = await api.shifts.dayClose({
@@ -438,7 +441,7 @@ export function ShiftsPage() {
           : (isAr ? 'تم إغلاق اليوم وحفظ التقرير الثابت' : 'Day closed and immutable snapshot saved'), 'success');
       setDayCloseModal(false);
       await reloadShifts();
-      await printDayReport(closedBusinessDate);
+      await printDayReport(closedBusinessDate,autoScope);
     } finally {
       setDayClosing(false);
     }

@@ -143,6 +143,7 @@ export function ShiftModal({
       show(isAr ? 'أدخل المبلغ الفعلي أولاً' : 'Enter the actual cash amount first', 'error');
       return;
     }
+    const autoReportScope=scopeForShift(false);
     setSensitiveAction('force_close');
     try {
       const { data, error } = await api.shifts.forceClose({
@@ -172,7 +173,7 @@ export function ShiftModal({
         branchId: branchId || '',
         currency,
         lang,
-        scope:scopeForShift(false),
+        scope:autoReportScope,
       });
       if (!zQueued.accepted) {
         show(
@@ -234,6 +235,7 @@ export function ShiftModal({
       return;
     }
 
+    const autoReportScope=scopeForShift(false);
     setClosing(true);
     try {
       const { data, error } = await api.shifts.close({
@@ -280,7 +282,7 @@ export function ShiftModal({
         branchId: branchId || '',
         currency,
         lang,
-        scope:scopeForShift(false),
+        scope:autoReportScope,
       });
       if (!zQueued.accepted) {
         show(
@@ -307,6 +309,7 @@ export function ShiftModal({
       return;
     }
 
+    const autoReportScope=scopeForShift(false);
     setClosing(true);
     try {
       const { data, error } = await api.shifts.closeWithOpenOrders({
@@ -327,7 +330,7 @@ export function ShiftModal({
         branchId: branchId || '',
         currency,
         lang,
-        scope:scopeForShift(false),
+        scope:autoReportScope,
       });
       if (!zQueued.accepted) {
         show(
