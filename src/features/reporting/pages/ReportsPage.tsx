@@ -1965,6 +1965,15 @@ export function ReportsPage({ controlledReportType, onReportTypeChange, controll
             : formatFinancialCurrency(summary.total, currency, lang)}</strong></span>}
           <span>{reportType === 'inventory' ? (lang==='ar'?'الأرصدة الظاهرة':'Matching balances') : summaryPresentation.countLabel}: <strong className="tabular-nums text-ui-text">{reportType === 'inventory' || productGrouped ? presentedRows.length : summary.count}</strong></span>
           {summaryPresentation.note && <p className="w-full" role="note">{summaryPresentation.note}</p>}
+          {reportType === 'raw_material_consumption' && data.length > 0
+            && can('reports.view') && can('reports.costing') && reportBranchIds.length === 1 && reportBranchIds[0] === branchFilter && <button
+              type="button" data-testid="raw-consumption-net-link"
+              className="rounded-lg border border-ui-border px-3 py-2 text-xs font-semibold text-ui-text"
+              onClick={() => navigate(`${APP_ROUTES.consumptionReport}?${new URLSearchParams({
+                type:'recorded_raw_consumption', from:appliedReport.current.from, to:appliedReport.current.to, autorun:'1',
+              })}`)}>
+              {lang === 'ar' ? 'عرض صافي استهلاك الخامات المسجل لنفس الفترة' : 'View recorded net raw consumption for this period'}
+            </button>}
         </div>}
         <div className="mb-2 flex min-w-0 flex-wrap items-center gap-1.5 empty:hidden" data-testid="report-applied-filters">
           {REPORT_FILTER_DIMS[reportType].flatMap(dim => {
