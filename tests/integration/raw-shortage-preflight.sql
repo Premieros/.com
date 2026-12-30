@@ -25,8 +25,8 @@ BEGIN
  VALUES(cashier,'raw-cashier-'||token||'@ci.invalid','Synthetic Cashier','cashier',branch,true);
  INSERT INTO auth.users(id,email,created_at,updated_at) VALUES(second_cashier,'raw-neg-'||token||'@ci.invalid',now(),now()),(no_pay_user,'raw-no-pay-'||token||'@ci.invalid',now(),now());
  INSERT INTO public.users(id,email,full_name,role,branch_id,is_active) VALUES
- (second_cashier,'raw-neg-'||token||'@ci.invalid','Synthetic Negative Cashier','cashier',second_branch),
- (no_pay_user,'raw-no-pay-'||token||'@ci.invalid','Synthetic No Pay',no_pay_role,branch);
+ (second_cashier,'raw-neg-'||token||'@ci.invalid','Synthetic Negative Cashier','cashier',second_branch,true),
+ (no_pay_user,'raw-no-pay-'||token||'@ci.invalid','Synthetic No Pay',no_pay_role,branch,true);
  PERFORM set_config('app.user_id',actor::text,true);
  PERFORM set_config('app.jwt',jsonb_build_object('sub',actor,'role','authenticated')::text,true);
  PERFORM set_config('app.register_branch','off',true);
