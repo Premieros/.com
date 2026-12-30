@@ -50,6 +50,7 @@ import { useOrganizationModules } from '@/core/modules/OrganizationModulesContex
 import { resolvePosBusinessSurface } from '../businessSurface';
 import { useCan } from '@/lib/permissions';
 import { ManualPaymentApprovalsModal } from '../components/checkout/ManualPaymentApprovalsModal';
+import { openRawShortagePurchaseWindow } from '@/features/trade/services/rawShortagePurchaseDraft';
 import { QrInbox } from '@/features/qr/QrInbox';
 
 const EMPTY_POS_STOCK_MAP: Record<string, number> = {};
@@ -259,6 +260,31 @@ export function PosWorkspacePage() {
   }, [pos.receiptSaleId, refreshLiveStockMap]);
 
   const live = useActiveOrders(effectiveBranch);
+
+  const [shortagePurchaseOpening, setShortagePurchaseOpening] = useState(false);
+  const shortagePurchaseLock = useRef(false);
+  const canOpenShortagePurchase = can('purchases.view') && can('purchases.manage');
+  const liveShortagePurchase = useRef({ advice: pos.rawShortageAdvice, allowed: canOpenShortagePurchase, hasUnresolved: pos.hasUnresolvedCheckout });
+  liveShortagePurchase.current = { advice: pos.rawShortageAdvice, allowed: canOpenShortagePurchase, hasUnresolved: pos.hasUnresolvedCheckout };
+  const openShortagePurchase = async () => {
+    const advice = liveShortagePurchase.current.advice;
+    if (!advice || !liveShortagePurchase.current.allowed || liveShortagePurchase.current.hasUnresolved() || shortagePurchaseLock.current) return;
+    shortagePurchaseLock.current = true;
+    setShortagePurchaseOpening(true);
+    try {
+      const accepted = await openRawShortagePurchaseWindow(advice, () =>
+        liveShortagePurchase.current.advice === advice && liveShortagePurchase.current.allowed && !liveShortagePurchase.current.hasUnresolved());
+      if (accepted) {
+        if (liveShortagePurchase.current.advice === advice) pos.clearRawShortageAdvice();
+        show(isAr ? 'تم تجهيز مسودة المشتريات. اختر المورد والأسعار ثم احفظها بنفسك؛ السلة لم تتغير.' : 'Purchase draft is ready. Select a supplier and prices, then save it yourself; the cart is unchanged.', 'info');
+      } else {
+        show(isAr ? 'تعذر فتح مسودة المشتريات. راجع صلاحية المشتريات والفرع أو السماح بالنوافذ، ثم حاول مرة أخرى؛ السلة لم تتغير.' : 'Could not open the purchase draft. Check purchasing access, branch or popup settings and try again; the cart is unchanged.', 'warning');
+      }
+    } finally {
+      shortagePurchaseLock.current = false;
+      setShortagePurchaseOpening(false);
+    }
+  };
 
   const scannerBlocked = panel || pos.checkoutOpen || mobileOrderOpen || configProduct || configItem || customerModalOpen || tableModalOpen || shiftModalOpen || voidModalOpen || transferModalOpen || manualPaymentApprovalsOpen;
   const barcodeScope = effectiveBranch && !scannerBlocked
@@ -1069,6 +1095,24 @@ export function PosWorkspacePage() {
             className="shrink-0 rounded-lg border border-ui-warning/40 bg-ui-surface px-2.5 py-1.5 text-[11px] font-black text-ui-text"
           >
             {isAr ? 'تحديث' : 'Retry'}
+          </button>
+        </div>
+      )}
+
+      {pos.rawShortageAdvice && (
+        <div data-testid="pos-raw-shortage-advice" role="status" className="flex flex-wrap items-center gap-2 border-b border-ui-warning/30 bg-ui-warning/10 px-3 py-2 text-sm text-ui-text">
+          <p className="min-w-0 flex-1">
+            {pos.rawShortageAdvice.source === 'before_send'
+              ? (isAr ? `لم يُرسل طلب البيع. توجد ${pos.rawShortageAdvice.lines.length} خامات ناقصة حسب رصيد المخزن.` : `No sale was sent. ${pos.rawShortageAdvice.lines.length} raw materials are short in the warehouse.`)
+              : (isAr ? `رُفض البيع بسبب نقص ${pos.rawShortageAdvice.lines.length} خامات، ولم تُسجل الفاتورة.` : `The sale was rejected due to ${pos.rawShortageAdvice.lines.length} raw shortages; no invoice was recorded.`)}
+            {!canOpenShortagePurchase && (isAr ? ' اطلب من مسؤول المشتريات استكمالها.' : ' Ask the purchasing manager to replenish them.')}
+          </p>
+          {canOpenShortagePurchase && <button type="button" data-testid="pos-open-shortage-purchase" disabled={shortagePurchaseOpening || pos.completing}
+            onClick={() => void openShortagePurchase()} className="rounded-lg bg-ui-primary px-3 py-2 font-semibold text-ui-primary-fg disabled:opacity-50">
+            {shortagePurchaseOpening ? (isAr ? 'جارٍ فتح المسودة…' : 'Opening draft…') : (isAr ? 'فتح مسودة مشتريات' : 'Open purchase draft')}
+          </button>}
+          <button type="button" onClick={pos.clearRawShortageAdvice} className="rounded-lg border border-ui-border px-2 py-2 text-xs">
+            {isAr ? 'إغلاق' : 'Dismiss'}
           </button>
         </div>
       )}

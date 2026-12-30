@@ -60,6 +60,10 @@ export const pos = {
     }
   },
 
+  previewStrictDirectRawShortage(p: { p_branch_id: string; p_warehouse_id: string; p_items: SaleItemInput[] }): ApiResult<RpcResult & { preview_only?: boolean; raw_shortage?: unknown }> {
+    return rpc('preview_strict_direct_raw_shortage', p);
+  },
+
   sendToKitchen(p: { p_order_id: string; p_sent_by?: string | null }): ApiResult<RpcResult & { order_id?: string; sent?: unknown[]; items_sent_count?: number; all_sent?: boolean }> { return rpc('send_to_kitchen', p); },
   nextDocumentNumber(p: { p_type: string }): ApiResult<RpcResult> { return rpc('next_sale_document_number', p); },
   transferOrderItemToTable(p: { p_order_id: string; p_order_item_id: string; p_target_table_id: string }): ApiResult<RpcResult & { target_order_id?: string; target_order_number?: string; source_order_empty?: boolean; inventory_changed?: boolean; kds_changed?: boolean }> {
