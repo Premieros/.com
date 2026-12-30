@@ -29,7 +29,7 @@ import {
   type FixedThermalTemplate,
   type PrinterRouteConfig,
 } from '../../services/localPrintAgent';
-import { filterPrintQueueJobs, printQueueDiagnostics, printQueueErrorLabel, printQueueJobSummary, scopeVisiblePrintQueueJobs, isStalePrintJob, type PrintQueueFilter } from '../../services/printQueueDiagnostics';
+import { filterPrintQueueJobs, printQueueDiagnostics, printQueueErrorLabel, printQueueReviewLabel, printQueueJobSummary, scopeVisiblePrintQueueJobs, isStalePrintJob, type PrintQueueFilter } from '../../services/printQueueDiagnostics';
 import {
   getCloudPrintAgentBranchId,
   isCloudPrintAgentEnabled,
@@ -657,6 +657,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
             <tbody>
               {visibleQueueJobs.map((job) => {
                 const label = printQueueJobSummary(job);
+                const review = printQueueReviewLabel(job, isAr);
                 return (
                   <tr key={job.id} className="border-t border-ui-border text-ui-text">
                     <td className="whitespace-nowrap px-3 py-2">{new Date(job.created_at).toLocaleString(isAr ? 'ar-EG' : 'en-US')}</td>
@@ -664,10 +665,10 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
                     <td className="px-3 py-2">{label.table}</td>
                     <td className="px-3 py-2 font-mono">{job.station_code || '—'}</td>
                     <td className="px-3 py-2">
-                      <span className="rounded-full border border-ui-border bg-ui-page px-2 py-1 font-bold">{job.status}</span>
+                      <span className="rounded-full border border-ui-border bg-ui-page px-2 py-1 font-bold">{job.status}{review ? (isAr ? ' · مراجعة قديمة' : ' · Legacy review') : ''}</span>
                     </td>
                     <td className="px-3 py-2">{job.attempts}</td>
-                    <td className="max-w-[280px] px-3 py-2 text-ui-muted" title={job.last_error || ''}>{printQueueErrorLabel(job.last_error, isAr)}</td>
+                    <td className="max-w-[280px] px-3 py-2 text-ui-muted" title={job.last_error || ''}>{review ? <><span>{review}</span>{job.last_error && <div className="mt-1">{printQueueErrorLabel(job.last_error, isAr)}</div>}</> : printQueueErrorLabel(job.last_error, isAr)}</td>
                     <td className="px-3 py-2"><button type="button" onClick={() => void copyQueueDiagnostics(job)}
                       className="inline-flex items-center gap-1 rounded-lg border border-ui-border px-2 py-1 text-ui-primary"
                       aria-label={isAr ? 'نسخ معلومات التذكرة' : 'Copy job diagnostics'}>
@@ -679,7 +680,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           {isAr ? 'راجع الطابعة والسجل قبل أي إعادة.' : 'Check printer and log before retrying.'}
                         </span>
-                      ) : (job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && (job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF' || job.status === 'failed' || (job.status === 'pending' && job.last_error !== 'KITCHEN_VOID_NATIVE_BIND_DEFERRED' && getDesktopConnectionState().kind !== 'ready')) ? (
+                      ) : (job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && (job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF' || job.status === 'failed' || (job.status === 'pending' && !review && job.last_error !== 'KITCHEN_VOID_NATIVE_BIND_DEFERRED' && getDesktopConnectionState().kind !== 'ready')) ? (
                         <button type="button" disabled={manualHandoffJobId === job.id} onClick={() => void handoffQueueJobToManual(job)}
                           className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-2 py-1 font-bold text-amber-800 disabled:opacity-50">
                           <Printer className="h-3.5 w-3.5" />{manualHandoffJobId === job.id ? (isAr ? 'جارٍ السحب...' : 'Withdrawing...') : (job.status === 'manual' ? (isAr ? 'استئناف نفس الطباعة' : 'Resume same print') : (isAr ? 'طباعة يدوية' : 'Manual print'))}

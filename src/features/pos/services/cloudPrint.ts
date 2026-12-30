@@ -12,7 +12,7 @@ const STORAGE_AGENT_ENABLED_KEY = 'johns_pos_cloud_print_agent_enabled';
 const STORAGE_AGENT_BRANCH_KEY = 'johns_pos_cloud_print_agent_branch_id';
 const STORAGE_AGENT_ID_KEY = 'johns_pos_cloud_print_agent_id';
 
-export interface CloudPrintPayload { text?: string; html?: string; template?: FixedThermalTemplate; paperWidthMm?: number; copies?: number; }
+export interface CloudPrintPayload { event?: string; void_id?: string; text?: string; html?: string; template?: FixedThermalTemplate; paperWidthMm?: number; copies?: number; }
 export interface CloudPrintJob {
   id: string; branch_id: string; kind: 'kitchen' | 'receipt' | 'test' | 'report'; station_code: string;
   payload: CloudPrintPayload; sale_id?: string | null; expected_print_number?: number | null;
@@ -20,6 +20,7 @@ export interface CloudPrintJob {
 }
 
 export interface CloudPrintQueueRow extends CloudPrintJob {
+  idempotency_key?: string | null;
   status: 'pending' | 'claimed' | 'printing' | 'submitted' | 'failed' | string;
   last_error?: string | null;
   claimed_at?: string | null;
@@ -173,7 +174,7 @@ export async function listCloudPrintQueue(branchId: string, limit = 100): Promis
   if (!scopedBranchId) return [];
   const { data, error } = await supabase
     .from('cloud_print_jobs')
-    .select('id,branch_id,kind,station_code,payload,sale_id,expected_print_number,attempts,status,last_error,claimed_at,submitted_at,printed_at,created_at,updated_at')
+    .select('id,branch_id,kind,station_code,payload,idempotency_key,sale_id,expected_print_number,attempts,status,last_error,claimed_at,submitted_at,printed_at,created_at,updated_at')
     .eq('branch_id', scopedBranchId)
     .order('created_at', { ascending: false })
     .limit(Math.max(1, Math.min(250, Number(limit) || 100)));
