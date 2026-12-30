@@ -378,6 +378,32 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   .footer-line { font-size: ${kitchen ? '11.5pt' : '12pt'}; margin: 1mm 0; }
   .kitchen-end { font-size: 13.5pt; font-weight: 900; margin-top: 1.2mm; }
   .heart { font-size: 16pt; line-height: 1; margin-top: 2mm; }
+  ${kitchen ? `
+  /* Compact prep tickets: retain every field and the existing printer-media
+     contract. Reduce decorative vertical space, not order information. */
+  .receipt { max-width:${printableWidth}mm; margin-inline:auto; padding:1.5mm 2mm; font-size:10.5pt; line-height:1.15; }
+  .brand { font-size:18pt; margin:0 0 .5mm; overflow-wrap:anywhere; }
+  .brand-sub { font-size:8pt; letter-spacing:1px; margin-bottom:1mm; overflow-wrap:anywhere; }
+  .title-row { padding:.6mm 1mm; margin-bottom:.8mm; }
+  .title { font-size:13pt; line-height:1.15; }
+  .subtitle,.slogan,.branch { margin-top:.4mm; overflow-wrap:anywhere; }
+  .station-card { margin:1mm 0; padding:.6mm 1mm; }
+  .station-label { font-size:8pt; letter-spacing:.5px; }
+  .station-name { font-size:13.5pt; line-height:1.15; margin-top:.3mm; }
+  .meta { margin:1mm 0; padding:.6mm 1mm; }
+  .meta-row { grid-template-columns:minmax(0,42%) minmax(0,1fr); gap:1mm; margin:.4mm 0; min-height:0; }
+  .meta-label,.meta-value { min-width:0; grid-column:auto; grid-row:auto; overflow-wrap:anywhere; text-align:start; }
+  .section { margin-top:1mm; padding-top:1mm; }
+  .items-title { font-size:13pt; margin-bottom:.7mm; }
+  .kitchen-item { padding:1mm 0; }
+  .kitchen-main { grid-template-columns:minmax(0,12mm) minmax(0,1fr); gap:1.2mm; font-size:14pt; align-items:start; }
+  .qty-badge { padding:.6mm .4mm; font-size:14pt; overflow-wrap:anywhere; }
+  .modifier,.note { margin-top:.55mm; margin-inline-start:13.2mm; font-size:10.5pt; line-height:1.2; overflow-wrap:anywhere; white-space:pre-wrap; }
+  .note { padding:.5mm .8mm; }
+  .footer { margin-top:1.1mm; }
+  .footer-line { font-size:10pt; margin:.45mm 0; overflow-wrap:anywhere; }
+  .kitchen-end { font-size:11pt; margin-top:.5mm; }
+  ` : ''}
 </style>
 </head>
 <body>
