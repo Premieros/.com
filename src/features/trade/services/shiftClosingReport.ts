@@ -1,6 +1,7 @@
 import { supabase } from '@/api';
 import { formatCurrency, formatFinancialCurrency, formatDateTime, escapeHtml } from '@/lib/format';
 import type { Language } from '@/lib/types';
+import { recordedTestSaleAdjustmentHtml, recordedTestSaleAdjustmentText, type RecordedTestSaleAdjustments } from './testSaleAdjustmentPresentation';
 
 export interface ShiftClosingSummary {
   shiftId: string;
@@ -102,6 +103,8 @@ export interface ShiftClosingSummary {
   }>;
   recordedReturnsIncomplete?: boolean;
   recordedMovementSummaryApplied?: boolean;
+  recordedTestSaleAdjustments?: RecordedTestSaleAdjustments;
+  recordedCorrectedTotalsUnavailable?: boolean;
 
   cashPurchaseDetails?: {
     purchaseId: string;
@@ -424,8 +427,8 @@ export function buildThermalZReportText(summary: ShiftClosingSummary, currency =
     `${isAr ? 'الإلغاءات' : 'Voids'}: ${money(summary.voids)}`,
     `${isAr ? 'المصروفات' : 'Expenses'}: ${money(summary.expenses)}`,
     `${isAr ? 'مشتريات كاش' : 'Cash Purchases'}: ${money(summary.cashPurchases || 0)}`,
-    `${isAr ? 'صافي المبيعات (كل طرق الدفع)' : 'Net Sales (all payment methods)'}: ${money(summary.netSales)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
-    `${isAr ? 'صافي الإيراد' : 'Net Revenue'}: ${money(summary.netRevenue)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
+    `${isAr ? 'صافي المبيعات (كل طرق الدفع)' : 'Net Sales (all payment methods)'}: ${summary.recordedCorrectedTotalsUnavailable ? (isAr ? 'الصافي المصحح غير متاح للتحقق' : 'Corrected net unavailable for verification') : money(summary.netSales)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
+    `${isAr ? 'صافي الإيراد' : 'Net Revenue'}: ${summary.recordedCorrectedTotalsUnavailable ? (isAr ? 'الصافي المصحح غير متاح للتحقق' : 'Corrected net unavailable for verification') : money(summary.netRevenue)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
     line,
     summary.recordedMovementSummaryApplied ? (isAr ? 'صافي حركات طرق الدفع' : 'NET PAYMENT MOVEMENTS') : (isAr ? 'طرق الدفع / PAYMENTS' : 'PAYMENTS'),
     ...summary.paymentMethods.map((pm) =>
@@ -446,6 +449,9 @@ export function buildThermalZReportText(summary: ShiftClosingSummary, currency =
     if (summary.recordedReturnsIncomplete) rows.push(isAr ? 'بعض تفاصيل المرتجعات غير متاحة' : 'Some refund details are unavailable');
     rows.push(isAr ? 'ضريبة المرتجعات غير مؤكدة في هذا التقرير' : 'Refund VAT is not verified in this report');
   }
+
+  const testAdjustmentRows = recordedTestSaleAdjustmentText(summary.recordedTestSaleAdjustments, lang, money);
+  if (testAdjustmentRows.length) rows.push(line, ...testAdjustmentRows);
 
   const drawer=drawerPresentation(summary,isAr);
   const drawerMoney=(n:number)=>Number.isFinite(n)?money(n):drawer.unavailable;
@@ -598,7 +604,7 @@ export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency =
   ${(summary.recordedReturnsIncomplete || (summary.recordedReturnDetails?.length && Math.abs(summary.recordedReturnDetails.reduce((sum,ret)=>sum+ret.amount,0)-summary.returns)>0.005)) ? `<div style="font-size:9px;">${isAr ? 'ملخص صافي المبيعات يحتاج مطابقة' : 'Net sales summary needs reconciliation'}</div>` : ''}
   <div class="flex justify-between py-1 font-black border-t border-b" style="font-size: 12px;">
     <span>${isAr ? 'صافي المبيعات (كل طرق الدفع):' : 'Net Sales (all payment methods):'}</span>
-    <span>${formatCurrency(summary.netSales, currency, lang)}</span>
+    <span>${summary.recordedCorrectedTotalsUnavailable ? (isAr ? 'الصافي المصحح غير متاح للتحقق' : 'Corrected net unavailable for verification') : formatCurrency(summary.netSales, currency, lang)}</span>
   </div>
 
   <!-- Payment Methods Breakdown -->
@@ -629,6 +635,7 @@ export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency =
     ${summary.recordedReturnsIncomplete ? `<div>${isAr ? 'بعض تفاصيل المرتجعات غير متاحة' : 'Some refund details are unavailable'}</div>` : ''}
     <div style="font-size:9px;">${isAr ? 'ضريبة المرتجعات غير مؤكدة في هذا التقرير' : 'Refund VAT is not verified in this report'}</div>
   ` : ''}
+  ${recordedTestSaleAdjustmentHtml(summary.recordedTestSaleAdjustments, lang, n => formatFinancialCurrency(n, currency, lang), 'section-title')}
   <!-- Cash Drawer Balancing -->
   <div class="section-title">${isAr ? 'تسوية الدرج والنقدية' : 'CASH RECONCILIATION'}</div>
   <div class="flex justify-between py-1">
@@ -813,7 +820,7 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
     <div class="grid-4">
       <div class="card">
         <div class="label">${isAr ? 'صافي المبيعات (كل طرق الدفع)' : 'Net Sales (all payment methods)'}</div>
-        <div class="val" style="color: #2563eb;">${formatCurrency(summary.netSales, currency, lang)}</div>
+        <div class="val" style="color: #2563eb;">${summary.recordedCorrectedTotalsUnavailable ? (isAr ? 'الصافي المصحح غير متاح للتحقق' : 'Corrected net unavailable for verification') : formatCurrency(summary.netSales, currency, lang)}</div>
       </div>
       <div class="card">
         <div class="label">${isAr ? 'عدد الفواتير' : 'Invoices Count'}</div>
@@ -821,7 +828,7 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
       </div>
       <div class="card">
         <div class="label">${isAr ? 'متوسط الفاتورة' : 'Avg Ticket'}</div>
-        <div class="val">${formatCurrency(summary.avgTicket, currency, lang)}</div>
+        <div class="val">${summary.recordedCorrectedTotalsUnavailable ? (isAr ? 'الصافي المصحح غير متاح للتحقق' : 'Corrected net unavailable for verification') : formatCurrency(summary.avgTicket, currency, lang)}</div>
       </div>
       <div class="card">
         <div class="label">${drawer.expected}</div>
@@ -840,7 +847,7 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
             <tr><td>${(summary.recordedReturnDetails?.length || summary.recordedReturnsIncomplete) ? (isAr ? 'ضريبة المبيعات الأصلية:' : 'Original sales tax:') : (isAr ? 'إجمالي الضرائب:' : 'Total Taxes:')}</td><td class="text-end font-bold">+${formatCurrency(summary.totalTaxes, currency, lang)}</td></tr>
             ${(summary.recordedReturnDetails?.length || summary.recordedReturnsIncomplete) ? `<tr><td>${isAr ? 'مرتجعات الوردية المسجلة:' : 'Recorded shift refunds:'}</td><td class="text-end font-bold">${formatCurrency(-(summary.recordedReturnDetails || []).reduce((sum,ret)=>sum+ret.amount,0),currency,lang)}</td></tr>` : ''}
             ${(summary.recordedReturnsIncomplete || (summary.recordedReturnDetails?.length && Math.abs(summary.recordedReturnDetails.reduce((sum,ret)=>sum+ret.amount,0)-summary.returns)>0.005)) ? `<tr><td colspan="2">${isAr ? 'ملخص صافي المبيعات يحتاج مطابقة' : 'Net sales summary needs reconciliation'}</td></tr>` : ''}
-            <tr style="background: #f1f5f9; font-weight: 900;"><td>${isAr ? 'صافي المبيعات (كل طرق الدفع):' : 'Net Sales (all payment methods):'}</td><td class="text-end font-bold">${formatCurrency(summary.netSales, currency, lang)}</td></tr>
+            <tr style="background: #f1f5f9; font-weight: 900;"><td>${isAr ? 'صافي المبيعات (كل طرق الدفع):' : 'Net Sales (all payment methods):'}</td><td class="text-end font-bold">${summary.recordedCorrectedTotalsUnavailable ? (isAr ? 'الصافي المصحح غير متاح للتحقق' : 'Corrected net unavailable for verification') : formatCurrency(summary.netSales, currency, lang)}</td></tr>
           </tbody>
         </table>
       </div>
@@ -911,6 +918,7 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
       ${summary.recordedReturnsIncomplete ? `<p>${isAr ? 'بعض تفاصيل المرتجعات غير متاحة' : 'Some refund details are unavailable'}</p>` : ''}
       <p>${isAr ? 'ضريبة المرتجعات غير مؤكدة في هذا التقرير' : 'Refund VAT is not verified in this report'}</p>
     ` : ''}
+    ${recordedTestSaleAdjustmentHtml(summary.recordedTestSaleAdjustments, lang, n => formatFinancialCurrency(n, currency, lang), 'section-heading')}
     ${(summary.expenseDetails || []).length > 0 ? `
       <h3 class="section-heading">${isAr ? 'المصروفات بالتفصيل' : 'Expense Details'}</h3>
       <table>

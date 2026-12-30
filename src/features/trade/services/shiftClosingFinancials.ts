@@ -1,5 +1,6 @@
 import { supabase, shifts as shiftsApi, costing as costingApi } from '@/api';
 import type { ShiftClosingSummary } from './shiftClosingReport';
+import { parseRecordedTestSaleAdjustments } from './testSaleAdjustmentPresentation';
 
 type ShiftOperationRow = {
   operation_type: string;
@@ -95,7 +96,16 @@ export function mapRecordedShiftMovementSummary(value: unknown) {
   if(r.source!=='recorded_shift_operations' || Number(r.missing_sale_sources)!==0 || Number(r.missing_refund_amounts)!==0)return null;
   const n=(v:unknown)=>typeof v==='number'||(typeof v==='string'&&v.trim())?Number(v):NaN;
   const result={count:n(r.sale_count),grossSales:n(r.original_sale_subtotal),discount:n(r.original_sale_discount),originalTax:n(r.original_sale_tax),saleTotal:n(r.original_sale_total),returns:n(r.recorded_refund_amount),netSales:n(r.recorded_net_movement),refundCount:n(r.refund_operation_count)};
-  if(Object.values(result).some(v=>!Number.isFinite(v)) || result.count<0 || result.refundCount<0 || result.returns<0 || Math.abs(result.saleTotal-result.returns-result.netSales)>0.005)return null;
+  if(Object.values(result).some(v=>!Number.isFinite(v)) || result.count<0 || result.refundCount<0 || result.returns<0)return null;
+  const correction = parseRecordedTestSaleAdjustments(r, new Map());
+  if (correction) {
+    const before = n(r.recorded_net_movement_before_test_adjustments);
+    // Only the native event may account for the difference. Keep the returned
+    // net value as recorded; these equations validate source parity only.
+    if (correction.status !== 'recorded' || !Number.isFinite(before)
+      || Math.abs(result.saleTotal-result.returns-before)>0.005
+      || Math.abs(before+correction.signedCash-result.netSales)>0.005) return null;
+  } else if (Math.abs(result.saleTotal-result.returns-result.netSales)>0.005) return null;
   return result;
 }
 
@@ -217,8 +227,10 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
     })
     : [];
 
+  const invoiceBySale = new Map(salesDetails.map(sale => [sale.saleId,sale.invoiceNumber]));
   const {recordedReturnDetails,recordedReturnsIncomplete} = mapRecordedShiftReturns(raw.return_details,
-    new Map(salesDetails.map(sale => [sale.saleId,sale.invoiceNumber])),Number(raw.returns || 0));
+    invoiceBySale,Number(raw.returns || 0));
+  const recordedTestSaleAdjustments = parseRecordedTestSaleAdjustments(raw.recorded_movement_summary, invoiceBySale);
   const traceSaleIds = Array.from(new Set(salesDetails.map((sale) => sale.saleId).filter(Boolean)));
   if (traceSaleIds.length > 0) {
     const { data: traceRows, error: traceError } = await supabase
@@ -390,6 +402,8 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
     salesDetails,
     recordedReturnDetails,
     recordedReturnsIncomplete,
+    recordedTestSaleAdjustments,
+    recordedCorrectedTotalsUnavailable: !!recordedTestSaleAdjustments && !movement,
   };
 }
 

@@ -1,6 +1,7 @@
 import { supabase, costing as costingApi } from '@/api';
-import { escapeHtml, formatCurrency, formatDateTime } from '@/lib/format';
+import { escapeHtml, formatCurrency, formatFinancialCurrency, formatDateTime } from '@/lib/format';
 import type { Language } from '@/lib/types';
+import { parseRecordedTestSaleAdjustments, recordedTestSaleAdjustmentHtml, verifyRecordedTestSaleDayTotals, type RecordedTestSaleAdjustments } from './testSaleAdjustmentPresentation';
 
 export interface DayClosingReport {
   branchId: string;
@@ -16,6 +17,8 @@ export interface DayClosingReport {
   businessDayMode: 'fixed_time' | 'shift_span';
   windowStart: string;
   windowEnd: string;
+  recordedTestSaleAdjustments?: RecordedTestSaleAdjustments;
+  recordedCorrectedTotalsUnavailable?: boolean;
   grossSales: number;
   discounts: number;
   taxes: number;
@@ -94,7 +97,15 @@ export async function fetchDayClosingReportServer(branchId: string, businessDate
     }
   }
 
+  const recordedTestSaleAdjustments = parseRecordedTestSaleAdjustments(raw, new Map(
+    (Array.isArray(raw.sales_details) ? raw.sales_details : []).map(x => {
+      const row = x as Record<string, unknown>;
+      return [s(row.sale_id), s(row.invoice_number)] as const;
+    }),
+  ));
   return {
+    recordedTestSaleAdjustments,
+    recordedCorrectedTotalsUnavailable: !!recordedTestSaleAdjustments && !verifyRecordedTestSaleDayTotals(raw, recordedTestSaleAdjustments),
     branchId: s(raw.branch_id),
     branchName: s(raw.branch_name),
     businessDate: s(raw.business_date || businessDate),
@@ -175,6 +186,8 @@ export function buildA4DayClosingReportHtml(report: DayClosingReport, currency =
   const isAr = lang === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
   const money = (v: number) => formatCurrency(v, currency, lang);
+  const correctedMoney = (v: number) => report.recordedCorrectedTotalsUnavailable
+    ? (isAr ? 'الصافي المصحح غير متاح للتحقق' : 'Corrected net unavailable for verification') : money(v);
   return `<!doctype html><html dir="${dir}" lang="${isAr ? 'ar' : 'en'}"><head><meta charset="utf-8">
 <title>${isAr ? 'تقرير إغلاق اليوم' : 'Day Closing Report'}</title>
 <style>
@@ -193,13 +206,13 @@ table{width:100%;border-collapse:collapse;margin:6px 0 16px}th,td{border:1px sol
 ${report.historicalReconciled ? `<div style="margin-top:10px;padding:10px;border:1px solid #f59e0b;border-radius:8px;background:#fffbeb">
 <b>${isAr ? 'تمت مصالحة هذا الإغلاق التاريخي مع حركة الخزنة الفعلية.' : 'This historical close was reconciled to actual treasury movements.'}</b>
 <div>${isAr ? 'مصروفات الكاش المحفوظة سابقًا' : 'Stored cash expenses'}: ${money(report.snapshotCashExpenses)} → <b>${money(report.cashExpenses)}</b></div>
-<div>${isAr ? 'الكاش بعد الخارج المحفوظ سابقًا' : 'Stored cash after outflows'}: ${money(report.snapshotCashAfterOutflows)} → <b>${money(report.cashAfterOutflows)}</b></div>
+<div>${isAr ? 'الكاش بعد الخارج المحفوظ سابقًا' : 'Stored cash after outflows'}: ${money(report.snapshotCashAfterOutflows)} → <b>${correctedMoney(report.cashAfterOutflows)}</b></div>
 </div>` : ''}
 <div class="grid">
-<div class="card"><div class="label">${isAr ? 'صافي المبيعات' : 'Net sales'}</div><div class="value">${money(report.netSales)}</div></div>
+<div class="card"><div class="label">${isAr ? 'صافي المبيعات' : 'Net sales'}</div><div class="value">${correctedMoney(report.netSales)}</div></div>
 <div class="card"><div class="label">${isAr ? 'المصروفات' : 'Expenses'}</div><div class="value negative">-${money(report.expenses)}</div></div>
 <div class="card"><div class="label">${isAr ? 'مشتريات الكاش' : 'Cash purchases'}</div><div class="value negative">-${money(report.cashPurchases)}</div></div>
-<div class="card"><div class="label">${isAr ? 'الصافي بعد كل الخارج' : 'Net after outflows'}</div><div class="value">${money(report.netAfterExpensesAndCashPurchases)}</div></div>
+<div class="card"><div class="label">${isAr ? 'الصافي بعد كل الخارج' : 'Net after outflows'}</div><div class="value">${correctedMoney(report.netAfterExpensesAndCashPurchases)}</div></div>
 </div>
 <h2>${isAr ? 'ملخص اليوم بالكامل' : 'Full day summary'}</h2>
 <table><tbody>
@@ -207,14 +220,16 @@ ${report.historicalReconciled ? `<div style="margin-top:10px;padding:10px;border
 <tr><td>${isAr ? 'الخصومات' : 'Discounts'}</td><td class="num negative">-${money(report.discounts)}</td></tr>
 <tr><td>${isAr ? 'المرتجعات' : 'Returns'}</td><td class="num negative">-${money(report.returns)}</td></tr>
 <tr><td>${isAr ? 'الضرائب' : 'Taxes'}</td><td class="num">${money(report.taxes)}</td></tr>
-<tr><td>${isAr ? 'صافي المبيعات' : 'Net sales'}</td><td class="num strong">${money(report.netSales)}</td></tr>
+<tr><td>${isAr ? 'صافي المبيعات' : 'Net sales'}</td><td class="num strong">${correctedMoney(report.netSales)}</td></tr>
 <tr><td>${isAr ? 'إجمالي المصروفات' : 'Expenses'}</td><td class="num negative">-${money(report.expenses)}</td></tr>
 <tr><td>${isAr ? 'مشتريات الكاش' : 'Cash purchases'}</td><td class="num negative">-${money(report.cashPurchases)}</td></tr>
-<tr><td>${isAr ? 'الصافي بعد المصروفات والمشتريات الكاش' : 'Net after expenses & cash purchases'}</td><td class="num strong">${money(report.netAfterExpensesAndCashPurchases)}</td></tr>
-<tr><td>${isAr ? 'كاش المبيعات' : 'Cash sales'}</td><td class="num">${money(report.cashSales)}</td></tr>
+<tr><td>${isAr ? 'الصافي بعد المصروفات والمشتريات الكاش' : 'Net after expenses & cash purchases'}</td><td class="num strong">${correctedMoney(report.netAfterExpensesAndCashPurchases)}</td></tr>
+<tr><td>${isAr ? 'كاش المبيعات' : 'Cash sales'}</td><td class="num">${correctedMoney(report.cashSales)}</td></tr>
 <tr><td>${isAr ? 'مصروفات كاش' : 'Cash expenses'}</td><td class="num negative">-${money(report.cashExpenses)}</td></tr>
-<tr><td>${isAr ? 'الكاش بعد الخارج' : 'Cash after outflows'}</td><td class="num strong">${money(report.cashAfterOutflows)}</td></tr>
+<tr><td>${isAr ? 'الكاش بعد الخارج' : 'Cash after outflows'}</td><td class="num strong">${correctedMoney(report.cashAfterOutflows)}</td></tr>
 </tbody></table>
+
+${recordedTestSaleAdjustmentHtml(report.recordedTestSaleAdjustments, lang, n => formatFinancialCurrency(n, currency, lang), 'section-heading')}
 
 <h2>${isAr ? 'الشفتات' : 'Shifts'}</h2>
 <table><thead><tr><th>${isAr ? 'المستخدم' : 'User'}</th><th>${isAr ? 'فتح' : 'Opened'}</th><th>${isAr ? 'إغلاق' : 'Closed'}</th><th class="num">${isAr ? 'المتوقع' : 'Expected'}</th><th class="num">${isAr ? 'الفعلي' : 'Actual'}</th><th class="num">${isAr ? 'الفرق' : 'Difference'}</th></tr></thead>
