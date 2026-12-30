@@ -47,6 +47,28 @@ const ORDER_LABELS: Record<string, string> = {
   drive_thru: 'خدمة السيارات (Drive-thru)',
 };
 
+export function mapRecordedShiftReturns(returnRows: unknown, knownInvoiceById: ReadonlyMap<string,string>, reportedReturns: number) {
+  // The current shift's immutable operation rows are separate from original invoices.
+  // Never coerce missing/invalid refund amounts to zero or guess historical VAT.
+  const rawReturns = Array.isArray(returnRows) ? returnRows : [];
+  const seenReturnIds = new Set<string>();
+  let recordedReturnsIncomplete = !Array.isArray(returnRows) && reportedReturns !== 0;
+  const recordedReturnDetails: NonNullable<ShiftClosingSummary['recordedReturnDetails']> = [];
+  for (const row of rawReturns) {
+    const item = row && typeof row === 'object' ? row as Record<string,unknown> : {};
+    const operationId = typeof item.operation_id === 'string' ? item.operation_id : '';
+    const amount = typeof item.amount === 'number' || (typeof item.amount === 'string' && item.amount.trim()) ? Number(item.amount) : NaN;
+    if (!operationId || seenReturnIds.has(operationId) || !Number.isFinite(amount) || amount < 0) {
+      recordedReturnsIncomplete = true; continue;
+    }
+    seenReturnIds.add(operationId);
+    recordedReturnDetails.push({operationId,amount,paymentMethod:String(item.payment_method || ''),
+      createdByName:String(item.created_by_name || ''),createdAt:String(item.created_at || ''),
+      invoiceNumber:item.reference_type === 'refund' ? knownInvoiceById.get(String(item.reference_id || '')) : undefined});
+  }
+  return {recordedReturnDetails,recordedReturnsIncomplete};
+}
+
 export async function fetchShiftClosingReportServer(shiftId: string): Promise<ShiftClosingSummary> {
   const [reportRes, tenderRes] = await Promise.all([
     supabase.rpc('get_shift_closing_report', { p_shift_id: shiftId }),
@@ -164,6 +186,8 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
     })
     : [];
 
+  const {recordedReturnDetails,recordedReturnsIncomplete} = mapRecordedShiftReturns(raw.return_details,
+    new Map(salesDetails.map(sale => [sale.saleId,sale.invoiceNumber])),Number(raw.returns || 0));
   const traceSaleIds = Array.from(new Set(salesDetails.map((sale) => sale.saleId).filter(Boolean)));
   if (traceSaleIds.length > 0) {
     const { data: traceRows, error: traceError } = await supabase
@@ -342,6 +366,8 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
     treasuryBalances,
     expenseDetails,
     salesDetails,
+    recordedReturnDetails,
+    recordedReturnsIncomplete,
   };
 }
 
