@@ -1,9 +1,11 @@
+import type { ManualProductInput, ManualBatchReply } from '@/features/catalog/manualProductBatch';
 import type { KitchenQueueItem } from '@/lib/types';
 import type { PosCatalogChanges } from '@/features/pos/services/posCatalogChanges';
 import type { ApiResult } from '../types';
 import { rpc } from '../rpc';
 import { supabase } from '../client';
 
+type PosBarcodeGuardAudit={branch_id:string;enabled?:boolean;success?:boolean;error?:string;cross_product_conflicts?:number;same_product_unit_conflicts?:number;historical_reservation_conflicts?:number};
 type ModifierLinkResult = { success: boolean; linked?: boolean; error?: string };
 
 export type CreateRawMaterialInput = {
@@ -160,6 +162,12 @@ export const catalog = {
     p_rows:{name:string;code:string;unit:string;price:number}[];
   }):ApiResult<{code:string;status:'added'|'existing';product_id?:string}[]> {
     return rpc('create_catalog_image_product_batch',p);
+  },
+  getPosBarcodeGuardState(p:{p_branch_id:string}):ApiResult<{branch_id:string;enabled:boolean}> {return rpc('get_pos_barcode_guard_state',p);},
+  auditPosBarcodeGuard(p:{p_branch_id:string}):ApiResult<PosBarcodeGuardAudit> {return rpc('audit_pos_barcode_guard',p);},
+  enablePosBarcodeGuard(p:{p_branch_id:string;p_confirm_branch_id:string;p_confirmation:'ENABLE_POS_BARCODE_GUARD'}):ApiResult<PosBarcodeGuardAudit> {return rpc('enable_pos_barcode_guard',p);},
+  createManualProductBatch(p: {p_branch_id:string;p_request_id:string;p_rows:ManualProductInput[]}):ApiResult<ManualBatchReply> {
+    return rpc('create_manual_product_batch',p);
   },
   createBarcodeProductBatch(p: {
     p_branch_id: string; p_category_id: string;
