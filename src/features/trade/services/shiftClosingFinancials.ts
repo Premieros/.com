@@ -64,9 +64,19 @@ export function mapRecordedShiftReturns(returnRows: unknown, knownInvoiceById: R
     seenReturnIds.add(operationId);
     recordedReturnDetails.push({operationId,amount,paymentMethod:String(item.payment_method || ''),
       createdByName:String(item.created_by_name || ''),createdAt:String(item.created_at || ''),
-      invoiceNumber:item.reference_type === 'refund' ? knownInvoiceById.get(String(item.reference_id || '')) : undefined});
+      invoiceNumber:item.reference_type === 'refund' && item.reference_id ? (typeof item.invoice_number==='string' && item.invoice_number.trim() ? item.invoice_number : knownInvoiceById.get(String(item.reference_id))) : undefined});
   }
   return {recordedReturnDetails,recordedReturnsIncomplete};
+}
+
+export function mapRecordedShiftMovementSummary(value: unknown) {
+  if(!value || typeof value!=='object')return null;
+  const r=value as Record<string,unknown>;
+  if(r.source!=='recorded_shift_operations' || Number(r.missing_sale_sources)!==0 || Number(r.missing_refund_amounts)!==0)return null;
+  const n=(v:unknown)=>typeof v==='number'||(typeof v==='string'&&v.trim())?Number(v):NaN;
+  const result={count:n(r.sale_count),grossSales:n(r.original_sale_subtotal),discount:n(r.original_sale_discount),originalTax:n(r.original_sale_tax),saleTotal:n(r.original_sale_total),returns:n(r.recorded_refund_amount),netSales:n(r.recorded_net_movement),refundCount:n(r.refund_operation_count)};
+  if(Object.values(result).some(v=>!Number.isFinite(v)) || result.count<0 || result.refundCount<0 || result.returns<0 || Math.abs(result.saleTotal-result.returns-result.netSales)>0.005)return null;
+  return result;
 }
 
 export async function fetchShiftClosingReportServer(shiftId: string): Promise<ShiftClosingSummary> {
@@ -78,6 +88,7 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
   const raw = reportRes.data as Record<string, unknown> | null;
   if (!raw?.success) throw new Error(String(raw?.detail || raw?.error || 'Could not load shift closing report'));
 
+  const movement = mapRecordedShiftMovementSummary(raw.recorded_movement_summary);
   const tenderRaw = (tenderRes.data as Record<string, unknown> | null) || null;
   const tenderBySale = new Map<string, Array<{ method: string; amount: number }>>();
   if (!tenderRes.error && tenderRaw?.success && Array.isArray(tenderRaw.sales)) {
@@ -94,7 +105,7 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
     }
   }
 
-  const paymentSource = !tenderRes.error && tenderRaw?.success && Array.isArray(tenderRaw.payment_methods)
+  const paymentSource = !movement && !tenderRes.error && tenderRaw?.success && Array.isArray(tenderRaw.payment_methods)
     ? tenderRaw.payment_methods
     : raw.payment_methods;
   const paymentMethods = Array.isArray(paymentSource)
@@ -335,18 +346,19 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
     actualAmount: Number(raw.actual_cash || 0),
     difference: Number(raw.difference || 0),
     notes: raw.notes ? String(raw.notes) : null,
-    totalInvoices: Number(raw.invoice_count || 0),
-    grossSales: Number(raw.gross_sales || 0),
-    totalDiscounts: Number(raw.discounts || 0),
-    returns: Number(raw.returns || 0),
+    totalInvoices: movement?.count ?? Number(raw.invoice_count || 0),
+    grossSales: movement?.grossSales ?? Number(raw.gross_sales || 0),
+    totalDiscounts: movement?.discount ?? Number(raw.discounts || 0),
+    returns: movement?.returns ?? Number(raw.returns || 0),
     voids: Number(raw.voids || 0),
     expenses: Number(raw.expenses || 0),
     cashPurchases,
     cashPurchaseDetails,
-    netRevenue: Number(raw.net_revenue || 0),
-    totalTaxes: Number(raw.taxes || 0),
-    netSales: Number(raw.net_sales || 0),
-    avgTicket: Number(raw.invoice_count || 0) > 0 ? Number(raw.net_revenue || 0) / Number(raw.invoice_count) : 0,
+    netRevenue: movement ? movement.netSales-Number(raw.expenses || 0) : Number(raw.net_revenue || 0),
+    totalTaxes: movement?.originalTax ?? Number(raw.taxes || 0),
+    netSales: movement?.netSales ?? Number(raw.net_sales || 0),
+    avgTicket: movement ? (movement.count>0 ? movement.saleTotal/movement.count : 0) : (Number(raw.invoice_count || 0) > 0 ? Number(raw.net_revenue || 0) / Number(raw.invoice_count) : 0),
+    recordedMovementSummaryApplied: !!movement,
     orderTypes: Array.from(orderTypeMap, ([type, data]) => ({
       type,
       label: ORDER_LABELS[type] || type,

@@ -99,6 +99,7 @@ export interface ShiftClosingSummary {
     invoiceNumber?: string;
   }>;
   recordedReturnsIncomplete?: boolean;
+  recordedMovementSummaryApplied?: boolean;
 
   cashPurchaseDetails?: {
     purchaseId: string;
@@ -417,7 +418,7 @@ export function buildThermalZReportText(summary: ShiftClosingSummary, currency =
     `${isAr ? 'صافي المبيعات' : 'Net Sales'}: ${money(summary.netSales)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
     `${isAr ? 'صافي الإيراد' : 'Net Revenue'}: ${money(summary.netRevenue)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
     line,
-    isAr ? 'طرق الدفع / PAYMENTS' : 'PAYMENTS',
+    summary.recordedMovementSummaryApplied ? (isAr ? 'صافي حركات طرق الدفع' : 'NET PAYMENT MOVEMENTS') : (isAr ? 'طرق الدفع / PAYMENTS' : 'PAYMENTS'),
     ...summary.paymentMethods.map((pm) =>
       `${zThermalPaymentLabel(pm.method, pm.label, isAr)}: ${money(pm.total)} (${zThermalNumber(pm.count, 0)})`
     ),
@@ -557,7 +558,7 @@ export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency =
   </div>
 
   <!-- Payment Methods Breakdown -->
-  <div class="section-title">${isAr ? 'طرق الدفع' : 'PAYMENT METHODS'}</div>
+  <div class="section-title">${summary.recordedMovementSummaryApplied ? (isAr ? 'صافي حركات طرق الدفع' : 'NET PAYMENT MOVEMENTS') : (isAr ? 'طرق الدفع' : 'PAYMENT METHODS')}</div>
   ${summary.paymentMethods.map((pm) => `
     <div class="flex justify-between py-1">
       <span>${escapeHtml(pm.label)} (${pm.count}):</span>
@@ -809,7 +810,7 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
     </div>
 
     <!-- Payment Methods -->
-    <h3 class="section-heading">${isAr ? 'تفصيل طرق الدفع المحصلة' : 'Payment Methods Breakdown'}</h3>
+    <h3 class="section-heading">${summary.recordedMovementSummaryApplied ? (isAr ? 'صافي حركات طرق الدفع المسجلة' : 'Recorded net payment movements') : (isAr ? 'تفصيل طرق الدفع المحصلة' : 'Payment Methods Breakdown')}</h3>
     <table>
       <thead>
         <tr>

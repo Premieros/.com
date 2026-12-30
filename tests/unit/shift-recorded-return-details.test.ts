@@ -18,3 +18,17 @@ describe('recorded shift refunds independent of invoice summary',()=>{
     expect(mapRecordedShiftReturns([{...base,amount:' '},{...base,operation_id:'negative',amount:-20}],new Map(),0)).toEqual({recordedReturnDetails:[],recordedReturnsIncomplete:true});
   });
 });
+
+import { mapRecordedShiftMovementSummary } from '@/features/trade/services/shiftClosingFinancials';
+describe('authoritative recorded shift movement summary',()=>{
+  it('maps prior original sale and current negative refund-only movements distinctly',()=>{
+    const base={source:'recorded_shift_operations',missing_sale_sources:0,missing_refund_amounts:0,sale_count:1,original_sale_subtotal:20,original_sale_discount:0,original_sale_tax:2.8,original_sale_total:22.8,recorded_refund_amount:0,recorded_net_movement:22.8,refund_operation_count:0};
+    expect(mapRecordedShiftMovementSummary(base)).toMatchObject({count:1,originalTax:2.8,returns:0,netSales:22.8});
+    expect(mapRecordedShiftMovementSummary({...base,sale_count:0,original_sale_subtotal:0,original_sale_tax:0,original_sale_total:0,recorded_refund_amount:20,recorded_net_movement:-20,refund_operation_count:1})).toMatchObject({count:0,originalTax:0,returns:20,netSales:-20});
+  });
+  it('rejects malformed or missing source without turning unavailable into zero',()=>{
+    expect(mapRecordedShiftMovementSummary(null)).toBeNull();expect(mapRecordedShiftMovementSummary({source:'recorded_shift_operations',missing_sale_sources:1,missing_refund_amounts:0})).toBeNull();
+    const detail=mapRecordedShiftReturns([{...base,invoice_number:'KNOWN-OLD'}],new Map(),0);
+    expect(detail.recordedReturnDetails[0].invoiceNumber).toBe('KNOWN-OLD');
+  });
+});
