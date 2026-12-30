@@ -27,7 +27,7 @@ interface Props {
   onSelectCategory: (id: string) => void;
 }
 
-const button = 'min-h-11 rounded-xl border px-3 py-2 text-xs font-black transition active:scale-[.98]';
+const button = 'min-h-11 shrink-0 whitespace-nowrap rounded-lg border px-3 py-1 text-xs font-bold transition active:scale-[.98]';
 
 export function MobileStationCategories({
   branchId,
@@ -126,7 +126,7 @@ export function MobileStationCategories({
   };
 
   return (
-    <div data-testid="pos-mobile-station-navigation" className="space-y-2 sm:hidden">
+    <div data-testid="pos-mobile-station-navigation" className="min-w-0 space-y-1 lg:hidden">
       {error && (
         <div role="status" className="flex items-center justify-between gap-2 text-xs text-ui-muted">
           <span>{error}</span>
@@ -142,7 +142,7 @@ export function MobileStationCategories({
       )}
 
       {!showCategories ? (
-        <div data-testid="pos-station-cards" className="grid grid-cols-3 gap-2">
+        <div data-testid="pos-station-cards" className="flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5 scrollbar-none">
           <button
             type="button"
             data-testid="pos-station-all"
@@ -150,9 +150,9 @@ export function MobileStationCategories({
               setSelection('all');
               onSelectCategory('');
             }}
-            className={`${button} border-ui-primary bg-ui-primary-soft text-ui-accent`}
+            className={`${button} inline-flex items-center gap-1 border-ui-primary bg-ui-primary-soft text-ui-accent`}
           >
-            <Grid2X2 className="mx-auto mb-1 h-4 w-4" />
+            <Grid2X2 className="h-4 w-4" />
             {isAr ? 'الكل' : 'All'}
           </button>
 
@@ -173,8 +173,9 @@ export function MobileStationCategories({
         </div>
       ) : (
         <>
+          <div data-testid="pos-mobile-station-categories" className="flex min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5 scrollbar-none">
           {stations.length > 0 && (
-            <div className="flex items-center gap-2">
+            <>
               <button
                 type="button"
                 data-testid="pos-station-back"
@@ -184,15 +185,13 @@ export function MobileStationCategories({
                 <ArrowLeft className={`h-4 w-4 ${isAr ? 'rotate-180' : ''}`} />
                 {isAr ? 'المحطات' : 'Stations'}
               </button>
-              <span className="truncate text-xs font-black text-ui-muted">
+              <span className="shrink-0 whitespace-nowrap text-xs font-bold text-ui-muted">
                 {selectedStation
                   ? (isAr ? selectedStation.name_ar : selectedStation.name_en || selectedStation.name_ar)
                   : (isAr ? 'كل الفئات' : 'All categories')}
               </span>
-            </div>
+            </>
           )}
-
-          <div data-testid="pos-mobile-station-categories" className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
             <button
               type="button"
               data-testid="pos-station-category-all"
