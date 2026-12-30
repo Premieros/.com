@@ -1,5 +1,5 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
-import { addPrintPreviewExit } from '@/lib/printPreviewExit';
+import { getActiveBranchId } from '@/lib/activeBranch';
 import { useMovementActors } from '@/hooks/useMovementActors';
 import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { Landmark, ArrowLeftRight, PiggyBank, HandCoins, Wallet, FileText } from 'lucide-react';
@@ -23,6 +23,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import type { TreasurySource, TreasuryTransaction } from '@/lib/types';
 import { buildA4DayClosingReportHtml, fetchDayClosingReportServer } from '@/features/trade/services/dayClosingReport';
+import { dismissInvalidInlineShiftReportPreview, openInlineShiftReportPreview, type ReportPrintScope } from '@/features/trade/services/shiftReportPrint';
 
 type ModalType = 'transfer' | 'deposit' | 'withdrawal' | null;
 type TreasuryScopeView = 'branch' | 'main';
@@ -104,6 +105,7 @@ export function TreasuryPage() {
 
 function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: string; actorId: string; reportPending: (key: string, pending: boolean) => void }) {
   const { t, lang } = useLanguage();
+  const { user, session, loading: authLoading } = useAuth();
   const { show } = useToast();
   const branchScope = useBranchScope();
   const can = useCan();
@@ -146,10 +148,36 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
 
   const overviewRequest = useRef(0);
   const mounted = useRef(true);
+  const reportRequest = useRef(0);
+  const [reportLoadingKey, setReportLoadingKey] = useState<string | null>(null);
+  const reportActor = !authLoading && user?.is_active === true && user.id === actorId
+    && session?.user.id === actorId && !!session.access_token ? actorId : '';
+  const reportAllowed = !!reportActor && can('accounts.view') && !branchScope.loading && treasuryView === 'branch';
+  const reportCurrencies = JSON.stringify(branchScope.selectedBranchIds.map(id => [id, effectiveSettings(id)?.currency ?? null]));
+  const reportKey = JSON.stringify([scopeKey, reportActor, reportAllowed, [...branchScope.selectedBranchIds].sort(), getActiveBranchId(), reportCurrencies, lang]);
+  const reportContext = useRef({ key: reportKey, session, generation: 0, actor: reportActor, allowed: reportAllowed, branches: branchScope.selectedBranchIds });
+  reportContext.current = {
+    key: reportKey, session, generation: reportContext.current.generation + (reportContext.current.key === reportKey && reportContext.current.session === session ? 0 : 1),
+    actor: reportActor, allowed: reportAllowed, branches: branchScope.selectedBranchIds,
+  };
   useLayoutEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; overviewRequest.current += 1; };
+    return () => {
+      mounted.current = false;
+      overviewRequest.current += 1;
+      reportRequest.current += 1;
+      dismissInvalidInlineShiftReportPreview();
+    };
   }, []);
+  useLayoutEffect(() => { setReportLoadingKey(null); }, [reportKey, session]);
+  useLayoutEffect(() => { dismissInvalidInlineShiftReportPreview(); });
+  const scopeForReport = (branchId: string, request: number): ReportPrintScope => {
+    const active = getActiveBranchId(), generation = reportContext.current.generation;
+    return { actorId: reportActor, current: () => Boolean(mounted.current && reportActor
+      && reportRequest.current === request && reportContext.current.generation === generation
+      && reportContext.current.actor === reportActor && reportContext.current.allowed
+      && reportContext.current.branches.includes(branchId) && getActiveBranchId() === active) };
+  };
   const loadOverview = useCallback(async () => {
     if (!mounted.current) return;
     const request = ++overviewRequest.current;
@@ -203,20 +231,32 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
   useEffect(() => { void loadOverview(); }, [loadOverview]);
 
   const openDayCloseDetail = async (row: ScopedTreasuryDayCloseRow) => {
+    if (!reportAllowed || !branchScope.selectedBranchSet.has(row.branch_id)) return;
+    const request = ++reportRequest.current;
+    dismissInvalidInlineShiftReportPreview();
+    const scope = scopeForReport(row.branch_id, request);
+    if (!scope.current()) return;
+    const reportCurrency = effectiveSettings(row.branch_id)?.currency;
+    if (!row.daily_close_id || !/^\d{4}-\d{2}-\d{2}$/.test(row.business_date) || !reportCurrency) {
+      show(isAr ? 'تعذر التحقق من الإغلاق المحفوظ أو عملة الفرع. راجع الإغلاق ثم أعد المحاولة.' : 'The saved closing or branch currency could not be verified. Review the closing and retry.', 'error');
+      return;
+    }
+    setReportLoadingKey(row.daily_close_id);
     try {
       const report = await fetchDayClosingReportServer(row.branch_id, row.business_date);
-      if (!mounted.current) return;
-      const html = buildA4DayClosingReportHtml(report, currency, lang);
-      const w = window.open('', '_blank', 'width=1000,height=850');
-      if (!w) {
-        show(isAr ? 'تعذر فتح تقرير إغلاق اليوم. اسمح بالنوافذ المنبثقة ثم حاول مرة أخرى.' : 'Could not open the day-closing report. Allow pop-ups and try again.', 'error');
+      if (!scope.current()) return;
+      if (report.branchId !== row.branch_id || report.businessDate !== row.business_date || report.dailyCloseStatus !== 'closed' || !report.snapshot) {
+        show(isAr ? 'لم يتأكد تقرير الإغلاق المحفوظ لهذا الفرع والتاريخ. لم تُعرض بيانات بديلة.' : 'The saved closing report for this branch and date could not be verified. No substitute data was displayed.', 'error');
         return;
       }
-      w.document.write(html);
-      w.document.close();
-      addPrintPreviewExit(w);
+      const html = buildA4DayClosingReportHtml(report, reportCurrency, lang);
+      if (!openInlineShiftReportPreview(html, lang, scope) && scope.current()) {
+        show(isAr ? 'تعذر فتح معاينة تقرير إغلاق اليوم. حاول مرة أخرى.' : 'Could not open the day-closing report preview. Try again.', 'error');
+      }
     } catch (err: unknown) {
-      show(err instanceof Error ? err.message : (isAr ? 'تعذر تحميل تقرير إغلاق اليوم' : 'Could not load day-closing report'), 'error');
+      if (scope.current()) show(err instanceof Error ? err.message : (isAr ? 'تعذر تحميل تقرير إغلاق اليوم' : 'Could not load day-closing report'), 'error');
+    } finally {
+      if (scope.current()) setReportLoadingKey(null);
     }
   };
 
@@ -380,8 +420,8 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
     { key: 'bank_sales', header: isAr ? 'بنك' : 'Bank', render: (row) => formatCurrency(row.bank_sales, currency, lang) },
     { key: 'closing_balance', header: isAr ? 'رصيد آخر' : 'Closing', render: (row) => <span className={`font-black ${row.is_latest ? 'text-ui-primary' : 'text-ui-text'}`}>{formatCurrency(row.closing_balance, currency, lang)}</span> },
     { key: 'report', header: isAr ? 'تقرير اليوم' : 'Day report', render: (row) => (
-      <Button size="sm" variant="outline" onClick={() => { void openDayCloseDetail(row); }}>
-        <FileText className="h-4 w-4" /> {isAr ? 'تقرير اليوم' : 'Day report'}
+      <Button size="sm" variant="outline" disabled={!reportAllowed || reportLoadingKey === row.daily_close_id} onClick={() => { void openDayCloseDetail(row); }}>
+        <FileText className="h-4 w-4" /> {reportLoadingKey === row.daily_close_id ? (isAr ? 'جارٍ تحميل التقرير…' : 'Loading report…') : (isAr ? 'تقرير اليوم' : 'Day report')}
       </Button>
     ) },
   ];
