@@ -12,6 +12,8 @@ import { fetchExactStations,type ExactStationConfig } from '../../services/exact
 import { buildFixedThermalTemplateHtml, type FixedThermalTemplate } from '../../services/localPrintAgent';
 
 type MobileJob={id:string;branchId:string;claimId:string;stationCode:string;template:FixedThermalTemplate};
+const IDLE_POLL_MS=3000;
+const CONFIRMED_ACTIVE_POLL_MS=800;
 const staffPath=/^\/(?:pos|dashboard|floor-plan|tables|order-board|sales|settings|admin|kitchen|kds|delivery|shifts)(?:\/|$)/;
 const publicPath=/(?:^|\/)(?:qr|public|menu|guest|customer|order-online)(?:\/|$)/i;
 
@@ -30,6 +32,7 @@ export function PortableMobilePrintLifecycle() {
     window.addEventListener('premier-exact-print-routes-changed',invalidate);
     const current=()=>!stopped&&getActiveBranchId()===branch;
     async function poll() {
+      let nextInterval=IDLE_POLL_MS;
       try {
         if(bridge!.version>=3&&Date.now()-checkedAt>20000){
           config=await fetchExactStations(branch!);checkedAt=Date.now();
@@ -65,6 +68,9 @@ export function PortableMobilePrintLifecycle() {
           const ack=await exactPrint.ack({
             p_branch_id:branch,p_job_id:job.id,p_claim_id:job.claimId,p_outcome:outcome,
           });
+          // A confirmed completed ticket can advance the queue sooner. Never
+          // fast-poll after an uncertain submission or acknowledgement.
+          if(outcome==='accepted'&&!ack.error&&ack.data?.success)nextInterval=CONFIRMED_ACTIVE_POLL_MS;
           if(outcome!=='accepted'||ack.error||!ack.data?.success)show(document.documentElement.dir==='rtl'
             ? 'تذكرة المحطة لم تتأكد. راجع الطابعة قبل أي إعادة.'
             : 'Station ticket not confirmed. Check the printer before retrying.','error');
@@ -98,7 +104,7 @@ export function PortableMobilePrintLifecycle() {
       } catch {
         // No retry of a claimed job: the database retains its uncertain state.
       } finally {
-        if(!stopped)timer=window.setTimeout(()=>void poll(),3000);
+        if(!stopped)timer=window.setTimeout(()=>void poll(),nextInterval);
       }
     }
     void poll();
