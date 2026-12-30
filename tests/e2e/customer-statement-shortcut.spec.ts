@@ -214,7 +214,7 @@ test('mobile WebKit scroll layout: kitchen bell activates on a gesture and rings
   await page.addInitScript(() => {
     let deliberate = false;
     const starts: number[] = [];
-    (window as Window & { __kdsBellStarts: number[] }).__kdsBellStarts = starts;
+    (window as unknown as Window & { __kdsBellStarts: number[] }).__kdsBellStarts = starts;
     window.addEventListener('click', () => {
       deliberate = true;
       setTimeout(() => { deliberate = false; }, 0);
@@ -242,25 +242,25 @@ test('mobile WebKit scroll layout: kitchen bell activates on a gesture and rings
   await page.route(`${project}/rest/v1/rpc/get_kitchen_transfer_notices`, route => route.fulfill({json:{success:true,rows:[]}}));
   await page.goto('/#/kitchen-display');
   await expect(page.getByText('Fixture meal')).toBeVisible();
-  const count = () => page.evaluate(() => (window as Window & { __kdsBellStarts: number[] }).__kdsBellStarts.length);
+  const count = () => page.evaluate(() => (window as unknown as Window & { __kdsBellStarts: number[] }).__kdsBellStarts.length);
   expect(await count()).toBe(0);
   await page.getByRole('button',{name:'Enable kitchen bell'}).click();
   await expect(page.getByRole('button',{name:'Mute'})).toBeVisible();
   await expect.poll(count).toBe(3);
   parts = [...parts, {sent_at:new Date(Date.now()+1000).toISOString(),quantity:1}];
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
-  await expect(page.getAllByText('Fixture meal')).toHaveCount(2);
+  await expect(page.getByText('Fixture meal')).toHaveCount(2);
   await expect.poll(count).toBe(6);
-  const starts=await page.evaluate(() => (window as Window & { __kdsBellStarts: number[] }).__kdsBellStarts);
+  const starts=await page.evaluate(() => (window as unknown as Window & { __kdsBellStarts: number[] }).__kdsBellStarts);
   expect(starts[4]-starts[3]).toBeCloseTo(0.48);expect(starts[5]-starts[4]).toBeCloseTo(0.48);
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(page.getAllByText('Fixture meal')).toHaveCount(2);
+  await expect(page.getByText('Fixture meal')).toHaveCount(2);
   expect(await count()).toBe(6);
   await page.getByRole('button',{name:'Mute'}).click();
   parts = [...parts, {sent_at:new Date(Date.now()+2000).toISOString(),quantity:1}];
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
-  await expect(page.getAllByText('Fixture meal')).toHaveCount(3);
+  await expect(page.getByText('Fixture meal')).toHaveCount(3);
   expect(await count()).toBe(6);
   await page.getByRole('button',{name:'Unmute'}).click();
   await expect(page.getByRole('button',{name:'Mute'})).toBeVisible();
