@@ -61,3 +61,32 @@ describe('compact Premier thermal Z report', () => {
     }
   });
 });
+
+// Refund-only shift: recorded movement is presented independently of original sale.
+describe('recorded refunds in closing report', () => {
+  it.each(['ar','en'] as const)('separates actual refund and unverified VAT in every %s format',lang=>{
+    const refundOnly:ShiftClosingSummary={...summary,salesDetails:[],grossSales:0,totalInvoices:0,totalTaxes:0,netSales:0,returns:0,
+      recordedReturnDetails:[{operationId:'return-1',amount:20,paymentMethod:'cash',createdByName:'REFUND-OPERATOR',createdAt:'2026-10-15T11:00:00Z'}]};
+    const text=buildThermalZReportText(refundOnly,'EGP',lang), html=buildThermalZReportHtml(refundOnly,'EGP',lang), a4=buildA4ZReportHtml(refundOnly,'EGP',lang);
+    for(const output of [text,html,a4]){
+      expect(output).toContain(lang==='ar'?'مرتجعات الوردية المسجلة':'RECORDED SHIFT REFUNDS');
+      expect(output).toContain('REFUND-OPERATOR');
+      expect(output).toContain(lang==='ar'?'فاتورة غير محددة':'Invoice unavailable');
+      expect(output).toContain(lang==='ar'?'ضريبة المرتجعات غير مؤكدة':'Refund VAT is not verified');
+      expect(output).not.toContain('UNIQUE-INVOICE');
+    }
+    expect(text).toContain("-20 EGP");
+    for(const output of [html,a4]) expect(output).toContain(formatCurrency(-20,'EGP',lang));
+  });
+  it('retains actual sale and distinctly renders two recorded refund tenders, with no fabricated invoice',()=>{
+    const withBoth:ShiftClosingSummary={...summary,recordedReturnDetails:[
+      {operationId:'refund-1',amount:8,paymentMethod:'cash',createdByName:'REFUND-OPERATOR',createdAt:'2026-10-15T11:00:00Z',invoiceNumber:'ORIGINAL-REFUND-INVOICE'},
+      {operationId:'refund-2',amount:12,paymentMethod:'card',createdByName:'REFUND-OPERATOR',createdAt:'2026-10-15T11:00:00Z',invoiceNumber:'ORIGINAL-REFUND-INVOICE'}],recordedReturnsIncomplete:true};
+    for(const output of [buildThermalZReportHtml(withBoth,'EGP','en'),buildA4ZReportHtml(withBoth,'EGP','en')]){
+      expect(output).toContain('UNIQUE-INVOICE');
+      expect(output.match(/ORIGINAL-REFUND-INVOICE/g)).toHaveLength(2);
+      expect(output).toContain(formatCurrency(-8,'EGP','en'));expect(output).toContain(formatCurrency(-12,'EGP','en'));
+      expect(output).toContain('Some refund details are unavailable');
+    }
+  });
+});
