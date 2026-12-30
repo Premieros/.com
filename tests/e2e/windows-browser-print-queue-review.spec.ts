@@ -37,9 +37,14 @@ async function fixture(page:Page, role:'owner'|'cashier',lang:'en'|'ar',withBrid
   }});
  },{lang,withBridge});
  await page.routeWebSocket(/\/realtime\/v1\/websocket/,ws=>ws.onMessage(()=>{}));
+ const baseURL=test.info().project.use.baseURL;
+ if(!baseURL)throw new Error('Expected a configured local fixture app URL');
+ const appOrigin=new URL(baseURL);
+ if(appOrigin.protocol!=='http:' || !['127.0.0.1','localhost'].includes(appOrigin.hostname) || !appOrigin.port)throw new Error('Expected a loopback fixture app URL');
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
-  if(['127.0.0.1','localhost'].includes(url.hostname)){if(url.port==='4181')return route.continue();agentRequests.push(url.pathname);return route.abort();}
+  if(url.origin===appOrigin.origin)return route.continue();
+  if(['127.0.0.1','localhost'].includes(url.hostname)){agentRequests.push(url.pathname);return route.abort();}
   const json=(value:unknown)=>route.fulfill({json:value});
   if(url.origin!==project)return route.fulfill({status:200,contentType:route.request().resourceType()==='stylesheet'?'text/css':'application/javascript',body:''});
   if(url.pathname.endsWith('/token')){tokenExchanges++;return json(session);}
