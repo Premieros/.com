@@ -36,6 +36,14 @@ export function filterPrintQueueJobs(
   });
 }
 
+/** Distinguish a queued notice from a physical print outcome. */
+export function printQueueErrorLabel(error: string | null | undefined, isAr: boolean): string {
+  if (error === 'KITCHEN_VOID_NATIVE_BIND_DEFERRED') return isAr
+    ? 'تذكرة الإلغاء لم تُربط بطابعة ويندوز بعد؛ تنتظر مسار الطباعة السحابي.'
+    : 'Cancellation notice is not bound to the Windows printer yet; awaiting cloud printing.';
+  return error || '—';
+}
+
 /** Sanitized troubleshooting data only: never include payload or customer details. */
 export function printQueueDiagnostics(job: CloudPrintQueueRow): string {
   return [
