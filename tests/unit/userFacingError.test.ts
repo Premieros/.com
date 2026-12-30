@@ -15,6 +15,14 @@ describe('actionable operation errors', () => {
     expect(userFacingErrorMessage({ error: 'SPLIT_PAYMENT_TOTAL_MISMATCH' })).toContain('راجع قيمة كل وسيلة دفع');
   });
 
+  it('explains an unavailable fallback count unit without showing database details', () => {
+    const failure = { error: 'TRANSACTION_FAILED', detail: 'UNIT_SALE_DEDUCTION_FAILED: POS_FALLBACK_COUNT_UNIT_NOT_CONFIGURED internal_private_marker' };
+    expect(userFacingErrorMessage(failure, 'ar')).toContain('تفعيل وحدة القياس (وحدة)');
+    expect(userFacingErrorMessage(failure, 'ar')).toContain('راجع حالة العملية');
+    expect(userFacingErrorMessage(failure, 'en')).toContain('activate the count unit');
+    expect(userFacingErrorMessage(failure, 'en')).not.toMatch(/internal_private_marker|POS_FALLBACK_COUNT_UNIT_NOT_CONFIGURED/);
+  });
+
   it('shows the kitchen routing cause instead of the generic outcome warning', () => {
     const failure = { error: 'KITCHEN_STATION_NOT_CONFIGURED', detail: 'internal deployment detail' };
     expect(userFacingErrorMessage(failure, 'ar')).toContain('محطة تحضير صالحة');
