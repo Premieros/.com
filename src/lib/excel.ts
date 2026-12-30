@@ -179,8 +179,9 @@ export function buildExcelWorkbook(options: ExcelExportOptions, XLSX: typeof imp
   return wb;
 }
 
-export async function exportToExcelAdvanced(options: ExcelExportOptions): Promise<void> {
+export async function exportToExcelAdvanced(options: ExcelExportOptions, isCurrent?: () => boolean): Promise<void> {
   const XLSX = await import('xlsx');
+  if (isCurrent && !isCurrent()) return;
   XLSX.writeFile(buildExcelWorkbook(options, XLSX), `${options.filename}.xlsx`, { cellStyles: true, compression: true });
 }
 
