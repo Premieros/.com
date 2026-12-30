@@ -207,6 +207,66 @@ test('kitchen full-screen mode hides the app frame and restores it with Escape',
   await expect(page.getByRole('button', { name: 'Full screen', exact: true })).toBeFocused();
 });
 
+
+test('mobile WebKit scroll layout: kitchen bell activates on a gesture and rings once for a recorded new send', async ({ page }) => {
+  // This is a fully synthetic queue. Instrument only audio scheduling and
+  // model a blocked autoplay / deliberate click to exercise browser events.
+  await page.addInitScript(() => {
+    let deliberate = false;
+    const starts: number[] = [];
+    (window as Window & { __kdsBellStarts: number[] }).__kdsBellStarts = starts;
+    window.addEventListener('click', () => {
+      deliberate = true;
+      setTimeout(() => { deliberate = false; }, 0);
+    }, true);
+    class GestureAudio {
+      state = 'suspended'; currentTime = 0; destination = {};
+      onstatechange: (() => void) | null = null;
+      async resume() { if (deliberate) { this.state = 'running'; this.onstatechange?.(); } }
+      async close() { this.state = 'closed'; }
+      createOscillator() { return { type: 'sine', frequency: { value: 0 }, connect() {}, disconnect() {}, start(at: number) { starts.push(at); }, stop() {}, onended: null }; }
+      createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} }; }
+    }
+    Object.defineProperty(window, 'AudioContext', { configurable: true, value: GestureAudio });
+  });
+  await login(page, true, true);
+  const first = new Date(Date.now() - 180000).toISOString();
+  let parts = [{ sent_at: first, quantity: 1 }];
+  const lineId = 'synthetic-kds-line', orderId = 'synthetic-kds-order';
+  await page.route(`${project}/rest/v1/rpc/get_kitchen_display_queue`, route => route.fulfill({json:[{
+    order_id: orderId, order_number: 'KDS-BELL-FIXTURE', station: 'kit', kitchen_status: 'sent',
+    items: [{ order_item_id: lineId, sent_at: first, product_name: 'Fixture meal', quantity: parts.reduce((sum, part) => sum + part.quantity, 0), send_parts: parts, notes:null, modifiers:null }],
+    created_at: first, elapsed_seconds: 180, notes:null, guest_count:1,
+    display_context:{order_type:'delivery',table_name:null,operator_name:'Synthetic operator'},
+  }]}));
+  await page.route(`${project}/rest/v1/rpc/get_kitchen_transfer_notices`, route => route.fulfill({json:{success:true,rows:[]}}));
+  await page.goto('/#/kitchen-display');
+  await expect(page.getByText('Fixture meal')).toBeVisible();
+  const count = () => page.evaluate(() => (window as Window & { __kdsBellStarts: number[] }).__kdsBellStarts.length);
+  expect(await count()).toBe(0);
+  await page.getByRole('button',{name:'Enable kitchen bell'}).click();
+  await expect(page.getByRole('button',{name:'Mute'})).toBeVisible();
+  await expect.poll(count).toBe(3);
+  parts = [...parts, {sent_at:new Date(Date.now()+1000).toISOString(),quantity:1}];
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await expect(page.getAllByText('Fixture meal')).toHaveCount(2);
+  await expect.poll(count).toBe(6);
+  const starts=await page.evaluate(() => (window as Window & { __kdsBellStarts: number[] }).__kdsBellStarts);
+  expect(starts[4]-starts[3]).toBeCloseTo(0.48);expect(starts[5]-starts[4]).toBeCloseTo(0.48);
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getAllByText('Fixture meal')).toHaveCount(2);
+  expect(await count()).toBe(6);
+  await page.getByRole('button',{name:'Mute'}).click();
+  parts = [...parts, {sent_at:new Date(Date.now()+2000).toISOString(),quantity:1}];
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await expect(page.getAllByText('Fixture meal')).toHaveCount(3);
+  expect(await count()).toBe(6);
+  await page.getByRole('button',{name:'Unmute'}).click();
+  await expect(page.getByRole('button',{name:'Mute'})).toBeVisible();
+  expect(await count()).toBe(6);
+});
+
 test('customer statement A4 and day totals use posted rows and the invoice drill-down stays scoped', async ({ page }) => {
   const { invoiceReads } = await login(page, true, false, true);
   await page.goto(`/#/reports/view?section=financial&view=party_statement&customer=${customer}&from=2026-11-27&to=2026-12-03`);
