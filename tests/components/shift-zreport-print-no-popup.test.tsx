@@ -6,7 +6,7 @@ import { formatFinancialCurrency } from '@/lib/format';
 import type { ShiftClosingSummary } from '@/features/trade/services/shiftClosingReport';
 const m=vi.hoisted(()=>({
   report:vi.fn(),day:vi.fn(),close:vi.fn(),cloud:vi.fn(),native:vi.fn(),show:vi.fn(),authEvent:vi.fn(),
-  bridge:false,cloudEnabled:false,actor:'cashier1',selected:['branch1'],permissions:()=>true,
+  bridge:false,cloudEnabled:false,actor:'cashier1',selected:['branch1'],permissions:():boolean=>true,
 }));
 const shift={id:'shift1',branch_id:'branch1',cashier_id:'cashier1',opened_at:'2026-12-30T07:00:00Z',closed_at:'2026-12-30T10:00:00Z',
   opening_amount:10,expected_amount:123,actual_amount:123,difference:0,status:'closed',notes:null,created_at:'2026-12-30T07:00:00Z'};
