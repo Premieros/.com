@@ -1,9 +1,7 @@
 import { randomUUID as u } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import { expect, it } from 'vitest';
 const url=process.env.SUPABASE_DB_URL;
-const candidate=readFileSync(new URL('../../scripts/db/candidates/premier_full_paid_taxable_return_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8');
 const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname);
 (local?it:it.skip).each([{method:'cash',discount:0,tax:2.8,total:22.8},{method:'card',discount:0,tax:2.8,total:22.8},{method:'cash',discount:4,tax:2.24,total:18.24}])('records full original total and VAT for $method discount $discount in different refund shift',async({method,discount,tax,total})=>{
  const db=new Client({connectionString:url});await db.connect();
@@ -14,9 +12,8 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
  const org=u(),branch=u(),wh=u(),admin=u(),product=u(),shift=u(),refundShift=u(),raw=u(),unit=u(),tag=u().slice(0,8);
  const definitionSql="select pg_get_functiondef('public._process_refund_single_core(uuid,jsonb,text)'::regprocedure) body";
  const original=(await q(definitionSql)).rows[0].body;
+ expect(original).toContain('v_first_full_paid_ordinary');
  await q('BEGIN');try{
-  await q(candidate);
-  expect((await q(definitionSql)).rows[0].body).not.toBe(original);
   await q("insert into public.organizations(id,name,slug,business_type) values($1,'CI taxable return',$2,'restaurant')",[org,'ci-taxable-'+tag]);
   await q("insert into public.branches(id,name,is_active,organization_id) values($1,'CI taxable branch',true,$2)",[branch,org]);
   await q("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]'::jsonb,'global',true) on conflict(role) do nothing");

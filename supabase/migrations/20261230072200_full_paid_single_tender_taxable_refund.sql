@@ -1,4 +1,6 @@
--- Disposable database experiment only. No migration or financial data repair.
+BEGIN;
+-- Prospective correction to the first complete paid single-tender refund.
+-- Do not alter any saved sale, journal, shift, refund, or inventory movement on installation.
 -- Limit to a fully paid ordinary single-tender first full refund; original recorded
 -- total is the customer payout, and the original complete journal is reversed.
 DO $patch$
@@ -9,6 +11,16 @@ BEGIN
  old:='  v_fee_refunded numeric(14,2) := 0;';
  IF (length(definition)-length(replace(definition,old,'')))/length(old)<>1 THEN RAISE EXCEPTION 'Unexpected refund declaration'; END IF;
  definition:=replace(definition,old,old||E'\n  v_first_full_paid_ordinary boolean := false;');
+ old:=$old$    IF NOT is_pos_admin() AND NOT can_permission('refunds.approve') THEN$old$;
+ IF (length(definition)-length(replace(definition,old,'')))/length(old)<>1 THEN RAISE EXCEPTION 'Unexpected authorized refund lock boundary'; END IF;
+ replacement:=$new$    -- Re-read and lock the authorized sale before approval consumption, item validation,
+    -- inventory restoration, and the new full-payment decision. Split wrapper already locks it.
+    SELECT id, branch_id, warehouse_id, status, total, paid_amount, customer_id, payment_method, invoice_number
+      INTO v_sale FROM public.sales WHERE id=p_sale_id AND branch_id=v_sale.branch_id FOR UPDATE;
+    IF v_sale.id IS NULL THEN RETURN jsonb_build_object('success',false,'error','BRANCH_MISMATCH'); END IF;
+    IF v_sale.status='returned' THEN RETURN jsonb_build_object('success',false,'error','ALREADY_RETURNED'); END IF;
+$new$;
+ definition:=replace(definition,old,replacement||E'\n'||old);
  old:='    -- ===== REFUND + RESTOCK PHASE =====';
  IF (length(definition)-length(replace(definition,old,'')))/length(old)<>1 THEN RAISE EXCEPTION 'Unexpected refund inventory boundary'; END IF;
  replacement:=$new$    SELECT COALESCE(s.refunded_amount,0)=0 AND s.total>0 AND s.paid_amount=s.total
@@ -35,3 +47,5 @@ $new$;
  EXECUTE definition;
 END
 $patch$;
+
+COMMIT;
