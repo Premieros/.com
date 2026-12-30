@@ -1,7 +1,7 @@
 import {ALL_PERMISSIONS} from '../../src/lib/permissionDefs';
 import {expect,test} from '@playwright/test';
 
-test('Treasury saved day report opens a readable in-app preview on mobile even when browser popups are blocked',async({page})=>{
+test('mobile WebKit scroll layout: Treasury saved day report opens a readable in-app preview on mobile even when browser popups are blocked',async({page})=>{
  test.setTimeout(150_000);
  const project=process.env.VITE_SUPABASE_URL;
  if(project!=='https://premier-browser-fixture.invalid')throw new Error('Isolated fixture required');
