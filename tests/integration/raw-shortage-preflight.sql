@@ -102,8 +102,11 @@ BEGIN
  EXECUTE 'RESET ROLE';
  PERFORM set_config('app.user_id',second_cashier::text,true);
  PERFORM set_config('app.jwt',jsonb_build_object('sub',second_cashier,'role','authenticated')::text,true);
+ -- Verify the existing effective policy in the privileged disposable fixture context
+ -- with the same cashier JWT. The private helper is intentionally not granted.
+ IF public.effective_allow_negative_stock(second_branch) IS NOT TRUE THEN RAISE EXCEPTION 'negative branch fixture policy wrong'; END IF;
  EXECUTE 'SET LOCAL ROLE authenticated';
- IF public.can_permission('pos.payment.take') IS NOT TRUE OR public.is_pos_admin() OR public.effective_allow_negative_stock(second_branch) IS NOT TRUE THEN
+ IF public.can_permission('pos.payment.take') IS NOT TRUE OR public.is_pos_admin() THEN
  RAISE EXCEPTION 'negative cashier fixture authority wrong'; END IF;
  preview:=public.preview_strict_direct_raw_shortage(second_branch,second_wh,second_cart);
  IF preview->>'error'<>'STRICT_RAW_SHORTAGE_UNAVAILABLE' OR preview ? 'raw_shortage' THEN RAISE EXCEPTION 'negative permitted branch got guidance: %',preview; END IF;
