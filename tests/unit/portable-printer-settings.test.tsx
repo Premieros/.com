@@ -83,3 +83,16 @@ it('shows separate real station names and saves the selected station UUID on bri
   expect(m.saveRoute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({branchId:'branch-a',station:'kitchen',stationId:grill}));
   expect(m.rpc).toHaveBeenCalledWith('desktop_portable_enable_exact_station',{p_branch_id:'branch-a',p_station_id:grill});
 });
+
+it('shows waiting and deferred cancellation review as separate exact-station counts',async()=>{
+  const grill='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  Object.assign(m.bridge!,{version:3});
+  m.rpc.mockResolvedValueOnce({data:{version:1,enabled:true,stations:[
+    {id:grill,station:'kitchen',code:'grill',nameEn:'Grill',nameAr:'المشويات',pending:2,review:3},
+  ]},error:null}).mockResolvedValue({data:{success:true},error:null});
+  render(<PortablePrinterSettings />);
+  const row=(await screen.findByLabelText('Grill')).parentElement!;
+  expect(within(row).getByText('Waiting jobs: 2')).toBeTruthy();
+  expect(within(row).getByText('Void review: 3')).toBeTruthy();
+  expect(m.saveRoute).not.toHaveBeenCalled();
+});

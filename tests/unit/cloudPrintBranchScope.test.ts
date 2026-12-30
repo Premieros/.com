@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ensureCloudPrintQueueBranchScope, type CloudPrintQueueRow } from '@/features/pos/services/cloudPrint';
+import { applyCloudVoidReviewFlags, ensureCloudPrintQueueBranchScope, type CloudPrintQueueRow } from '@/features/pos/services/cloudPrint';
 
 const job = (branchId: string): CloudPrintQueueRow => ({
   id: 'job-1',
@@ -31,4 +31,16 @@ describe('cloud print queue branch isolation', () => {
     expect(() => ensureCloudPrintQueueBranchScope([job('')], 'branch-a'))
       .toThrow('CLOUD_PRINT_BRANCH_SCOPE_MISMATCH');
   });
+});
+
+it('attaches only bounded current-branch review flags; rejects mixed, duplicate or unknown job flags', () => {
+  const current=job('branch-a');
+  const flag={job_id:current.id,review_state:'deferred_native_busy'};
+  expect(applyCloudVoidReviewFlags([current],'branch-a',[flag])[0].void_review_state).toBe('deferred_native_busy');
+  expect(current.void_review_state).toBeUndefined();
+  expect(()=>applyCloudVoidReviewFlags([current],'branch-a',[flag,flag])).toThrow('PRINT_REVIEW_RESPONSE_INVALID');
+  expect(()=>applyCloudVoidReviewFlags([current],'branch-a',[{...flag,job_id:'other'}])).toThrow('PRINT_REVIEW_RESPONSE_INVALID');
+  expect(()=>applyCloudVoidReviewFlags([current],'branch-a',[{...flag,review_state:'wrong'}])).toThrow('PRINT_REVIEW_RESPONSE_INVALID');
+  expect(()=>applyCloudVoidReviewFlags([job('branch-b')],'branch-a',[flag])).toThrow('CLOUD_PRINT_BRANCH_SCOPE_MISMATCH');
+  expect(()=>applyCloudVoidReviewFlags([{...current,status:'submitted'}],'branch-a',[flag])).toThrow('PRINT_REVIEW_RESPONSE_INVALID');
 });

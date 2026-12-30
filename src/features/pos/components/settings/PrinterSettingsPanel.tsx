@@ -29,7 +29,7 @@ import {
   type FixedThermalTemplate,
   type PrinterRouteConfig,
 } from '../../services/localPrintAgent';
-import { filterPrintQueueJobs, printQueueDiagnostics, printQueueErrorLabel, printQueueReviewLabel, printQueueJobSummary, scopeVisiblePrintQueueJobs, isStalePrintJob, type PrintQueueFilter } from '../../services/printQueueDiagnostics';
+import { filterPrintQueueJobs, printQueueDiagnostics, printQueueErrorLabel, printQueueReviewLabel, printQueueStatusLabel, isDeferredVoidReview, printQueueJobSummary, scopeVisiblePrintQueueJobs, isStalePrintJob, type PrintQueueFilter } from '../../services/printQueueDiagnostics';
 import {
   getCloudPrintAgentBranchId,
   isCloudPrintAgentEnabled,
@@ -266,10 +266,12 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
   ), [queueJobs, queueJobsBranchId, selectedBranchId, canManagePrinters]);
 
   const queueCounts = useMemo(() => {
-    const counts = { pending: 0, active: 0, submitted: 0, failed: 0, manual: 0, stale: 0 };
+    const counts = { pending: 0, active: 0, submitted: 0, failed: 0, manual: 0, stale: 0, review:0, superseded:0 };
     for (const job of scopedQueueJobs) {
       if (isStalePrintJob(job)) counts.stale += 1;
-      if (job.status === 'pending') counts.pending += 1;
+      if (isDeferredVoidReview(job)) counts.review += 1;
+      else if (job.status === 'superseded') counts.superseded += 1;
+      else if (job.status === 'pending') counts.pending += 1;
       else if (job.status === 'claimed' || job.status === 'printing') counts.active += 1;
       else if (job.status === 'submitted') counts.submitted += 1;
       else if (job.status === 'failed') counts.failed += 1;
@@ -293,6 +295,8 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
     const canResume = job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF';
     const supportedKind = job.kind === 'kitchen' || isCashier;
     if (!selectedBranchId || job.branch_id !== selectedBranchId || !supportedKind
+      || isDeferredVoidReview(job)
+      || (job.status === 'pending' && (printQueueReviewLabel(job, isAr) || job.last_error === 'KITCHEN_VOID_NATIVE_BIND_DEFERRED'))
       || !(canResume || ['pending','failed'].includes(job.status))) {
       show(isAr ? 'هذه العملية غير متاحة للتحويل أو الاستئناف اليدوي.' : 'This job is not eligible for manual handoff or resume.', 'error');
       return;
@@ -616,6 +620,8 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" onClick={() => setQueueFilter('stale')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'stale' ? 'border-brand-500 bg-brand-500/10' : 'border-ui-border text-ui-muted'}`}>{isAr ? 'متأخرة' : 'Stale'} ({queueCounts.stale})</button>
           <button type="button" onClick={() => setQueueFilter('manual')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'manual' ? 'border-brand-500 bg-brand-500/10' : 'border-ui-border text-ui-muted'}`}>{isAr ? 'يدوي' : 'Manual'} ({queueCounts.manual})</button>
+          <button type="button" onClick={() => setQueueFilter('review')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'review' ? 'border-brand-500 bg-brand-500/10' : 'border-ui-border text-ui-muted'}`}>{isAr ? 'مراجعة الإلغاء' : 'Void review'} ({queueCounts.review})</button>
+          <button type="button" onClick={() => setQueueFilter('superseded')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'superseded' ? 'border-brand-500 bg-brand-500/10' : 'border-ui-border text-ui-muted'}`}>{isAr ? 'أُلغي قبل الطباعة' : 'Cancelled before printing'} ({queueCounts.superseded})</button>
           <button type="button" onClick={() => setQueueFilter('all')} className={`rounded-full border px-3 py-1 text-xs font-bold ${queueFilter === 'all' ? 'border-brand-500 bg-brand-500/10 text-brand-700' : 'border-ui-border text-ui-muted'}`}>
             {isAr ? 'الكل' : 'All'} ({scopedQueueJobs.length})
           </button>
@@ -635,7 +641,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
         {queueError ? (
           <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{isAr ? 'تعذر قراءة طابور الطباعة: ' : 'Could not read print queue: '}{queueError}</span>
+            <span>{isAr ? 'تعذر قراءة طابور الطباعة: ' : 'Could not read print queue: '}{printQueueErrorLabel(queueError,isAr)}</span>
           </div>
         ) : null}
 
@@ -665,7 +671,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
                     <td className="px-3 py-2">{label.table}</td>
                     <td className="px-3 py-2 font-mono">{job.station_code || '—'}</td>
                     <td className="px-3 py-2">
-                      <span className="rounded-full border border-ui-border bg-ui-page px-2 py-1 font-bold">{job.status}{review ? (isAr ? ' · مراجعة قديمة' : ' · Legacy review') : ''}</span>
+                      <span className="rounded-full border border-ui-border bg-ui-page px-2 py-1 font-bold">{printQueueStatusLabel(job, isAr)}{review && !isDeferredVoidReview(job) ? (isAr ? ' · مراجعة قديمة' : ' · Legacy review') : ''}</span>
                     </td>
                     <td className="px-3 py-2">{job.attempts}</td>
                     <td className="max-w-[280px] px-3 py-2 text-ui-muted" title={job.last_error || ''}>{review ? <><span>{review}</span>{job.last_error && <div className="mt-1">{printQueueErrorLabel(job.last_error, isAr)}</div>}</> : printQueueErrorLabel(job.last_error, isAr)}</td>
@@ -680,7 +686,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           {isAr ? 'راجع الطابعة والسجل قبل أي إعادة.' : 'Check printer and log before retrying.'}
                         </span>
-                      ) : (job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && (job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF' || job.status === 'failed' || (job.status === 'pending' && !review && job.last_error !== 'KITCHEN_VOID_NATIVE_BIND_DEFERRED' && getDesktopConnectionState().kind !== 'ready')) ? (
+                      ) : (job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && !isDeferredVoidReview(job) && (job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF' || job.status === 'failed' || (job.status === 'pending' && !review && job.last_error !== 'KITCHEN_VOID_NATIVE_BIND_DEFERRED' && getDesktopConnectionState().kind !== 'ready')) ? (
                         <button type="button" disabled={manualHandoffJobId === job.id} onClick={() => void handoffQueueJobToManual(job)}
                           className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-2 py-1 font-bold text-amber-800 disabled:opacity-50">
                           <Printer className="h-3.5 w-3.5" />{manualHandoffJobId === job.id ? (isAr ? 'جارٍ السحب...' : 'Withdrawing...') : (job.status === 'manual' ? (isAr ? 'استئناف نفس الطباعة' : 'Resume same print') : (isAr ? 'طباعة يدوية' : 'Manual print'))}

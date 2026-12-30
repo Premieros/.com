@@ -19,7 +19,9 @@ export interface CloudPrintJob {
   attempts: number; created_at: string;
 }
 
+export type CloudVoidReviewState = 'deferred_branch_busy' | 'deferred_missing_or_busy' | 'deferred_native_busy' | 'deferred_cloud_busy';
 export interface CloudPrintQueueRow extends CloudPrintJob {
+  void_review_state?: CloudVoidReviewState;
   idempotency_key?: string | null;
   status: 'pending' | 'claimed' | 'printing' | 'submitted' | 'failed' | string;
   last_error?: string | null;
@@ -180,7 +182,26 @@ export async function listCloudPrintQueue(branchId: string, limit = 100): Promis
     .limit(Math.max(1, Math.min(250, Number(limit) || 100)));
   if (error) throw error;
   const rows = (Array.isArray(data) ? data : []) as CloudPrintQueueRow[];
-  return ensureCloudPrintQueueBranchScope(rows, scopedBranchId);
+  const scopedRows = ensureCloudPrintQueueBranchScope(rows, scopedBranchId);
+  const pendingIds = scopedRows.filter(row => ['pending','failed'].includes(row.status)).map(row => row.id);
+  if (!pendingIds.length) return scopedRows;
+  const { data: review, error: reviewError } = await supabase.rpc('get_cloud_print_void_review', {p_branch_id:scopedBranchId,p_job_ids:pendingIds});
+  if (reviewError) throw new Error('PRINT_REVIEW_READ_FAILED');
+  return applyCloudVoidReviewFlags(scopedRows, scopedBranchId, review);
+}
+
+/** Reject unknown or duplicate flags instead of projecting them onto a different branch/job. */
+export function applyCloudVoidReviewFlags(rows: CloudPrintQueueRow[], branchId: string, flags: unknown): CloudPrintQueueRow[] {
+  ensureCloudPrintQueueBranchScope(rows, branchId);
+  if (!Array.isArray(flags)) throw Error('PRINT_REVIEW_RESPONSE_INVALID');
+  const allowed = new Set(rows.filter(row => ['pending','failed'].includes(row.status)).map(row => row.id));
+  const known = new Set<CloudVoidReviewState>(['deferred_branch_busy','deferred_missing_or_busy','deferred_native_busy','deferred_cloud_busy']);
+  const byId = new Map<string,CloudVoidReviewState>();
+  for (const flag of flags) {
+    if (!flag || typeof flag.job_id !== 'string' || !allowed.has(flag.job_id) || byId.has(flag.job_id) || !known.has(flag.review_state)) throw Error('PRINT_REVIEW_RESPONSE_INVALID');
+    byId.set(flag.job_id,flag.review_state);
+  }
+  return rows.map(row => ({...row,void_review_state:byId.get(row.id)}));
 }
 
 /** Fail closed if a query ever returns jobs outside the requested branch. */
