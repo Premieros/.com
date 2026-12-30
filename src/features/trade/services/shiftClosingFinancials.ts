@@ -47,6 +47,26 @@ const ORDER_LABELS: Record<string, string> = {
   drive_thru: 'خدمة السيارات (Drive-thru)',
 };
 
+// Use only signed recorded ledger quantities/costs. Never substitute a gross estimate or
+// invent a zero for a missing input; a negative net return-only interval is valid.
+export function mapShiftRawNetRows(rows: unknown): NonNullable<ShiftClosingSummary['recordedIngredientsConsumed']> {
+  if (!Array.isArray(rows)) throw new Error('SHIFT_REPORT_RAW_NET_UNAVAILABLE');
+  const number = (v:unknown) => {
+    const n=typeof v==='number'||(typeof v==='string'&&v.trim())?Number(v):NaN;
+    if(!Number.isFinite(n)) throw new Error('SHIFT_REPORT_RAW_NET_INVALID');
+    return n;
+  };
+  const cost=(v:unknown)=>v===null?null:number(v);
+  return rows.map(row=>{
+    const r=row as Record<string,unknown>;
+    const consumedQuantity=number(r.consumed_quantity),returnedQuantity=number(r.returned_quantity),netQuantity=number(r.net_quantity);
+    if(!r.raw_material_id||consumedQuantity<0||returnedQuantity<0||Math.abs(consumedQuantity-returnedQuantity-netQuantity)>0.000001||typeof r.cost_unknown!=='boolean')throw new Error('SHIFT_REPORT_RAW_NET_INVALID');
+    return {materialId:String(r.raw_material_id),materialName:String(r.raw_material_name||''),unit:String(r.unit_name||''),consumedQuantity,returnedQuantity,netQuantity,
+      recordedIssueCost:cost(r.recorded_issue_cost),recordedReturnCost:cost(r.recorded_return_cost),netRecordedCost:cost(r.net_recorded_cost),
+      zeroCostIssuedQuantity:number(r.zero_cost_issued_quantity),zeroCostReturnedQuantity:number(r.zero_cost_returned_quantity),costUnknown:r.cost_unknown};
+  });
+}
+
 export async function fetchShiftClosingReportServer(shiftId: string): Promise<ShiftClosingSummary> {
   const [reportRes, tenderRes] = await Promise.all([
     supabase.rpc('get_shift_closing_report', { p_shift_id: shiftId }),
@@ -274,29 +294,18 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
     }
   }
 
+  let recordedIngredientsConsumed: NonNullable<ShiftClosingSummary['recordedIngredientsConsumed']> = [];
   const ingredientsConsumed: ShiftClosingSummary['ingredientsConsumed'] = [];
   if (raw.branch_id && raw.opened_at) {
     const rawEndAt = raw.closed_at ? String(raw.closed_at) : new Date().toISOString();
-    const { data: rawCostRows, error: rawCostError } = await costingApi.getRawConsumptionCostBreakdown({
+    const { data: rawCostRows, error: rawCostError } = await costingApi.getShiftRawNetConsumption({
       p_branch_id: String(raw.branch_id),
       p_from: String(raw.opened_at),
       p_to: rawEndAt,
     });
-    if (rawCostError) throw new Error(`SHIFT_REPORT_RAW_COST_LOAD_FAILED: ${rawCostError.message}`);
+    if (rawCostError) throw new Error(`SHIFT_REPORT_RAW_NET_LOAD_FAILED: ${rawCostError.message}`);
 
-    for (const row of (rawCostRows || []) as Array<Record<string, unknown>>) {
-      ingredientsConsumed.push({
-        materialId: String(row.raw_material_id || ''),
-        materialName: String(row.raw_material_name || 'مادة خام'),
-        quantity: Number(row.consumed_quantity || 0),
-        unit: String(row.unit_name || ''),
-        actualQuantity: Number(row.actual_quantity || 0),
-        estimatedQuantity: Number(row.estimated_quantity || 0),
-        actualCost: Number(row.actual_cost || 0),
-        estimatedCost: Number(row.estimated_cost || 0),
-        displayedCost: Number(row.displayed_cost || 0),
-      });
-    }
+    recordedIngredientsConsumed = mapShiftRawNetRows(rawCostRows);
   }
 
   return {
@@ -338,6 +347,7 @@ export async function fetchShiftClosingReportServer(shiftId: string): Promise<Sh
       total: data.total,
     })),
     ingredientsConsumed,
+    recordedIngredientsConsumed,
     userReports,
     treasuryBalances,
     expenseDetails,
@@ -460,28 +470,17 @@ export async function fetchShiftClosingDetailsSafe(shiftId: string, branchId?: s
     }
   }
 
+  let recordedIngredientsConsumed: NonNullable<ShiftClosingSummary['recordedIngredientsConsumed']> = [];
   const ingredientsConsumed: ShiftClosingSummary['ingredientsConsumed'] = [];
   if (effectiveBranchId && shift.opened_at) {
     const rawEndAt = shift.closed_at ? String(shift.closed_at) : new Date().toISOString();
-    const { data: rawCostRows, error: rawCostError } = await costingApi.getRawConsumptionCostBreakdown({
+    const { data: rawCostRows, error: rawCostError } = await costingApi.getShiftRawNetConsumption({
       p_branch_id: effectiveBranchId,
       p_from: String(shift.opened_at),
       p_to: rawEndAt,
     });
-    if (rawCostError) throw new Error(`SHIFT_REPORT_RAW_COST_LOAD_FAILED: ${rawCostError.message}`);
-    for (const row of (rawCostRows || []) as Array<Record<string, unknown>>) {
-      ingredientsConsumed.push({
-        materialId: String(row.raw_material_id || ''),
-        materialName: String(row.raw_material_name || 'مادة خام'),
-        quantity: Number(row.consumed_quantity || 0),
-        unit: String(row.unit_name || ''),
-        actualQuantity: Number(row.actual_quantity || 0),
-        estimatedQuantity: Number(row.estimated_quantity || 0),
-        actualCost: Number(row.actual_cost || 0),
-        estimatedCost: Number(row.estimated_cost || 0),
-        displayedCost: Number(row.displayed_cost || 0),
-      });
-    }
+    if (rawCostError) throw new Error(`SHIFT_REPORT_RAW_NET_LOAD_FAILED: ${rawCostError.message}`);
+    recordedIngredientsConsumed = mapShiftRawNetRows(rawCostRows);
   }
 
   const totalInvoices = salesList.length;
@@ -514,5 +513,6 @@ export async function fetchShiftClosingDetailsSafe(shiftId: string, branchId?: s
     paymentMethods: Array.from(paymentMap, ([method, data]) => ({ method, label: PAYMENT_LABELS[method] || method, ...data })),
     productsSold: Array.from(productMap, ([productId, data]) => ({ productId, productName: data.name, quantity: data.quantity, unitName: data.unitName, total: data.total })),
     ingredientsConsumed,
+    recordedIngredientsConsumed,
   };
 }

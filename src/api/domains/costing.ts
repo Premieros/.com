@@ -22,6 +22,13 @@ export type RawConsumptionCostBreakdownRow = {
   displayed_cost: number;
 };
 
+export type ShiftRawNetConsumptionRow = {
+  raw_material_id: string; raw_material_name: string; raw_material_code: string | null; unit_name: string;
+  consumed_quantity: number; returned_quantity: number; net_quantity: number;
+  recorded_issue_cost: number | null; recorded_return_cost: number | null; net_recorded_cost: number | null;
+  zero_cost_issued_quantity: number; zero_cost_returned_quantity: number; cost_unknown: boolean;
+};
+
 export type CostingV2Row = {
   item_id: string;
   organization_id: string;
@@ -219,5 +226,6 @@ export const costing = {
   getRawMaterialCostOverview(p: { p_branch_id?: string | null }): ApiResult<RawMaterialCostOverviewRow[]> { return rpc('get_raw_material_cost_valuation_overview', p); },
   getRawMaterialCostHistory(p: { p_raw_material_id: string; p_branch_id?: string | null; p_limit?: number }): ApiResult<RawMaterialCostHistoryRow[]> { return rpc('get_raw_material_cost_history', p); },
   getRawConsumptionCostBreakdown(p: { p_branch_id: string; p_from: string; p_to: string }): ApiResult<RawConsumptionCostBreakdownRow[]> { return rpc('get_raw_consumption_cost_breakdown', p); },
+  getShiftRawNetConsumption(p: { p_branch_id: string; p_from: string; p_to: string }): ApiResult<ShiftRawNetConsumptionRow[]> { return rpc('get_shift_raw_net_consumption', p); },
   setRawMaterialPrice(p: { p_raw_material_id: string; p_branch_id: string; p_unit_cost: number; p_note?: string | null }): ApiResult<{ success: boolean; error?: string; permission?: string; event_id?: string; reference_number?: string; unit_cost?: number; source?: 'pricing'; priced_at?: string }> { return rpc('set_raw_material_price', p); },
 };

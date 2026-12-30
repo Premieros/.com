@@ -112,6 +112,13 @@ export interface ShiftClosingSummary {
     total: number;
   }[];
 
+  // Canonical recorded shift movements, separate from the old estimate-based report.
+  recordedIngredientsConsumed?: Array<{
+    materialId: string; materialName: string; unit: string;
+    consumedQuantity: number; returnedQuantity: number; netQuantity: number;
+    recordedIssueCost: number | null; recordedReturnCost: number | null; netRecordedCost: number | null;
+    zeroCostIssuedQuantity: number; zeroCostReturnedQuantity: number; costUnknown: boolean;
+  }>;
   // Raw materials / ingredients consumed
   ingredientsConsumed: {
     materialId: string;
@@ -890,7 +897,11 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
     </table>
 
     <!-- Ingredients Consumed -->
-    ${summary.ingredientsConsumed.length > 0 ? `
+    ${summary.recordedIngredientsConsumed !== undefined ? (summary.recordedIngredientsConsumed.length > 0 ? `
+      <h3 class="section-heading">${isAr ? 'صافي استهلاك الخامات المسجل للوردية' : 'Recorded net raw consumption for shift'}</h3>
+      <table><thead><tr><th>${isAr?'الخامة':'Raw material'}</th><th class="text-center">${isAr?'المستهلك':'Issued'}</th><th class="text-center">${isAr?'المرتجع والإلغاء':'Returned / voided'}</th><th class="text-center">${isAr?'الصافي':'Net'}</th><th class="text-end">${isAr?'تكلفة الصافي المسجلة':'Recorded net cost'}</th></tr></thead>
+      <tbody>${summary.recordedIngredientsConsumed.map(m=>`<tr><td>${escapeHtml(m.materialName)}</td><td class="text-center">${m.consumedQuantity} ${escapeHtml(m.unit)}</td><td class="text-center">${m.returnedQuantity} ${escapeHtml(m.unit)}</td><td class="text-center font-bold">${m.netQuantity} ${escapeHtml(m.unit)}</td><td class="text-end">${m.costUnknown || m.netRecordedCost===null ? (isAr?'غير متاح':'Unavailable') : formatCurrency(m.netRecordedCost,currency,lang)}${m.zeroCostIssuedQuantity>0 || m.zeroCostReturnedQuantity>0 ? `<div style="font-size:10px;">${isAr?'حركات بتكلفة مسجلة صفر؛ لا تقدير':'Recorded zero-cost movements; no estimate'}</div>`:''}</td></tr>`).join('')}</tbody></table>
+    ` : `<h3 class="section-heading">${isAr?'صافي استهلاك الخامات المسجل للوردية':'Recorded net raw consumption for shift'}</h3><p>${isAr?'لا توجد حركات استهلاك أو رد مسجلة في الفترة.':'No recorded issue or return movements in the interval.'}</p>`) : (summary.ingredientsConsumed.length > 0 ? `
       <h3 class="section-heading">${isAr ? 'المكونات والمواد الخام المستهلكة (الخصم التلقائي للوصفات)' : 'Raw Materials & Ingredients Consumed (Recipe Deductions)'}</h3>
       <table>
         <thead>
@@ -914,7 +925,7 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
           `).join('')}
         </tbody>
       </table>
-    ` : ''}
+    ` : '')}
 
     ${summary.notes ? `
       <div style="margin-top: 16px; padding: 12px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0;">

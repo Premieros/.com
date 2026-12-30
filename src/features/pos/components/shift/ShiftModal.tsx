@@ -422,7 +422,7 @@ export function ShiftModal({
                         <Utensils className="h-4 w-4 text-ui-success" />
                         <div>
                           <p className="font-bold text-ui-muted">{isAr ? 'مكونات مستهلكة' : 'Ingredients'}</p>
-                          <p className="font-black text-ui-text">{summary.ingredientsConsumed.length} {isAr ? 'مادة خام' : 'materials'}</p>
+                          <p className="font-black text-ui-text">{(summary.recordedIngredientsConsumed?.length ?? summary.ingredientsConsumed.length)} {isAr ? 'مادة خام' : 'materials'}</p>
                         </div>
                       </div>
                     </div>
