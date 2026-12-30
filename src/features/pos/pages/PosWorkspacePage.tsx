@@ -398,7 +398,7 @@ export function PosWorkspacePage() {
       else if (pos.checkoutOpen) pos.setCheckoutOpen(false);
       else if (mobileOrderOpen) setMobileOrderOpen(false);
     },
-    enabled: true,
+    enabled: !pos.orderLoading,
   });
 
   const {
@@ -894,6 +894,27 @@ export function PosWorkspacePage() {
           >
             {isAr ? 'إعادة المحاولة' : 'Retry'}
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  // While opening a saved check, do not expose the previous/new cart,
+  // checkout, catalog actions or misleading zero totals. An error remains
+  // a blocked saved-order workspace until an explicit retry or navigation.
+  if (orderIdParam && pos.orderLoading) {
+    return (
+      <div className="min-h-screen bg-ui-page p-4">
+        <div data-testid="pos-top-action-bar" className="rounded-xl border border-ui-border bg-ui-surface p-4">
+          {pos.orderLoadError ? (
+            <>
+              <p role="alert" data-testid="pos-order-load-error" className="font-semibold text-ui-danger">{isAr ? 'تعذر تحميل الطلب المحفوظ. لم يتم فتح طلب جديد.' : 'Could not load the saved order. No new order was opened.'}</p>
+              <button type="button" onClick={pos.retryOrderLoad} className="mt-3 rounded-lg bg-ui-primary px-4 py-2 font-bold text-ui-primary-fg">{isAr ? 'إعادة تحميل الطلب' : 'Retry order'}</button>
+            </>
+          ) : (
+            <p role="status" data-testid="pos-order-loading" className="font-semibold text-ui-text">{isAr ? 'جارٍ تحميل الطلب المحفوظ…' : 'Loading saved order…'}</p>
+          )}
+          <button type="button" onClick={() => navigate('/pos', { replace: true })} className="mt-3 ms-3 rounded-lg border border-ui-border px-4 py-2 text-ui-text">{isAr ? 'العودة للطلبات' : 'Back to orders'}</button>
         </div>
       </div>
     );

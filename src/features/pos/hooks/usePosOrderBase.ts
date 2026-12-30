@@ -64,7 +64,7 @@ export function usePosOrder(input: UsePosOrderInput) {
   const { branchId, branchName, orderId, customers, effSettings, activeShift, allowShiftlessDirectFactorySale = false, stockMap, rawShortageOnly = {}, onInventoryChanged } = input;
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const { show } = useToast();
   const canPrintKitchen = input.canPrintKitchen === true;
   const showKitchenPrintError = useCallback((error?: string) => {
@@ -161,8 +161,22 @@ export function usePosOrder(input: UsePosOrderInput) {
     }
   }, [user?.id, branchId, activeOrderId, hasUnresolvedCheckout]);
 
-  const [settledOrderId, setSettledOrderId] = useState<string | null>(null);
-  const orderLoading = !!orderId && settledOrderId !== orderId;
+  // A saved order is unavailable until its exact route/branch/actor read
+  // succeeds. A failed read is not an empty order, nor is it editable.
+  const [orderReadRetry, setOrderReadRetry] = useState(0);
+  const orderReadKey = JSON.stringify([user?.id || '', user?.is_active, session?.user.id || '', branchId, orderId, orderReadRetry]);
+  const orderReadScope = useRef({ key: orderReadKey, generation: 0 });
+  if (orderReadScope.current.key !== orderReadKey) {
+    orderReadScope.current = { key: orderReadKey, generation: orderReadScope.current.generation + 1 };
+  }
+  const orderReadGeneration = orderReadScope.current.generation;
+  const [orderReadResult, setOrderReadResult] = useState<{ generation: number; error: string | null } | null>(null);
+  const orderReadCurrent = orderReadResult?.generation === orderReadGeneration;
+  const orderLoadError = orderId && orderReadCurrent ? orderReadResult?.error || null : null;
+  const orderLoading = !!orderId && (!orderReadCurrent || !!orderLoadError);
+  const retryOrderLoad = () => { if (orderLoadError) setOrderReadRetry(v => v + 1); };
+  const orderNotice = useRef({ t, show, isAr });
+  orderNotice.current = { t, show, isAr };
   const [kitchenSending, setKitchenSending] = useState(false);
   const [lastKitchenDispatch, setKitchenDispatch] = useState<{
     branchId: string;
@@ -207,7 +221,7 @@ export function usePosOrder(input: UsePosOrderInput) {
   }, [effSettings?.pos_default_payment_method]);
 
   useEffect(() => {
-    setSettledOrderId(null);
+    setOrderReadResult(null);
     setActiveOrderId(null);
     setActiveOrderNumber(null);
     qrRevision.current = 0;
@@ -219,19 +233,25 @@ export function usePosOrder(input: UsePosOrderInput) {
     setGuestCount(null);
     setOrderType('takeaway');
     setOrderNotes('');
-    if (!orderId) return;
+    setCheckoutOpen(false);
+    if (!orderId || !branchId || !user?.id || user.is_active === false || (session?.user.id && session.user.id !== user.id)) return;
     let cancelled = false;
-    fetchOrderForWorkspace(orderId)
+    const generation = orderReadGeneration;
+    const current = () => !cancelled && orderReadScope.current.generation === generation;
+    fetchOrderForWorkspace(orderId, branchId)
       .then(({ order, items, products: orderProducts, table }) => {
-        if (cancelled) return;
-        if (!order) throw new Error('ORDER_NOT_FOUND');
-        if (order.status !== 'open' && order.status !== 'held') {
-          show(isAr ? 'لا يمكن استئناف طلب منتهي' : 'Cannot resume a completed order', 'error');
-          setActiveOrderId(null);
-          setActiveOrderNumber(null);
-          setSettledOrderId(orderId);
-          return;
+        if (!current()) return;
+        if (!order || order.id !== orderId || order.branch_id !== branchId) throw new Error('ORDER_NOT_FOUND');
+        if (order.status !== 'open' && order.status !== 'held') throw new Error('ORDER_NOT_OPEN');
+        if (order.table_id && (!table || table.id !== order.table_id || table.branch_id !== branchId)) {
+          throw new Error('ORDER_TABLE_UNAVAILABLE');
         }
+        const effectiveItems = items.filter(item => Number(item.quantity || 0) > 0);
+        if (items.some(item => item.order_id !== orderId) || orderProducts.some(product => product.branch_id !== branchId) ||
+          effectiveItems.some(item => !orderProducts.some(product => product.id === item.product_id))) {
+          throw new Error('ORDER_ITEMS_UNAVAILABLE');
+        }
+        const cartItems = orderItemsToCart(items, orderProducts);
         setOrderType(order.order_type as OrderType);
         qrRevision.current = Number(order.qr_revision || 0);
         setTableId(order.table_id);
@@ -243,36 +263,36 @@ export function usePosOrder(input: UsePosOrderInput) {
         setActiveOrderNumber(order.order_number);
         setGuestCount(order.guest_count);
         setOrderNotes(order.notes || '');
-        const hasEffectiveItems = items.some((item) => Number(item.quantity || 0) > 0);
-        if (order.table_id && hasEffectiveItems) {
-          supabase.from('dining_tables').select('status').eq('id', order.table_id).maybeSingle().then(({ data: tbl }) => {
-            if (!cancelled && tbl && (tbl as { status: string }).status === 'vacant') {
+        if (order.table_id && effectiveItems.length) {
+          supabase.from('dining_tables').select('status').eq('id', order.table_id).eq('branch_id', branchId).maybeSingle().then(({ data: tbl }) => {
+            if (current() && tbl && (tbl as { status: string }).status === 'vacant') {
               api.floorPlan.setTableStatus({ p_table_id: order.table_id as string, p_status: 'occupied' }).catch(() => {});
             }
           });
         }
-        const cartItems = orderItemsToCart(items, orderProducts);
-        if (cartItems.length > 0) setCart(cartItems);
-        show(t('orderResumed'), 'success');
-        setSettledOrderId(orderId);
+        setCart(cartItems);
+        setOrderReadResult({ generation, error: null });
+        orderNotice.current.show(orderNotice.current.t('orderResumed'), 'success');
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
-        setCart(EMPTY_CART);
-        setSettledOrderId(orderId);
-        show(error instanceof Error ? error.message : 'ORDER_LOAD_FAILED', 'error');
+        if (!current()) return;
+        // Keep the route explicitly blocked and let an intentional retry read
+        // the same saved order. Never translate an error into a new sale.
+        setOrderReadResult({ generation, error: error instanceof Error ? error.message : 'ORDER_LOAD_FAILED' });
       });
     return () => { cancelled = true; };
-  }, [orderId, t, show, isAr]);
+  }, [orderId, branchId, user?.id, user?.is_active, session?.user.id, orderReadGeneration]);
 
   useEffect(() => {
     if (!tableId) { setActiveTable(null); return; }
     let cancelled = false;
-    supabase.from('dining_tables').select('*').eq('id', tableId).maybeSingle().then(({ data }) => {
-      if (!cancelled) setActiveTable((data as DiningTable | null) || null);
+    const generation = orderReadGeneration;
+    supabase.from('dining_tables').select('*').eq('id', tableId).eq('branch_id', branchId).maybeSingle().then(({ data }) => {
+      const table = data as DiningTable | null;
+      if (!cancelled && orderReadScope.current.generation === generation && table?.branch_id === branchId && table.id === tableId) setActiveTable(table);
     });
     return () => { cancelled = true; };
-  }, [tableId]);
+  }, [tableId, branchId, orderReadGeneration]);
 
   const getStock = useCallback((productId: string) => stockMap[productId] || 0, [stockMap]);
   const isNegativeEligible = useCallback((productId: string) => rawShortageOnly[productId] === true, [rawShortageOnly]);
@@ -286,6 +306,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     unitPrice?: number,
     itemNote?: string,
   ) => {
+    if (orderLoading || orderReadScope.current.generation !== orderReadGeneration) return;
     const stock = getStock(product.id);
     const totalProductQty = cart
       .filter((i) => i.product.id === product.id)
@@ -324,7 +345,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       }
       return [...prev, incoming];
     });
-  }, [getStock, isNegativeEligible, cart, show, t, requestRawShortagePreview, currentCartKey]);
+  }, [getStock, isNegativeEligible, cart, show, t, requestRawShortagePreview, currentCartKey, orderLoading, orderReadGeneration]);
 
   const updateQty = useCallback((lineKey: string, delta: number) => {
     const target = cart.find((i) => cartLineKey(i) === lineKey);
@@ -932,7 +953,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     activeOrderNumber, activeTable, orderType, guestCount, orderNotes, t, isAr, show, showKitchenPrintError]);
 
   const completeSale = useCallback(async (splitPayments?: readonly SplitTenderInput[]): Promise<boolean> => {
-    if (mutationLockRef.current || cart.length === 0 || completing) return false;
+    if (orderLoading || mutationLockRef.current || cart.length === 0 || completing) return false;
     clearRawShortageAdvice();
     if (!branchId) { show(t('selectBranchFirst'), 'error'); return false; }
     const factoryDirect = allowShiftlessDirectFactorySale && !activeOrderId && !tableId && orderType === 'takeaway';
@@ -1149,7 +1170,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       mutationLockRef.current = false;
       setCompleting(false);
     }
-  }, [cart, completing, branchId, branchName, activeShift, allowShiftlessDirectFactorySale, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user, hasUnresolvedCheckout, clearRawShortageAdvice, requestRawShortagePreview, currentCartKey]);
+  }, [orderLoading, cart, completing, branchId, branchName, activeShift, allowShiftlessDirectFactorySale, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user, hasUnresolvedCheckout, clearRawShortageAdvice, requestRawShortagePreview, currentCartKey]);
 
   const printReceipt = useCallback(async () => {
     if (orderLoading || mutationLockRef.current) {
@@ -1253,7 +1274,7 @@ export function usePosOrder(input: UsePosOrderInput) {
   }, []);
 
   return {
-    cart,
+    cart: orderLoading ? EMPTY_CART : cart,
     customerId, setCustomerId,
     orderNotes, setOrderNotes,
     paymentMethod, setPaymentMethod: setPaymentMethodSafe,
@@ -1263,9 +1284,11 @@ export function usePosOrder(input: UsePosOrderInput) {
     orderType, setOrderType,
     tableId, setTableId,
     guestCount, setGuestCount,
-    activeOrderId, activeOrderNumber, activeTable,
+    activeOrderId: orderLoading ? null : activeOrderId,
+    activeOrderNumber: orderLoading ? null : activeOrderNumber,
+    activeTable: orderLoading ? null : activeTable,
     checkoutOpen, setCheckoutOpen,
-    completing, orderLoading, kitchenSending, kitchenSentItems, kitchenDispatch, manualKitchenStations,
+    completing, orderLoading, orderLoadError, retryOrderLoad, kitchenSending, kitchenSentItems, kitchenDispatch, manualKitchenStations,
     mutationLockRef, hasUnresolvedCheckout, rawShortageAdvice, clearRawShortageAdvice,
     qrRevision,
     lastReceipt, receiptSaleId, closeReceipt,
