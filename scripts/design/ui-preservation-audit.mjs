@@ -150,6 +150,16 @@ if(base){
          reviewedActionMapping = "Modal onClose={closeView} | title={t('requestNumber')}";
        }
      }
+     // Preserve both stock-count selectors and their controlled draft reset.
+     // Only authorized real branches and active warehouses may replace the old selection.
+     if (baseline.file === 'src/features/inventory/pages/StockCountsPage.tsx') {
+       if (fingerprint === "Select onChange={(e) => { const nextBranchId = e.target.value; const branchWarehouses = warehouses.filter((w) => w.branch_id === nextBranchId); setForm({ ...form, branch_id: nextBranchId, warehouse_id: branchWarehouses.length === 1 ? branchWarehouses[0].id : '' }); resetCreateLines(); }} | value={form.branch_id}") {
+         reviewedActionMapping = "Select onChange={(e) => { const nextBranchId = e.target.value; if (!visibleBranches.some(b => b.id === nextBranchId)) return; setForm({ ...form, branch_id: nextBranchId, warehouse_id: resolveStockCountWarehouse(warehouses, nextBranchId) }); resetCreateLines(); }} | value={form.branch_id}";
+       }
+       if (fingerprint === 'Select onChange={(e) => { setForm({ ...form, warehouse_id: e.target.value }); resetCreateLines(); }} | value={form.warehouse_id}') {
+         reviewedActionMapping = 'Select onChange={(e) => { if (!formWarehouses.some(w => w.id === e.target.value)) return; setForm({ ...form, warehouse_id: e.target.value }); resetCreateLines(); }} | value={form.warehouse_id}';
+       }
+     }
      // Same guarded close behavior for supplier saves, with the title and callback intact.
      if (baseline.file.endsWith('/SuppliersPage.tsx') &&
          fingerprint === "Modal onClose={() => setModalOpen(false)} | title={editing ? `${t('edit')} — ${supplierLabel}` : `${t('add')} — ${supplierLabel}`}") {

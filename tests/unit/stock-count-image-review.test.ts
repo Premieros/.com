@@ -24,3 +24,14 @@ it('keeps existing manual lines and does not create stock data',()=>{
  const row=makeImageReviewRows(parseImageReviewRows('Code S 1 kg','stock_count').rows,catalog);
  expect(buildStockCountImageDraft(row,catalog,[{item_id:'f',counted_quantity:'5',reason:'manual'},{item_id:'',counted_quantity:'',reason:''}])).toEqual([{item_id:'f',counted_quantity:'5',reason:'manual'},{item_id:'s',counted_quantity:'1',reason:''}]);
 });
+
+it('fills only explicitly reviewed blank prelisted full-count quantities and preserves manual data atomically',()=>{
+ const rows=makeImageReviewRows(parseImageReviewRows('Code S 0 kg\nCode F 2 kg','stock_count').rows,catalog);
+ const prelisted=[{item_id:'s',counted_quantity:'',reason:'review reason'},{item_id:'f',counted_quantity:'',reason:''}];
+ expect(buildStockCountImageDraft(rows,catalog,prelisted,true)).toEqual([{item_id:'s',counted_quantity:'0',reason:'review reason'},{item_id:'f',counted_quantity:'2',reason:''}]);
+ expect(buildStockCountImageDraft(rows,catalog,prelisted)).toBeNull();
+ expect(buildStockCountImageDraft(rows,catalog,[prelisted[0],{...prelisted[1],counted_quantity:'0'}],true)).toBeNull();
+ expect(buildStockCountImageDraft([rows[0],rows[0]],catalog,prelisted,true)).toBeNull();
+ expect(buildStockCountImageDraft([{...rows[0],unit:'piece'}],catalog,prelisted,true)).toBeNull();
+ expect(prelisted[0].counted_quantity).toBe('');
+});
