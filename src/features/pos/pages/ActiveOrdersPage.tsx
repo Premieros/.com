@@ -58,7 +58,7 @@ export function ActiveOrdersPage() {
   const [cashiers, setCashiers] = useState<CashierOption[]>([]);
   const [orderTypeFilter, setOrderTypeFilter] = useState<OrderType | ''>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'held'>('all');
-  const [busy, setBusy] = useState(false);
+  const [generalBusy, setBusy] = useState(false);
 
   const [tableTarget, setTableTarget] = useState<DiningTable | null>(null);
   const [editTarget, setEditTarget] = useState<DiningTable | null>(null);
@@ -93,11 +93,29 @@ export function ActiveOrdersPage() {
   const currentAreaAccess = useRef({ canManage, areasReady });
   currentAreaAccess.current = { canManage, areasReady };
   const editorScope = useRef<typeof areaScope>(null);
+  const [areaDeletePending, setAreaDeletePending] = useState<{ scope: NonNullable<typeof areaScope> } | null>(null);
+  const areaDeleteRef = useRef<typeof areaDeletePending>(null);
+  const busy = generalBusy || !!(areaDeletePending && areaDeletePending.scope === areaScope);
+  const beginAreaDelete = () => {
+    if (!areaScope || !isCurrentAreaScope() || !currentAreaAccess.current.canManage || !currentAreaAccess.current.areasReady || generalBusy || areaDeleteRef.current) return null;
+    const operation = { scope: areaScope };
+    areaDeleteRef.current = operation;
+    setAreaDeletePending(operation);
+    return operation;
+  };
+  const deletionCurrent = (operation: NonNullable<typeof areaDeletePending>) =>
+    areaDeleteRef.current === operation && isCurrentAreaScope() && currentAreaAccess.current.canManage;
+  const finishAreaDelete = (operation: NonNullable<typeof areaDeletePending>) => {
+    if (areaDeleteRef.current !== operation) return;
+    areaDeleteRef.current = null;
+    setAreaDeletePending(previous => previous === operation ? null : previous);
+  };
   const areaEditorCurrent = () => !!areaScope && editorScope.current === areaScope && isCurrentAreaScope() && currentAreaAccess.current.canManage && currentAreaAccess.current.areasReady;
   // Area editors must not survive a change of account or active branch.
   // Retire them before the next paint and reject any retained save callback.
   useLayoutEffect(() => {
     editorScope.current = null;
+    areaDeleteRef.current = null; setAreaDeletePending(null);
     setAreaModal(false); setAreaTarget(null); setAreaName(''); setNewAreaTableCount('0');
     setDrawingArea(null); setAreaSaving(false); setDrawingSaving(false); setPhotoSaving(false);
     setTableModal(false); setEditTarget(null); setTableModalBranch(''); setTableSaving(false);
@@ -441,10 +459,11 @@ export function ActiveOrdersPage() {
   const deleteTable = async (table: DiningTable) => {
     if (!canManage || !areasReady || !isCurrentAreaScope() || busy || table.branch_id !== effectiveBranch) return;
     if (!window.confirm(isAr ? `إزالة الطاولة "${table.name}" من خريطة الصالة مع حفظ سجلها؟` : `Remove "${table.name}" from the floor plan and keep its history?`)) return;
-    setBusy(true);
+    const operation = beginAreaDelete();
+    if (!operation) return;
     try {
       const { data, error } = await api.floorPlan.archiveTable({ p_table_id: table.id });
-      if (activeAreaBranchRef.current !== effectiveBranch) return;
+      if (!deletionCurrent(operation)) return;
       if (error || !data?.success) {
         const language = isAr ? 'ar' : 'en';
         const message = data?.error === 'FLOOR_TABLE_IN_USE'
@@ -459,7 +478,7 @@ export function ActiveOrdersPage() {
       show(isAr ? 'تمت إزالة الطاولة من الخريطة.' : 'Table removed from the map.', 'success');
       void refresh();
     } finally {
-      setBusy(false);
+      finishAreaDelete(operation);
     }
   };
 
@@ -471,10 +490,11 @@ export function ActiveOrdersPage() {
       : (isAr ? `حذف الصالة الفارغة "${area.name}"؟` : `Delete empty area "${area.name}"?`);
     if (!window.confirm(prompt)) return;
 
-    setBusy(true);
+    const operation = beginAreaDelete();
+    if (!operation) return;
     try {
       const { data, error } = await api.floorPlan.removeCustomArea({ p_area_id: area.id, p_keep_tables: tableCount > 0 });
-      if (activeAreaBranchRef.current !== effectiveBranch) return;
+      if (!deletionCurrent(operation)) return;
       if (error || !data?.success) {
         show(data?.error === 'AREA_HAS_TABLES'
           ? (isAr ? 'أُضيفت طاولات للصالة. حدّث الخريطة وراجع الحذف مرة أخرى.' : 'Tables were added to the area. Refresh the map and review the deletion again.')
@@ -484,7 +504,7 @@ export function ActiveOrdersPage() {
       show(isAr ? 'تم حذف الصالة.' : 'Area deleted.', 'success');
       await Promise.all([loadAreas(), refresh()]);
     } finally {
-      setBusy(false);
+      finishAreaDelete(operation);
     }
   };
 
