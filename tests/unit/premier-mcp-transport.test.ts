@@ -272,3 +272,30 @@ it('keeps company knowledge behind the live manifest and exact branch read gatew
   f.mockResolvedValueOnce(Response.json(context));
   expect((await (await call('tools/call',{name:'search_company_knowledge',arguments:{branch_id:branch,query:'policy'}})).json()).result.structuredContent.error).toBe('TOOL_NOT_ALLOWED');
 });
+
+it('discovers and forwards the scoped menu and raw-invoice tools without changing the operation identity',async()=>{
+  const ctx={success:true,role:'branch_manager',tools:['list_raw_materials','create_menu_product','create_purchase_with_raw_materials']};
+  const f=vi.fn().mockResolvedValueOnce(Response.json(ctx)).mockResolvedValueOnce(Response.json({success:true,product_id:branch}));
+  vi.stubGlobal('fetch',f);
+  const args={branch_id:branch,operation_id:op,name:'Menu',sku:'MENU-1',category_id:branch,sale_price:20,items:[{raw_material_id:branch,unit_id:branch,quantity:2,wastage_percent:0}]};
+  const result=await (await call('tools/call',{name:'create_menu_product',arguments:args})).json();
+  expect(result.result.structuredContent).toMatchObject({success:true});
+  expect(JSON.parse(f.mock.calls[1][1].body)).toEqual({p_tool:'create_menu_product',p_branch_id:branch,p_operation_id:op,p_args:{name:'Menu',sku:'MENU-1',category_id:branch,sale_price:20,items:args.items}});
+  const bad=vi.fn().mockResolvedValue(Response.json(ctx));vi.stubGlobal('fetch',bad);
+  const denied=await (await call('tools/call',{name:'create_menu_product',arguments:{...args,items:[{...args.items[0],quantity:0}]}})).json();
+  expect(denied.result.structuredContent.error).toBe('INVALID_ARGUMENTS');
+  expect(bad).toHaveBeenCalledTimes(1);
+});
+
+it('routes raw invoice writes and recipe reads to their existing guarded gateways',async()=>{
+  const ctx={success:true,role:'manager',tools:['create_purchase_with_raw_materials','get_menu_recipe']};
+  const args={branch_id:branch,operation_id:op,supplier_id:branch,warehouse_id:branch,payment_method:'credit',expected_total:40,items:[{kind:'raw',item_id:branch,stock_unit_id:branch,unit_name:'كجم',quantity:2,unit_cost:20}]};
+  const f=vi.fn().mockResolvedValueOnce(Response.json(ctx)).mockResolvedValueOnce(Response.json({success:true,status:'posted'})).mockResolvedValueOnce(Response.json(ctx)).mockResolvedValueOnce(Response.json({success:true,data:{}}));
+  vi.stubGlobal('fetch',f);
+  expect((await (await call('tools/call',{name:'create_purchase_with_raw_materials',arguments:args})).json()).result.structuredContent.success).toBe(true);
+  expect(f.mock.calls[1][0]).toMatch(/premier_mcp_call$/);
+  expect(JSON.parse(f.mock.calls[1][1].body)).toMatchObject({p_branch_id:branch,p_operation_id:op,p_args:{items:args.items}});
+  expect((await (await call('tools/call',{name:'get_menu_recipe',arguments:{branch_id:branch,product_id:branch}})).json()).result.structuredContent.success).toBe(true);
+  expect(f.mock.calls[3][0]).toMatch(/premier_mcp_query$/);
+  expect(JSON.parse(f.mock.calls[3][1].body)).toEqual({p_tool:'get_menu_recipe',p_branch_id:branch,p_args:{product_id:branch}});
+});

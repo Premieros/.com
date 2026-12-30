@@ -32,18 +32,18 @@ Source: `src/core/navigation/routes.ts`, 81 static route definitions; menu hints
 | manufacturingCenter | `/manufacturing-center` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
 | floorPlan | `/floor-plan` | floor_plan.view | Not exposed: inspect and map actual UI actions |
 | orderBoard | `/order-board` | floor_plan.view | Not exposed: inspect and map actual UI actions |
-| products | `/products` | products.view | list_products, create_product (ready, optional category); candidate get_product, update_ready_product, remove_product (archive referenced); units, recipes, modifiers and bulk operations pending |
+| products | `/products` | products.view | list_products, create_product (ready, optional category); candidate get_product, update_ready_product, remove_product (archive referenced); candidate create_menu_product/get_menu_recipe/replace_menu_recipe for direct raw ingredients; modifiers and manufactured group editing pending |
 | pricing | `/pricing` | products.view | Not exposed: inspect and map actual UI actions |
 | productModifiers | `/product-modifiers` | products.modifiers.manage | Not exposed: inspect and map actual UI actions |
 | productModifierOptions | `/product-modifier-options` | products.modifiers.manage | Not exposed: inspect and map actual UI actions |
 | categories | `/categories` | categories.view | Candidate: list_categories, create_category, update_category; kitchen routing and delete pending |
 | components | `/components` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
-| inventory | `/inventory` | inventory.view | list_stock; candidate adjust_stock (ready-product exact current count and reason); lots and raw inventory pending |
+| inventory | `/inventory` | inventory.view | list_stock; candidate adjust_stock (ready-product exact current count and reason); candidate list_raw_stock (branch aggregate); lots and raw inventory adjustments pending |
 | stockBalances | `/stock-balances` | inventory.view | list_stock (ready inventory only); other balances pending |
 | stockHealth | `/stock-health` | inventory.view | Not exposed: inspect and map actual UI actions |
 | warehouses | `/warehouses` | warehouses.view | list_warehouses; candidate create_warehouse and update_warehouse descriptive fields; deactivate/default/archive pending |
-| rawMaterials | `/raw-materials` | raw_materials.view | Not exposed: inspect and map actual UI actions |
-| recipes | `/recipes` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
+| rawMaterials | `/raw-materials` | raw_materials.view | candidate list_raw_materials, list_measurement_units, create_raw_material |
+| recipes | `/recipes` | recipes.view / recipes.manage | candidate get_menu_recipe, replace_menu_recipe and create_menu_product |
 | production | `/production` | production.view | Not exposed: inspect and map actual UI actions |
 | productionUnits | `/production/units` | inspect canonical action permission | Not exposed: inspect and map actual UI actions |
 | transfers | `/transfers` | inventory.view | Not exposed: inspect and map actual UI actions |
@@ -58,7 +58,7 @@ Source: `src/core/navigation/routes.ts`, 81 static route definitions; menu hints
 | kitchenDisplay | `/kitchen-display` | pos.kds_view | Not exposed: inspect and map actual UI actions |
 | costingCenter | `/costing` | reports.costing | Not exposed: inspect and map actual UI actions |
 | branches | `/branches` | branches.manage | list_branches; candidate branch_capabilities; manage lifecycle pending |
-| purchases | `/purchases` | purchases.view | list_purchases, create_purchase (ready product, cash/credit); raw materials, return, revise and receiving pending |
+| purchases | `/purchases` | purchases.view | list_purchases, create_purchase (ready product, cash/credit); candidate create_purchase_with_raw_materials, get_purchase; returns, revisions and receiving pending |
 | purchaseRequests | `/purchases/requests` | purchases.requests | Not exposed: inspect and map actual UI actions |
 | rfqs | `/purchases/rfqs` | purchases.rfq | Not exposed: inspect and map actual UI actions |
 | receiving | `/purchases/receiving` | purchases.receiving | Not exposed: inspect and map actual UI actions |

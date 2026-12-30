@@ -18,7 +18,11 @@ const list = (name:string, description:string, more:Record<string,object> = {})=
 const write = (name:string, description:string, properties:Record<string,object>, required:string[])=>({
   name,description:description+' Supply and retain a unique operation_id for this intended action. If the result is unknown, check operation_status before another attempt; do not invent a second ID.',
   inputSchema:obj({...branch,...operation,...properties},['branch_id','operation_id',...required]),
-  annotations:{readOnlyHint:false,destructiveHint:['create_sale','create_purchase','receive_customer_payment','pay_supplier','post_expense','adjust_stock','remove_product'].includes(name),idempotentHint:true,openWorldHint:false}});
+  annotations:{readOnlyHint:false,destructiveHint:['create_sale','create_purchase','create_purchase_with_raw_materials','replace_menu_recipe','receive_customer_payment','pay_supplier','post_expense','adjust_stock','remove_product'].includes(name),idempotentHint:true,openWorldHint:false}});
+const quantity = {...num,exclusiveMinimum:0,maximum:100000};
+const recipeItems = {type:'array',minItems:1,maxItems:50,items:obj({
+  raw_material_id:idStr,unit_id:idStr,quantity,wastage_percent:{...num,minimum:0,maximum:100}
+},['raw_material_id','unit_id','quantity','wastage_percent'])};
 export const descriptors = [
   {name:'list_branches',description:'List accessible active branches, 20 per page.',inputSchema:obj(page),annotations:{readOnlyHint:true}},
   {name:'whoami',description:'Check live account role and available Premier tools.',inputSchema:obj({}),annotations:{readOnlyHint:true}},
@@ -30,6 +34,11 @@ export const descriptors = [
   list('list_products','Search active products by name, SKU or barcode. 20 per page.',{search:{...str,maxLength:100}}),
   {name:'get_product',description:'Read a single scoped product, including its current updated_at revision for guarded editing or removal.',inputSchema:obj({...branch,product_id:idStr},['branch_id','product_id']),annotations:{readOnlyHint:true}},
   list('list_stock','List stock balances in branch warehouses, 20 per page.'),
+  list('list_measurement_units','Read existing active measurement units (global master data); use the exact unit ID for a material.',{search:{...str,maxLength:100}}),
+  list('list_raw_materials','Search active raw materials in this branch, including stock unit ID and label. Missing units must be resolved by a manager before use.',{search:{...str,maxLength:100}}),
+  list('list_raw_stock','Read actual raw-material aggregate inventory balances in the selected branch, not finished goods.',{search:{...str,maxLength:100}}),
+  {name:'get_menu_recipe',description:'Read the product revision, active direct recipe version, yield and paginated ingredient lines (20 per page). Version 0 means no active recipe. Quantities refer to the recorded yield. Read all pages and preserve existing manufactured groups before planning replacement.',inputSchema:obj({...branch,...page,product_id:idStr},['branch_id','product_id']),annotations:{readOnlyHint:true}},
+  {name:'get_purchase',description:'Read a branch purchase invoice with up to 20 persisted raw or ready-product lines, including actual invoice unit, quantity and cost.',inputSchema:obj({...branch,...page,purchase_id:idStr},['branch_id','purchase_id']),annotations:{readOnlyHint:true}},
   list('list_warehouses','List branch warehouses.'),
   list('list_sales','List the latest 20 non-archived sales in the selected branch.'),
   list('list_purchases','List branch purchase invoices.'),
@@ -60,6 +69,15 @@ export const descriptors = [
   write('update_customer','Update only contact details of a regular customer in the selected branch. Omitted fields stay unchanged; an empty optional value clears it.',{party_id:idStr,...partyFields},['party_id']),
   write('create_supplier','Create a supplier in the selected branch with zero opening balance. Find an existing supplier before creating a duplicate.',partyFields,['name']),
   write('update_supplier','Update only contact details of a supplier in the selected branch. Omitted fields stay unchanged; an empty optional value clears it.',{party_id:idStr,...partyFields},['party_id']),
+  write('create_raw_material','Create a raw material in this branch with an existing active measurement unit; no stock or approved price is created. Search for an existing material and unit first.',{
+    code:{...str,minLength:1,maxLength:100},name:{...str,minLength:1,maxLength:200},unit_id:idStr,category:{...str,maxLength:200},description:{...str,maxLength:500},min_stock:{...num,minimum:0,maximum:100000000}
+  },['code','name','unit_id']),
+  write('create_menu_product','Create a categorized menu product and its direct raw-material recipe atomically. Each ingredient quantity is in its exact existing stock unit per one sale unit, with explicit waste percentage. Does not create stock or post sales.',{
+    name:{...str,minLength:1,maxLength:200},name_en:{...str,maxLength:200},sku:{...str,minLength:1,maxLength:100},barcode:{...str,maxLength:100},category_id:idStr,sale_price:{...num,minimum:0,maximum:100000000},items:recipeItems
+  },['name','sku','category_id','sale_price','items']),
+  write('replace_menu_recipe','Replace the entire direct raw recipe after explicit user confirmation and reading all current lines. Use exact product updated_at and recipe version (0 if absent). Keep recorded yield and existing group links; do not delete or change legacy components. Quantities refer to the recorded yield.',{
+    product_id:idStr,expected_updated_at:{...str,format:'date-time'},expected_recipe_version:{type:'integer',minimum:0,maximum:2147483647},replacement_confirmation:{...str,enum:['confirmed']},items:recipeItems
+  },['product_id','expected_updated_at','expected_recipe_version','replacement_confirmation','items']),
   write('create_product','Create an active ready product using the canonical Premier catalog workflow.',
     {name:{...str,minLength:1,maxLength:200},sku:{...str,minLength:1,maxLength:100},barcode:{...str,maxLength:100},category_id:idStr,sale_price:{...num,minimum:0},cost_price:{...num,minimum:0}},['name','sku','sale_price']),
   write('update_ready_product','Edit existing ready-product metadata with the exact updated_at revision from get_product. Does not change stock, cost or composition.',{product_id:idStr,expected_updated_at:{...str,format:'date-time'},name:{...str,maxLength:200},name_en:{...str,minLength:0,maxLength:200},sku:{...str,maxLength:100},barcode:{...str,minLength:0,maxLength:100},category_id:idStr,description:{...str,minLength:0,maxLength:500},sale_price:{...num,minimum:0,maximum:1000000000},wholesale_price:{...num,minimum:0,maximum:1000000000}},['product_id','expected_updated_at']),
@@ -68,6 +86,10 @@ export const descriptors = [
     {shift_id:idStr,warehouse_id:idStr,customer_id:idStr,payment_method:{...str,enum:['cash','card','credit']},expected_total:{...num,exclusiveMinimum:0},items:{type:'array',minItems:1,maxItems:50,items:obj({product_id:idStr,quantity:{...num,exclusiveMinimum:0}},['product_id','quantity'])}},['shift_id','warehouse_id','payment_method','expected_total','items']),
   write('create_purchase','Record a ready-product purchase through Premier protected purchase workflow, with cash or credit only. Tax and total must match the source invoice.',
     {supplier_id:idStr,warehouse_id:idStr,payment_method:{...str,enum:['cash','credit']},tax_amount:{...num,minimum:0},expected_total:{...num,exclusiveMinimum:0},items:{type:'array',minItems:1,maxItems:50,items:obj({product_id:idStr,quantity:{...num,exclusiveMinimum:0},unit_cost:{...num,minimum:0}},['product_id','quantity','unit_cost'])}},['supplier_id','warehouse_id','payment_method','expected_total','items']),
+  write('create_purchase_with_raw_materials','Record an actual purchase invoice containing raw materials (and optionally ready products) through the protected purchase workflow. For raw lines provide the current stock unit ID and the invoice purchase unit name; compatible conversions are validated by Premier. For ready lines omit stock_unit_id and use piece. Cash only when paid; credit otherwise. Expected total and tax must match the source invoice. No fabricated quantities or prices.',{
+    supplier_id:idStr,warehouse_id:idStr,payment_method:{...str,enum:['cash','credit']},tax_amount:{...num,minimum:0,maximum:100000000},discount_amount:{...num,minimum:0,maximum:100000000},expected_total:{...num,exclusiveMinimum:0,maximum:1000000000},
+    items:{type:'array',minItems:1,maxItems:50,items:obj({kind:{...str,enum:['raw','product']},item_id:idStr,stock_unit_id:idStr,unit_name:{...str,minLength:1,maxLength:100},quantity,unit_cost:{...num,minimum:0,maximum:100000000}},['kind','item_id','unit_name','quantity','unit_cost'])}
+  },['supplier_id','warehouse_id','payment_method','expected_total','items']),
   write('receive_customer_payment','Record an actual customer collection through the protected payment workflow; never charge an external payment method.',
     {party_id:idStr,invoice_id:idStr,amount:{...num,exclusiveMinimum:0},method:{...str,enum:['cash','card','transfer']}},['party_id','amount','method']),
   write('pay_supplier','Record an actual supplier payment from an authorized branch treasury account.',
