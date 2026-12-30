@@ -5,10 +5,10 @@ for(const paper of [58,80] as const) for(const ar of [true,false]) {
   test(`mobile WebKit scroll layout: paid receipt at ${paper}mm retains item values and order identity (Arabic=${ar})`,async({page})=>{
     const amount='12,345,678.90 EGP',longName=ar?'منتجطويلجداً'.repeat(9):'LongUnbrokenItemName'.repeat(6);
     const label=(arabic:string,english:string)=>ar?arabic:english;
-    const template:FixedThermalTemplate={version:1,kind:'customer',isAr:ar,paperWidthMm:paper,storeName:label('فرع الاختبار','Fixture Branch'),storeSubtitle:'',
+    const template:FixedThermalTemplate={version:1,kind:'customer',presentation:'issued_customer_receipt_v2',isAr:ar,paperWidthMm:paper,storeName:label('فرع الاختبار','Fixture Branch'),storeSubtitle:'',
       title:label('إيصال العميل','CUSTOMER RECEIPT'),subtitle:label('نسخة العميل','CUSTOMER COPY'),slogan:'Branch tagline',
       meta:[{label:label('رقم الفاتورة','Invoice'),value:'#101'},{label:label('رقم الطلب','Order'),value:'ORDER-17'},
-      {label:label('هاتف الفرع','Branch phone'),value:'01000000000'},{label:label('التاريخ','Date'),value:'2026-12-30 15:01'},{label:label('النوع','Type'),value:'Takeaway'}],
+      {label:label('هاتف','Tel'),value:'01000000000'},{label:label('التاريخ','Date'),value:'2026-12-30 15:01'},{label:label('النوع','Type'),value:'Takeaway'}],
       itemsHeading:label('الأصناف','ITEMS'),items:[{qty:'12.5',name:longName,price:amount,total:amount},{qty:'1',name:'Second item',price:'10 EGP',total:'10 EGP'}],
       totals:[{label:label('المجموع الفرعي','Subtotal'),value:amount},{label:label('الخصم','Discount'),value:'-10 EGP'},
       {label:label('الضريبة','Tax'),value:'25 EGP'},{label:label('الإجمالي','TOTAL'),value:amount,emphasis:true},

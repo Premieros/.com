@@ -58,6 +58,8 @@ export interface FixedThermalTemplate {
   version: 1;
   kind: 'customer' | 'kitchen';
   customerLayout?: 'standard' | 'compact';
+  // Optional versioned presentation marker; older queued templates keep their layout.
+  presentation?: 'issued_customer_receipt_v2';
   isAr: boolean;
   paperWidthMm: number;
   storeName: string;
@@ -127,8 +129,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   const compactCustomer = !kitchen && template.customerLayout === 'compact';
   // Only issued customer receipts adopt this layout; unpaid checks, custom
   // documents and prep tickets keep their existing presentation.
-  const paidCustomer = !kitchen && template.subtitle === (ar ? 'نسخة العميل' : 'CUSTOMER COPY') &&
-    template.title === (ar ? 'إيصال العميل' : 'CUSTOMER RECEIPT');
+  const paidCustomer = !kitchen && template.presentation === 'issued_customer_receipt_v2';
   const dir = ar ? 'rtl' : 'ltr';
   const e = escapeTemplateHtml;
   const meta = Array.isArray(template.meta) ? template.meta : [];
@@ -139,7 +140,7 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     ? meta.find(row => row.label === (ar ? 'رقم الطلب' : 'Order')) ?? meta[0]
     : undefined;
   // This label is emitted exclusively for configured contact by the template builder.
-  const contactRow = paidCustomer ? meta.find(row => row.label === (ar ? 'هاتف الفرع' : 'Branch phone')) : undefined;
+  const contactRow = paidCustomer ? meta.find(row => row.label === (ar ? 'هاتف' : 'Tel')) : undefined;
   const printableMeta = meta.filter(row => row !== identityRow && row !== contactRow);
 
   const metaRows = printableMeta.map((row) => `

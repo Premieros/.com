@@ -47,7 +47,8 @@ describe('customer thermal receipts', () => {
     const template=buildReceiptFixedTemplate(issued,branchSettings,lang,ar);
     expect(template.meta[0].value).toBe('#101'); // Existing barcode/identity input.
     expect(template.meta.find(row=>row.label===(ar?'رقم الطلب':'Order'))?.value).toBe('ORDER-17');
-    expect(template.meta.find(row=>row.label===(ar?'هاتف الفرع':'Branch phone'))?.value).toBe('01000000000');
+    expect(template.presentation).toBe('issued_customer_receipt_v2');
+    expect(template.meta.find(row=>row.label===(ar?'هاتف':'Tel'))?.value).toBe('01000000000');
     expect(template.totals?.map(r=>r.value)).toEqual(['250 EGP','-10 EGP','12 EGP','5 EGP','257 EGP','100 EGP','157 EGP','260 EGP','3 EGP']);
     expect(template.items.map(r=>[r.qty,r.price,r.total])).toEqual([['2','100 EGP','200 EGP'],['1','50 EGP','50 EGP']]);
     const html=buildFixedThermalTemplateHtml(template);
@@ -60,12 +61,32 @@ describe('customer thermal receipts', () => {
     expect(dom.querySelector('.slogan')?.textContent).toBe('Branch tagline');
     expect(dom.querySelector('.brand-logo')?.getAttribute('src')).toBe(branchLogo);
     expect(html).toBe(buildFixedThermalTemplateHtml(template)); // No dynamic print time or mutable snapshot.
+    expect(new DOMParser().parseFromString(buildFixedThermalTemplateHtml({...template,presentation:undefined}),'text/html').querySelector('.receipt-identity')).toBeNull(); // Older queued snapshots.
     const open=buildReceiptFixedTemplate({...issued,isOpenOrder:true},branchSettings,lang,ar);
     const openDom=new DOMParser().parseFromString(buildFixedThermalTemplateHtml(open),'text/html');
+    expect(open.presentation).toBeUndefined();
     expect(openDom.querySelector('.receipt-identity')).toBeNull();
     expect(openDom.querySelector('.receipt-count')).toBeNull();
     expect(open.footerLines?.join(' ')).toContain('01000000000');
     expect(open.totals?.some(r=>r.value==='157 EGP')).toBe(false);
+    for (const custom of [ar?'إيصال العميل':'CUSTOMER RECEIPT',ar?'معاينة المرتجع':'REFUND PREVIEW']) {
+      const document=buildReceiptFixedTemplate({...issued,documentTitle:custom,hidePaymentSummary:true},branchSettings,lang,ar);
+      expect(document.presentation).toBeUndefined();
+      expect(new DOMParser().parseFromString(buildFixedThermalTemplateHtml(document),'text/html').querySelector('.receipt-identity')).toBeNull();
+      expect(document.footerLines?.join(' ')).toContain('01000000000');
+    }
+    expect(buildReceiptFixedTemplate(issued,{...branchSettings,customerReceiptLayout:'a4_invoice'},lang,ar).presentation).toBeUndefined();
+  });
+  it('uses the configured generic phone without claiming a branch-specific contact',()=>{
+    const globalPhone={...global,store_phone:'01000000009'};
+    const issued={...receipt,isOpenOrder:false};
+    for(const branch of [null,{logo_url:branchLogo} as BranchSettings,{logo_url:'data:image/png;base64,dGVzdA=='} as BranchSettings]){
+      const template=buildReceiptFixedTemplate(issued,mergeEffectiveSettings(globalPhone,branch),'en',false);
+      const dom=new DOMParser().parseFromString(buildFixedThermalTemplateHtml(template),'text/html');
+      expect(template.meta.find(row=>row.label==='Tel')?.value).toBe(globalPhone.store_phone);
+      expect(dom.querySelector('.receipt-contact')?.textContent).toBe('Tel: 01000000009');
+      expect(dom.body.textContent).not.toContain('Branch phone');
+    }
   });
   it('retains existing kitchen paper width, padding, metadata, and no customer image', () => {
     const html = buildFixedThermalTemplateHtml({version:1,kind:'kitchen',isAr:true,paperWidthMm:70,storeName:'Kitchen',storeSubtitle:'Prep',storeLogoSrc:branchLogo,title:'المطبخ',meta:[],itemsHeading:'الأصناف',items:[]});

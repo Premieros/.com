@@ -379,7 +379,7 @@ export function buildReceiptFixedTemplate(
   const currency = safeThermalText(s.currency || 'EGP');
   const width = customerReceiptWidthMm(s);
   const meta: Array<{ label: string; value: string; emphasis?: boolean }> = [];
-  const standardPaidReceipt = !receipt.isOpenOrder && !safeThermalText(receipt.documentTitle);
+  const standardPaidReceipt = !receipt.isOpenOrder && !safeThermalText(receipt.documentTitle) && !isA4SaleInvoice(receipt,s);
 
   meta.push({
     label: receipt.isOpenOrder ? (isAr ? 'رقم الطلب' : 'Order') : (isAr ? 'رقم الفاتورة' : 'Invoice'),
@@ -391,7 +391,7 @@ export function buildReceiptFixedTemplate(
     meta.push({label:isAr?'رقم الطلب':'Order',value:safeThermalText(receipt.orderNumber),emphasis:true});
   }
   if (standardPaidReceipt && safeThermalText(s.store_phone)) {
-    meta.push({label:isAr?'هاتف الفرع':'Branch phone',value:safeThermalText(s.store_phone)});
+    meta.push({label:isAr?'هاتف':'Tel',value:safeThermalText(s.store_phone)});
   }
   meta.push({ label: isAr ? 'التاريخ' : 'Date', value: thermalDateTime(receipt.date) });
   if (receipt.orderTypeLabel) meta.push({ label: isAr ? 'النوع' : 'Type', value: safeThermalText(receipt.orderTypeLabel) });
@@ -430,6 +430,7 @@ export function buildReceiptFixedTemplate(
     version: 1,
     kind: 'customer',
     customerLayout: s.customerReceiptLayout === 'compact' ? 'compact' : 'standard',
+    ...(standardPaidReceipt ? { presentation:'issued_customer_receipt_v2' as const } : {}),
     isAr,
     paperWidthMm: width,
     storeName: safeThermalText(receipt.branchName) || (isAr ? 'إيصال' : 'Receipt'),
