@@ -19,8 +19,9 @@ import { useToast } from '@/components/Toast';
 import { useOperationalGuard, PrerequisiteAlertBanner, PREREQUISITE_STEPS } from '@/core/guard';
 import { applyPosCatalogChanges, clearPosCatalogSnapshot, getPosCatalogSnapshot, savePosCatalogSnapshot } from '../services/posCatalogChanges';
 import { installPosCatalogRefresh, resolvePosCatalogRefresh } from '../services/posCatalogRefresh';
-import type { Product, Customer, Settings, Branch, Category, RpcResult, Order, CartItem, DiningArea, DiningTable } from '@/lib/types';
+import type { Product, Customer, Settings, Branch, Category, RpcResult, Order, CartItem, DiningTable } from '@/lib/types';
 import { usePosOrder } from '../hooks/usePosOrder';
+import { useScopedDiningAreas } from '../hooks/useScopedDiningAreas';
 import { fetchBranchWarehouseId } from '../services/payment';
 import { useActiveOrders } from '../hooks/useActiveOrders';
 import { usePosPermissions } from '../hooks/usePosPermissions';
@@ -69,7 +70,7 @@ export function PosWorkspacePage() {
   const navigate = useNavigate();
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const branchFilter = useBranchFilter();
   const [, setActiveBranchId] = useActiveBranchId();
   const { settings: sharedSettings, branchSettingsMap } = useSettings();
@@ -95,7 +96,6 @@ export function PosWorkspacePage() {
   const [offlineSettings, setOfflineSettings] = useState<Settings | null>(null);
   const [offlineBranches, setOfflineBranches] = useState<Branch[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [diningAreas, setDiningAreas] = useState<DiningArea[]>([]);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [discountShortcutToken, setDiscountShortcutToken] = useState(0);
@@ -134,6 +134,8 @@ export function PosWorkspacePage() {
   }, []);
   const payConsumed = useRef(false);
   const effectiveBranch = branchFilter || user?.branch_id || '';
+  const floorActor = session?.user.id && session.user.id !== user?.id ? null : user?.id;
+  const { areas: diningAreas, loading: diningAreasLoading, error: diningAreasError, refresh: refreshDiningAreas } = useScopedDiningAreas(floorActor, effectiveBranch);
   const settings = sharedSettings || offlineSettings;
   const branches = sharedBranches.length > 0 ? sharedBranches : offlineBranches;
   const effSettings: Settings | null = settings ? mergeEffectiveSettings(settings, effectiveBranch ? branchSettingsMap[effectiveBranch] : null) : null;
@@ -398,7 +400,7 @@ export function PosWorkspacePage() {
       else if (pos.checkoutOpen) pos.setCheckoutOpen(false);
       else if (mobileOrderOpen) setMobileOrderOpen(false);
     },
-    enabled: true,
+    enabled: !pos.orderLoading,
   });
 
   const {
@@ -444,7 +446,6 @@ export function PosWorkspacePage() {
         setProducts([]);
         setCategories([]);
         setCustomers([]);
-        setDiningAreas([]);
         
         // Hydrate branch-scoped cache immediately, even while online, so resumed orders
         // can render the product catalog without waiting for the network round-trip.
@@ -469,16 +470,14 @@ export function PosWorkspacePage() {
         // If navigator is offline, the hydrated cache is the terminal source.
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
           const cachedData = await cacheRead;
-          if (cachedCatalog?.products.length || cachedData?.products.length) return;
+          if (cachedCatalog?.products.length || cachedData?.products.length) { void refreshDiningAreas('name'); return; }
         }
 
         let cusq = supabase.from('customers').select('*');
         let catq = supabase.from('categories').select('*');
-        let areaq = supabase.from('dining_areas').select('*');
         if (fixedBranch) {
           cusq = cusq.eq('branch_id', fixedBranch);
           catq = catq.eq('branch_id', fixedBranch);
-          areaq = areaq.eq('branch_id', fixedBranch);
         }
         const loadCatalog = async () => {
           const products: Product[] = [];
@@ -528,7 +527,7 @@ export function PosWorkspacePage() {
         const [catalogRes, cRes, aRes] = await Promise.allSettled([
           readCatalog(),
           cusq.order('name'),
-          areaq.order('name'),
+          refreshDiningAreas('name'),
         ]);
         if (cancelled) return;
         const catalogResult = catalogRes.status === 'fulfilled' ? catalogRes.value : null;
@@ -563,7 +562,6 @@ export function PosWorkspacePage() {
 
         if (aRes.status === 'rejected') secondaryErrors.push(aRes.reason);
         else if (aRes.value.error) secondaryErrors.push(aRes.value.error);
-        else if (aRes.value.data) setDiningAreas((aRes.value.data as DiningArea[]) || []);
 
         if (secondaryErrors.length > 0) {
           setLoadWarning(
@@ -686,24 +684,12 @@ export function PosWorkspacePage() {
       cancelled = true;
       stopCatalogRefresh?.();
     };
-  }, [effectiveBranch, user?.id, reloadKey, cachePosData, loadCachedPosData, sharedSettings, sharedBranches, isAr]);
+  }, [effectiveBranch, user?.id, reloadKey, cachePosData, loadCachedPosData, sharedSettings, sharedBranches, isAr, refreshDiningAreas]);
 
   useEffect(() => {
-    if (!effectiveBranch) {
-      setDiningAreas([]);
-      return undefined;
-    }
+    if (!effectiveBranch || !floorActor) return undefined;
 
-    let cancelled = false;
-    const refreshAreas = async () => {
-      const { data, error } = await supabase
-        .from('dining_areas')
-        .select('*')
-        .eq('branch_id', effectiveBranch)
-        .order('sort_order')
-        .order('name');
-      if (!cancelled && !error) setDiningAreas((data as DiningArea[]) || []);
-    };
+    const refreshAreas = () => refreshDiningAreas('sort_then_name');
 
     const channel = supabase
       .channel(`pos-dining-areas-${effectiveBranch}`)
@@ -714,11 +700,8 @@ export function PosWorkspacePage() {
       )
       .subscribe();
 
-    return () => {
-      cancelled = true;
-      void supabase.removeChannel(channel);
-    };
-  }, [effectiveBranch]);
+    return () => { void supabase.removeChannel(channel); };
+  }, [effectiveBranch, floorActor, refreshDiningAreas]);
 
 
   const openOrderWorkspace = (orderId: string, opts: { pay?: boolean } = {}) => {
@@ -894,6 +877,27 @@ export function PosWorkspacePage() {
           >
             {isAr ? 'إعادة المحاولة' : 'Retry'}
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  // While opening a saved check, do not expose the previous/new cart,
+  // checkout, catalog actions or misleading zero totals. An error remains
+  // a blocked saved-order workspace until an explicit retry or navigation.
+  if (orderIdParam && pos.orderLoading) {
+    return (
+      <div className="min-h-screen bg-ui-page p-4">
+        <div data-testid="pos-top-action-bar" className="rounded-xl border border-ui-border bg-ui-surface p-4">
+          {pos.orderLoadError ? (
+            <>
+              <p role="alert" data-testid="pos-order-load-error" className="font-semibold text-ui-danger">{isAr ? 'تعذر تحميل الطلب المحفوظ. لم يتم فتح طلب جديد.' : 'Could not load the saved order. No new order was opened.'}</p>
+              <button type="button" onClick={pos.retryOrderLoad} className="mt-3 rounded-lg bg-ui-primary px-4 py-2 font-bold text-ui-primary-fg">{isAr ? 'إعادة تحميل الطلب' : 'Retry order'}</button>
+            </>
+          ) : (
+            <p role="status" data-testid="pos-order-loading" className="font-semibold text-ui-text">{isAr ? 'جارٍ تحميل الطلب المحفوظ…' : 'Loading saved order…'}</p>
+          )}
+          <button type="button" onClick={() => navigate('/pos', { replace: true })} className="mt-3 ms-3 rounded-lg border border-ui-border px-4 py-2 text-ui-text">{isAr ? 'العودة للطلبات' : 'Back to orders'}</button>
         </div>
       </div>
     );
@@ -1134,6 +1138,12 @@ export function PosWorkspacePage() {
           />
         </div>
       )}
+
+      {posSurface.showTables && diningAreasLoading && effectiveBranch && <p role="status" className="px-3 py-1 text-xs text-ui-muted">{isAr ? 'جارٍ تحميل صالات الفرع…' : 'Loading branch dining areas…'}</p>}
+      {posSurface.showTables && !!diningAreasError && <div role="alert" className="flex items-center gap-2 px-3 py-1 text-xs text-ui-danger">
+        {isAr ? 'تعذر تحميل صالات الفرع.' : 'Could not load branch dining areas.'}
+        <button type="button" className="underline" onClick={() => void refreshDiningAreas('name')}>{isAr ? 'إعادة المحاولة' : 'Retry'}</button>
+      </div>}
 
       {/* Main Split-Screen Workspace */}
       <div data-testid="pos-main-workspace" className="flex min-h-0 flex-1 overflow-hidden">

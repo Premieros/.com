@@ -242,6 +242,7 @@ export function usePosOrder(input: UsePosOrderInput) {
   }, [base.activeOrderId, base.setTableId, isAr, show]);
 
   const setCheckoutOpen = useCallback((open: boolean) => {
+    if (open && base.orderLoading) return;
     if (!open) {
       clearSettlementPreview();
       base.setCheckoutOpen(false);
@@ -263,7 +264,7 @@ export function usePosOrder(input: UsePosOrderInput) {
 
   const completeSale = useCallback(async (splitPayments?: readonly SplitTenderInput[]): Promise<boolean> => {
     const explicitlyOffline = typeof navigator !== 'undefined' && !navigator.onLine;
-    if (settlementLockRef.current || base.mutationLockRef.current) return false;
+    if (base.orderLoading || settlementLockRef.current || base.mutationLockRef.current) return false;
     if (input.effSettings?.customerReceiptLayout === 'a4_invoice' && !base.customerId && !base.hasUnresolvedCheckout() && !pendingLinkedCheckoutRef.current) {
       show(isAr ? 'اختر اسم العميل قبل حفظ الفاتورة.' : 'Choose a customer before saving the invoice.', 'error');
       return false;
@@ -498,6 +499,7 @@ export function usePosOrder(input: UsePosOrderInput) {
   }, [base, buildSettlementReceipt, clearSettlementPreview, input.activeShift?.id, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, offlineCompleting, show, t, user?.id]);
 
   const printReceipt = useCallback(async () => {
+    if (base.orderLoading) return;
     if (!perms.canPrint) {
       show(isAr ? 'لا توجد صلاحية طباعة الإيصال.' : 'Receipt printing permission is required.', 'error');
       return;
