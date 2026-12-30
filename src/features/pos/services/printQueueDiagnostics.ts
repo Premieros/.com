@@ -36,6 +36,23 @@ export function filterPrintQueueJobs(
   });
 }
 
+/** Same narrow historical format as the portable dispatch compatibility guard. */
+export function isLegacyTextOnlyVoidNotice(job: CloudPrintQueueRow): boolean {
+  const payload = job.payload;
+  return job.kind === 'kitchen' && !!payload && payload.event === 'kitchen_void'
+    && !Object.prototype.hasOwnProperty.call(payload, 'template')
+    && typeof payload.text === 'string' && payload.text.trim() !== ''
+    && typeof payload.void_id === 'string' && payload.void_id.length > 0
+    && job.idempotency_key === `kitchen-void:${payload.void_id}:${job.station_code}`;
+}
+
+export function printQueueReviewLabel(job: CloudPrintQueueRow, isAr: boolean): string | null {
+  if (!['pending', 'failed'].includes(job.status) || !isLegacyTextOnlyVoidNotice(job)) return null;
+  return isAr
+    ? 'تذكرة إلغاء قديمة بصيغة غير مدعومة في الطباعة المحمولة؛ محفوظة في مسار الطباعة القديم للمراجعة.'
+    : 'Legacy cancellation notice has no portable print template; retained in the legacy queue for review.';
+}
+
 /** Distinguish a queued notice from a physical print outcome. */
 export function printQueueErrorLabel(error: string | null | undefined, isAr: boolean): string {
   if (error === 'KITCHEN_VOID_NATIVE_BIND_DEFERRED') return isAr

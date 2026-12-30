@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  filterPrintQueueJobs, printQueueDiagnostics, printQueueErrorLabel, printQueueJobSummary, isStalePrintJob,
+  filterPrintQueueJobs, printQueueDiagnostics, printQueueErrorLabel, isLegacyTextOnlyVoidNotice, printQueueReviewLabel, printQueueJobSummary, isStalePrintJob,
 } from '../../src/features/pos/services/printQueueDiagnostics';
 import type { CloudPrintQueueRow } from '../../src/features/pos/services/cloudPrint';
 
@@ -60,4 +60,16 @@ it('describes deferred VOID binding without claiming a printed outcome', () => {
   expect(printQueueErrorLabel('KITCHEN_VOID_NATIVE_BIND_DEFERRED', false)).toContain('awaiting');
   expect(printQueueErrorLabel('PRINT_OUTCOME_UNKNOWN', false)).toBe('PRINT_OUTCOME_UNKNOWN');
   expect(printQueueErrorLabel(null, true)).toBe('—');
+});
+
+it('marks only actual legacy text-only VOID formats for review and never hides them from pending filters', () => {
+  const old = make({kind:'kitchen',station_code:'bar',status:'pending',idempotency_key:'kitchen-void:synthetic-void:bar',payload:{event:'kitchen_void',void_id:'synthetic-void',text:'VOID'}});
+  expect(isLegacyTextOnlyVoidNotice(old)).toBe(true);
+  expect(printQueueReviewLabel(old,true)).toContain('محفوظة');
+  expect(printQueueReviewLabel(old,false)).toContain('retained');
+  expect(filterPrintQueueJobs([old], 'pending', '')).toEqual([old]);
+  expect(isLegacyTextOnlyVoidNotice({...old,idempotency_key:'unrelated'})).toBe(false);
+  expect(isLegacyTextOnlyVoidNotice({...old,payload:{text:'generic'}})).toBe(false);
+  expect(isLegacyTextOnlyVoidNotice({...old,payload:{...old.payload,template:undefined}})).toBe(false);
+  expect(printQueueReviewLabel({...old,status:'printed'},true)).toBe(null);
 });
