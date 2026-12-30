@@ -1,8 +1,9 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Plus, Wifi, WifiOff, Timer, Moon, Sun, LayoutDashboard, LogOut, Clock3, MoreHorizontal, ListOrdered, RefreshCw, CalendarCheck, ChefHat, Truck, BadgeCheck } from 'lucide-react';
+import { Plus, Wifi, WifiOff, Timer, Moon, Sun, LayoutDashboard, LogOut, Clock3, MoreHorizontal, ListOrdered, RefreshCw, CalendarCheck, ChefHat, Truck, BadgeCheck, Headphones } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
+import { useCustomerSupport } from '@/context/CustomerSupportContext';
 import { useAuth } from '@/context/AuthContext';
 import { useOffline } from '@/context/OfflineContext';
 import { APP_ROUTES } from '@/core/navigation/routes';
@@ -60,6 +61,7 @@ export function PosTopBar({
   const { t, lang } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const { user, signOut } = useAuth();
+  const customerSupport = useCustomerSupport();
   const perms = usePosPermissions();
   const navigate = useNavigate();
   const location = useLocation();
@@ -210,6 +212,11 @@ export function PosTopBar({
         {more && (
           <div data-testid="pos-more-menu" className="absolute end-0 top-11 z-50 w-64 rounded-2xl border border-ui-border bg-ui-surface p-2 shadow-ui-xl">
             <div className="mb-1 px-3 py-2 text-xs font-black text-ui-subtle">{isAr ? 'إجراءات إضافية' : 'More actions'}</div>
+            {customerSupport.available && <button type="button" data-testid="pos-customer-support"
+                onClick={() => { setMore(false); customerSupport.show(); }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold hover:bg-ui-page-alt">
+                <Headphones className="h-4 w-4" />{isAr ? 'خدمة العملاء' : 'Customer support'}
+              </button>}
             {surface.showActiveOrders && (
               <button
                 onClick={() => { onPanel('orders'); setMore(false); }}

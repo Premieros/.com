@@ -1,10 +1,11 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { Headphones, Loader2, MessageCircle, Plus, Send, X } from 'lucide-react';
+import { Headphones, Loader2, Plus, Send, X } from 'lucide-react';
 import { support, type SupportConversation, type SupportMessage } from '@/api';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { Button } from '@/components/Button';
+import { useCustomerSupport } from '@/context/CustomerSupportContext';
 import { AgentSupportWidget } from '@/components/AgentSupportWidget';
 
 const INTRO_AR = 'يرجى إرسال وصف المشكلة + رقم التواصل + الفرع + رقم الفاتورة/الطلب إن وجد.';
@@ -16,7 +17,7 @@ function NativeCustomerSupportLauncher() {
   const ar = lang === 'ar';
   const branchId = useBranchFilter();
 
-  const [open, setOpen] = useState(false);
+  const { open, close } = useCustomerSupport();
   const [conversations, setConversations] = useState<SupportConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<SupportMessage[]>([]);
@@ -137,20 +138,10 @@ function NativeCustomerSupportLauncher() {
 
   return (
     <>
-      <button
-        type="button"
-        data-testid="support-floating-button"
-        onClick={() => setOpen((value) => !value)}
-        className="fixed bottom-32 end-5 z-[65] flex h-14 md:bottom-20 w-14 items-center justify-center rounded-full bg-ui-primary text-ui-primary-fg shadow-xl transition hover:bg-ui-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-ring"
-        aria-label={ar ? 'محادثة خدمة العملاء' : 'Customer support chat'}
-      >
-        {open ? <X className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" />}
-      </button>
-
       {open && (
         <section
           data-testid="support-chat-panel"
-          className="fixed bottom-52 end-4 z-[64] flex h-[min(58dvh,520px)] w-[min(94vw,390px)] md:bottom-40 md:h-[min(65dvh,620px)] flex-col overflow-hidden rounded-2xl border border-ui-border bg-ui-surface shadow-2xl"
+          className="fixed bottom-4 end-4 z-[64] flex h-[min(58dvh,520px)] w-[min(94vw,390px)] md:bottom-5 md:h-[min(65dvh,620px)] flex-col overflow-hidden rounded-2xl border border-ui-border bg-ui-surface shadow-2xl"
           aria-label={ar ? 'محادثة خدمة العملاء' : 'Customer support chat'}
         >
           <header className="flex items-center justify-between gap-3 border-b border-ui-border bg-ui-page-alt px-4 py-3">
@@ -174,6 +165,8 @@ function NativeCustomerSupportLauncher() {
               <Plus className="h-3.5 w-3.5" />
               {ar ? 'جديد' : 'New'}
             </button>
+            <button type="button" onClick={close} aria-label={ar ? 'إغلاق خدمة العملاء' : 'Close customer support'}
+              className="flex min-h-9 min-w-9 items-center justify-center rounded-lg text-ui-muted hover:bg-ui-page-alt"><X className="h-5 w-5" /></button>
           </header>
 
           <div className="border-b border-ui-border bg-ui-primary-soft/40 px-4 py-3 text-xs font-semibold leading-5 text-ui-text">
@@ -285,6 +278,7 @@ function NativeCustomerSupportLauncher() {
  */
 export function CustomerSupportLauncher() {
   const { user } = useAuth();
+  const { available } = useCustomerSupport();
   const [agentFailed, setAgentFailed] = useState(false);
   const onAgentFailure = useCallback(() => setAgentFailed(true), []);
   // Premier's approved public domain has a working, origin-scoped AGENT
@@ -298,7 +292,7 @@ export function CustomerSupportLauncher() {
     Boolean(import.meta.env.VITE_AGENT_SUPPORT_WIDGET_KEY)
   );
 
-  if (!user || user.role === 'super_admin') return null;
-  if (!agentEnabled || agentFailed) return <NativeCustomerSupportLauncher />;
-  return <AgentSupportWidget onFailure={onAgentFailure} trialEnabled={approvedPremierSite} />;
+  if (!available || !user) return null;
+  if (!agentEnabled || agentFailed) return <NativeCustomerSupportLauncher key={user.id} />;
+  return <AgentSupportWidget key={user.id} onFailure={onAgentFailure} trialEnabled={approvedPremierSite} />;
 }

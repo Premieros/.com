@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Headphones, Loader2, MessageCircle, RotateCcw, Send, X } from 'lucide-react';
+import { Headphones, Loader2, RotateCcw, Send, X } from 'lucide-react';
+import { useCustomerSupport } from '@/context/CustomerSupportContext';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { getActiveBranchId } from '@/lib/activeBranch';
@@ -46,7 +47,7 @@ function currentPageHint(): PageHint {
  */
 export function AgentSupportWidget({ onFailure, trialEnabled = false }: { onFailure: () => void; trialEnabled?: boolean }) {
   const { user } = useAuth();
-  const [open, setOpen] = useState(false);
+  const { open, close } = useCustomerSupport();
   const [restoring, setRestoring] = useState(true);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
@@ -205,10 +206,10 @@ export function AgentSupportWidget({ onFailure, trialEnabled = false }: { onFail
     setDraft('');
   };
 
+  if (!open) return null;
   return (
-    <div dir="rtl" className="fixed bottom-4 end-3 z-[65] font-[Cairo] sm:bottom-5 sm:end-5">
-      {open && (
-        <section
+    <div data-premier-support-widget dir="rtl" className="fixed bottom-4 end-3 z-[65] font-[Cairo] sm:bottom-5 sm:end-5">
+      <section
           aria-label="محادثة خدمة عملاء Premier"
           className="mb-2 flex h-[min(57dvh,430px)] w-[min(89vw,330px)] flex-col overflow-hidden rounded-2xl border border-[#dbe8ea] bg-white shadow-xl"
         >
@@ -221,7 +222,7 @@ export function AgentSupportWidget({ onFailure, trialEnabled = false }: { onFail
             <button type="button" onClick={restart} aria-label="محادثة جديدة" className="rounded-lg p-2 hover:bg-white/15">
               <RotateCcw className="h-4 w-4" />
             </button>
-            <button type="button" onClick={() => setOpen(false)} aria-label="إغلاق" className="rounded-lg p-2 hover:bg-white/15">
+            <button type="button" onClick={close} aria-label="إغلاق" className="rounded-lg p-2 hover:bg-white/15">
               <X className="h-4 w-4" />
             </button>
           </header>
@@ -274,15 +275,6 @@ export function AgentSupportWidget({ onFailure, trialEnabled = false }: { onFail
           {restoring && <p role="status" className="bg-white text-center text-xs text-slate-500">استعادة المحادثة السابقة…</p>}
           <p className="bg-white pb-2 text-center text-xs text-slate-500">لا ترسل كلمات مرور أو معلومات دفع حساسة.</p>
         </section>
-      )}
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-label={open ? 'إغلاق خدمة العملاء' : 'فتح خدمة العملاء'}
-        className="flex h-12 w-12 items-center justify-center rounded-full bg-[#0b758b] text-white shadow-lg transition hover:bg-[#0b5f76]"
-      >
-        {open ? <X className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" />}
-      </button>
     </div>
   );
 }
