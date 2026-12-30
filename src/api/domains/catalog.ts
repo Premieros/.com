@@ -1,3 +1,4 @@
+import type { ManualProductInput, ManualBatchReply } from '@/features/catalog/manualProductBatch';
 import type { KitchenQueueItem } from '@/lib/types';
 import type { PosCatalogChanges } from '@/features/pos/services/posCatalogChanges';
 import type { ApiResult } from '../types';
@@ -160,6 +161,9 @@ export const catalog = {
     p_rows:{name:string;code:string;unit:string;price:number}[];
   }):ApiResult<{code:string;status:'added'|'existing';product_id?:string}[]> {
     return rpc('create_catalog_image_product_batch',p);
+  },
+  createManualProductBatch(p: {p_branch_id:string;p_request_id:string;p_rows:ManualProductInput[]}):ApiResult<ManualBatchReply> {
+    return rpc('create_manual_product_batch',p);
   },
   createBarcodeProductBatch(p: {
     p_branch_id: string; p_category_id: string;
