@@ -310,7 +310,7 @@ export async function getManualPaymentApprovalStatus(requestId: string): Promise
   }
 }
 
-export async function processSaleForOrder(p: ProcessSalePayload, mode: 'online' | 'offline' = 'online', requestedSplit?: readonly SplitTenderInput[], allowShiftlessDirectFactorySale = false): Promise<{ result: ProcessSaleResult | null; error: string | null }> {
+export async function processSaleForOrder(p: ProcessSalePayload, mode: 'online' | 'offline' = 'online', requestedSplit?: readonly SplitTenderInput[], allowShiftlessDirectFactorySale = false): Promise<{ result: ProcessSaleResult | null; error: string | null; localStockBlock?: true }> {
   // Online sales must use the server's branch-specific setting. IndexedDB can
   // contain an older value even after the manager enabled negative stock.
   // Offline capture intentionally falls back to the last cached branch setting.
@@ -384,6 +384,7 @@ export async function processSaleForOrder(p: ProcessSalePayload, mode: 'online' 
         return {
           result: null,
           error: `INSUFFICIENT_STOCK: Required ${requestedQty}, but only ${available} is available. Negative stock is disabled.`,
+          ...(!explicitlyOffline ? { localStockBlock: true as const } : {}),
         };
       }
     }
