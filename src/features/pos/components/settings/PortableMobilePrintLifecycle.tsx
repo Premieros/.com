@@ -15,8 +15,8 @@ type MobileJob={id:string;branchId:string;claimId:string;stationCode:string;temp
 const staffPath=/^\/(?:pos|dashboard|floor-plan|tables|order-board|sales|settings|admin|kitchen|kds|delivery|shifts)(?:\/|$)/;
 const publicPath=/(?:^|\/)(?:qr|public|menu|guest|customer|order-online)(?:\/|$)/i;
 
-/** Only the signed-in Windows session consumes mobile jobs. Direct Windows
- * sends never enter this queue. Claims are never automatically reassigned. */
+/** Only the signed-in Windows session consumes queued jobs. Exact-station
+ * Windows sends also use the durable queue. Claims are never automatically reassigned. */
 export function PortableMobilePrintLifecycle() {
   const branch=useBranchFilter(),{user,session}=useAuth(),can=useCan(),location=useLocation();
   const {show}=useToast();
@@ -24,12 +24,24 @@ export function PortableMobilePrintLifecycle() {
   useEffect(()=>{
     if(!bridge||!branch||!user?.id||!session?.access_token||!can('pos.view')||!can('pos.print_kitchen')
       ||!staffPath.test(location.pathname)||publicPath.test(location.pathname))return;
-    let stopped=false,timer=0,checkedAt=0;
+    let stopped=false,timer=0,checkedAt=0,running=false,wakePending=false,wakeAllowed=false;
     let config:ExactStationConfig|null=null;
     const invalidate=()=>{checkedAt=0;};
     window.addEventListener('premier-exact-print-routes-changed',invalidate);
     const current=()=>!stopped&&getActiveBranchId()===branch;
+    function wake(event:Event) {
+      const detail=(event as CustomEvent<{branchId?:string}>).detail;
+      if(bridge!.version<3||!current()||detail?.branchId!==branch)return;
+      if(running){wakePending=true;return;}
+      if(!config?.enabled||!wakeAllowed)return;
+      window.clearTimeout(timer);
+      timer=window.setTimeout(()=>void poll(),0);
+    }
+    window.addEventListener('premier-exact-print-local-queued',wake);
     async function poll() {
+      if(stopped||running)return;
+      running=true;
+      let safeWake=false;
       try {
         if(bridge!.version>=3&&Date.now()-checkedAt>20000){
           config=await fetchExactStations(branch!);checkedAt=Date.now();
@@ -51,7 +63,8 @@ export function PortableMobilePrintLifecycle() {
           const {data,error}=await exactPrint.claim({
             p_branch_id:branch,p_station_ids:[...prepared.keys()],
           });
-          if(error||!data?.job)return;
+          if(error)return;
+          if(!data?.job){safeWake=data?.success===true;return;}
           const job=data.job;
           const target=prepared.get(job.stationId);
           let outcome:'accepted'|'failed'|'unknown'='unknown';
@@ -65,7 +78,8 @@ export function PortableMobilePrintLifecycle() {
           const ack=await exactPrint.ack({
             p_branch_id:branch,p_job_id:job.id,p_claim_id:job.claimId,p_outcome:outcome,
           });
-          if(outcome!=='accepted'||ack.error||!ack.data?.success)show(document.documentElement.dir==='rtl'
+          safeWake=outcome==='accepted'&&!ack.error&&ack.data?.success===true;
+          if(!safeWake)show(document.documentElement.dir==='rtl'
             ? 'تذكرة المحطة لم تتأكد. راجع الطابعة قبل أي إعادة.'
             : 'Station ticket not confirmed. Check the printer before retrying.','error');
           return;
@@ -98,11 +112,15 @@ export function PortableMobilePrintLifecycle() {
       } catch {
         // No retry of a claimed job: the database retains its uncertain state.
       } finally {
-        if(!stopped)timer=window.setTimeout(()=>void poll(),3000);
+        running=false;
+        wakeAllowed=safeWake;
+        const immediate=wakePending&&safeWake&&current()&&config?.enabled;
+        wakePending=false;
+        if(!stopped)timer=window.setTimeout(()=>void poll(),immediate?0:3000);
       }
     }
     void poll();
-    return ()=>{stopped=true;window.clearTimeout(timer);window.removeEventListener('premier-exact-print-routes-changed',invalidate);}
+    return ()=>{stopped=true;window.clearTimeout(timer);window.removeEventListener('premier-exact-print-routes-changed',invalidate);window.removeEventListener('premier-exact-print-local-queued',wake);}
   },[bridge,branch,user?.id,session?.access_token,can,location.pathname,show]);
   return null;
 }

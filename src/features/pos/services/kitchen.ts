@@ -54,6 +54,15 @@ export async function sendOrderToKitchen(p: { p_order_id: string; p_sent_by?: st
     if (result.branch_print_handled) {
       const stations = result.branch_print_stations || [];
       dispatch = { status: stations.length ? 'complete' : 'not_needed', stations, failed_stations: [], missing_station_items: 0 };
+      // A confirmed exact queue write on this Windows renderer can wake its
+      // existing authorized consumer. It must never submit a second print.
+      if (portable && activeBranch && getActiveBranchId() === activeBranch &&
+          rawSentItems.length > 0 && stations.some(s => s.state === 'queued' && s.item_count > 0) &&
+          typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('premier-exact-print-local-queued', {
+          detail: { branchId: activeBranch },
+        }));
+      }
     } else if (rawSentItems.length > 0 && typeof window !== 'undefined') {
       const context = {
         orderNumber: result.order_number || result.order_id || orderId,
