@@ -220,6 +220,10 @@ const messages: Record<string, { ar: string; en: string }> = {
     ar: 'اختر المورد قبل حفظ فاتورة المشتريات.',
     en: 'Select the supplier before saving the purchase invoice.',
   },
+  POS_FALLBACK_COUNT_UNIT_NOT_CONFIGURED: {
+    ar: 'وحدة العد المطلوبة لإنشاء الخامة غير متاحة. اطلب من مسؤول النظام تفعيل وحدة القياس (وحدة)، وراجع حالة العملية قبل إعادة المحاولة.',
+    en: 'The required count measurement unit is unavailable. Ask an administrator to activate the count unit, and check the operation status before retrying.',
+  },
   INSUFFICIENT_RAW_MATERIAL_STOCK: {
     ar: 'رصيد إحدى الخامات لا يكفي للكمية المطلوبة. قلّل الكمية أو راجع توافر الخامات مع مسؤول المخزون.',
     en: 'There are not enough raw materials for that quantity. Reduce the quantity or check availability with the inventory manager.',

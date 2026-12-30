@@ -312,12 +312,17 @@ export function RawMaterialsPage() {
           <Input label={t('materialName')} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <Input label={t('code')} required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="RM-001" />
           {form.id ? (
-            <div data-testid="raw-material-measurement-unit-locked"><label className="block text-sm font-medium text-ui-muted mb-1">{isAr ? 'وحدة القياس' : 'Measurement unit'}</label><div className="min-h-11 flex items-center rounded-lg border border-ui-border bg-ui-page-alt px-3 text-sm font-semibold text-ui-text">{unitLabel(form.unit_id)}<span className="ms-2 text-xs font-normal text-ui-subtle">{isAr ? 'ثابتة' : 'locked'}</span></div></div>
+            <div data-testid="raw-material-measurement-unit-locked"><label className="block text-sm font-medium text-ui-muted mb-1">{isAr ? 'وحدة القياس' : 'Measurement unit'}</label><div className="min-h-11 flex items-center rounded-lg border border-ui-border bg-ui-page-alt px-3 text-sm font-semibold text-ui-text">{form.unit_id ? unitLabel(form.unit_id) : (isAr ? 'لم تُحدد وحدة القياس' : 'Measurement unit not assigned')}<span className="ms-2 text-xs font-normal text-ui-subtle">{isAr ? 'ثابتة' : 'locked'}</span></div></div>
           ) : (
             <Select data-testid="raw-material-measurement-unit-create" label={isAr ? 'وحدة القياس' : 'Measurement unit'} value={form.unit_id} onChange={(e) => setForm({ ...form, unit_id: e.target.value })} required>
               <option value="">{isAr ? 'اختر وحدة القياس' : 'Select measurement unit'}</option>
               {units.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.symbol || u.code})</option>)}
             </Select>
+          )}
+          {form.id && !form.unit_id && (
+            <p data-testid="raw-material-measurement-unit-missing" role="status" className="sm:col-span-2 text-sm text-ui-muted">
+              {isAr ? 'هذه الخامة بلا وحدة قياس مسجلة. لا يمكن شراؤها حاليًا؛ يلزم مراجعة وحدة القياس والحركات السابقة قبل تعيينها دون تغيير الكميات المسجلة.' : 'This material has no recorded measurement unit. Purchases are unavailable; the unit and historical movements must be reviewed before assigning a unit without changing recorded quantities.'}
+            </p>
           )}
           <Input label={t('category')} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
           {branchFilter ? <div><label className="block text-sm font-medium text-ui-muted mb-1">{t('branch')}</label><div className="min-h-11 flex items-center"><BranchBadge name={branchLabel(form.branch_id || branchFilter)} /></div></div> : <Select label={t('branch')} value={form.branch_id} onChange={(e) => setForm({ ...form, branch_id: e.target.value })}><option value="">--</option>{branches.map((br) => <option key={br.id} value={br.id}>{br.name}</option>)}</Select>}
