@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
-import { act,cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react';
+import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { formatFinancialCurrency } from '@/lib/format';
 import type { ShiftClosingSummary } from '@/features/trade/services/shiftClosingReport';
@@ -108,7 +108,7 @@ describe('Z report does not require popup permission',()=>{
     expect(frame.srcdoc).toContain(formatFinancialCurrency(summary.actualAmount,'EGP','en'));
     expect(frame.srcdoc).not.toContain(formatFinancialCurrency(987654,'EGP','en'));
     expect(frame.srcdoc).not.toContain('local-only-note');
-    fireEvent.click(screen.getByRole('button',{name:'Close'}));
+    fireEvent.click(within(overlay).getByRole('button',{name:'Close'}));
     fireEvent.click(screen.getByRole('button',{name:'Full A4 Closing Report'}));
     const a4=(await openPreview()).querySelector('iframe')!;
     expect(a4.srcdoc).toContain(formatFinancialCurrency(summary.actualAmount,'EGP','en'));
