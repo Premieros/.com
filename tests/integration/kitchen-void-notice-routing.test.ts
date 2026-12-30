@@ -16,6 +16,7 @@ const local = !!url && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url)
         branch: string;
         admin: string;
         manager: string;
+        cashier: string;
         product: string;
         station: string;
         device: string;
@@ -23,7 +24,7 @@ const local = !!url && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url)
     };
     async function fixture(mode: Mode): Promise<Fixture> {
         await q("select set_config('app.user_id','',true),set_config('app.jwt','{}',true)");
-        const [org, branch, warehouse, admin, product, category, device, manager] = Array.from({ length: 8 }, () => randomUUID());
+        const [org, branch, warehouse, admin, product, category, device, manager, cashier] = Array.from({ length: 9 }, () => randomUUID());
         await q("insert into public.organizations(id,name,slug) values($1::uuid,'CI only','ci-'||$1::uuid::text)", [org]);
         await q("insert into public.branches(id,name,is_active,organization_id) values($1,'CI branch',true,$2)", [branch, org]);
         await q("select set_config('app.register_branch','on',true)");
@@ -31,6 +32,10 @@ const local = !!url && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url)
         await q("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,'CI admin','super_admin',$3,true)", [admin, admin + '@ci.invalid', branch]);
         await q("insert into auth.users(id,email) values($1,$2)", [manager, manager + '@ci.invalid']);
         await q("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,'CI manager','branch_manager',$3,true)", [manager, manager + '@ci.invalid', branch]);
+        await q("insert into auth.users(id,email) values($1,$2)", [cashier, cashier + '@ci.invalid']);
+        await q("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,'CI cashier','cashier',$3,true)", [cashier, cashier + '@ci.invalid', branch]);
+        await q("update public.roles set permissions=(coalesce(permissions,'[]'::jsonb)-'pos.void'-'approvals.review'-'approvals.override')||'[\"pos.send_kitchen\",\"pos.view\"]'::jsonb where role='cashier'");
+        await q("update public.roles set permissions=coalesce(permissions,'[]'::jsonb)||'[\"approvals.review\"]'::jsonb where role='branch_manager'");
         await q("update public.roles set permissions=coalesce(permissions,'[]'::jsonb)||'[\"settings.manage\",\"pos.view\",\"pos.print_kitchen\"]'::jsonb where role='branch_manager'");
         await q("select set_config('app.register_branch','off',true),set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)", [admin, JSON.stringify({ sub: admin, role: 'authenticated' })]);
         await q("insert into public.warehouses(id,name,branch_id,is_active,is_default) values($1,'CI WH',$2,true,true)", [warehouse, branch]);
@@ -53,9 +58,9 @@ const local = !!url && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url)
             assert.equal(en.success, true, JSON.stringify(en));
         }
         await q('reset role');
-        return { branch, admin, manager, product, station, device, mode };
+        return { branch, admin, manager, cashier, product, station, device, mode };
     }
-    async function make(f: Fixture, qty = 1) { await q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)", [f.admin, JSON.stringify({ sub: f.admin, role: 'authenticated' })]); const order = (await one("insert into public.orders(order_number,branch_id,order_type,status,cashier_id,subtotal,total) values($1,$2,'takeaway','open',$3,$4,$4) returning id", ['CI-' + randomUUID(), f.branch, f.admin, qty * 20])).id; const line = (await one('insert into public.order_items(order_id,product_id,quantity,unit_price,total) values($1,$2,$3,20,$4) returning id', [order, f.product, qty, qty * 20])).id; await auth(db, f.admin); const send = (await one('select public.send_to_kitchen_with_branch_print($1,null,true) r', [order])).r; assert.equal(send.success, true, JSON.stringify(send)); await q('reset role'); return { ...f, order, line, send }; }
+    async function make(f: Fixture, qty = 1, actor = f.admin) { await q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)", [f.admin, JSON.stringify({ sub: f.admin, role: 'authenticated' })]); const order = (await one("insert into public.orders(order_number,branch_id,order_type,status,cashier_id,subtotal,total) values($1,$2,'takeaway','open',$3,$4,$4) returning id", ['CI-' + randomUUID(), f.branch, actor, qty * 20])).id; const line = (await one('insert into public.order_items(order_id,product_id,quantity,unit_price,total) values($1,$2,$3,20,$4) returning id', [order, f.product, qty, qty * 20])).id; await auth(db, f.admin); const send = (await one('select public.send_to_kitchen_with_branch_print($1,null,true) r', [order])).r; assert.equal(send.success, true, JSON.stringify(send)); await q('reset role'); return { ...f, order, line, send }; }
     const cancel = async (o: Awaited<ReturnType<typeof make>>, qty: number, c = db) => { await auth(c, o.admin); const r = (await c.query('select public.cancel_sent_order_item_exact($1,$2,$3,$4) r', [o.order, o.line, qty, 'CI void only'])).rows[0].r; assert.equal(r.success, true, JSON.stringify(r)); await c.query('reset role'); };
     it('preserves authorized voids and routes each NEW notice once with a real template and master switch', async () => {
         await q('begin');
@@ -164,6 +169,47 @@ const local = !!url && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url)
             await q('reset role');
             assert.equal((await one("select count(*)::int n from public.cloud_print_jobs where branch_id=$1 and payload->>'event'='kitchen_void'", [u.branch])).n, 1);
             assert.equal((await one('select status from public.cloud_print_jobs where id=$1', [uv.id])).status, 'failed');
+            // Non-super-admin cashier approval must use the actual business RPC, not direct void table inserts.
+            const approved = await fixture('cloud');
+            const stock = async () => Number((await one('select coalesce(sum(quantity),0)::float8 q from public.raw_material_batches where branch_id=$1', [approved.branch])).q);
+            const beforeSend = await stock();
+            const ao = await make(approved, 2, approved.cashier);
+            const afterSend = await stock();
+            assert.equal(beforeSend - afterSend, 2);
+            const voidCount = async () => (await one('select count(*)::int n from public.order_kitchen_voids where order_id=$1', [ao.order])).n;
+            const noticeCount = async () => (await one("select count(*)::int n from public.cloud_print_jobs where branch_id=$1 and payload->>'event'='kitchen_void'", [ao.branch])).n;
+            const requestVoid = async () => {
+                await auth(db, approved.cashier);
+                const result = (await one("select public.cancel_sent_order_item_exact($1,$2,2,'CI approval required') r", [ao.order, ao.line])).r;
+                await q('reset role');
+                return result;
+            };
+            const request = await requestVoid();
+            assert.equal(request.success, false);
+            assert.equal(request.error, 'MANAGER_APPROVAL_REQUIRED');
+            assert.equal(await stock(), afterSend);
+            assert.equal(await voidCount(), 0);
+            assert.equal(await noticeCount(), 0);
+            await auth(db, approved.manager);
+            const rejected = (await one("select public.decide_manager_approval($1,false,'CI reject') r", [request.request_id])).r;
+            assert.equal(rejected.success, true);
+            await q('reset role');
+            assert.equal(await voidCount(), 0);
+            assert.equal(await noticeCount(), 0);
+            const newRequest = await requestVoid();
+            assert.equal(newRequest.success, false);
+            assert.ok(newRequest.request_id);
+            await auth(db, approved.manager);
+            const accepted = (await one("select public.decide_manager_approval($1,true,'CI authorize') r", [newRequest.request_id])).r;
+            assert.equal(accepted.success, true, JSON.stringify(accepted));
+            await q('reset role');
+            const executed = await requestVoid();
+            assert.equal(executed.success, true, JSON.stringify(executed));
+            assert.equal(await stock(), beforeSend);
+            assert.equal(await voidCount(), 1);
+            assert.equal(await noticeCount(), 1);
+            assert.equal((await one('select count(*)::int n from public.sales where branch_id=$1', [approved.branch])).n, 0);
+            assert.equal((await one('select coalesce(sum(voided_quantity),0)::float8 q from public.order_kitchen_inventory_events where order_id=$1', [ao.order])).q, 2);
             await q('rollback');
         }
         catch (e) {

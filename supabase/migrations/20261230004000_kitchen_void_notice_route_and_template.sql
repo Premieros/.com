@@ -74,10 +74,12 @@ BEGIN
       BEGIN
         PERFORM premier_native_print.bind_committed_ticket(v_job_id);
       EXCEPTION WHEN lock_not_available OR foreign_key_violation OR check_violation THEN
+        UPDATE public.cloud_print_jobs SET last_error='KITCHEN_VOID_NATIVE_BIND_DEFERRED' WHERE id=v_job_id AND status='pending';
         INSERT INTO public.audit_log(user_id,action,entity,entity_id,details,branch_id)
         VALUES(NEW.voided_by,'KITCHEN_VOID_NATIVE_BIND_DEFERRED','order_kitchen_void',NEW.id,jsonb_build_object('job_id',v_job_id),NEW.branch_id);
       END;
     ELSIF v_job_id IS NOT NULL AND v_remote AND NOT v_branch_serialized THEN
+      UPDATE public.cloud_print_jobs SET last_error='KITCHEN_VOID_NATIVE_BIND_DEFERRED' WHERE id=v_job_id AND status='pending';
       INSERT INTO public.audit_log(user_id,action,entity,entity_id,details,branch_id)
       VALUES(NEW.voided_by,'KITCHEN_VOID_NATIVE_BIND_DEFERRED','order_kitchen_void',NEW.id,jsonb_build_object('job_id',v_job_id),NEW.branch_id);
     END IF;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  filterPrintQueueJobs, printQueueDiagnostics, printQueueJobSummary, isStalePrintJob,
+  filterPrintQueueJobs, printQueueDiagnostics, printQueueErrorLabel, printQueueJobSummary, isStalePrintJob,
 } from '../../src/features/pos/services/printQueueDiagnostics';
 import type { CloudPrintQueueRow } from '../../src/features/pos/services/cloudPrint';
 
@@ -53,4 +53,11 @@ it('flags only active jobs older than ten minutes without reprinting', () => {
   expect(isStalePrintJob(pending, now)).toBe(true);
   expect(filterPrintQueueJobs([pending,fresh,submitted], 'stale', '', now)).toEqual([pending]);
   expect(isStalePrintJob(make({status:'pending',created_at:'invalid'}),now)).toBe(false);
+});
+
+it('describes deferred VOID binding without claiming a printed outcome', () => {
+  expect(printQueueErrorLabel('KITCHEN_VOID_NATIVE_BIND_DEFERRED', true)).toContain('تنتظر');
+  expect(printQueueErrorLabel('KITCHEN_VOID_NATIVE_BIND_DEFERRED', false)).toContain('awaiting');
+  expect(printQueueErrorLabel('PRINT_OUTCOME_UNKNOWN', false)).toBe('PRINT_OUTCOME_UNKNOWN');
+  expect(printQueueErrorLabel(null, true)).toBe('—');
 });
