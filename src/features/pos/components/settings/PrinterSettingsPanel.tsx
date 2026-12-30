@@ -5,7 +5,7 @@ import { supabase } from '@/api';
 import { desktopStationTestFailureMessage, getDesktopConnectionState, handoffDesktopPrintJob, markDesktopPrintManualStarted, printDesktopStationTest, resolveNativeStationForTest, supportsDesktopQueue } from '../../services/desktopPrint';
 import { DesktopPrintEnrollment } from './DesktopPrintEnrollment';
 import { PortablePrinterSettings } from './PortablePrinterSettings';
-import { isPortableDesktop } from '../../services/portablePrint';
+import { isPortableDesktop, portableBridge } from '../../services/portablePrint';
 import { catalog } from '@/api/domains/catalog';
 import { Button } from '@/components/Button';
 import { Select } from '@/components/Input';
@@ -90,10 +90,12 @@ function friendlyPrintError(error:string,isAr:boolean):string {
 }
 
 export function PrinterSettingsPanel(props: PrinterSettingsPanelProps) {
-  return isPortableDesktop() ? <PortablePrinterSettings /> : <LegacyPrinterSettingsPanel {...props} />;
+  // A Windows user-agent is not evidence that the portable bridge is installed.
+  // Keep the print transport decision unchanged, but permit branch-scoped review.
+  return portableBridge() ? <PortablePrinterSettings /> : <LegacyPrinterSettingsPanel {...props} reviewOnly={isPortableDesktop()} />;
 }
 
-function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPanelProps) {
+function LegacyPrinterSettingsPanel({ branchId, branchName, reviewOnly = false }: PrinterSettingsPanelProps & { reviewOnly?: boolean }) {
   const can = useCan();
   const canManagePrinters = can('settings.manage');
   const { branches } = useBranches();
@@ -125,28 +127,30 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
 
   useEffect(() => {
     if (!canManagePrinters) return;
-    const allowedIds = new Set(branches.map((branch) => branch.id));
-    const stored = getCloudPrintAgentBranchId();
+    const allowedIds = new Set(branches.filter(branch => !reviewOnly || branch.is_active !== false).map((branch) => branch.id));
+    const stored = reviewOnly ? '' : getCloudPrintAgentBranchId();
     const preferred = stored && allowedIds.has(stored)
       ? stored
       : branchId && allowedIds.has(branchId)
         ? branchId
-        : branches.length === 1
-          ? branches[0].id
+        : allowedIds.size === 1
+          ? [...allowedIds][0]
           : '';
     setSelectedBranchId((current) => current && allowedIds.has(current) ? current : preferred);
-    setCloudAgentEnabled(isCloudPrintAgentEnabled());
-  }, [branchId, branches, canManagePrinters]);
+    if (!reviewOnly) setCloudAgentEnabled(isCloudPrintAgentEnabled());
+  }, [branchId, branches, canManagePrinters, reviewOnly]);
 
   const selectedBranch = useMemo(
     () => branches.find((branch) => branch.id === selectedBranchId) ?? null,
     [branches, selectedBranchId],
   );
 
+  const canReadQueue = canManagePrinters && (!reviewOnly || (!!selectedBranch && selectedBranch.is_active !== false));
+
   useEffect(() => {
     let current = true;
     setRemoteBranchPrint(null);
-    if (canManagePrinters && selectedBranchId) {
+    if (!reviewOnly && canManagePrinters && selectedBranchId) {
       void supabase.from('branch_settings').select('remote_kitchen_print_enabled')
         .eq('branch_id', selectedBranchId).maybeSingle().then(({ data, error }) => {
           if (current && !error) setRemoteBranchPrint({
@@ -156,10 +160,10 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
         });
     }
     return () => { current = false; };
-  }, [canManagePrinters, selectedBranchId]);
+  }, [canManagePrinters, selectedBranchId, reviewOnly]);
 
   const toggleRemoteBranchKitchen = async () => {
-    if (!canManagePrinters || !selectedBranch?.is_active || !remoteBranchPrint
+    if (reviewOnly || !canManagePrinters || !selectedBranch?.is_active || !remoteBranchPrint
       || remoteBranchPrint.id !== selectedBranchId || savingRemoteBranchPrint) return;
     const enable = !remoteBranchPrint.enabled;
     if (enable) {
@@ -209,7 +213,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
   const queueTokenRef = useRef(0);
 
   const loadPrintQueue = useCallback(async () => {
-    if (!canManagePrinters || !selectedBranchId) {
+    if (!canReadQueue || !selectedBranchId) {
       queueTokenRef.current += 1;
       queueReadRef.current = null;
       setQueueJobs([]);
@@ -238,10 +242,10 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
         setQueueLoading(false);
       }
     }
-  }, [canManagePrinters, selectedBranchId]);
+  }, [canReadQueue, selectedBranchId]);
 
   useEffect(() => {
-    if (!canManagePrinters || !selectedBranchId) {
+    if (!canReadQueue || !selectedBranchId) {
       setQueueJobs([]);
       setQueueError(null);
       setQueueLoading(false);
@@ -251,7 +255,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
       if (!document.hidden) void loadPrintQueue();
     };
     void loadPrintQueue();
-    const timer = window.setInterval(refreshWhenVisible, 5000);
+    const timer = window.setInterval(refreshWhenVisible, reviewOnly ? 15000 : 5000);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
       window.clearInterval(timer);
@@ -259,11 +263,11 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
       queueTokenRef.current += 1;
       queueReadRef.current = null;
     };
-  }, [canManagePrinters, loadPrintQueue, selectedBranchId]);
+  }, [canReadQueue, loadPrintQueue, selectedBranchId, reviewOnly]);
 
   const scopedQueueJobs = useMemo(() => scopeVisiblePrintQueueJobs(
-    queueJobs, queueJobsBranchId, selectedBranchId, canManagePrinters,
-  ), [queueJobs, queueJobsBranchId, selectedBranchId, canManagePrinters]);
+    queueJobs, queueJobsBranchId, selectedBranchId, canReadQueue,
+  ), [queueJobs, queueJobsBranchId, selectedBranchId, canReadQueue]);
 
   const queueCounts = useMemo(() => {
     const counts = { pending: 0, active: 0, submitted: 0, failed: 0, manual: 0, stale: 0, review:0, superseded:0 };
@@ -291,6 +295,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
     }
   };
   const handoffQueueJobToManual = async (job: CloudPrintQueueRow) => {
+    if (reviewOnly) return;
     const isCashier = job.kind === 'receipt';
     const canResume = job.status === 'manual' && job.last_error === 'MANUAL_HANDOFF';
     const supportedKind = job.kind === 'kitchen' || isCashier;
@@ -399,7 +404,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
   }, [branches, selectedBranchId]);
 
   const load = useCallback(async () => {
-    if (!canManagePrinters) return;
+    if (reviewOnly || !canManagePrinters) return;
     setLoading(true);
     try {
       setRoutes(getLocalPrinterRoutes());
@@ -410,12 +415,13 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
     } finally {
       setLoading(false);
     }
-  }, [canManagePrinters, loadBranchStations]);
+  }, [canManagePrinters, loadBranchStations, reviewOnly]);
 
   useEffect(() => { void load(); }, [load]);
   if (!canManagePrinters) return null;
 
   const refresh = async () => {
+    if (reviewOnly) return;
     setRefreshing(true);
     try {
       const [next] = await Promise.all([getAvailablePrinters(), loadBranchStations(), loadPrintQueue()]);
@@ -427,6 +433,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
   };
 
   const save = async () => {
+    if (reviewOnly) return;
     if (cloudAgentEnabled) {
       if (!selectedBranchId || !branches.some((branch) => branch.id === selectedBranchId && branch.is_active !== false)) {
         show(isAr ? 'اختر فرعًا مسموحًا لهذا المستخدم أولاً' : 'Choose an allowed branch first', 'error');
@@ -465,6 +472,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
   };
 
   const testStation = async (station: string) => {
+    if (reviewOnly) return;
     const printerName = routes[station];
     if (!printerName) {
       show(isAr ? 'اختر طابعة لهذه المحطة أولاً' : 'Choose a printer for this station first', 'error');
@@ -517,6 +525,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
   };
 
   const testDrawer = async () => {
+    if (reviewOnly) return;
     setTestingDrawer(true);
     try {
       const ok = await executeCashDrawerKick(routes.cashier);
@@ -528,6 +537,17 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
 
   return (
     <div className="space-y-5">
+      {reviewOnly ? (
+        <div className="rounded-2xl border border-ui-border bg-ui-surface p-4" data-testid="windows-browser-print-review">
+          <h2 className="font-bold text-ui-text">{isAr ? 'مراجعة طابور الطباعة من المتصفح' : 'Browser print queue review'}</h2>
+          <p className="mt-1 text-xs text-ui-muted">{isAr ? 'عرض ومتابعة فقط من هذا الجهاز. إعداد طابعات ويندوز وإجراءات الطابور تتطلب اتصال برنامج الطباعة. طريقة طباعة البيع الحالية لم تتغير.' : 'Read-only review on this device. Windows printer setup and queue actions require a connected print agent. Existing POS printing is unchanged.'}</p>
+          <label className="mt-3 block text-xs font-semibold text-ui-muted" htmlFor="windows-review-branch">{isAr ? 'فرع الطابور' : 'Queue branch'}</label>
+          <Select id="windows-review-branch" value={selectedBranchId} onChange={event => setSelectedBranchId(event.target.value)}>
+            <option value="">{isAr ? 'اختر الفرع المسموح' : 'Choose an allowed branch'}</option>
+            {branches.filter(branch => branch.is_active !== false).map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </Select>
+        </div>
+      ) : <>
       <div className="rounded-2xl border border-ui-border bg-ui-surface p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -579,6 +599,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
           </div>}
 
         </div>
+      </>}
 
       <div className="rounded-2xl border border-ui-border bg-ui-surface p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -588,7 +609,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
               <h3 className="font-bold">{isAr ? 'طابور الطباعة السحابي' : 'Cloud print queue'}</h3>
             </div>
             <p className="mt-1 text-xs text-ui-subtle">
-              {isAr ? 'يعرض أوامر الطباعة لهذا الفرع مباشرة من قاعدة البيانات ويتحدث تلقائيًا كل 5 ثوانٍ.' : 'Shows this branch print jobs directly from the database and refreshes every 5 seconds.'}
+              {isAr ? `يعرض أوامر الطباعة لهذا الفرع مباشرة من قاعدة البيانات ويتحدث تلقائيًا كل ${reviewOnly ? 15 : 5} ثانية.` : `Shows this branch print jobs directly from the database and refreshes every ${reviewOnly ? 15 : 5} seconds.`}
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => void loadPrintQueue()} disabled={!selectedBranchId || queueLoading}>
@@ -681,7 +702,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
                       <Copy className="h-3.5 w-3.5" />{isAr ? 'نسخ' : 'Copy'}
                     </button></td>
                     <td className="px-3 py-2">
-                      {(job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && job.status === 'manual' && job.last_error === 'MANUAL_PRINT_STARTED' ? (
+                      {reviewOnly ? '—' : (job.kind === 'kitchen' && can('pos.print_kitchen') || job.kind === 'receipt' && can('pos.receipt.print')) && job.status === 'manual' && job.last_error === 'MANUAL_PRINT_STARTED' ? (
                         <span className="inline-flex max-w-[220px] items-center gap-1 text-amber-800" role="status">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           {isAr ? 'راجع الطابعة والسجل قبل أي إعادة.' : 'Check printer and log before retrying.'}
@@ -704,6 +725,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
         </div>
       </div>
 
+      {!reviewOnly && <>
       {loading ? (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-ui-border bg-ui-surface p-10 text-sm text-ui-muted"><RefreshCw className="h-4 w-4 animate-spin" /><span>{isAr ? 'جاري تحميل الطابعات والمحطات...' : 'Loading printers and stations...'}</span></div>
       ) : (
@@ -731,6 +753,7 @@ function LegacyPrinterSettingsPanel({ branchId, branchName }: PrinterSettingsPan
         <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-ui-border bg-ui-surface p-4"><input type="checkbox" className="mt-1 h-4 w-4" checked={autoDrawer} onChange={(event) => setAutoDrawer(event.target.checked)} /><div><p className="flex items-center gap-2 text-sm font-bold text-ui-text"><WalletCards className="h-4 w-4" />{isAr ? 'فتح درج النقدية تلقائيًا' : 'Automatic cash drawer'}</p><p className="text-xs text-ui-subtle">{isAr ? 'يستخدم طابعة الكاشير المحددة.' : 'Uses the selected cashier printer.'}</p></div></label>
       </div>
       <div className="flex justify-end"><Button variant="outline" onClick={() => void testDrawer()} disabled={!routes.cashier || testingDrawer}><WalletCards className="h-4 w-4" /><span>{isAr ? 'اختبار درج النقدية' : 'Test Cash Drawer'}</span></Button></div>
+      </>}
     </div>
   );
 }
