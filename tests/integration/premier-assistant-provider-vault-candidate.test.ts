@@ -91,5 +91,43 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     expect(await manage('save',nv)).toMatchObject({success:true,id:doc,version:1});
     expect(await manage('remove',{id:doc,version:1})).toMatchObject({success:true,removed:true});
 
+    // Metadata-only revision is intentionally a review candidate, not an installed production migration.
+    // This transaction exercises the actual native schema and existing ACL.
+    const candidate=readFileSync(new URL('../../scripts/db/candidates/premier_assistant_model_metadata_NOT_FOR_PRODUCTION.sql',import.meta.url),'utf8');
+    const originalManage=(await q("select pg_get_functiondef('public.premier_assistant_provider_manage(text,jsonb)'::regprocedure) ddl")).rows[0].ddl;
+    const priorAcl=(await q("select proacl::text acl,prosecdef,proconfig from pg_proc where oid='public.premier_assistant_provider_manage(text,jsonb)'::regprocedure")).rows[0];
+    await q('SAVEPOINT metadata_review');
+    await q(candidate);
+    const metadata={id:doc,version:1,model:'z-ai/glm-5.3:free'};
+    await identity(admin,false,sid);
+    expect(await manage('save',synthetic)).toMatchObject({success:true,id:doc,version:1});
+    const otherKey=randomUUID(),pending=randomUUID(),finished=randomUUID();
+    expect(await manage('save',{...synthetic,id:otherKey,provider:'gemini'})).toMatchObject({success:true,id:otherKey,version:1});
+    await q("insert into private.premier_assistant_provider_activation(key_id,verified_version,verified_at,enabled) values($1,1,now(),true)",[doc]);
+    await q("insert into private.premier_assistant_provider_probes(request_id,actor_id,key_id,key_version,quota_day,created_at,finished_at,passed) values($1,$3,$4,1,current_date,now(),null,null),($2,$3,$4,1,current_date,now(),now(),true)",[pending,finished,admin,doc]);
+    const before=(await q("select id,provider,account_id,label,priority,envelope from private.premier_assistant_provider_keys where id in ($1,$2) order by id",[doc,otherKey])).rows;
+    const quotaBefore=(await q("select * from private.premier_assistant_quota")).rows;
+    await identity(manager,false,msid);expect(await manage('set_model',metadata)).toMatchObject({success:false,error:'NOT_ALLOWED'});
+    await identity(staff,false,ssid);expect(await manage('set_model',metadata)).toMatchObject({success:false,error:'NOT_ALLOWED'});
+    await identity(admin,false,randomUUID());expect(await manage('set_model',metadata)).toMatchObject({success:false,error:'NOT_ALLOWED'});
+    await identity(admin,true,sid);await expect(manage('set_model',metadata)).rejects.toThrow();
+    await identity(admin,false,sid);
+    for(const invalid of [{...metadata,model:'paid/model'},{...metadata,key:'synthetic'},{...metadata,envelope:{}},{...metadata,version:0}])
+      expect(await manage('set_model',invalid)).toMatchObject({success:false,error:'INVALID_ARGUMENTS'});
+    expect(await manage('set_model',{...metadata,id:otherKey})).toMatchObject({success:false,error:'STALE_PROVIDER'});
+    expect(await manage('set_model',metadata)).toEqual({success:true,id:doc,version:2,active:false});
+    expect(await manage('set_model',metadata)).toMatchObject({success:false,error:'STALE_PROVIDER'});
+    const changed=await manage('list');expect(changed.rows.find((r:{id:string})=>r.id===doc)).toMatchObject({id:doc,model:metadata.model,version:2});
+    expect(JSON.stringify(changed)).not.toContain('ciphertext');
+    expect((await q("select id,provider,account_id,label,priority,envelope from private.premier_assistant_provider_keys where id in ($1,$2) order by id",[doc,otherKey])).rows).toEqual(before);
+    expect((await q("select enabled,verified_version from private.premier_assistant_provider_activation where key_id=$1",[doc])).rows[0]).toEqual({enabled:false,verified_version:1});
+    expect((await q("select passed,finished_at is not null as finished from private.premier_assistant_provider_probes where request_id=$1",[pending])).rows[0]).toEqual({passed:false,finished:true});
+    expect((await q("select passed from private.premier_assistant_provider_probes where request_id=$1",[finished])).rows[0].passed).toBe(true);
+    expect((await q("select * from private.premier_assistant_quota")).rows).toEqual(quotaBefore);
+    expect((await q("select proacl::text acl,prosecdef,proconfig from pg_proc where oid='public.premier_assistant_provider_manage(text,jsonb)'::regprocedure")).rows[0]).toEqual(priorAcl);
+    expect((await q("select md5(pg_get_functiondef('public.premier_assistant_provider_runtime(text,uuid,text,jsonb)'::regprocedure)) runtime, md5(pg_get_functiondef('public.premier_assistant_provider_probe(text,text,jsonb)'::regprocedure)) probe")).rows[0]).toEqual(priorRuntime);
+    await q('ROLLBACK TO SAVEPOINT metadata_review');await q('RELEASE SAVEPOINT metadata_review');
+    expect((await q("select pg_get_functiondef('public.premier_assistant_provider_manage(text,jsonb)'::regprocedure) ddl")).rows[0].ddl).toBe(originalManage);
+
   } finally {await q('ROLLBACK');await db.end();}
 },30000);

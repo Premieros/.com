@@ -26,6 +26,11 @@ export async function onRequest({request,env}:{request:Request;env:Env}):Promise
     if(!object(body)||!keysOnly(body,['action','args'])||!object(body.args))return response({success:false,error:'INVALID_ARGUMENTS'},400);
     const args=body.args;let payload:object={};
     if(body.action==='list'){if(Object.keys(args).length)return response({success:false,error:'INVALID_ARGUMENTS'},400);}
+    else if(body.action==='set_model'){
+      if(!keysOnly(args,['id','version','model'])||!validUuid(args.id)||!Number.isInteger(args.version)||Number(args.version)<1||Number(args.version)>=999999999||!bounded(args.model,160))return response({success:false,error:'INVALID_ARGUMENTS'},400);
+      if(args.model!=='openrouter/free'&&!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+:free$/.test(args.model))return response({success:false,error:'FREE_MODEL_REQUIRED'},400);
+      payload={id:args.id,version:args.version,model:args.model};
+    }
     else if(body.action==='remove'||body.action==='save'){
       if(!validUuid(args.id)||!Number.isInteger(args.version)||Number(args.version)<0||Number(args.version)>999999999)return response({success:false,error:'INVALID_ARGUMENTS'},400);
       if(body.action==='remove'){
@@ -56,7 +61,8 @@ export async function onRequest({request,env}:{request:Request;env:Env}):Promise
       const rows=v.rows.filter(object).map(r=>({id:r.id,provider:r.provider,account_id:r.account_id,label:r.label,model:r.model,priority:r.priority,version:r.version,updated_at:r.updated_at,status:'awaiting_verification'}));
       return response({success:true,rows});
     }
-    if(v.id!==args.id||(body.action==='save'&&!Number.isInteger(v.version))||(body.action==='remove'&&v.removed!==true))return response({success:false,error:'OUTCOME_UNCONFIRMED'},503);
-    return response({success:true,id:v.id,...(body.action==='save'?{version:v.version}:{removed:true})});
+    if(v.id!==args.id||((body.action==='save'||body.action==='set_model')&&!Number.isInteger(v.version))||(body.action==='remove'&&v.removed!==true))return response({success:false,error:'OUTCOME_UNCONFIRMED'},503);
+    if(body.action==='set_model'&&(v.version!==Number(args.version)+1||v.active!==false))return response({success:false,error:'OUTCOME_UNCONFIRMED'},503);
+    return response({success:true,id:v.id,...(body.action==='save'?{version:v.version}:body.action==='set_model'?{version:v.version,active:false}:{removed:true})});
   }catch{return response({success:false,error:'OUTCOME_UNCONFIRMED'},503);}
 }
