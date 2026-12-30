@@ -74,9 +74,11 @@ describe('Treasury exact closed day report without popup',()=>{
  it('uses the real row action, canonical saved date and branch currency, then explicit print/close only',async()=>{
   m.selected=['a','b'];render(<TreasuryPage/>);
   fireEvent.click(await dayButton(date,'Branch B'));
+  await waitFor(()=>expect(m.day).toHaveBeenCalledWith('get_day_closing_report',{p_branch_id:'b',p_day:date}));
+  await waitFor(()=>expect(m.rawCost).toHaveBeenCalledWith({p_branch_id:'b',p_from:date+'T00:00:00Z',p_to:date+'T22:00:00Z'}));
+  await act(async()=>{});
+  expect(window.open).not.toHaveBeenCalled();
   const overlay=await preview(),frame=overlay.querySelector('iframe')!;
-  expect(m.day).toHaveBeenCalledWith('get_day_closing_report',{p_branch_id:'b',p_day:date});
-  expect(m.rawCost).toHaveBeenCalledWith({p_branch_id:'b',p_from:date+'T00:00:00Z',p_to:date+'T22:00:00Z'});
   expect(frame.srcdoc).toContain('Branch B snapshot');
   expect(frame.srcdoc).toContain(date);
   expect(frame.srcdoc).toContain('Immutable closing snapshot');
