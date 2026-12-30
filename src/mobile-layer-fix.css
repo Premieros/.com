@@ -222,14 +222,10 @@
     display: none !important;
   }
 
+  /* The mobile dock and existing More menu expose these same destinations.
+     The desktop counter strip must not force a second/overflowing header row. */
   [data-testid="pos-top-counters"] {
-    display: flex !important;
-    order: 20 !important;
-    width: 100% !important;
-    gap: 0.35rem !important;
-    overflow-x: auto !important;
-    padding: 0.15rem 0 0 !important;
-    scrollbar-width: none;
+    display: none !important;
   }
 
   [data-testid="pos-top-counters"]::-webkit-scrollbar {
@@ -250,31 +246,18 @@
 
   /* Keep operational actions available but visually secondary on phones. */
   [data-testid="pos-top-action-bar"] {
-    gap: 0.35rem !important;
-    padding: 0.4rem 0.6rem !important;
+    gap: 0.25rem !important;
+    padding: 0.3rem 0.5rem !important;
     background: color-mix(in srgb, var(--ui-surface) 97%, transparent) !important;
   }
 
   [data-testid="pos-top-action-bar"] > div:first-child,
   [data-testid="pos-top-action-bar"] > div:last-child {
     width: 100% !important;
+    min-width: 0 !important;
     flex-wrap: nowrap !important;
-    gap: 0.35rem !important;
-    overflow-x: auto !important;
-    scrollbar-width: none;
-  }
-
-  [data-testid="pos-top-action-bar"] > div:first-child::-webkit-scrollbar,
-  [data-testid="pos-top-action-bar"] > div:last-child::-webkit-scrollbar {
-    display: none;
-  }
-
-  [data-testid="pos-top-action-bar"] > div:last-child > button {
-    min-height: 2.2rem !important;
-    flex: 0 0 auto !important;
-    border-radius: 999px !important;
-    padding-inline: 0.75rem !important;
-    font-size: 0.69rem !important;
+    gap: 0.25rem !important;
+    overflow: visible !important;
   }
 
   [data-testid="pos-tables-workspace"] {
@@ -317,48 +300,48 @@
 
   [data-testid="pos-product-grid"] {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 0.7rem !important;
+    gap: 0.375rem !important;
   }
 
   [data-testid^="pos-product-card-"] {
-    min-height: 13.25rem !important;
-    border-radius: 1.35rem !important;
+    min-height: 8.25rem !important;
+    border-radius: 0.75rem !important;
     background: var(--ui-surface) !important;
     box-shadow: 0 8px 24px color-mix(in srgb, var(--ui-text) 7%, transparent) !important;
   }
 
   [data-testid^="pos-product-card-"] > button:first-of-type {
-    height: 8rem !important;
+    height: 4rem !important;
     background: var(--ui-page-alt) !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child {
-    padding: 0.75rem !important;
+    padding: 0.375rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > p:first-child {
-    min-height: 2.25rem !important;
-    font-size: 0.87rem !important;
-    line-height: 1.1rem !important;
+    min-height: 2rem !important;
+    font-size: 0.8125rem !important;
+    line-height: 1rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > p:nth-child(2) {
-    margin-top: 0.15rem !important;
-    font-size: 0.69rem !important;
+    margin-top: 0.125rem !important;
+    font-size: 0.6875rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > div:last-child {
-    padding-top: 0.55rem !important;
+    padding-top: 0.25rem !important;
     align-items: center !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > div:last-child > span {
-    font-size: 0.95rem !important;
+    font-size: 0.8125rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > div:last-child button {
-    width: 2.5rem !important;
-    height: 2.5rem !important;
+    width: 2.75rem !important;
+    height: 2.75rem !important;
     border-radius: 999px !important;
   }
 
@@ -402,48 +385,48 @@
 }
 
 @media (max-width: 639px) {
-  [data-testid="pos-product-browser"] > div:last-child {
-    padding: 0.55rem 0.55rem calc(5.4rem + env(safe-area-inset-bottom)) !important;
+  [data-testid="pos-catalog-scroll"] {
+    padding: 0.375rem !important;
   }
 
   [data-testid="pos-product-grid"] {
-    gap: 0.5rem !important;
+    gap: 0.375rem !important;
   }
 
   [data-testid^="pos-product-card-"] {
-    min-height: 11.4rem !important;
-    border-radius: 1rem !important;
+    min-height: 8.25rem !important;
+    border-radius: 0.75rem !important;
   }
 
   [data-testid^="pos-product-card-"] > button:first-of-type {
-    height: 6.45rem !important;
+    height: 4rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child {
-    padding: 0.55rem !important;
+    padding: 0.375rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > p:first-child {
-    min-height: 1.9rem !important;
-    font-size: 0.8rem !important;
-    line-height: 0.98rem !important;
+    min-height: 2rem !important;
+    font-size: 0.8125rem !important;
+    line-height: 1rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > p:nth-child(2) {
-    font-size: 0.62rem !important;
+    font-size: 0.6875rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > div:last-child {
-    padding-top: 0.35rem !important;
+    padding-top: 0.25rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > div:last-child > span {
-    font-size: 0.86rem !important;
+    font-size: 0.8125rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > div:last-child button {
-    width: 2.25rem !important;
-    height: 2.25rem !important;
+    width: 2.75rem !important;
+    height: 2.75rem !important;
   }
 
   [data-testid="pos-tables-workspace"] > div:last-child {
@@ -518,7 +501,7 @@
   }
 
   [data-testid="pos-top-bar"] {
-    min-height: 3.5rem !important;
+    min-height: 3rem !important;
     flex-wrap: nowrap !important;
     padding-inline: 0.5rem !important;
     gap: 0.3rem !important;
@@ -536,8 +519,10 @@
     padding-inline: 0.5rem !important;
   }
 
+  /* The command dock is already a normal-flow sibling of this flex area.
+     A second reserved bottom gap stole usable catalog space. */
   [data-testid="pos-main-workspace"] {
-    padding-bottom: calc(4rem + env(safe-area-inset-bottom)) !important;
+    padding-bottom: 0 !important;
   }
 
   [data-testid="pos-catalog-shell"] {
@@ -546,12 +531,12 @@
   }
 
   [data-testid="pos-mobile-command-dock"] {
-    min-height: calc(4rem + env(safe-area-inset-bottom)) !important;
+    min-height: calc(3rem + env(safe-area-inset-bottom)) !important;
     padding-bottom: max(0.25rem, env(safe-area-inset-bottom)) !important;
   }
 
   [data-testid="pos-mobile-command-dock"] > button {
-    min-height: 3.5rem !important;
+    min-height: 2.75rem !important;
     touch-action: manipulation;
   }
 
@@ -630,9 +615,9 @@
   }
 
   [data-testid="pos-mobile-catalog-header"] {
-    padding-inline: 0.65rem !important;
-    padding-top: 0.6rem !important;
-    padding-bottom: 0.55rem !important;
+    padding-inline: 0.5rem !important;
+    padding-top: 0.375rem !important;
+    padding-bottom: 0.375rem !important;
   }
 
   [data-testid="pos-mobile-catalog-intro"] {
@@ -650,8 +635,8 @@
     line-height: 1.25rem !important;
   }
 
-  [data-testid="pos-product-browser"] > div:last-child {
-    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom)) !important;
+  [data-testid="pos-catalog-scroll"] {
+    padding-bottom: 0.375rem !important;
   }
 
   [data-testid^="pos-product-card-"] > div:last-child > div:last-child button {
@@ -808,5 +793,77 @@
   }
   .premier-backoffice[dir="rtl"] > [data-testid="app-sidebar"] {
     inset-inline-start: max(var(--premier-frame-inset), env(safe-area-inset-right)) !important;
+  }
+}
+
+/* Phone landscape / small tablet: keep the same single set of controls but
+ * place identity and primary actions side-by-side. The catalog stays its own
+ * scroll owner; no extra reserved bottom gap or clipped station categories. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  [data-testid="pos-product-grid"] {
+    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)) !important;
+  }
+  [data-testid="pos-top-action-bar"] {
+    flex-direction: row !important;
+    align-items: flex-start !important;
+    padding-block: 0 !important;
+  }
+  [data-testid="pos-top-action-bar"] > div:first-child {
+    width: auto !important;
+    flex: 1 1 0 !important;
+    gap: 0.125rem !important;
+  }
+  [data-testid="pos-top-action-bar"] > div:last-child {
+    width: auto !important;
+    flex: 1 1 0 !important;
+  }
+  /* Keep 44px primary controls and station chips; remove only spare
+     vertical padding on a short landscape viewport. */
+  [data-testid="pos-mobile-catalog-header"][data-catalog-ready="true"] {
+    display: grid !important;
+    padding-block: 0 !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+    align-items: center !important;
+    gap: 0.5rem !important;
+  }
+  [data-testid="pos-mobile-catalog-header"][data-catalog-ready="true"] > div:last-child {
+    margin-top: 0 !important;
+  }
+  /* The deliberate expansion remains independently scrollable. It must
+     not consume the remaining catalog or shrink any action touch target. */
+  [data-testid="pos-mobile-secondary-actions"] {
+    max-height: min(22dvh, 88px) !important;
+    overflow-y: auto !important;
+  }
+  [data-testid="pos-mobile-order-metadata"] {
+    max-height: 2.75rem;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 1023px) {
+  /* The category is already rendered in full directly below the product name.
+     A duplicate no-photo label competed with the two editor controls. Keep
+     image/customization hit area and both 44px editor controls; no text under
+     the overlays. The role=img accessible product label remains intact. */
+  [data-testid^="pos-product-card-"] > button:first-of-type:has([data-product-image-fallback="true"]) {
+    height: 3.25rem !important;
+    min-height: 3.25rem !important;
+  }
+  [data-testid^="pos-product-card-"] > button:first-of-type [data-product-image-fallback="true"] {
+    height: 100% !important;
+    padding: 0 !important;
+  }
+  [data-testid^="pos-product-card-"] > button:first-of-type [data-product-image-fallback="true"] > span {
+    display: none !important;
+  }
+  [data-testid^="pos-product-card-"] > button:first-of-type[data-pos-editable-media="false"] [data-product-image-fallback="true"]::after {
+    content: '';
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    border: 1px solid currentColor;
+    border-radius: 0.375rem;
+    color: var(--ui-muted);
+    opacity: 0.55;
   }
 }
