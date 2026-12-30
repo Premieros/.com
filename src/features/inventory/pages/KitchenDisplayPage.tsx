@@ -168,7 +168,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   const [transferNotices, setTransferNotices] = useState<KitchenTransferNotice[]>([]);
   const [noticeError, setNoticeError] = useState(false);
   const [newOrderSignal, setNewOrderSignal] = useState(0);
-  const bell = useQrNotificationTone(newOrderSignal, soundEnabled && canViewKds, 'once');
+  const bell = useQrNotificationTone(newOrderSignal, soundEnabled && canViewKds, 'once', queueScope);
   const statusWritesRef = useRef(new Set<string>());
   const [pendingStatusWrites, setPendingStatusWrites] = useState<ReadonlySet<string>>(new Set());
 
@@ -265,7 +265,10 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
       }
       // Sent-at survives reassignment and quantity splitting. A new order ID
       // alone must never cause another cooking bell or printer dispatch.
-      previousKitchenOrders.current = currentIds;
+      // Retain a bounded history of sends seen in this station/session so a
+      // temporarily absent ticket cannot ring again when reconnect restores it.
+      const earlierIds = [...(previousKitchenOrders.current ?? [])].filter(id => !currentIds.has(id));
+      previousKitchenOrders.current = new Set([...earlierIds, ...currentIds].slice(-8192));
       previousQueueReadAt.current = readStartedAt;
       setQueue({ scope: queueScope, items: newItems });
       void loadNotices();
@@ -424,10 +427,21 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
           {stations.filter(s => s.is_active).map(s => <option key={s.code} value={s.code}>{ar ? s.name_ar : s.name_en}</option>)}
         </Select>
         <Button onClick={() => void load()} variant="outline" disabled={!canViewKds}><RefreshCw className="h-4 w-4" /> {ar ? 'تحديث' : 'Refresh'}</Button>
-        <button onClick={() => { setSoundEnabled(value => !value); if (!bell.ready && !soundEnabled) void bell.unlock(); }} className="rounded-lg p-2 text-ui-muted hover:bg-ui-muted/10 transition" title={soundEnabled ? (ar ? 'كتم الصوت' : 'Mute') : (ar ? 'تشغيل الصوت' : 'Unmute')}>
-          {soundEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+        <button type="button" data-kds-bell-control disabled={!canViewKds} onClick={() => {
+          if (!soundEnabled) {
+            setSoundEnabled(true);
+            void bell.unlock(true);
+          } else if (bell.ready) {
+            setSoundEnabled(false);
+          } else {
+            void bell.preview();
+          }
+        }} className="flex items-center gap-2 rounded-lg border border-ui-border px-3 py-2 text-sm text-ui-muted hover:bg-ui-muted/10 transition"
+          aria-label={!soundEnabled ? (ar ? 'تشغيل الصوت' : 'Unmute') : bell.ready ? (ar ? 'كتم الصوت' : 'Mute') : (ar ? 'تفعيل جرس المطبخ' : 'Enable kitchen bell')}>
+          {soundEnabled && bell.ready ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+          {soundEnabled && bell.ready ? (ar ? 'الصوت يعمل' : 'Sound enabled') : soundEnabled ? (ar ? 'اضغط لتفعيل جرس المطبخ' : 'Enable kitchen bell') : (ar ? 'الصوت مكتوم' : 'Sound muted')}
         </button>
-        {soundEnabled && !bell.ready && <button type="button" className="rounded-lg border border-ui-border px-3 py-1 text-xs" onClick={() => void bell.unlock()}>{ar ? 'تفعيل جرس المطبخ' : 'Enable kitchen bell'}</button>}
+        {canViewKds && soundEnabled && bell.ready && <button type="button" data-kds-bell-control className="rounded-lg border border-ui-border px-3 py-2 text-xs" onClick={() => void bell.preview()}>{ar ? 'اختبار الجرس' : 'Test kitchen bell'}</button>}
         <span className="whitespace-nowrap text-xs text-ui-muted sm:w-auto sm:text-sm"><span className="me-1 inline-block h-2 w-2 rounded-full bg-ui-success animate-pulse" />{cards.length} {ar ? 'بطاقات نشطة' : 'active tickets'}</span>
       </div>
 

@@ -25,6 +25,21 @@ describe('KDS bell respects original kitchen sending, not billing/table IDs',()=
   const previous=kitchenSentLineKeys([ticket('old','line')]);
   expect(hasGenuinelyNewKitchenSend(previous,[ticket('old','line'),ticket('old','new-line','2026-11-19T09:02:00Z')],Date.parse(after))).toBe(true);
  });
+ it('rings for a recorded additional send part when the line keeps its original sent_at',()=>{
+  const original=ticket('old','line');
+  original.items[0].send_parts=[{sent_at:stamp,quantity:2}];
+  const changed=ticket('old','line');
+  changed.items[0].send_parts=[{sent_at:stamp,quantity:2},{sent_at:'2026-11-19T09:02:00Z',quantity:1}];
+  expect(hasGenuinelyNewKitchenSend(kitchenSentLineKeys([original]),[changed],Date.parse(after))).toBe(true);
+  expect(hasGenuinelyNewKitchenSend(kitchenSentLineKeys([changed]),[changed],Date.parse(after))).toBe(false);
+ });
+ it('does not ring for historical send parts cloned during a transfer',()=>{
+  const original=ticket('old','line');
+  original.items[0].send_parts=[{sent_at:stamp,quantity:2}];
+  const clone=ticket('new-bill','cloned-line');
+  clone.items[0].send_parts=[{sent_at:stamp,quantity:1}];
+  expect(hasGenuinelyNewKitchenSend(kitchenSentLineKeys([original]),[clone],Date.parse(after))).toBe(false);
+ });
  it('does not ring for legacy rows without sent timestamps',()=>{
   const old=ticket('old','line');old.items[0].sent_at=null;
   expect(hasGenuinelyNewKitchenSend(new Set(),[old],Date.parse(stamp))).toBe(false);
