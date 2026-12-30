@@ -225,6 +225,21 @@ describe('dashboard workspace controls', () => {
     }
   });
 
+  it('does not relabel a retained amount when the same branch currency changes before the new metric settles', async () => {
+    const next=deferred<ReturnType<typeof fixtureSnapshot>>();
+    loadSnapshot.mockResolvedValueOnce(fixtureSnapshot(315)).mockImplementationOnce(()=>next.promise);
+    const view=render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+    try {
+      await waitFor(()=>expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('315'));
+      branchCurrency.set('branch-1','USD');
+      view.rerender(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+      expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('Loading…');
+      expect(screen.getByTestId('kpi-net-sales')).not.toHaveTextContent('315');
+      await act(async()=>{next.resolve(fixtureSnapshot(62));});
+      await waitFor(()=>expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('62'));
+    } finally { view.unmount();branchCurrency.set('branch-1','EGP'); }
+  });
+
   it('settles each independent metric honestly while unrelated sales and expenses are still pending', async () => {
     tenant.allMetrics=true;
     const sales=deferred<ReturnType<typeof fixtureSnapshot>>();

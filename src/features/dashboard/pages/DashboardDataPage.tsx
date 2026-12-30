@@ -352,7 +352,7 @@ export function DashboardDataPage() {
   const { from: financialFrom, to: financialTo } = dates;
   const currencyScope = JSON.stringify(readBranchIds.map(id => [id, effectiveSettings(id)?.currency ?? null]));
   const actorScope = JSON.stringify([user?.id ?? null, organizationId, branchScope.scopeKey, branchFilter, readBranchIds]);
-  const salesScope = JSON.stringify([actorScope, canViewSales, range, financialFrom, financialTo]);
+  const salesScope = JSON.stringify([actorScope, canViewSales, range, financialFrom, financialTo, currencyScope]);
   const snapshot = canViewSales && loadedSnapshot?.scope === salesScope ? loadedSnapshot.value : null;
   const salesAvailable = snapshot !== null;
   const error = salesError?.scope === salesScope ? salesError.message : null;
@@ -369,12 +369,12 @@ export function DashboardDataPage() {
   const scopedFinance = financeResult?.scope === financeScope ? financeResult : null;
   const finance = scopedFinance?.values ?? UNAVAILABLE_FINANCE;
   const financePending = canViewFinancial && (waitingForBranch || !!branchMetadataLoading || (readBranchIds.length > 0 && scopedFinance?.refresh !== priorityRefresh));
-  const opsScope = JSON.stringify([actorScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords]);
+  const opsScope = JSON.stringify([actorScope, financialFrom, financialTo, currencyScope, canViewPurchases, canViewExpenses, canViewBusinessRecords]);
   const [opsResult, setOpsResult] = useState<Partial<Record<keyof DashboardOps, { scope: string; refresh: number; value: number | null }>>>({});
   const currentOps = (key: keyof DashboardOps) => opsResult[key]?.scope === opsScope ? opsResult[key] : undefined;
   const ops: DashboardOps = { ...UNAVAILABLE_OPS, purchases: currentOps('purchases')?.value ?? null, expenses: currentOps('expenses')?.value ?? null, businessRecords: currentOps('businessRecords')?.value ?? null };
   const opsPending = (key: keyof DashboardOps) => waitingForBranch || (readBranchIds.length > 0 && currentOps(key)?.refresh !== priorityRefresh);
-  const openOrderScope = JSON.stringify([actorScope, canViewPos]);
+  const openOrderScope = JSON.stringify([actorScope, canViewPos, currencyScope]);
   const [openOrderResult, setOpenOrderResult] = useState<{ scope: string; refresh: number; summary: DashboardOpenOrderSummary }>();
   const [openOrderRequest, setOpenOrderRequest] = useState<{ scope: string; refresh: number } | null>(null);
   const scopedOpenOrder = openOrderResult?.scope === openOrderScope ? openOrderResult : null;
