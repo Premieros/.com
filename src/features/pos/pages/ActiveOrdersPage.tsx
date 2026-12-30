@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Plus, Pencil, Trash2, Users, UtensilsCrossed, Clock,
@@ -22,6 +22,7 @@ import { Modal } from '@/components/Modal';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import type { DiningArea, DiningTable, FloorDrawingElement, Order, OrderType, RpcResult } from '@/lib/types';
 import { useActiveOrders } from '../hooks/useActiveOrders';
+import { useScopedDiningAreas } from '../hooks/useScopedDiningAreas';
 import { QrManagement } from '@/features/qr/QrManagement';
 import { TableFloorPlan } from '../components/floor/TableFloorPlan';
 import { DiningMap } from '../components/floor/DiningMap';
@@ -53,11 +54,8 @@ export function ActiveOrdersPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [areas, setAreas] = useState<DiningArea[]>([]);
   const [products, setProducts] = useState<{ id: string; name: string; name_en: string | null }[]>([]);
   const [cashiers, setCashiers] = useState<CashierOption[]>([]);
-  const [areasLoading, setAreasLoading] = useState(false);
-  const [areasError, setAreasError] = useState('');
   const [orderTypeFilter, setOrderTypeFilter] = useState<OrderType | ''>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'held'>('all');
   const [busy, setBusy] = useState(false);
@@ -84,6 +82,8 @@ export function ActiveOrdersPage() {
   });
 
   const effectiveBranch = branchFilter || user?.branch_id || '';
+  const { areas, setAreas, loading: areasLoading, error: areaReadError, refresh: refreshDiningAreas } = useScopedDiningAreas(user?.id, effectiveBranch);
+  const areasError = areaReadError ? userFacingErrorMessage(areaReadError, isAr ? 'ar' : 'en') : '';
   const currency = effectiveSettings(effectiveBranch)?.currency || 'EGP';
   const activeAreaBranchRef = useRef(effectiveBranch);
   activeAreaBranchRef.current = effectiveBranch;
@@ -97,25 +97,7 @@ export function ActiveOrdersPage() {
 
   const { orders, tables, counts, ordersByTable, itemsByOrder, loading, error, refresh } = useActiveOrders(effectiveBranch);
 
-  const loadAreas = async () => {
-    const branchId = effectiveBranch;
-    if (!branchId) { setAreas([]); setAreasError(''); return; }
-    setAreasLoading(true);
-    try {
-      const { data, error: fetchError } = await supabase.from('dining_areas')
-        .select('*').eq('branch_id', branchId).order('sort_order');
-      if (activeAreaBranchRef.current !== branchId) return;
-      if (fetchError) {
-        setAreas([]);
-        setAreasError(userFacingErrorMessage(fetchError, isAr ? 'ar' : 'en'));
-      } else {
-        setAreas((data as DiningArea[]) || []);
-        setAreasError('');
-      }
-    } finally {
-      if (activeAreaBranchRef.current === branchId) setAreasLoading(false);
-    }
-  };
+  const loadAreas = useCallback(() => refreshDiningAreas('sort_order'), [refreshDiningAreas]);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,10 +139,7 @@ export function ActiveOrdersPage() {
     return () => { cancelled = true; };
   }, [effectiveBranch, canReassignCashier, orders]);
 
-  useEffect(() => {
-    void loadAreas();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveBranch]);
+  useEffect(() => { void loadAreas(); }, [loadAreas]);
 
   useEffect(() => {
     const st = (location.state || {}) as FilterState;
@@ -540,8 +519,9 @@ export function ActiveOrdersPage() {
     { key: 'takeaway', title: t('takeawayOrders'), value: String(counts.takeaway), icon: <ShoppingBag className="w-6 h-6" />, color: 'purple' },
   ];
 
-  const tableStatePending = loading || Boolean(error);
-  const floorPlan = <fieldset disabled={tableStatePending} aria-busy={loading} className="min-w-0">
+  const tableStatePending = loading || areasLoading || Boolean(error) || Boolean(areasError);
+  const floorPlan = <fieldset disabled={tableStatePending} aria-busy={loading || areasLoading} className="min-w-0">
+    {areasLoading && <p role="status" className="pb-2 text-sm text-ui-muted">{isAr ? 'جارٍ تحميل صالات الفرع…' : 'Loading branch dining areas…'}</p>}
     <TableFloorPlan
       areas={areas}
       tables={tables}
