@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Building2, ShieldCheck } from 'lucide-react';
+import { useCustomerSupport } from '@/context/CustomerSupportContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useCan } from '@/lib/permissions';
 import { V2BranchProvider, useV2Branch } from '@/v2/context/V2BranchContext';
@@ -7,6 +8,7 @@ import { V2_MODULES } from '@/v2/core/capabilityRegistry';
 
 function V2GatewayContent() {
   const { lang } = useLanguage();
+  const customerSupport = useCustomerSupport();
   const isAr = lang === 'ar';
   const can = useCan();
   const { branches, selectedBranchId, selectedBranch, setSelectedBranchId, loading, error } = useV2Branch();
@@ -37,6 +39,7 @@ function V2GatewayContent() {
               ))}
             </select>
           </div>
+          {customerSupport.available && <button type="button" onClick={customerSupport.show} className="min-h-11 rounded-xl border border-ui-border px-3 text-sm font-semibold">{isAr ? 'خدمة العملاء' : 'Customer support'}</button>}
         </div>
       </header>
 

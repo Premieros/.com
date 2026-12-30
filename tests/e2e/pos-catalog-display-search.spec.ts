@@ -71,6 +71,15 @@ test('mobile WebKit scroll layout: branch catalogue suggestions stay local and n
  await expect(grid.getByTestId('pos-product-card-water')).toHaveCount(0);
  await page.setViewportSize({width:390,height:844});
  await input().fill('rice premium');
+ await expect(page.getByTestId('support-floating-button')).toHaveCount(0);
+ await page.getByRole('button',{name:'More',exact:true}).click();
+ await page.getByTestId('pos-customer-support').click();
+ await expect(page.getByTestId('support-chat-panel')).toBeVisible();
+ await expect(page.getByTestId('pos-more-menu')).toHaveCount(0);
+ await page.getByRole('button',{name:'Close customer support'}).click();
+ await expect(page).toHaveURL(/#\/pos$/);
+ await expect(input()).toHaveValue('rice premium');
+
  await expect(grid.getByTestId('pos-product-card-rice-premium')).toBeVisible();
  await expect(grid.getByTestId('pos-product-card-rice-exact')).toHaveCount(0);
  await input().fill('٠٠١٢٣٤');

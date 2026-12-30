@@ -37,6 +37,7 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
       if (url.pathname.endsWith('/roles')) return json([{ role, name_ar: role, name_en: role, permissions: DEFAULT_ROLE_PERMISSIONS[role], is_active: true, scope: 'global', branch_id: null }]);
       if (url.pathname.endsWith('/branches')) return json([{ id: branch, name: 'فرع تجريبي', is_active: true, organization_id: branch }]);
       if (url.pathname.endsWith('/rpc/get_branch_business_runtime')) return json({ business_type: 'restaurant', business_profile: null });
+      if (url.pathname.endsWith("/support_list_my_conversations")) return json({success:true,rows:[]});
       return json([]);
     });
     await page.goto('/#/login');
@@ -45,6 +46,16 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
     await page.locator('form').getByRole('button', { name: /دخول|Sign in/i }).click();
     await expect(page).toHaveURL(/#\/dashboard$/);
     const nav = page.getByTestId('app-navigation');
+    const support = nav.getByTestId('sidebar-customer-support');
+    await expect(support).toHaveCount(1);
+    await expect(page.getByTestId('support-floating-button')).toHaveCount(0);
+    await support.click();
+    await expect(page.getByTestId('support-chat-panel')).toBeVisible();
+    await page.getByTestId('support-message-input').fill('Synthetic draft, never sent');
+    await page.getByRole('button',{name:'إغلاق خدمة العملاء'}).click();
+    await expect(page.getByTestId('support-chat-panel')).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/dashboard$/);
+
     const mainSection = role === 'cashier' ? 'sales' : role === 'accountant' ? 'finance' : 'main';
     const sections = nav.locator(':scope > section');
     await expect(sections.first()).toHaveAttribute('data-testid', `nav-group-${mainSection}`);
@@ -98,6 +109,12 @@ for (const role of ['cashier', 'accountant', 'branch_manager'] as const) {
 
     await page.setViewportSize({ width: 390, height: 860 });
     await page.getByTestId('sidebar-open').click();
+    await support.click();
+    await expect(page.getByTestId('support-chat-panel')).toBeVisible();
+    await expect(page.getByTestId('support-message-input')).toHaveValue('Synthetic draft, never sent');
+    await page.getByRole('button',{name:'إغلاق خدمة العملاء'}).click();
+    await page.getByTestId('sidebar-open').click();
+
     await expect(nav).toBeVisible();
     await expect(sections.first()).toHaveAttribute('data-testid', `nav-group-${mainSection}`);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

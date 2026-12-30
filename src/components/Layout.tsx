@@ -10,7 +10,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, Boxes, Building2,
-  ChevronDown, ClipboardCheck, Globe, GripVertical, HelpCircle, Keyboard, Landmark,
+  ChevronDown, ClipboardCheck, Globe, GripVertical, Headphones, HelpCircle, Keyboard, Landmark,
   LayoutDashboard, LogOut, Menu, Moon, Package, Plus, Settings,
   ShoppingCart, SlidersHorizontal, Sun, Tags, Truck, Users, X,
 } from 'lucide-react';
@@ -36,6 +36,7 @@ import { ReturnContextBanner } from '@/core/guard/ReturnContextBanner';
 import { useOrganizationModules } from '@/core/modules/OrganizationModulesContext';
 import { businessMenuLabel } from '@/core/organizations/businessRuntime';
 import { moduleForPath } from '@/core/modules/module.config';
+import { useCustomerSupport } from '@/context/CustomerSupportContext';
 import { useBranchScope } from '@/lib/branchScope';
 
 // Explicit back-office only. Dashboard contents, POS/KDS, printing and
@@ -124,6 +125,7 @@ function AccountLayout({ children }: { children: ReactNode }) {
   const { t, lang, setLang, lockLanguagePreference } = useLanguage();
   const { theme, toggleTheme, saveThemePreference } = useTheme();
   const { user, signOut } = useAuth();
+  const customerSupport = useCustomerSupport();
   const can = useCan();
   const location = useLocation();
   const navigate = useNavigate();
@@ -719,6 +721,13 @@ function AccountLayout({ children }: { children: ReactNode }) {
               </section>
             );
           })}
+          {customerSupport.available && <button type="button" data-testid="sidebar-customer-support"
+            onClick={() => { dismissMobileSidebar(); customerSupport.show(); }}
+            aria-label={ar ? 'خدمة العملاء' : 'Customer support'} title={ar ? 'خدمة العملاء' : 'Customer support'}
+            className="flex min-h-11 w-full items-center gap-3 rounded-[14px] px-3.5 py-2 text-sm font-semibold text-ui-text hover:bg-ui-page-alt">
+            <Headphones className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+            <span className="premier-sidebar-label">{ar ? 'خدمة العملاء' : 'Customer support'}</span>
+          </button>}
         </nav>
 
         <div className="premier-sidebar-footer hidden flex-col gap-1 rounded-[22px] border border-ui-border p-2 lg:flex">
