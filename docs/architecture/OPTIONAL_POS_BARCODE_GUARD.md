@@ -1,0 +1,14 @@
+# Optional per-branch point-of-sale barcode guard
+
+This is the dependency for #670. It is installation-only: no branch is enabled, no product or historical data is rewritten. Applies to all authorized branches, not a named tenant.
+
+- POS code normalization trims the same Unicode whitespace and translates Arabic/Persian numerals without case folding or removing leading zeroes. The namespace is product barcode/SKU and sellable product-unit barcode; manufactured component inventory-unit identifiers are separate.
+- A branch-specific serialized transaction protects code claims at the database boundary across canonical creation, import/direct writes, composition changes and unit replacement. Claims are retained per product to prevent implicit historical reassignment. Same-owner base aliases are permitted; final duplicate sale units or non-base aliases to the product's barcode/SKU are refused.
+- A branch-wide review is run only on explicit audit/adoption, never on every product change. Unenrolled branch behavior is unchanged, except code-bearing writes serialize with a possible enrollment; non-code changes are not serialized by this guard. This adds lock overhead for same-branch code-bearing imports; observe it before enabling a busy branch.
+- Status is available only to authorized active branch users with products.view. Audit/adoption require active super_admin, settings.manage, branch authorization and active branch. Audit exposes aggregate counts, not codes/owners. Explicit adoption must confirm the same branch and re-audit in the same serialized transaction. Any conflict leaves the branch disabled. No production enrollment by migration.
+- Existing cross-product duplicate, ambiguous sale-unit alias or historical reservation conflict must be reviewed by authorized staff; never silently reassign/delete.
+- Full purge removes registry rows through branch FK cascade; no product-level cascade removes tombstones.
+- Release order: apply and verify this independent migration first, then #670 normalized guard-aware batch migration and UI. The batch denies new saves on unenrolled branches and allows a prior confirmed request to be read without repeating it. Only after explicit branch audit/approval may a super-admin adopt that branch. Do not publish #670 against a database missing this dependency.
+- Rollback: remove dependent manual batch entry point first, pause code-bearing writes, use the companion reverse to disable/drop the optional guard only; retained registry and recorded activation history are deliberately not deleted. Reapplication installs disabled guard; every future explicit adoption rechecks historical reservations. No production rollback/activation was executed for this draft.
+
+Review evidence: private QA canonical replay and independent concurrent synthetic fixtures; native tests must run on exact candidate before release. No real branch was modified.
