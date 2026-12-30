@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openRawShortagePurchaseWindow, type RawShortageAdvice } from '@/features/trade/services/rawShortagePurchaseDraft';
@@ -70,7 +70,7 @@ beforeEach(()=>{
   return null;
  });
 });
-afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();TestChannel.channels.clear();localStorage.clear();});
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTimers();TestChannel.channels.clear();localStorage.clear();});
 describe('shortage handoff opens one existing authorized purchase invoice',()=>{
  it.each(['before_send','checkout_refusal'] as const)('prefills exact base quantities from %s with no supplier/price/write until explicit save',async(source)=>{
   const opened=openRawShortagePurchaseWindow(advice(source),()=>true);
@@ -116,8 +116,11 @@ describe('shortage handoff opens one existing authorized purchase invoice',()=>{
   expect(m.process).not.toHaveBeenCalled();expect(m.next).not.toHaveBeenCalled();
  });
  it('does not transfer or open a different branch draft',async()=>{
+  vi.useFakeTimers();
   m.wrongBranch=true;
-  expect(await openRawShortagePurchaseWindow(advice(),()=>true)).toBe(false);
+  const opening=openRawShortagePurchaseWindow(advice(),()=>true);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(30_001);});
+  expect(await opening).toBe(false);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(m.process).not.toHaveBeenCalled();
  });
 });

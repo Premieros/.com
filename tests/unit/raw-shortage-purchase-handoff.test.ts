@@ -51,6 +51,7 @@ describe('strict raw shortage advice handoff',()=>{
    expect(received).toHaveBeenCalledWith(advice);
  });
  it('rejects a different owner or branch without transferring raw lines',async()=>{
+   vi.useFakeTimers();
    vi.stubGlobal('BroadcastChannel',FakeChannel);
    vi.stubGlobal('crypto',{randomUUID:()=> '66666666-6666-4666-8666-666666666666'});
    const advice=parseRawShortageAdvice(preview,{ownerId:owner,branchId:branch,warehouseId:warehouse,source:'before_send'})!;
@@ -59,7 +60,40 @@ describe('strict raw shortage advice handoff',()=>{
      receiveRawShortagePurchaseWindow(new URL(String(url)).hash.split('rawShortage=')[1],owner,warehouse,received,()=>{});
      return null;
    });
-   expect(await openRawShortagePurchaseWindow(advice,()=>true)).toBe(false);
+   const opening = openRawShortagePurchaseWindow(advice,()=>true);
+   await vi.advanceTimersByTimeAsync(30_001);
+   expect(await opening).toBe(false);
    expect(received).not.toHaveBeenCalled();
+ });
+ it('binds the first valid same-nonce recipient once; a second tab cannot receive, accept or reject its draft',async()=>{
+   vi.stubGlobal('BroadcastChannel',FakeChannel);
+   vi.stubGlobal('crypto',{randomUUID:vi.fn()
+     .mockReturnValueOnce('66666666-6666-4666-8666-666666666666')
+     .mockReturnValueOnce('77777777-7777-4777-8777-777777777777')
+     .mockReturnValueOnce('88888888-8888-4888-8888-888888888888')});
+   const advice=parseRawShortageAdvice(preview,{ownerId:owner,branchId:branch,warehouseId:warehouse,source:'before_send'})!;
+   const first=vi.fn(), second=vi.fn();
+   let firstReceiver:ReturnType<typeof receiveRawShortagePurchaseWindow>=null;
+   let secondReceiver:ReturnType<typeof receiveRawShortagePurchaseWindow>=null;
+   vi.spyOn(window,'open').mockImplementation((url)=>{
+     const nonce=new URL(String(url)).hash.split('rawShortage=')[1];
+     // Both ready messages are queued before either receiver accepts.
+     firstReceiver=receiveRawShortagePurchaseWindow(nonce,owner,branch,first,()=>{});
+     secondReceiver=receiveRawShortagePurchaseWindow(nonce,owner,branch,second,()=>{});
+     return null;
+   });
+   const opening=openRawShortagePurchaseWindow(advice,()=>true);
+   const completed=vi.fn();void opening.then(completed);
+   await vi.waitFor(()=>expect(first).toHaveBeenCalledOnce());
+   expect(first).toHaveBeenCalledWith(advice);
+   expect(second).not.toHaveBeenCalled();
+   // Ordinary dismissal of the losing tab must not reject the winning draft.
+   (secondReceiver as ReturnType<typeof receiveRawShortagePurchaseWindow>)!.accept();
+   (secondReceiver as ReturnType<typeof receiveRawShortagePurchaseWindow>)!.reject();
+   await Promise.resolve();
+   expect(completed).not.toHaveBeenCalled();
+   (firstReceiver as ReturnType<typeof receiveRawShortagePurchaseWindow>)!.accept();
+   expect(await opening).toBe(true);
+   expect(second).not.toHaveBeenCalled();
  });
 });

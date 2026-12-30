@@ -78,6 +78,7 @@ export function openRawShortagePurchaseWindow(advice: RawShortageAdvice, isCurre
     let channel: BroadcastChannel;
     try { channel = new BroadcastChannel(CHANNEL_PREFIX + nonce); } catch { resolve(false); return; }
     let settled = false;
+    let recipientId: string | null = null;
     const expiresAt = Date.now() + TRANSFER_TIMEOUT_MS;
     const finish = (ok: boolean) => { if (settled) return; settled = true; clearTimeout(timer); channel.close(); resolve(ok); };
     const timer = setTimeout(() => finish(false), TRANSFER_TIMEOUT_MS);
@@ -85,12 +86,20 @@ export function openRawShortagePurchaseWindow(advice: RawShortageAdvice, isCurre
       const data = record(event.data);
       if (!data || settled) return;
       if (data.kind === 'ready') {
-        if (data.ownerId !== advice.ownerId || data.branchId !== advice.branchId || !isCurrent()) {
-          channel.postMessage({ kind: 'reject' }); finish(false); return;
+        // A duplicated same-nonce tab must never receive another purchase draft.
+        // Bind only the first valid recipient; other peers cannot accept/reject it.
+        if (recipientId || !uuid(data.recipientId)) return;
+        if (!isCurrent()) { finish(false); return; }
+        if (data.ownerId !== advice.ownerId || data.branchId !== advice.branchId) {
+          channel.postMessage({ kind: 'reject', recipientId: data.recipientId });
+          return;
         }
-        channel.postMessage({ kind: 'draft', advice, expiresAt });
-      } else if (data.kind === 'accepted') finish(true);
-      else if (data.kind === 'reject') finish(false);
+        recipientId = data.recipientId;
+        channel.postMessage({ kind: 'draft', recipientId, advice, expiresAt });
+      } else if (recipientId && data.recipientId === recipientId) {
+        if (data.kind === 'accepted') finish(true);
+        else if (data.kind === 'reject') finish(false);
+      }
     };
     try {
       const url = new URL(window.location.href);
@@ -106,18 +115,20 @@ export function receiveRawShortagePurchaseWindow(
   nonce: string, ownerId: string, branchId: string,
   onDraft: (advice: RawShortageAdvice) => void, onFailure: () => void,
 ): RawShortageReceiver | null {
-  if (!uuid(nonce) || !uuid(ownerId) || !uuid(branchId) || typeof BroadcastChannel === 'undefined') return null;
+  if (!uuid(nonce) || !uuid(ownerId) || !uuid(branchId) || typeof BroadcastChannel === 'undefined'
+    || !globalThis.crypto?.randomUUID) return null;
+  const recipientId = globalThis.crypto.randomUUID();
   let channel: BroadcastChannel;
   try { channel = new BroadcastChannel(CHANNEL_PREFIX + nonce); } catch { return null; }
   let done = false;
   let received = false;
   const close = () => { if (!done) { done = true; clearTimeout(timer); channel.close(); } };
-  const accept = () => { if (!done) { channel.postMessage({ kind: 'accepted' }); close(); } };
-  const reject = () => { if (!done) { channel.postMessage({ kind: 'reject' }); close(); } };
+  const accept = () => { if (!done && received) { channel.postMessage({ kind: 'accepted', recipientId }); close(); } };
+  const reject = () => { if (!done) { channel.postMessage({ kind: 'reject', recipientId }); close(); } };
   const timer = setTimeout(() => { reject(); onFailure(); }, TRANSFER_TIMEOUT_MS);
   channel.onmessage = (event) => {
     const data = record(event.data);
-    if (done || !data) return;
+    if (done || !data || data.recipientId !== recipientId) return;
     if (data.kind === 'reject') { close(); onFailure(); return; }
     if (data.kind !== 'draft' || received) return;
     const advice = validateTransferredRawShortage(data.advice, ownerId, branchId);
@@ -127,6 +138,6 @@ export function receiveRawShortagePurchaseWindow(
     received = true;
     onDraft(advice);
   };
-  channel.postMessage({ kind: 'ready', ownerId, branchId });
+  channel.postMessage({ kind: 'ready', ownerId, branchId, recipientId });
   return { accept, reject, close };
 }
