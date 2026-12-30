@@ -15,7 +15,7 @@ vi.mock('@/lib/useHistoryAccess',()=>({useHistoryAccess:()=>({minIso:undefined})
 vi.mock('@/hooks/usePaginatedRows',()=>({usePaginatedRows:()=>({rows:[],loading:false,error:null,refresh:m.reload})}));
 vi.mock('@/hooks/useMovementActors',()=>({useMovementActors:()=>({column:()=>({key:'created_by'})})}));
 vi.mock('@/components/design/renderPremierDesktopTable',()=>({renderPremierDesktopTable:()=>null}));
-vi.mock('@/lib/printPreviewExit',()=>({addPrintPreviewExit:vi.fn()}));
+vi.mock('@/features/trade/services/shiftReportPrint',()=>({dismissInvalidInlineShiftReportPreview:vi.fn(),openInlineShiftReportPreview:vi.fn()}));
 vi.mock('@/features/trade/services/dayClosingReport',()=>({fetchDayClosingReportServer:vi.fn(),buildA4DayClosingReportHtml:vi.fn()}));
 vi.mock('@/lib/format',()=>({formatCurrency:(v:unknown)=>String(v),formatDateTime:(v:unknown)=>String(v)}));
 vi.mock('@/lib/audit',()=>({logAudit:m.audit}));

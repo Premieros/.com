@@ -58,6 +58,8 @@ export interface FixedThermalTemplate {
   version: 1;
   kind: 'customer' | 'kitchen';
   customerLayout?: 'standard' | 'compact';
+  // Optional versioned presentation marker; older queued templates keep their layout.
+  presentation?: 'issued_customer_receipt_v2';
   isAr: boolean;
   paperWidthMm: number;
   storeName: string;
@@ -125,14 +127,23 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   const ar = Boolean(template.isAr);
   const kitchen = template.kind === 'kitchen';
   const compactCustomer = !kitchen && template.customerLayout === 'compact';
+  // Only issued customer receipts adopt this layout; unpaid checks, custom
+  // documents and prep tickets keep their existing presentation.
+  const paidCustomer = !kitchen && template.presentation === 'issued_customer_receipt_v2';
   const dir = ar ? 'rtl' : 'ltr';
   const e = escapeTemplateHtml;
   const meta = Array.isArray(template.meta) ? template.meta : [];
   const items = Array.isArray(template.items) ? template.items : [];
   const totals = Array.isArray(template.totals) ? template.totals : [];
   const footerLines = Array.isArray(template.footerLines) ? template.footerLines : [];
+  const identityRow = paidCustomer
+    ? meta.find(row => row.label === (ar ? 'رقم الطلب' : 'Order')) ?? meta[0]
+    : undefined;
+  // This label is emitted exclusively for configured contact by the template builder.
+  const contactRow = paidCustomer ? meta.find(row => row.label === (ar ? 'هاتف' : 'Tel')) : undefined;
+  const printableMeta = meta.filter(row => row !== identityRow && row !== contactRow);
 
-  const metaRows = meta.map((row) => `
+  const metaRows = printableMeta.map((row) => `
     <div class="meta-row ${row.emphasis ? 'emphasis' : ''}">
       <div class="meta-label">${e(row.label)}:</div>
       <div class="meta-value">${e(row.value)}</div>
@@ -404,6 +415,41 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
   .footer-line { font-size:10pt; margin:.45mm 0; overflow-wrap:anywhere; }
   .kitchen-end { font-size:11pt; margin-top:.5mm; }
   ` : ''}
+  ${paidCustomer ? `
+  .receipt { padding:2mm; font-size:10pt; line-height:1.2; }
+  .brand-logo { max-height:16mm; max-width:65%; margin-bottom:.8mm; }
+  .brand { font-size:19pt; margin:0 0 .8mm; overflow-wrap:anywhere; }
+  .brand-sub,.slogan,.branch,.receipt-contact { text-align:center; font-size:9pt; margin:.6mm 0; overflow-wrap:anywhere; }
+  .title-row { border:0; padding:0; margin:1mm 0 .5mm; }
+  .title { font-size:11pt; line-height:1.1; }
+  .subtitle { font-size:8pt; margin-top:.4mm; letter-spacing:.4px; }
+  .receipt-identity { text-align:center; border:.45mm solid #000; padding:1mm; margin:1.5mm 0 1mm; overflow-wrap:anywhere; }
+  .identity-label { font-weight:bold; font-size:9pt; }
+  .identity-number { font-weight:900; font-size:19pt; line-height:1.1; display:block; }
+  .meta { border:0; padding:0; margin:1mm 0; }
+  .meta-row { gap:1mm; min-height:0; margin:.55mm 0; }
+  .meta-label,.meta-value { min-width:0; overflow-wrap:anywhere; }
+  .section { margin:1mm 0; padding:0; border:0; }
+  .items-title { font-size:10pt; margin:0 0 .6mm; }
+  .items-head,.customer-item { grid-template-columns:minmax(0,16%) minmax(0,1fr) minmax(0,39%); gap:.6mm; }
+  .items-head { display:grid; font-size:8pt; border-top:.3mm solid #000; border-bottom:.3mm solid #000; padding:.7mm 0; }
+  .items-head .line-total { white-space:normal; overflow-wrap:anywhere; }
+  .customer-item { font-size:10pt; min-height:0; padding:.9mm 0; }
+  .customer-item .qty { grid-column:1; grid-row:1; font-size:10pt; overflow-wrap:anywhere; }
+  .customer-item .item-name { grid-column:2; grid-row:1; min-width:0; line-height:1.15; overflow-wrap:anywhere; }
+  .customer-item .line-total { grid-column:3; grid-row:1; min-width:0; font-size:10pt; line-height:1.15; overflow-wrap:anywhere; text-align:end; }
+  .customer-item .unit-price { grid-column:2 / -1; grid-row:2; text-align:end; min-width:0; font-size:8.5pt; overflow-wrap:anywhere; }
+  .customer-item .item-field-label { display:inline; font-size:8pt; margin-inline-end:.7mm; }
+  .customer-item :is(.qty,.line-total) .item-field-label { display:none; }
+  .customer-item bdi { overflow-wrap:anywhere; white-space:normal; }
+  .totals { border:0; border-top:.3mm solid #000; margin-top:1mm; padding:1mm 0 0; }
+  .total-row { margin:.7mm 0; font-size:10pt; grid-template-columns:minmax(0,1fr) minmax(0,58%); }
+  .total-row > span { min-width:0; overflow-wrap:anywhere; }
+  .grand-total { font-size:13pt; border-top:.35mm solid #000; margin-top:1mm; padding-top:1mm; }
+  .receipt-count { border-top:.2mm dashed #000; margin-top:1mm; padding-top:1mm; text-align:center; font-size:9pt; }
+  .footer { margin-top:1mm; }
+  .footer-line { font-size:9pt; line-height:1.2; margin:.5mm 0; overflow-wrap:anywhere; }
+  ` : ''}
 </style>
 </head>
 <body>
@@ -415,16 +461,19 @@ export function buildFixedThermalTemplateHtml(template: FixedThermalTemplate): s
     ${template.subtitle ? `<div class="subtitle">${e(template.subtitle)}</div>` : ''}
     ${template.slogan ? `<div class="slogan">${e(template.slogan)}</div>` : ''}
     ${template.branchName ? `<div class="branch">${e(template.branchName)}</div>` : ''}
+    ${contactRow ? `<div class="receipt-contact">${e(contactRow.label)}: ${e(contactRow.value)}</div>` : ''}
+    ${identityRow ? `<section class="receipt-identity"><span class="identity-label">${e(identityRow.label)}</span><bdi dir="ltr" class="identity-number">${e(identityRow.value)}</bdi></section>` : ''}
     ${stationBlock}
     <section class="meta">${metaRows}</section>
     <section class="section">
       <div class="items-title">${e(template.itemsHeading)}</div>
       ${kitchen
         ? kitchenItems
-        : `<div class="items-head"><div class="qty">${ar ? 'الكمية' : 'QTY'}</div><div>${ar ? 'الصنف' : 'ITEM'}</div><div class="unit-price">${ar ? 'السعر' : 'UNIT'}</div><div class="line-total">${ar ? 'القيمة' : 'TOTAL'}</div></div>${customerItems}`}
+        : `<div class="items-head"><div class="qty">${ar ? 'الكمية' : 'QTY'}</div><div>${ar ? 'الصنف' : 'ITEM'}</div>${paidCustomer ? '' : `<div class="unit-price">${ar ? 'السعر' : 'UNIT'}</div>`}<div class="line-total">${ar ? 'القيمة' : 'TOTAL'}</div></div>${customerItems}`}
     </section>
     ${!kitchen && totals.length ? `<section class="totals">${totalRows}</section>` : ''}
-    <footer class="footer">${footer}${!kitchen ? '<div class="heart">♥</div>' : ''}</footer>
+    ${paidCustomer ? `<div class="receipt-count">${ar ? 'عدد بنود المنتجات' : 'Product lines'}: ${items.length}</div>` : ''}
+    <footer class="footer">${footer}${!kitchen && !paidCustomer ? '<div class="heart">♥</div>' : ''}</footer>
   </main>
 </body>
 </html>`;
