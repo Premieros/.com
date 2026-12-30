@@ -71,11 +71,15 @@ describe('Z report does not require popup permission',()=>{
     expect(m.native).not.toHaveBeenCalled();expect(window.open).not.toHaveBeenCalled();
   });
   it('stale branch during async fetch or visible preview cannot request print',async()=>{
-    page();let finish!:(v:ShiftClosingSummary)=>void;m.report.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
-    fireEvent.click(screen.getAllByTitle('Print Thermal Z-Report')[0]);setActiveBranchId('branch2');await act(async()=>finish(summary));
+    const view=page();let finish!:(v:ShiftClosingSummary)=>void;m.report.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    const switchBranch=(id:string)=>{
+      act(()=>setActiveBranchId(id));m.selected=[id];
+      view.rerender(<MemoryRouter><ShiftsPage/></MemoryRouter>);
+    };
+    fireEvent.click(screen.getAllByTitle('Print Thermal Z-Report')[0]);switchBranch('branch2');await act(async()=>finish(summary));
     expect(document.querySelector('[data-shift-print-preview]')).toBeNull();
-    setActiveBranchId('branch1');fireEvent.click(screen.getAllByTitle('Print Thermal Z-Report')[0]);await openPreview();
-    act(()=>setActiveBranchId('branch2'));expect(document.querySelector('[data-shift-print-preview]')).toBeNull();
+    switchBranch('branch1');fireEvent.click(screen.getAllByTitle('Print Thermal Z-Report')[0]);await openPreview();
+    switchBranch('branch2');expect(document.querySelector('[data-shift-print-preview]')).toBeNull();
   });
   it('retires a pending report when the shifts workspace unmounts',async()=>{
     const view=page();let finish!:(v:ShiftClosingSummary)=>void;
@@ -103,7 +107,13 @@ describe('Z report does not require popup permission',()=>{
     expect(frame.srcdoc).toContain('Actual recorded cash count');
     expect(frame.srcdoc).toContain(formatFinancialCurrency(summary.actualAmount,'EGP','en'));
     expect(frame.srcdoc).not.toContain(formatFinancialCurrency(987654,'EGP','en'));
-    expect(frame.srcdoc).toContain('test snapshot');expect(frame.srcdoc).not.toContain('local-only-note');
+    expect(frame.srcdoc).not.toContain('local-only-note');
+    fireEvent.click(screen.getByRole('button',{name:'Close'}));
+    fireEvent.click(screen.getByRole('button',{name:'Full A4 Closing Report'}));
+    const a4=(await openPreview()).querySelector('iframe')!;
+    expect(a4.srcdoc).toContain(formatFinancialCurrency(summary.actualAmount,'EGP','en'));
+    expect(a4.srcdoc).not.toContain(formatFinancialCurrency(987654,'EGP','en'));
+    expect(a4.srcdoc).toContain('test snapshot');expect(a4.srcdoc).not.toContain('local-only-note');
   });
   it('closing the POS dialog retires its manual report preview even without a branch change',async()=>{
     const props={onClose:vi.fn(),branchId:'branch1',activeShift:{id:'shift1',expected:123,opened_at:shift.opened_at,opening_amount:10},currency:'EGP',onShiftClosed:vi.fn()};
