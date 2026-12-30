@@ -1,12 +1,16 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ReportsShowcase } from '@/features/reporting/components/ReportsShowcase';
 import { DashboardDataPage } from '@/features/dashboard/pages/DashboardDataPage';
 
-const { loadSnapshot, selectedBranches, branchCurrency, tenant } = vi.hoisted(() => ({
+const { loadSnapshot, selectedBranches, branchCurrency, tenant, tableReads, readFinance, readPriority, readBalances } = vi.hoisted(() => ({
   selectedBranches: ['branch-1'],
-  tenant: { name: null as string | null },
+  tenant: { name: null as string | null, actor: 'actor-1', branchId: 'branch-1', branchIds: null as string[] | null, allMetrics: false, settingsLoading: false },
+  tableReads: new Map<string, Promise<{ data: unknown[] | null; count: number | null; error: unknown }>>(),
+  readFinance: vi.fn(async () => ({ data: null, error: { message: 'fixture unavailable' } })),
+  readPriority: vi.fn(async () => ({ value: null as number | null, incomplete: true })),
+  readBalances: vi.fn(async () => ({ credit: { value: null as number | null, incomplete: true }, payables: { value: null as number | null, incomplete: true } })),
   branchCurrency: new Map([['branch-1', 'EGP'], ['branch-2', 'USD']]),
   loadSnapshot: vi.fn(async () => ({
     current: { orders: 3, sales: 250, payments: 190, returns: 0, discounts: 0 },
@@ -22,22 +26,26 @@ const { loadSnapshot, selectedBranches, branchCurrency, tenant } = vi.hoisted(()
   })),
 }));
 
-vi.mock('@/api', () => ({ supabase: {}, reporting: {} }));
+vi.mock('@/api', () => ({ supabase: { from: (table:string) => {
+  const query = { select:()=>query, eq:()=>query, in:()=>query, gte:()=>query, lt:()=>query, lte:()=>query, neq:()=>query, order:()=>query, range:()=>query,
+    then: (resolve:(value:unknown)=>unknown, reject:(reason:unknown)=>unknown) => (tableReads.get(table) ?? Promise.resolve({ data: [], count: 0, error: null })).then(resolve,reject) };
+  return query;
+} }, reporting: { getIncomeStatement: readFinance } }));
+vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: tenant.actor } }) }));
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en' }) }));
 vi.mock('@/context/SettingsContext', () => ({
-  useSettings: () => ({ effectiveSettings: (id?: string) => ({ currency: branchCurrency.get(id ?? 'branch-1') }) }),
+  useSettings: () => ({ loading: tenant.settingsLoading, effectiveSettings: (id?: string) => ({ currency: branchCurrency.get(id ?? 'branch-1') }) }),
 }));
 vi.mock('@/lib/permissions', () => ({
-  useCan: () => (permission: string) => ['sales.view', 'reports.view', 'history.unlimited'].includes(permission),
+  useCan: () => (permission: string) => ['sales.view', 'reports.view', 'history.unlimited'].includes(permission) || (tenant.allMetrics && ['purchases.view','expenses.view','inventory.view','reports.financial','reports.costing','pos.view','customers.view'].includes(permission)),
 }));
-vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => 'branch-1' }));
+vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => tenant.branchId }));
 vi.mock('@/lib/branchScope', () => {
-  const scopedBranches = { selectedBranchIds: selectedBranches, organizationBranches: [], scopeKey: 'branch-1' };
-  return { useBranchScope: () => scopedBranches };
+  return { useBranchScope: () => { const ids=tenant.branchIds ?? selectedBranches; return { selectedBranchIds: ids, organizationBranches: [], scopeKey: ids.join(','), loading: false }; } };
 });
 vi.mock('@/hooks/useBranches', () => {
-  const branches: unknown[] = [];
-  return { useBranches: () => ({ branches }) };
+  const branches = [{id:'branch-1',name:'Branch One'},{id:'branch-2',name:'Branch Two'}];
+  return { useBranches: () => ({ branches, loading: false }) };
 });
 vi.mock('@/core/modules/OrganizationModulesContext', () => ({
   useOrganizationModules: () => ({
@@ -48,13 +56,15 @@ vi.mock('@/core/modules/OrganizationModulesContext', () => ({
     runtime: {
       title: { ar: 'Premier', en: 'Premier' },
       description: { ar: '', en: '' },
-      recordTypes: [],
-      dashboard: { sections: new Set(['sales']), quickActions: [] },
+      recordTypes: tenant.allMetrics ? ['fixture'] : [],
+      capabilities: new Set(), navigation: { menuLabels: {} },
+      dashboard: { sections: new Set(tenant.allMetrics ? ['sales','purchases','expenses','inventory','finance','orders','business_records'] : ['sales']), quickActions: [] },
       reports: { hidden: new Set(), allowedCategories: null },
     },
   }),
 }));
-vi.mock('@/core/organizations/businessRuntime', () => ({ businessReportAllowed: () => true }));
+vi.mock('@/core/organizations/businessRuntime', () => ({ businessReportAllowed: () => true, businessFinancialViewAllowed:()=>true }));
+vi.mock('@/features/dashboard/services/priorityIndicators', () => ({ loadPriorityIndicator: readPriority, loadOutstandingBalances: readBalances }));
 vi.mock('@/features/dashboard/services/dashboardSnapshot', () => ({
   loadDashboardSalesSnapshot: loadSnapshot,
 }));
@@ -65,6 +75,20 @@ vi.mock('@/features/dashboard/components/DashboardSalesChart', () => ({
   DashboardSalesChart: ({ compare }: { compare: boolean }) => <div data-testid="sales-chart" data-compare={compare} />,
 }));
 
+function deferred<T>() {
+  let resolve!:(value:T)=>void;
+  let reject!:(reason:unknown)=>void;
+  const promise=new Promise<T>((yes,no)=>{resolve=yes;reject=no;});
+  return {promise,resolve,reject};
+}
+function fixtureSnapshot(amount:number, count=3) {
+  return {
+    current:{orders:count,sales:amount,payments:amount-10,returns:0,discounts:0},
+    previous:{orders:0,sales:0,payments:0,returns:0,discounts:0},
+    orderTypes:[{key:'takeaway',count}],branches:[],recentSales:[],topProducts:[],currentSeries:[],previousSeries:[],
+    paymentMethods:[{branchId:'branch-1',method:'cash',total:amount-10,count}],previousPaymentMethods:[],
+  };
+}
 describe('dashboard workspace controls', () => {
   it('uses the organization name rather than the business profile for its header', () => {
     tenant.name = 'CRAFTY';
@@ -153,6 +177,79 @@ describe('dashboard workspace controls', () => {
     } finally {
       selectedBranches.pop();
     }
+  });
+
+  it('shows pending rather than unavailable or zero, retains same-scope verified values on refresh, and settles a real failure', async () => {
+    const first=deferred<ReturnType<typeof fixtureSnapshot>>();
+    const retry=deferred<ReturnType<typeof fixtureSnapshot>>();
+    loadSnapshot.mockImplementationOnce(()=>first.promise).mockImplementationOnce(()=>retry.promise);
+    render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+    for(const id of ['kpi-net-sales','kpi-orders','kpi-net-payments','kpi-average-order','kpi-discounts','kpi-returns']) {
+      expect(screen.getByTestId(id)).toHaveTextContent('Loading…');
+      expect(screen.getByTestId(id)).not.toHaveTextContent('Unavailable');
+    }
+    await act(async()=>{first.resolve(fixtureSnapshot(250));});
+    await waitFor(()=>expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('250'));
+    fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+    expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('250');
+    expect(screen.getByTestId('kpi-orders')).toHaveTextContent('3');
+    await act(async()=>{retry.reject(new Error('fixture failure'));});
+    expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('Unavailable');
+    expect(screen.getByTestId('kpi-net-sales')).not.toHaveTextContent('Loading…');
+    expect(screen.getByRole('alert')).toHaveTextContent('completeness could not be confirmed');
+  });
+
+  it('does not display prior branch or actor figures while the exact new scope is pending', async () => {
+    const a=deferred<ReturnType<typeof fixtureSnapshot>>();
+    const b=deferred<ReturnType<typeof fixtureSnapshot>>();
+    const anotherActor=deferred<ReturnType<typeof fixtureSnapshot>>();
+    loadSnapshot.mockImplementationOnce(()=>a.promise).mockImplementationOnce(()=>b.promise).mockImplementationOnce(()=>anotherActor.promise);
+    const view=render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+    try {
+      tenant.branchId='branch-2';tenant.branchIds=['branch-2'];
+      view.rerender(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+      await waitFor(()=>expect(loadSnapshot).toHaveBeenCalledWith(expect.objectContaining({branchIds:['branch-2']})));
+      await act(async()=>{a.resolve(fixtureSnapshot(111));});
+      expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('Loading…');
+      expect(screen.getByTestId('kpi-net-sales')).not.toHaveTextContent('111');
+      await act(async()=>{b.resolve(fixtureSnapshot(420));});
+      await waitFor(()=>expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('420'));
+      tenant.actor='actor-2';
+      view.rerender(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+      expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('Loading…');
+      expect(screen.getByTestId('kpi-net-sales')).not.toHaveTextContent('420');
+      await act(async()=>{anotherActor.resolve(fixtureSnapshot(730));});
+      await waitFor(()=>expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('730'));
+    } finally {
+      view.unmount();tenant.branchId='branch-1';tenant.branchIds=null;tenant.actor='actor-1';
+    }
+  });
+
+  it('settles each independent metric honestly while unrelated sales and expenses are still pending', async () => {
+    tenant.allMetrics=true;
+    const sales=deferred<ReturnType<typeof fixtureSnapshot>>();
+    const expense=deferred<{data:unknown[]|null;count:number|null;error:unknown}>();
+    loadSnapshot.mockImplementationOnce(()=>sales.promise);
+    tableReads.set('purchases',Promise.resolve({data:null,count:null,error:{message:'fixture read failed'}}));
+    tableReads.set('expenses',expense.promise);
+    try {
+      const view=render(<MemoryRouter initialEntries={['/dashboard?range=week']}><DashboardDataPage /></MemoryRouter>);
+      try {
+        expect(screen.getByTestId('kpi-purchases')).toHaveTextContent('Loading…');
+        expect(screen.getByTestId('kpi-expenses')).toHaveTextContent('Loading…');
+        expect(screen.getByTestId('kpi-accounting-expenses')).toHaveTextContent('Loading…');
+        expect(screen.getByTestId('kpi-low-stock-count')).toHaveTextContent('Loading…');
+        expect(screen.getByTestId('kpi-consumption-value')).toHaveTextContent('Loading…');
+        expect(screen.getByTestId('kpi-customer-credit')).toHaveTextContent('Loading…');
+        await waitFor(()=>expect(screen.getByTestId('kpi-purchases')).toHaveTextContent('Unavailable'));
+        expect(screen.getByTestId('kpi-expenses')).toHaveTextContent('Loading…');
+        expect(screen.getByTestId('kpi-net-sales')).toHaveTextContent('Loading…');
+        await act(async()=>{expense.resolve({data:[{amount:17,branch_id:'branch-1',status:'posted'}],count:1,error:null});});
+        await waitFor(()=>expect(screen.getByTestId('kpi-expenses')).toHaveTextContent('17'));
+        expect(screen.getByTestId('kpi-purchases')).toHaveTextContent('Unavailable');
+        await act(async()=>{sales.resolve(fixtureSnapshot(250));});
+      } finally { view.unmount(); }
+    } finally {tenant.allMetrics=false;tableReads.clear();}
   });
 
 });

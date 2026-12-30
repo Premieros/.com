@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { reporting, supabase } from '@/api';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
 import { useBranchFilter } from '@/lib/useBranchFilter';
 import { useBranchScope } from '@/lib/branchScope';
 import { useSettings } from '@/context/SettingsContext';
@@ -252,20 +253,24 @@ function Metric({ testId, icon: Icon, title, value, format, previous, href, ar, 
   return <Link data-testid={testId} to={href} className={className}>{content}</Link>;
 }
 
-function usePriorityValue(kind: PriorityScope, enabled: boolean, branchIds: string[], currency: string | null, from: string, to: string, refresh: number) {
-  const key = JSON.stringify([enabled, branchIds, currency, from, to, refresh]);
-  const [result, setResult] = useState<{ key: string; data: PriorityIndicator }>();
+function usePriorityValue(kind: PriorityScope, enabled: boolean, branchIds: string[], currency: string | null, from: string, to: string, refresh: number, actorScope: string) {
+  const key = JSON.stringify([actorScope, enabled, branchIds, currency, from, to]);
+  const [result, setResult] = useState<{ key: string; refresh: number; data: PriorityIndicator }>();
   useEffect(() => {
     if (!enabled || !currency || !branchIds.length) return;
     let active = true;
-    void loadPriorityIndicator(kind, branchIds, from, to).then(data => { if (active) setResult({ key, data }); });
+    void loadPriorityIndicator(kind, branchIds, from, to)
+      .then(data => { if (active) setResult({ key, refresh, data }); })
+      .catch(() => { if (active) setResult({ key, refresh, data: { value: null, incomplete: true } }); });
     return () => { active = false; };
-  }, [kind, key, enabled, currency, branchIds, from, to]);
-  return result?.key === key ? result.data : { value: null, incomplete: false };
+  }, [kind, key, enabled, currency, branchIds, from, to, refresh]);
+  const scoped = result?.key === key ? result : null;
+  return { ...(scoped?.data ?? { value: null, incomplete: false }), pending: enabled && !!currency && branchIds.length > 0 && scoped?.refresh !== refresh };
 }
 
 export function DashboardDataPage() {
   const { lang } = useLanguage();
+  const { user } = useAuth();
   const can = useCan();
   const history = useHistoryAccess();
   const branchFilter = useBranchFilter();
@@ -274,8 +279,8 @@ export function DashboardDataPage() {
     () => branchScope.selectedBranchIds.length ? branchScope.selectedBranchIds : (branchFilter ? [branchFilter] : []),
     [branchScope.selectedBranchIds, branchFilter],
   );
-  const { effectiveSettings } = useSettings();
-  const { branches } = useBranches();
+  const { effectiveSettings, loading: settingsLoading } = useSettings();
+  const { branches, loading: branchMetadataLoading } = useBranches();
   const { organizationId, organizationName, runtime, canAccessModule, canAccessPath } = useOrganizationModules();
   const ar = lang === 'ar';
   const dashboardSections = runtime.dashboard.sections;
@@ -337,66 +342,88 @@ export function DashboardDataPage() {
   };
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [salesError, setSalesError] = useState<{ scope: string; message: string } | null>(null);
+  const [salesRequest, setSalesRequest] = useState<{ scope: string; pending: boolean }>();
   const [loadedSnapshot, setLoadedSnapshot] = useState<{ scope: string; value: DashboardSalesSnapshot } | null>(null);
   const [recordedBranches, setRecordedBranches] = useState<{ scope: string; values: RecordedDashboardBranch[] }>();
   const [recordedSales, setRecordedSales] = useState<{ scope: string; values: DashboardRecentSale[] }>();
-  const salesScope = JSON.stringify([branchScope.scopeKey, range, readBranchIds]);
-  const snapshot = canViewSales && loadedSnapshot?.scope === salesScope ? loadedSnapshot.value : null;
-  const salesAvailable = snapshot !== null;
   const period = periodWindow(range);
   const dates = history.clampRange(period.start, period.today);
   const { from: financialFrom, to: financialTo } = dates;
   const currencyScope = JSON.stringify(readBranchIds.map(id => [id, effectiveSettings(id)?.currency ?? null]));
+  const actorScope = JSON.stringify([user?.id ?? null, organizationId, branchScope.scopeKey, branchFilter, readBranchIds]);
+  const salesScope = JSON.stringify([actorScope, canViewSales, range, financialFrom, financialTo]);
+  const snapshot = canViewSales && loadedSnapshot?.scope === salesScope ? loadedSnapshot.value : null;
+  const salesAvailable = snapshot !== null;
+  const error = salesError?.scope === salesScope ? salesError.message : null;
+  const waitingForBranch = !!branchScope.loading && readBranchIds.length === 0;
+  const salesPending = canViewSales && (waitingForBranch || (readBranchIds.length > 0 && (salesRequest?.scope !== salesScope || salesRequest.pending)));
   const [priorityRefresh, setPriorityRefresh] = useState(0);
-  const inventoryScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewInventory, priorityRefresh]);
-  const [stockAlertsResult, setStockAlertsResult] = useState<{ scope: string; count: number | null; alerts: StockAlert[] }>();
+  const settings = effectiveSettings(branchFilter);
+  const inventoryScope = JSON.stringify([actorScope, canViewInventory, settings?.low_stock_threshold ?? null]);
+  const [stockAlertsResult, setStockAlertsResult] = useState<{ scope: string; refresh: number; count: number | null; alerts: StockAlert[] }>();
   const scopedStockAlerts = stockAlertsResult?.scope === inventoryScope ? stockAlertsResult : null;
-  const financeScope = JSON.stringify([branchScope.scopeKey, readBranchIds, canViewFinancial, financialFrom, financialTo, currencyScope, priorityRefresh]);
-  const [financeResult, setFinanceResult] = useState<{ scope: string; values: PeriodFinance }>();
-  const finance = financeResult?.scope === financeScope ? financeResult.values : UNAVAILABLE_FINANCE;
-  const [opsResult, setOpsResult] = useState<{ scope: string; values: DashboardOps }>();
-  const opsScope = JSON.stringify([salesScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, priorityRefresh]);
-  const ops = opsResult?.scope === opsScope ? opsResult.values : UNAVAILABLE_OPS;
-  const openOrderScope = JSON.stringify([organizationId, branchScope.scopeKey, readBranchIds, canViewPos, priorityRefresh]);
-  const [openOrderResult, setOpenOrderResult] = useState<{ scope: string; summary: DashboardOpenOrderSummary }>();
-  const openOrderSummary = openOrderResult?.scope === openOrderScope ? openOrderResult.summary : null;
+  const inventoryPending = canViewInventory && (waitingForBranch || (readBranchIds.length > 0 && scopedStockAlerts?.refresh !== priorityRefresh));
+  const financeScope = JSON.stringify([actorScope, canViewFinancial, financialFrom, financialTo, currencyScope]);
+  const [financeResult, setFinanceResult] = useState<{ scope: string; refresh: number; values: PeriodFinance }>();
+  const scopedFinance = financeResult?.scope === financeScope ? financeResult : null;
+  const finance = scopedFinance?.values ?? UNAVAILABLE_FINANCE;
+  const financePending = canViewFinancial && (waitingForBranch || !!branchMetadataLoading || (readBranchIds.length > 0 && scopedFinance?.refresh !== priorityRefresh));
+  const opsScope = JSON.stringify([actorScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords]);
+  const [opsResult, setOpsResult] = useState<Partial<Record<keyof DashboardOps, { scope: string; refresh: number; value: number | null }>>>({});
+  const currentOps = (key: keyof DashboardOps) => opsResult[key]?.scope === opsScope ? opsResult[key] : undefined;
+  const ops: DashboardOps = { ...UNAVAILABLE_OPS, purchases: currentOps('purchases')?.value ?? null, expenses: currentOps('expenses')?.value ?? null, businessRecords: currentOps('businessRecords')?.value ?? null };
+  const opsPending = (key: keyof DashboardOps) => waitingForBranch || (readBranchIds.length > 0 && currentOps(key)?.refresh !== priorityRefresh);
+  const openOrderScope = JSON.stringify([actorScope, canViewPos]);
+  const [openOrderResult, setOpenOrderResult] = useState<{ scope: string; refresh: number; summary: DashboardOpenOrderSummary }>();
+  const [openOrderRequest, setOpenOrderRequest] = useState<{ scope: string; refresh: number } | null>(null);
+  const scopedOpenOrder = openOrderResult?.scope === openOrderScope ? openOrderResult : null;
+  const openOrderSummary = scopedOpenOrder?.summary ?? null;
   const openOrderValue = openOrderSummary?.value ?? null;
   const supportsConsumption = canViewReports && can('reports.costing')
     && businessReportAllowed(runtime, 'raw_material_consumption', 'inventory');
   const supportsStock = canViewInventory && can('reports.costing') && canAccessPath(APP_ROUTES.stockBalances);
   const supportsCredit = canViewFinancial && businessFinancialViewAllowed(runtime, 'ar_aging');
   const supportsPayables = canViewFinancial && businessFinancialViewAllowed(runtime, 'ap_aging');
-  const priorityCurrency = sharedReportCurrency((JSON.parse(currencyScope) as [string, string | null][]).map(([, currency]) => currency));
+  const scopedCurrencies = (JSON.parse(currencyScope) as [string, string | null][]).map(([, currency]) => currency);
+  const priorityCurrency = sharedReportCurrency(scopedCurrencies);
+  const currencyPending = !!settingsLoading && !priorityCurrency && scopedCurrencies.some(currency => !currency) && new Set(scopedCurrencies.filter(Boolean)).size <= 1;
+  const moneyPending = (requestPending: boolean) => waitingForBranch || (Boolean(priorityCurrency) && requestPending) || currencyPending;
   const asOf = businessDateISO(new Date());
-  const consumption = usePriorityValue('consumption', supportsConsumption, readBranchIds, priorityCurrency, financialFrom, financialTo, priorityRefresh);
-  const stockValue = usePriorityValue('stock', supportsStock, readBranchIds, priorityCurrency, asOf, asOf, priorityRefresh);
-  const balanceScope = JSON.stringify([supportsCredit, supportsPayables, readBranchIds, priorityCurrency, asOf, priorityRefresh]);
-  const [balanceResult, setBalanceResult] = useState<{ scope: string; data: Awaited<ReturnType<typeof loadOutstandingBalances>> }>();
+  const consumption = usePriorityValue('consumption', supportsConsumption, readBranchIds, priorityCurrency, financialFrom, financialTo, priorityRefresh, actorScope);
+  const stockValue = usePriorityValue('stock', supportsStock, readBranchIds, priorityCurrency, asOf, asOf, priorityRefresh, actorScope);
+  const balanceScope = JSON.stringify([actorScope, supportsCredit, supportsPayables, priorityCurrency, asOf]);
+  const [balanceResult, setBalanceResult] = useState<{ scope: string; refresh: number; data: Awaited<ReturnType<typeof loadOutstandingBalances>> }>();
   useEffect(() => {
     if ((!supportsCredit && !supportsPayables) || !priorityCurrency || !readBranchIds.length) return;
     let active = true;
-    void loadOutstandingBalances(readBranchIds, asOf).then(data => { if (active) setBalanceResult({ scope: balanceScope, data }); });
+    void loadOutstandingBalances(readBranchIds, asOf)
+      .then(data => { if (active) setBalanceResult({ scope: balanceScope, refresh: priorityRefresh, data }); })
+      .catch(() => { if (active) setBalanceResult({ scope: balanceScope, refresh: priorityRefresh, data: { credit: { value: null, incomplete: true }, payables: { value: null, incomplete: true } } }); });
     return () => { active = false; };
-  }, [balanceScope, supportsCredit, supportsPayables, priorityCurrency, readBranchIds, asOf]);
-  const balance = balanceResult?.scope === balanceScope ? balanceResult.data : null;
+  }, [balanceScope, supportsCredit, supportsPayables, priorityCurrency, readBranchIds, asOf, priorityRefresh]);
+  const scopedBalance = balanceResult?.scope === balanceScope ? balanceResult : null;
+  const balance = scopedBalance?.data ?? null;
+  const balancePending = waitingForBranch || (Boolean(priorityCurrency) && readBranchIds.length > 0 && scopedBalance?.refresh !== priorityRefresh);
   const credit = balance?.credit ?? { value: null, incomplete: false };
   const payables = balance?.payables ?? { value: null, incomplete: false };
 
-  const settings = effectiveSettings(branchFilter);
   const money = useCallback((value: number) => formatFinancialCurrency(value, priorityCurrency || 'EGP', lang), [priorityCurrency, lang]);
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
-    setError(null);
+    setSalesError(null);
     setRecordedBranches(undefined);
     setRecordedSales(undefined);
     if (!canViewSales) {
+      setSalesRequest({ scope: salesScope, pending: false });
       setLoadedSnapshot(null);
       setLoading(false);
       setRefreshing(false);
       return;
     }
+    setSalesRequest({ scope: salesScope, pending: true });
+    if (waitingForBranch) return;
     setRefreshing(true);
     const window = periodWindow(range);
     try {
@@ -427,14 +454,15 @@ export function DashboardDataPage() {
     } catch {
       if (requestId.current !== id) return;
       setLoadedSnapshot(null);
-      setError(ar ? 'لم تكتمل بيانات المبيعات لكل الفروع والفترة المحددة. الأرقام المتاحة لا تشمل البيانات الناقصة.' : 'Sales completeness could not be confirmed for the selected branches and period. Available figures exclude missing data.');
+      setSalesError({ scope: salesScope, message: ar ? 'لم تكتمل بيانات المبيعات لكل الفروع والفترة المحددة. الأرقام المتاحة لا تشمل البيانات الناقصة.' : 'Sales completeness could not be confirmed for the selected branches and period. Available figures exclude missing data.' });
     } finally {
       if (requestId.current === id) {
+        setSalesRequest({ scope: salesScope, pending: false });
         setLoading(false);
         setRefreshing(false);
       }
     }
-  }, [ar, branchFilter, range, canViewSales, readBranchIds, salesScope, financialFrom, financialTo]);
+  }, [ar, branchFilter, range, canViewSales, readBranchIds, salesScope, financialFrom, financialTo, waitingForBranch]);
 
   useEffect(() => {
     setLoading(true);
@@ -463,17 +491,17 @@ export function DashboardDataPage() {
         unitMasters as UnitStockMaster[], unitBatches as UnitStockBatch[],
         Number(settings?.low_stock_threshold ?? 5),
       ) : [];
-      setStockAlertsResult({ scope: inventoryScope, count: stockComplete ? alerts.length : null, alerts });
+      setStockAlertsResult({ scope: inventoryScope, refresh: priorityRefresh, count: stockComplete ? alerts.length : null, alerts });
     })().catch(() => {
-      if (!cancelled) setStockAlertsResult({ scope: inventoryScope, count: null, alerts: [] });
+      if (!cancelled) setStockAlertsResult({ scope: inventoryScope, refresh: priorityRefresh, count: null, alerts: [] });
     });
     return () => { cancelled = true; };
-  }, [readBranchIds, settings?.low_stock_threshold, canViewInventory, inventoryScope]);
+  }, [readBranchIds, settings?.low_stock_threshold, canViewInventory, inventoryScope, priorityRefresh]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      if (!canViewFinancial || !readBranchIds.length) return;
+      if (!canViewFinancial || !readBranchIds.length || branchMetadataLoading) return;
       const currencies = new Map<string, string | null>(JSON.parse(currencyScope));
       const selectedBranchSet = new Set(readBranchIds);
       const targetBranches = branches.filter((branch) => selectedBranchSet.has(branch.id));
@@ -491,12 +519,12 @@ export function DashboardDataPage() {
             };
           }))
         : null;
-      setFinanceResult({ scope: financeScope, values: { expenses: readiness?.total?.expenses ?? null, profit: readiness?.total?.net_income ?? null } });
+      setFinanceResult({ scope: financeScope, refresh: priorityRefresh, values: { expenses: readiness?.total?.expenses ?? null, profit: readiness?.total?.net_income ?? null } });
     })().catch(() => {
-      if (!cancelled) setFinanceResult({ scope: financeScope, values: UNAVAILABLE_FINANCE });
+      if (!cancelled) setFinanceResult({ scope: financeScope, refresh: priorityRefresh, values: UNAVAILABLE_FINANCE });
     });
     return () => { cancelled = true; };
-  }, [readBranchIds, branches, canViewFinancial, financeScope, currencyScope, financialFrom, financialTo]);
+  }, [readBranchIds, branches, canViewFinancial, financeScope, currencyScope, financialFrom, financialTo, priorityRefresh, branchMetadataLoading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -533,28 +561,40 @@ export function DashboardDataPage() {
           })()
         : Promise.resolve({ count: 0, data: [], error: null });
 
-      const [purchasesRes, expensesRes, businessRecordsRes] = await Promise.all([
-        purchasePromise, expensePromise, businessRecordsPromise,
+      const settle = (key: keyof DashboardOps, value: number | null) => {
+        if (!cancelled) setOpsResult(previous => cancelled ? previous : ({ ...previous, [key]: { scope: opsScope, refresh: priorityRefresh, value } }));
+      };
+      // The three unrelated reads settle independently: a settled failure is
+      // never masked by another metric's still-pending request.
+      await Promise.all([
+        Promise.resolve(purchasePromise).then(purchasesRes => settle('purchases',
+          sumDashboardRows(completeDashboardRows(purchasesRes), row => {
+            const total = dashboardNumber(row.total);
+            const returned = row.returned_amount === null ? 0 : dashboardNumber(row.returned_amount);
+            return total === null || returned === null ? null : Math.max(0, total - returned);
+          })), () => settle('purchases', null)),
+        Promise.resolve(expensePromise).then(expensesRes => settle('expenses',
+          sumDashboardRows(completeDashboardRows(expensesRes), row => dashboardNumber(row.amount))),
+        () => settle('expenses', null)),
+        Promise.resolve(businessRecordsPromise).then(businessRecordsRes => settle('businessRecords',
+          !organizationId || businessRecordsRes.error ? null : dashboardNumber(businessRecordsRes.count)),
+        () => settle('businessRecords', null)),
       ]);
-      if (cancelled) return;
-
-      const purchases = completeDashboardRows(purchasesRes);
-      const expenses = completeDashboardRows(expensesRes);
-      setOpsResult({ scope: opsScope, values: {
-        purchases: sumDashboardRows(purchases, row => {
-          const total = dashboardNumber(row.total);
-          const returned = row.returned_amount === null ? 0 : dashboardNumber(row.returned_amount);
-          return total === null || returned === null ? null : Math.max(0, total - returned);
-        }),
-        expenses: sumDashboardRows(expenses, row => dashboardNumber(row.amount)),
-        businessRecords: !organizationId || businessRecordsRes.error ? null : dashboardNumber(businessRecordsRes.count),
-      } });
     })().catch(() => {
-      if (!cancelled) setOpsResult({ scope: opsScope, values: UNAVAILABLE_OPS });
+      if (!cancelled) {
+        setOpsResult(previous => {
+          if (cancelled) return previous;
+          const result = { ...previous };
+          for (const key of ['purchases', 'expenses', 'businessRecords'] as const) {
+            if (result[key]?.scope !== opsScope || result[key]?.refresh !== priorityRefresh) result[key] = { scope: opsScope, refresh: priorityRefresh, value: null };
+          }
+          return result;
+        });
+      }
     });
 
     return () => { cancelled = true; };
-  }, [opsScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds]);
+  }, [opsScope, financialFrom, financialTo, canViewPurchases, canViewExpenses, canViewBusinessRecords, organizationId, readBranchIds, priorityRefresh]);
 
   useEffect(() => {
     if (!canViewPos || !readBranchIds.length) return;
@@ -563,13 +603,15 @@ export function DashboardDataPage() {
     const refreshOpenOrders = async () => {
       if (cancelled || busy || document.hidden) return;
       busy = true;
+      setOpenOrderRequest({ scope: openOrderScope, refresh: priorityRefresh });
       try {
         const summary = await loadOpenOrderSummary(readBranchIds);
-        if (!cancelled) setOpenOrderResult({ scope: openOrderScope, summary });
+        if (!cancelled) setOpenOrderResult({ scope: openOrderScope, refresh: priorityRefresh, summary });
       } catch {
-        if (!cancelled) setOpenOrderResult({ scope: openOrderScope, summary: { value: null, count: null, issue: 'query' } });
+        if (!cancelled) setOpenOrderResult({ scope: openOrderScope, refresh: priorityRefresh, summary: { value: null, count: null, issue: 'query' } });
       } finally {
         busy = false;
+        if (!cancelled) setOpenOrderRequest(null);
       }
     };
     const refresh = () => { void refreshOpenOrders(); };
@@ -582,7 +624,7 @@ export function DashboardDataPage() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [openOrderScope, canViewPos, readBranchIds]);
+  }, [openOrderScope, canViewPos, readBranchIds, priorityRefresh]);
 
   // Internal arithmetic defaults never replace an unverified displayed value.
   const emptySummary = { orders: 0, sales: 0, payments: 0, returns: 0, discounts: 0 };
@@ -675,7 +717,7 @@ export function DashboardDataPage() {
     : undefined;
   const priorityMoney = (value: number) => formatFinancialCurrency(value, priorityCurrency || 'EGP', lang);
   const priorityDetail = (state: PriorityIndicator, label: string) => !priorityCurrency
-    ? (ar ? 'عملة واحدة مطلوبة لعرض الإجمالي' : 'One known currency required')
+    ? (currencyPending || waitingForBranch ? (ar ? 'جاري تحميل الإعدادات…' : 'Loading settings…') : (ar ? 'عملة واحدة مطلوبة لعرض الإجمالي' : 'One known currency required'))
     : state.incomplete
       ? (state.value === null ? (ar ? 'تعذّر التحقق من المصدر' : 'Source could not be verified')
         : (ar ? 'إجمالي البيانات المتاحة فقط' : 'Available data subtotal only'))
@@ -705,16 +747,18 @@ export function DashboardDataPage() {
   const showBranchHighlights = can('branches.manage') && branchRows.length > 0;
   const maxBranchSales = showBranchHighlights ? Math.max(1, ...branchRows.map(([, row]) => row.sales)) : 1;
   const currencyNotice = ar ? 'لا يمكن جمع مبالغ فروع بعملات مختلفة أو غير محددة.' : 'Amounts cannot be combined across missing or different currencies.';
-  const openOrderPending = readBranchIds.length > 0 && openOrderSummary === null;
-  const openOrderDetail = !readBranchIds.length ? (ar ? 'اختر فرعًا لعرض الطلبات' : 'Select a branch to view orders')
+  const openOrderPending = waitingForBranch || (readBranchIds.length > 0 && (scopedOpenOrder?.refresh !== priorityRefresh
+    || (openOrderRequest?.scope === openOrderScope && openOrderRequest.refresh === priorityRefresh)));
+  const openOrderDetail = waitingForBranch ? (ar ? 'جاري جلب الطلبات المفتوحة…' : 'Fetching open orders…')
+    : !readBranchIds.length ? (ar ? 'اختر فرعًا لعرض الطلبات' : 'Select a branch to view orders')
     : openOrderPending ? (ar ? 'جاري جلب الطلبات المفتوحة…' : 'Fetching open orders…')
     : openOrderSummary?.issue === 'query' ? (ar ? 'تعذر جلب الطلبات؛ تحقق من الاتصال والصلاحيات' : 'Unable to fetch orders; check connection and access')
     : openOrderSummary?.issue === 'incomplete' ? (ar ? 'بيانات الطلبات غير مكتملة؛ أعد التحديث' : 'Order data incomplete; refresh')
     : openOrderSummary?.issue === 'invalid' ? (ar ? 'توجد قيم طلبات أو كميات غير صالحة' : 'Some order totals or quantities are invalid')
     : !priorityCurrency ? currencyNotice : undefined;
   const renderAnalysis = (large: boolean) => metric !== 'orders' && !priorityCurrency
-    ? <p className="py-2 text-sm text-ui-subtle">{currencyNotice}</p>
-    : !salesAvailable ? <DataPending ar={ar} loading={loading || refreshing} /> : metric === 'sales' ? (
+    ? (currencyPending || waitingForBranch ? <DataPending ar={ar} loading /> : <p className="py-2 text-sm text-ui-subtle">{currencyNotice}</p>)
+    : !salesAvailable ? <DataPending ar={ar} loading={salesPending} /> : metric === 'sales' ? (
     hasChart ? (
       <div className={`min-w-0 text-ui-primary ${large ? 'h-[min(55vh,24rem)]' : 'h-[clamp(11.5rem,25vh,16rem)]'}`} dir="ltr">
         <Suspense fallback={<div className="flex h-full items-center justify-center"><RefreshCw className="h-5 w-5 animate-spin" /></div>}>
@@ -797,7 +841,7 @@ export function DashboardDataPage() {
 
     <DashboardStandbyBar />
 
-    {!priorityCurrency && !loading && readBranchIds.length > 0 && (canViewSales || canViewPurchases || canViewExpenses) &&
+    {!priorityCurrency && !currencyPending && !loading && readBranchIds.length > 0 && (canViewSales || canViewPurchases || canViewExpenses) &&
       <p role="status" className="rounded-xl border border-ui-warning/30 bg-ui-warning-soft px-3 py-2 text-sm text-ui-warning">{currencyNotice}</p>}
     {error && <div role="alert"  className="rounded-[20px] border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm font-bold text-ui-danger">{error}</div>}
 
@@ -805,10 +849,10 @@ export function DashboardDataPage() {
     <>
       {(canViewSales || canViewPos) && (
         <WorkspaceKpiGrid as="section" key={`${branchScope.scopeKey}:${range}:${settings?.currency || 'EGP'}`} data-testid="dashboard-permission-kpis" aria-label={ar ? 'المؤشرات الرئيسية' : 'Key indicators'} className="grid gap-2.5 dashboard-fill-grid dashboard-key-grid">
-          {canViewSales && <Metric testId="kpi-net-sales" icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={metricValue('sales')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={salesAvailable && priorityCurrency ? chart.map((p) => p.sales) : undefined} ar={ar} />}
-          {canViewSales && <Metric testId="kpi-orders" icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={metricValue('orders', false)} detail={subtotalNotice} format={formatOrderCount} previous={salesAvailable && canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
-          {canViewSales && <Metric testId="kpi-net-payments" icon={CreditCard} title={ar ? 'صافي المبلغ المحصّل' : 'Net collected'} value={metricValue('payments')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
-          {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={priorityCurrency ? openOrderValue : null} format={money} pending={openOrderPending}
+          {canViewSales && <Metric testId="kpi-net-sales" pending={moneyPending(salesPending)} icon={BarChart3} title={ar ? 'صافي المبيعات' : 'Net sales'} value={metricValue('sales')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.sales : 0} selected={metric === 'sales'} onSelect={() => updateView('metric', '')} sparkValues={salesAvailable && priorityCurrency ? chart.map((p) => p.sales) : undefined} ar={ar} />}
+          {canViewSales && <Metric testId="kpi-orders" pending={salesPending} icon={ReceiptText} title={ar ? 'إجمالي الطلبات' : 'Total orders'} value={metricValue('orders', false)} detail={subtotalNotice} format={formatOrderCount} previous={salesAvailable && canCompare ? previous.orders : 0} selected={metric === 'orders'} onSelect={() => updateView('metric', 'orders')} ar={ar} />}
+          {canViewSales && <Metric testId="kpi-net-payments" pending={moneyPending(salesPending)} icon={CreditCard} title={ar ? 'صافي المبلغ المحصّل' : 'Net collected'} value={metricValue('payments')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.payments : 0} selected={metric === 'payments'} onSelect={() => updateView('metric', 'payments')} ar={ar} />}
+          {canViewPos && <Metric testId="kpi-open-order-value" icon={Wallet} title={ar ? 'قيمة الطلبات المفتوحة' : 'Open order value'} value={priorityCurrency ? openOrderValue : null} format={money} pending={moneyPending(openOrderPending)}
              detail={<>{openOrderSummary?.count != null && <div>{ar ? 'عدد الطلبات المفتوحة' : 'Open orders'}: {formatOrderCount(openOrderSummary.count)}</div>}{openOrderDetail && <div role="status">{openOrderDetail}</div>}</>}
              href={canViewFloorPlan ? '/floor-plan' : undefined} ar={ar} />}
         </WorkspaceKpiGrid>
@@ -869,11 +913,11 @@ export function DashboardDataPage() {
                   </li>
                 ))}
               </ul>
-            ) : salesAvailable ? <Empty ar={ar} /> : <DataPending ar={ar} loading={loading || refreshing} />}
+            ) : salesAvailable ? <Empty ar={ar} /> : <DataPending ar={ar} loading={salesPending} />}
             <div className="mt-2 border-t border-ui-border pt-2" data-testid="dashboard-collection-meter">
               <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-ui-muted">{ar ? 'نسبة التحصيل من صافي المبيعات' : 'Collected of net sales'}</span>
-                <span className="font-bold tabular-nums text-ui-text">{salesAvailable && priorityCurrency ? formatPercent(collectionRatio, 1) : (ar ? 'غير متاح' : 'Unavailable')}</span>
+                <span className="font-bold tabular-nums text-ui-text">{salesAvailable && priorityCurrency ? formatPercent(collectionRatio, 1) : (moneyPending(salesPending) ? (ar ? 'جاري التحميل…' : 'Loading…') : (ar ? 'غير متاح' : 'Unavailable'))}</span>
               </div>
               {salesAvailable && priorityCurrency && <WorkspaceMeter value={collectionRatio} height="xs" />}
             </div>
@@ -886,7 +930,7 @@ export function DashboardDataPage() {
           {can('branches.manage') && (showBranchHighlights || !salesAvailable) && (
             <Card className="min-w-0">
               <h2 className="mb-2 font-bold text-ui-text">{ar ? 'الفروع حسب صافي المبيعات' : 'Branches by net sales'}</h2>
-              {!salesAvailable && <DataPending ar={ar} loading={loading || refreshing} />}
+              {!salesAvailable && <DataPending ar={ar} loading={salesPending} />}
               {branchRows.map(([id, row]) => (
                 <div key={id} className="mb-2 last:mb-0">
                   <div className="mb-1 flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm">
@@ -901,7 +945,7 @@ export function DashboardDataPage() {
           {(!salesAvailable || productRows.length > 0 || byBranchProducts.some(group => group.products.length)) && (
             <Card className="min-w-0">
               <h2 className="mb-2 font-bold text-ui-text">{ar ? 'أكثر الأصناف مبيعًا' : 'Top selling items'}</h2>
-              {!salesAvailable && <DataPending ar={ar} loading={loading || refreshing} />}
+              {!salesAvailable && <DataPending ar={ar} loading={salesPending} />}
               {byBranchProducts.filter(group => group.products.length > 0).map(({ branchId, products }) => (
                 <details key={branchId} className="py-1.5">
                   <summary className="cursor-pointer text-sm font-semibold">{branchName(branchId)}</summary>
@@ -929,18 +973,18 @@ export function DashboardDataPage() {
         <section aria-labelledby="dashboard-priority-title" data-testid="dashboard-priority-indicators">
           <h2 id="dashboard-priority-title" className="mb-2 text-base font-bold text-ui-text">{ar ? 'المخزون والآجل' : 'Stock and outstanding balances'}</h2>
           <div className="dashboard-balanced-metrics">
-            {supportsConsumption && <Metric testId="kpi-consumption-value" icon={Layers3}
+            {supportsConsumption && <Metric testId="kpi-consumption-value" pending={moneyPending(consumption.pending || waitingForBranch)} icon={Layers3}
               title={ar ? 'صافي قيمة الاستهلاك' : 'Net consumption value'} value={consumption.value} format={priorityMoney}
               detail={priorityDetail(consumption, ar ? 'استهلاك الخامات المسجّل خلال الفترة' : 'Recorded raw consumption in the period')}
               href={readBranchIds.length === 1 ? consumptionDetail : undefined} ar={ar} />}
-            {supportsStock && <Metric testId="kpi-current-stock-value" icon={Package}
+            {supportsStock && <Metric testId="kpi-current-stock-value" pending={moneyPending(stockValue.pending || waitingForBranch)} icon={Package}
               title={ar ? 'قيمة المخزون الحالية' : 'Current stock value'} value={stockValue.value} format={priorityMoney}
               detail={priorityDetail(stockValue, ar ? 'بالأسعار المعتمدة حاليًا' : 'At current authoritative cost')} href={`${APP_ROUTES.stockBalances}?scope=selected`} ar={ar} />}
-            {supportsCredit && <Metric testId="kpi-customer-credit" icon={CreditCard}
+            {supportsCredit && <Metric testId="kpi-customer-credit" pending={moneyPending(balancePending)} icon={CreditCard}
               title={ar ? 'الآجل المستحق لنا' : 'Outstanding receivables'} value={credit.value} format={priorityMoney}
               detail={priorityDetail(credit, ar ? 'رصيد الذمم المدينة حتى اليوم' : 'Receivable balance as of today')}
               href={creditReport} ar={ar} />}
-            {supportsPayables && <Metric testId="kpi-supplier-outstanding" icon={ReceiptText}
+            {supportsPayables && <Metric testId="kpi-supplier-outstanding" pending={moneyPending(balancePending)} icon={ReceiptText}
               title={ar ? 'المستحق للموردين' : 'Due to suppliers'} value={payables.value} format={priorityMoney}
               detail={priorityDetail(payables, ar ? 'رصيد غير مسدّد حتى اليوم' : 'Unpaid balance as of today')} href={payablesDetail} ar={ar} />}
           </div>
@@ -951,19 +995,19 @@ export function DashboardDataPage() {
         <section aria-labelledby="dashboard-detail-metrics-heading" data-testid="dashboard-detail-metrics">
           <h2 id="dashboard-detail-metrics-heading" className="mb-2 text-base font-bold text-ui-text">{ar ? 'مؤشرات إضافية' : 'More indicators'}</h2>
           <div className="dashboard-balanced-metrics" data-testid="dashboard-balanced-metrics">
-            {canViewSales && <Metric testId="kpi-average-order" icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={salesAvailable && priorityCurrency ? (current.orders ? current.sales / current.orders : 0) : null} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
-            {canViewSales && <Metric testId="kpi-discounts" icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={metricValue('discounts')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
-            {canViewSales && <Metric testId="kpi-returns" icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={metricValue('returns')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
-            {canViewPurchases && <Metric testId="kpi-purchases" icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={priorityCurrency ? ops.purchases : null} format={money} previous={0} href="/purchases" ar={ar} />}
-            {canViewExpenses && <Metric testId="kpi-expenses" icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={priorityCurrency ? ops.expenses : null} format={money} previous={0} href="/expenses" ar={ar} />}
-            {canViewBusinessRecords && <Metric testId="kpi-business-records" icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} format={formatOrderCount} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
-            {canViewFinancial && <Metric testId="kpi-accounting-expenses" icon={Wallet}
+            {canViewSales && <Metric testId="kpi-average-order" pending={moneyPending(salesPending)} icon={Calculator} title={ar ? 'متوسط قيمة الطلب' : 'Average order'} value={salesAvailable && priorityCurrency ? (current.orders ? current.sales / current.orders : 0) : null} format={money} previous={canCompare && previous.orders ? previous.sales / previous.orders : 0} href={reportLink('sales')} ar={ar} />}
+            {canViewSales && <Metric testId="kpi-discounts" pending={moneyPending(salesPending)} icon={Calculator} title={ar ? 'الخصومات' : 'Discounts'} value={metricValue('discounts')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.discounts : 0} href={reportLink('sales')} ar={ar} />}
+            {canViewSales && <Metric testId="kpi-returns" pending={moneyPending(salesPending)} icon={ReceiptText} title={ar ? 'المرتجعات' : 'Returns'} value={metricValue('returns')} detail={subtotalNotice} format={money} previous={salesAvailable && canCompare ? previous.returns : 0} href={reportLink('returns')} ar={ar} />}
+            {canViewPurchases && <Metric testId="kpi-purchases" pending={moneyPending(opsPending('purchases'))} icon={ShoppingCart} title={ar ? 'المشتريات' : 'Purchases'} value={priorityCurrency ? ops.purchases : null} format={money} previous={0} href="/purchases" ar={ar} />}
+            {canViewExpenses && <Metric testId="kpi-expenses" pending={moneyPending(opsPending('expenses'))} icon={Wallet} title={ar ? 'المصروفات' : 'Expenses'} value={priorityCurrency ? ops.expenses : null} format={money} previous={0} href="/expenses" ar={ar} />}
+            {canViewBusinessRecords && <Metric testId="kpi-business-records" pending={!!organizationId && opsPending('businessRecords')} icon={ReceiptText} title={runtime.navigation.menuLabels['business-records']?.[ar ? 'ar' : 'en'] || (ar ? 'سجلات النشاط' : 'Business records')} value={ops.businessRecords} format={formatOrderCount} previous={0} href={APP_ROUTES.businessRecords} ar={ar} />}
+            {canViewFinancial && <Metric testId="kpi-accounting-expenses" pending={moneyPending(financePending)} icon={Wallet}
               title={ar ? 'المصروفات المحاسبية' : 'Accounting expenses'} value={finance.expenses} format={money}
               detail={ar ? 'من قائمة الدخل' : 'From the income statement'} href={incomeDetail} ar={ar} />}
-            {canViewFinancial && <Metric testId="kpi-accounting-net-profit" icon={TrendingUp}
+            {canViewFinancial && <Metric testId="kpi-accounting-net-profit" pending={moneyPending(financePending)} icon={TrendingUp}
               title={ar ? 'صافي الربح المحاسبي' : 'Accounting net profit'} value={finance.profit} format={money}
               detail={ar ? 'من قائمة الدخل' : 'From the income statement'} href={incomeDetail} ar={ar} />}
-            {canViewInventory && <Metric testId="kpi-low-stock-count" icon={AlertTriangle}
+            {canViewInventory && <Metric testId="kpi-low-stock-count" pending={inventoryPending} icon={AlertTriangle}
               title={ar ? 'أصناف بمخزون منخفض' : 'Low-stock items'} value={scopedStockAlerts?.count ?? null} format={formatOrderCount}
               detail={ar ? 'حسب الرصيد الحالي' : 'Based on current stock'} href={stockDetail} ar={ar} />}
           </div>
