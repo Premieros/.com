@@ -73,7 +73,7 @@ export function openInlineShiftReportPreview(html: string, lang: Language, scope
     const target=frame.contentWindow;
     if(!target)return;
     print.disabled=true;
-    try { target.print(); } catch { print.textContent=ar?'تعذر طلب الطباعة؛ أغلق المعاينة وأعد المحاولة':'Cannot request printing; close preview and try again'; }
+    try { target.focus(); target.print(); } catch { print.textContent=ar?'تعذر طلب الطباعة؛ أغلق المعاينة وأعد المحاولة':'Cannot request printing; close preview and try again'; }
   };
   close.onclick=dismiss;
   frame.onload=()=>{if(scope.current()&&!disposed)print.disabled=false;else dismiss();};
