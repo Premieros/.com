@@ -109,7 +109,7 @@ export async function fetchActiveOrders(branchId: string, onTables?: (tables: Di
   return { orders, tables, orderItems, kitchenSends, watchedOrderIds };
 }
 
-export async function fetchOrderForWorkspace(orderId: string): Promise<{ order: Order | null; items: OrderItem[]; products: Product[]; table: DiningTable | null }> {
+export async function fetchOrderForWorkspace(orderId: string, expectedBranchId?: string): Promise<{ order: Order | null; items: OrderItem[]; products: Product[]; table: DiningTable | null }> {
   // Opening an order is a server-authorized operation. Branch visibility alone
   // is intentionally not enough because the floor plan may show other users'
   // occupied tables without granting access to their operational workspace.
@@ -122,7 +122,7 @@ export async function fetchOrderForWorkspace(orderId: string): Promise<{ order: 
     throw new Error(access?.error || 'ORDER_OPERATOR_REQUIRED');
   }
 
-  if (!access.branch_id) throw new Error('BRANCH_MISMATCH');
+  if (!access.branch_id || (expectedBranchId && access.branch_id !== expectedBranchId) || (access.order_id && access.order_id !== orderId)) throw new Error('BRANCH_MISMATCH');
 
   const { data, error } = await supabase.from('orders')
     .select(`
