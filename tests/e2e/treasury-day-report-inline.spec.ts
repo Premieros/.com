@@ -64,6 +64,8 @@ test('Treasury saved day report opens a readable in-app preview on mobile even w
  const content=dialog.frameLocator('iframe').locator('body');
  await expect(content).toContainText('فرع تقرير الخزنة التجريبي');
  await expect(content).toContainText(day);
+ await expect(content).toContainText('عملة العرض من إعدادات الفرع الحالية: EGP');
+ await expect(content).toContainText('عملة الإغلاق وقت التسجيل غير متاحة');
  await expect(dialog.getByRole('button',{name:'طباعة'})).toBeVisible();
  const closeButton=dialog.getByRole('button',{name:'إغلاق'});
  await expect(closeButton).toBeVisible();

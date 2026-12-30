@@ -7,13 +7,13 @@ import { setActiveBranchId } from '@/lib/activeBranch';
 import { formatCurrency } from '@/lib/format';
 
 const m=vi.hoisted(()=>({
- actor:'u1', selected:['a'], canView:true, sessions:{u1:{user:{id:'u1'},access_token:'synthetic-u1'},u2:{user:{id:'u2'},access_token:'synthetic-u2'}},
+ actor:'u1', selected:['a'], canView:true, canReport:true, canDayClose:false, invalidSecond:false, sessions:{u1:{user:{id:'u1'},access_token:'synthetic-u1'},u2:{user:{id:'u2'},access_token:'synthetic-u2'}},
  day:vi.fn(), rawCost:vi.fn(), show:vi.fn(), authEvent:vi.fn(), native:vi.fn(), cloud:vi.fn(), write:vi.fn(), audit:vi.fn(), reload:vi.fn(),
  currencies:{a:'EGP',b:'USD'} as Record<string,string>,
 }));
 const branches=[{id:'a',name:'Branch A'},{id:'b',name:'Branch B'}];
 const date='2026-12-20', secondDate='2026-12-21';
-const closeRow=(branch:string,day:string)=>({daily_close_id:branch+'-'+day,business_date:day,closed_at:day+'T22:00:00Z',
+const closeRow=(branch:string,day:string)=>({daily_close_id:m.invalidSecond&&day===secondDate?'':branch+'-'+day,business_date:day,closed_at:day+'T22:00:00Z',
  net_sales:100,credit_sales:0,expenses:10,cash_purchases:5,cash_sales:85,bank_sales:0,total_balance_after_close:85,is_latest:day===secondDate});
 const account=(branch:string)=>({id:branch+'-cash',scope:'branch',kind:'cash',branch_id:branch,account_type:'cash',balance:85,account_name:'Cash '+branch});
 const report=(branch:string,day:string,amount=123.45)=>({
@@ -37,7 +37,7 @@ vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'en',t:(key:str
 vi.mock('@/context/SettingsContext',()=>({useSettings:()=>({effectiveSettings:(id:string)=>({currency:m.currencies[id]})})}));
 vi.mock('@/components/Toast',()=>({useToast:()=>({show:m.show})}));
 vi.mock('@/lib/branchScope',()=>({useBranchScope:()=>({selectedBranchIds:m.selected,selectedBranchSet:new Set(m.selected),scopeKey:m.selected.join(','),actionBranchId:m.selected[0],isAggregate:m.selected.length>1,loading:false,organizationBranches:branches,branches})}));
-vi.mock('@/lib/permissions',()=>({useCan:()=>((p:string)=>p==='accounts.view'&&m.canView)}));
+vi.mock('@/lib/permissions',()=>({useCan:()=>((p:string)=>(p==='accounts.view'&&m.canView)||(p==='shifts.report.shift'&&m.canReport)||(p==='shifts.day_close'&&m.canDayClose))}));
 vi.mock('@/lib/useHistoryAccess',()=>({useHistoryAccess:()=>({minIso:undefined})}));
 vi.mock('@/hooks/usePaginatedRows',()=>({usePaginatedRows:()=>({rows:[],loading:false,error:null,refresh:m.reload})}));
 vi.mock('@/hooks/useMovementActors',()=>({useMovementActors:()=>({column:()=>({key:'created_by'})})}));
@@ -54,7 +54,7 @@ type Row=Record<string,ReactNode>;type Column={key:string;render?:(row:Row)=>Rea
 vi.mock('@/components/DataTable',()=>({DataTable:({data,columns}:{data:Row[];columns:Column[]})=><table><tbody>{data.map((row,i)=><tr key={i}>{columns.map(c=><td key={c.key} data-column={c.key}>{c.render?c.render(row):row[c.key]}</td>)}</tr>)}</tbody></table>}));
 
 beforeEach(()=>{
- vi.resetAllMocks();m.actor='u1';m.selected=['a'];m.canView=true;m.currencies={a:'EGP',b:'USD'};
+ vi.resetAllMocks();m.actor='u1';m.selected=['a'];m.canView=true;m.canReport=true;m.canDayClose=false;m.invalidSecond=false;m.currencies={a:'EGP',b:'USD'};
  setActiveBranchId('a');
  m.day.mockImplementation(async (name:string,p:{p_branch_id:string;p_day:string})=>{expect(name).toBe('get_day_closing_report');return {data:report(p.p_branch_id,p.p_day),error:null};});
  m.rawCost.mockResolvedValue({data:[],error:null});
@@ -83,6 +83,7 @@ describe('Treasury exact closed day report without popup',()=>{
   expect(frame.srcdoc).toContain(date);
   expect(frame.srcdoc).toContain('Immutable closing snapshot');
   expect(frame.srcdoc).toContain(formatCurrency(123.45,'USD','en'));
+  expect(frame.srcdoc).toContain('Display currency (current branch settings): USD. Original recorded currency is unavailable; amounts have not been converted.');
   expect(frame.srcdoc).not.toContain('Branch A snapshot');
   expect(frame.srcdoc).not.toContain('onload="window.print');
   expect(frame.getAttribute('sandbox')).toBe('allow-same-origin allow-modals');
@@ -110,6 +111,20 @@ describe('Treasury exact closed day report without popup',()=>{
   expect(overlay.querySelector('iframe')!.srcdoc).toContain(secondDate);
   expect(window.open).not.toHaveBeenCalled();noWrites();
  });
+ it('retires previous loading when a newly selected row has no verifiable saved closing',async()=>{
+  m.invalidSecond=true;
+  const late=deferred<{data:ReturnType<typeof report>;error:null}>();
+  m.day.mockImplementationOnce(()=>late.promise);
+  render(<TreasuryPage/>);
+  fireEvent.click(await dayButton(date));
+  fireEvent.click(await dayButton(secondDate));
+  expect(m.show).toHaveBeenCalledWith(expect.stringContaining('saved closing or branch currency'), 'error');
+  expect(await dayButton(date)).toBeEnabled();
+  await act(async()=>{late.resolve({data:report('a',date),error:null});});
+  expect(m.day).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('dialog',{name:'Closing report preview'})).not.toBeInTheDocument();
+  noWrites();
+ });
  it('retires a pending report on branch and account change, and closes an open preview on permission loss',async()=>{
   const late=deferred<{data:ReturnType<typeof report>;error:null}>();
   m.day.mockImplementationOnce(()=>late.promise);
@@ -119,11 +134,28 @@ describe('Treasury exact closed day report without popup',()=>{
   await act(async()=>{late.resolve({data:report('a',date),error:null});});
   expect(screen.queryByRole('dialog',{name:'Closing report preview'})).not.toBeInTheDocument();
   fireEvent.click(await dayButton(date));await preview();
-  m.canView=false;root.rerender(<TreasuryPage/>);
+  m.canReport=false;root.rerender(<TreasuryPage/>);
   expect(screen.queryByRole('dialog',{name:'Closing report preview'})).not.toBeInTheDocument();
-  m.canView=true;m.actor='u2';root.rerender(<TreasuryPage/>);
+  expect(await dayButton(date)).toBeDisabled();
+  m.canView=false;root.rerender(<TreasuryPage/>);
+  m.canView=true;m.canReport=true;m.actor='u2';root.rerender(<TreasuryPage/>);
   fireEvent.click(await dayButton(date));await preview();
   fireEvent.click(screen.getByRole('button',{name:'Close'}));
+  expect(window.open).not.toHaveBeenCalled();noWrites();
+ });
+ it('requires the current report/day-close grant rather than accounts view alone, including pending revocation',async()=>{
+  const late=deferred<{data:ReturnType<typeof report>;error:null}>();
+  m.day.mockImplementationOnce(()=>late.promise);
+  const root=render(<TreasuryPage/>);
+  fireEvent.click(await dayButton(date));
+  m.canReport=false;root.rerender(<TreasuryPage/>);
+  expect(await dayButton(date)).toBeDisabled();
+  await act(async()=>{late.resolve({data:report('a',date),error:null});});
+  expect(screen.queryByRole('dialog',{name:'Closing report preview'})).not.toBeInTheDocument();
+  expect(m.day).toHaveBeenCalledOnce();
+  m.canDayClose=true;root.rerender(<TreasuryPage/>);
+  fireEvent.click(await dayButton(date));await preview();
+  expect(m.day).toHaveBeenCalledTimes(2);
   expect(window.open).not.toHaveBeenCalled();noWrites();
  });
  it('retires late reports when leaving the branch view or switching actor in the same branch',async()=>{

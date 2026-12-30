@@ -14,7 +14,7 @@ import { DataTable, type Column } from '@/components/DataTable';
 import { Button } from '@/components/Button';
 import { Input, Select, Textarea } from '@/components/Input';
 import { Modal } from '@/components/Modal';
-import { formatCurrency, formatDateTime } from '@/lib/format';
+import { escapeHtml, formatCurrency, formatDateTime } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
 import { useBranchScope } from '@/lib/branchScope';
 import { useCan } from '@/lib/permissions';
@@ -152,7 +152,8 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
   const [reportLoadingKey, setReportLoadingKey] = useState<string | null>(null);
   const reportActor = !authLoading && user?.is_active === true && user.id === actorId
     && session?.user.id === actorId && !!session.access_token ? actorId : '';
-  const reportAllowed = !!reportActor && can('accounts.view') && !branchScope.loading && treasuryView === 'branch';
+  const reportPermission = user?.role === 'super_admin' || can('shifts.day_close') || can('shifts.report.shift');
+  const reportAllowed = !!reportActor && can('accounts.view') && reportPermission && !branchScope.loading && treasuryView === 'branch';
   const reportCurrencies = JSON.stringify(branchScope.selectedBranchIds.map(id => [id, effectiveSettings(id)?.currency ?? null]));
   const reportKey = JSON.stringify([scopeKey, reportActor, reportAllowed, [...branchScope.selectedBranchIds].sort(), getActiveBranchId(), reportCurrencies, lang]);
   const reportContext = useRef({ key: reportKey, session, generation: 0, actor: reportActor, allowed: reportAllowed, branches: branchScope.selectedBranchIds });
@@ -233,6 +234,7 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
   const openDayCloseDetail = async (row: ScopedTreasuryDayCloseRow) => {
     if (!reportAllowed || !branchScope.selectedBranchSet.has(row.branch_id)) return;
     const request = ++reportRequest.current;
+    setReportLoadingKey(null);
     dismissInvalidInlineShiftReportPreview();
     const scope = scopeForReport(row.branch_id, request);
     if (!scope.current()) return;
@@ -249,7 +251,11 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
         show(isAr ? 'لم يتأكد تقرير الإغلاق المحفوظ لهذا الفرع والتاريخ. لم تُعرض بيانات بديلة.' : 'The saved closing report for this branch and date could not be verified. No substitute data was displayed.', 'error');
         return;
       }
-      const html = buildA4DayClosingReportHtml(report, reportCurrency, lang);
+      const currencyNotice = isAr
+        ? `عملة العرض من إعدادات الفرع الحالية: ${reportCurrency}. عملة الإغلاق وقت التسجيل غير متاحة؛ لم تُحوّل الأرقام.`
+        : `Display currency (current branch settings): ${reportCurrency}. Original recorded currency is unavailable; amounts have not been converted.`;
+      const html = buildA4DayClosingReportHtml(report, reportCurrency, lang).replace('</h1>',
+        `</h1><p data-display-currency-source="current-branch" style="font-size:11px;color:#475569">${escapeHtml(currencyNotice)}</p>`);
       if (!openInlineShiftReportPreview(html, lang, scope) && scope.current()) {
         show(isAr ? 'تعذر فتح معاينة تقرير إغلاق اليوم. حاول مرة أخرى.' : 'Could not open the day-closing report preview. Try again.', 'error');
       }
