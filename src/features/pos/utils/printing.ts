@@ -379,12 +379,20 @@ export function buildReceiptFixedTemplate(
   const currency = safeThermalText(s.currency || 'EGP');
   const width = customerReceiptWidthMm(s);
   const meta: Array<{ label: string; value: string; emphasis?: boolean }> = [];
+  const standardPaidReceipt = !receipt.isOpenOrder && !safeThermalText(receipt.documentTitle);
 
   meta.push({
     label: receipt.isOpenOrder ? (isAr ? 'رقم الطلب' : 'Order') : (isAr ? 'رقم الفاتورة' : 'Invoice'),
     value: safeThermalText(receipt.invoice),
     emphasis: true,
   });
+  if (standardPaidReceipt && safeThermalText(receipt.orderNumber) &&
+      safeThermalText(receipt.orderNumber) !== safeThermalText(receipt.invoice)) {
+    meta.push({label:isAr?'رقم الطلب':'Order',value:safeThermalText(receipt.orderNumber),emphasis:true});
+  }
+  if (standardPaidReceipt && safeThermalText(s.store_phone)) {
+    meta.push({label:isAr?'هاتف الفرع':'Branch phone',value:safeThermalText(s.store_phone)});
+  }
   meta.push({ label: isAr ? 'التاريخ' : 'Date', value: thermalDateTime(receipt.date) });
   if (receipt.orderTypeLabel) meta.push({ label: isAr ? 'النوع' : 'Type', value: safeThermalText(receipt.orderTypeLabel) });
   if (receipt.tableName) meta.push({ label: isAr ? 'الطاولة' : 'Table', value: safeThermalText(receipt.tableName), emphasis: true });
@@ -412,7 +420,7 @@ export function buildReceiptFixedTemplate(
   const defaultThanks = isAr ? 'شكراً لزيارتكم' : 'Thank you for visiting';
   const footerLines: string[] = [];
   if (s.store_address) footerLines.push(safeThermalText(s.store_address));
-  if (s.store_phone) footerLines.push(`${isAr ? 'هاتف' : 'Tel'}: ${safeThermalText(s.store_phone)}`);
+  if (!standardPaidReceipt && s.store_phone) footerLines.push(`${isAr ? 'هاتف' : 'Tel'}: ${safeThermalText(s.store_phone)}`);
   if (configuredFooter && configuredFooter.toLocaleLowerCase() !== defaultThanks.toLocaleLowerCase()) {
     footerLines.push(configuredFooter);
   }
