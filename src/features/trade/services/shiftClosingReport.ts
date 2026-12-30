@@ -89,6 +89,18 @@ export interface ShiftClosingSummary {
     createdAt: string;
   }[];
 
+  // Separate recorded refund operations, not the original invoice totals.
+  recordedReturnDetails?: Array<{
+    operationId: string;
+    amount: number;
+    paymentMethod: string;
+    createdByName: string;
+    createdAt: string;
+    invoiceNumber?: string;
+  }>;
+  recordedReturnsIncomplete?: boolean;
+  recordedMovementSummaryApplied?: boolean;
+
   cashPurchaseDetails?: {
     purchaseId: string;
     invoiceNumber: string;
@@ -388,6 +400,10 @@ export function buildThermalZReportText(summary: ShiftClosingSummary, currency =
     (sale) => (sale.payments || []).filter((payment) => Number(payment.amount) > 0).length > 1,
   ).length;
 
+  const recordedReturns = summary.recordedReturnDetails || [];
+  const hasRecordedReturns = recordedReturns.length > 0 || summary.recordedReturnsIncomplete;
+  const recordedReturnTotal = recordedReturns.reduce((sum,ret)=>sum+ret.amount,0);
+  const returnSummaryMismatch = hasRecordedReturns && (summary.recordedReturnsIncomplete || Math.abs(recordedReturnTotal-summary.returns)>0.005);
   const rows: string[] = [
     summary.branchName,
     isAr ? '*** تقرير Z / Z-REPORT ***' : '*** Z-REPORT ***',
@@ -401,15 +417,15 @@ export function buildThermalZReportText(summary: ShiftClosingSummary, currency =
     `${isAr ? 'الفواتير' : 'Invoices'}: ${zThermalNumber(summary.totalInvoices, 0)}`,
     `${isAr ? 'إجمالي المبيعات' : 'Gross Sales'}: ${money(summary.grossSales)}`,
     `${isAr ? 'الخصومات' : 'Discounts'}: ${money(summary.totalDiscounts)}`,
-    `${isAr ? 'الضرائب' : 'Taxes'}: ${money(summary.totalTaxes)}`,
-    `${isAr ? 'المرتجعات' : 'Returns'}: ${money(summary.returns)}`,
+    `${hasRecordedReturns ? (isAr ? 'ضريبة المبيعات الأصلية' : 'Original sales tax') : (isAr ? 'الضرائب' : 'Taxes')}: ${money(summary.totalTaxes)}`,
+    `${hasRecordedReturns ? (isAr ? 'مرتجعات الوردية المسجلة' : 'Recorded shift refunds') : (isAr ? 'المرتجعات' : 'Returns')}: ${money(hasRecordedReturns ? -recordedReturnTotal : summary.returns)}`,
     `${isAr ? 'الإلغاءات' : 'Voids'}: ${money(summary.voids)}`,
     `${isAr ? 'المصروفات' : 'Expenses'}: ${money(summary.expenses)}`,
     `${isAr ? 'مشتريات كاش' : 'Cash Purchases'}: ${money(summary.cashPurchases || 0)}`,
-    `${isAr ? 'صافي المبيعات' : 'Net Sales'}: ${money(summary.netSales)}`,
-    `${isAr ? 'صافي الإيراد' : 'Net Revenue'}: ${money(summary.netRevenue)}`,
+    `${isAr ? 'صافي المبيعات' : 'Net Sales'}: ${money(summary.netSales)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
+    `${isAr ? 'صافي الإيراد' : 'Net Revenue'}: ${money(summary.netRevenue)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
     line,
-    isAr ? 'طرق الدفع / PAYMENTS' : 'PAYMENTS',
+    summary.recordedMovementSummaryApplied ? (isAr ? 'صافي حركات طرق الدفع' : 'NET PAYMENT MOVEMENTS') : (isAr ? 'طرق الدفع / PAYMENTS' : 'PAYMENTS'),
     ...summary.paymentMethods.map((pm) =>
       `${zThermalPaymentLabel(pm.method, pm.label, isAr)}: ${money(pm.total)} (${zThermalNumber(pm.count, 0)})`
     ),
@@ -417,6 +433,16 @@ export function buildThermalZReportText(summary: ShiftClosingSummary, currency =
 
   if (splitTenderCount > 0) {
     rows.push(`${isAr ? 'فواتير دفع مقسم' : 'Split-tender invoices'}: ${splitTenderCount}`);
+  }
+
+  if (hasRecordedReturns) {
+    rows.push(line, isAr ? 'مرتجعات الوردية المسجلة' : 'RECORDED SHIFT REFUNDS');
+    for (const ret of recordedReturns) {
+      rows.push(`${ret.invoiceNumber || (isAr ? 'فاتورة غير محددة' : 'Invoice unavailable')}: ${money(-ret.amount)}`,
+        `${ret.createdByName || '-'} · ${zThermalPaymentLabel(ret.paymentMethod, '', isAr)} · ${zThermalDateTime(ret.createdAt)}`);
+    }
+    if (summary.recordedReturnsIncomplete) rows.push(isAr ? 'بعض تفاصيل المرتجعات غير متاحة' : 'Some refund details are unavailable');
+    rows.push(isAr ? 'ضريبة المرتجعات غير مؤكدة في هذا التقرير' : 'Refund VAT is not verified in this report');
   }
 
   rows.push(
@@ -528,16 +554,18 @@ export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency =
     <span>-${formatCurrency(summary.totalDiscounts, currency, lang)}</span>
   </div>
   <div class="flex justify-between py-1">
-    <span>${isAr ? 'إجمالي الضرائب:' : 'Taxes:'}</span>
+    <span>${(summary.recordedReturnDetails?.length || summary.recordedReturnsIncomplete) ? (isAr ? 'ضريبة المبيعات الأصلية:' : 'Original sales tax:') : (isAr ? 'إجمالي الضرائب:' : 'Taxes:')}</span>
     <span>+${formatCurrency(summary.totalTaxes, currency, lang)}</span>
   </div>
+  ${(summary.recordedReturnDetails?.length || summary.recordedReturnsIncomplete) ? `<div class="flex justify-between py-1"><span>${isAr ? 'مرتجعات الوردية المسجلة:' : 'Recorded shift refunds:'}</span><span>${formatCurrency(-(summary.recordedReturnDetails || []).reduce((sum,ret)=>sum+ret.amount,0),currency,lang)}</span></div>` : ''}
+  ${(summary.recordedReturnsIncomplete || (summary.recordedReturnDetails?.length && Math.abs(summary.recordedReturnDetails.reduce((sum,ret)=>sum+ret.amount,0)-summary.returns)>0.005)) ? `<div style="font-size:9px;">${isAr ? 'ملخص صافي المبيعات يحتاج مطابقة' : 'Net sales summary needs reconciliation'}</div>` : ''}
   <div class="flex justify-between py-1 font-black border-t border-b" style="font-size: 12px;">
     <span>${isAr ? 'صافي المبيعات:' : 'Net Sales:'}</span>
     <span>${formatCurrency(summary.netSales, currency, lang)}</span>
   </div>
 
   <!-- Payment Methods Breakdown -->
-  <div class="section-title">${isAr ? 'طرق الدفع' : 'PAYMENT METHODS'}</div>
+  <div class="section-title">${summary.recordedMovementSummaryApplied ? (isAr ? 'صافي حركات طرق الدفع' : 'NET PAYMENT MOVEMENTS') : (isAr ? 'طرق الدفع' : 'PAYMENT METHODS')}</div>
   ${summary.paymentMethods.map((pm) => `
     <div class="flex justify-between py-1">
       <span>${escapeHtml(pm.label)} (${pm.count}):</span>
@@ -557,6 +585,12 @@ export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency =
           : `<div class="flex justify-between" style="font-size:10px;"><span>${escapeHtml(sale.paymentMethod || '-')}</span><span>${formatCurrency(sale.paidAmount, currency, lang)}</span></div>`}
       </div>
     `).join('')}
+  ` : ''}
+  ${((summary.recordedReturnDetails || []).length > 0 || summary.recordedReturnsIncomplete) ? `
+    <div class="section-title">${isAr ? 'مرتجعات الوردية المسجلة' : 'RECORDED SHIFT REFUNDS'}</div>
+    ${(summary.recordedReturnDetails || []).map(ret => `<div class="py-1 border-b"><div class="flex justify-between"><span>${escapeHtml(ret.invoiceNumber || (isAr ? 'فاتورة غير محددة' : 'Invoice unavailable'))}</span><span class="font-bold">${formatCurrency(-ret.amount,currency,lang)}</span></div><div style="font-size:9px;">${escapeHtml(ret.createdByName || '-')} · ${escapeHtml(ret.paymentMethod || '-')} · ${formatDateTime(ret.createdAt,lang)}</div></div>`).join('')}
+    ${summary.recordedReturnsIncomplete ? `<div>${isAr ? 'بعض تفاصيل المرتجعات غير متاحة' : 'Some refund details are unavailable'}</div>` : ''}
+    <div style="font-size:9px;">${isAr ? 'ضريبة المرتجعات غير مؤكدة في هذا التقرير' : 'Refund VAT is not verified in this report'}</div>
   ` : ''}
   <!-- Cash Drawer Balancing -->
   <div class="section-title">${isAr ? 'تسوية الدرج والنقدية' : 'CASH RECONCILIATION'}</div>
@@ -759,7 +793,9 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
           <tbody>
             <tr><td>${isAr ? 'إجمالي المبيعات (Gross):' : 'Gross Sales:'}</td><td class="text-end font-bold">${formatCurrency(summary.grossSales, currency, lang)}</td></tr>
             <tr><td>${isAr ? 'إجمالي الخصومات:' : 'Total Discounts:'}</td><td class="text-end font-bold" style="color: #dc2626;">-${formatCurrency(summary.totalDiscounts, currency, lang)}</td></tr>
-            <tr><td>${isAr ? 'إجمالي الضرائب:' : 'Total Taxes:'}</td><td class="text-end font-bold">+${formatCurrency(summary.totalTaxes, currency, lang)}</td></tr>
+            <tr><td>${(summary.recordedReturnDetails?.length || summary.recordedReturnsIncomplete) ? (isAr ? 'ضريبة المبيعات الأصلية:' : 'Original sales tax:') : (isAr ? 'إجمالي الضرائب:' : 'Total Taxes:')}</td><td class="text-end font-bold">+${formatCurrency(summary.totalTaxes, currency, lang)}</td></tr>
+            ${(summary.recordedReturnDetails?.length || summary.recordedReturnsIncomplete) ? `<tr><td>${isAr ? 'مرتجعات الوردية المسجلة:' : 'Recorded shift refunds:'}</td><td class="text-end font-bold">${formatCurrency(-(summary.recordedReturnDetails || []).reduce((sum,ret)=>sum+ret.amount,0),currency,lang)}</td></tr>` : ''}
+            ${(summary.recordedReturnsIncomplete || (summary.recordedReturnDetails?.length && Math.abs(summary.recordedReturnDetails.reduce((sum,ret)=>sum+ret.amount,0)-summary.returns)>0.005)) ? `<tr><td colspan="2">${isAr ? 'ملخص صافي المبيعات يحتاج مطابقة' : 'Net sales summary needs reconciliation'}</td></tr>` : ''}
             <tr style="background: #f1f5f9; font-weight: 900;"><td>${isAr ? 'صافي الإيراد (Net):' : 'Net Revenue:'}</td><td class="text-end font-bold">${formatCurrency(summary.netSales, currency, lang)}</td></tr>
           </tbody>
         </table>
@@ -781,7 +817,7 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
     </div>
 
     <!-- Payment Methods -->
-    <h3 class="section-heading">${isAr ? 'تفصيل طرق الدفع المحصلة' : 'Payment Methods Breakdown'}</h3>
+    <h3 class="section-heading">${summary.recordedMovementSummaryApplied ? (isAr ? 'صافي حركات طرق الدفع المسجلة' : 'Recorded net payment movements') : (isAr ? 'تفصيل طرق الدفع المحصلة' : 'Payment Methods Breakdown')}</h3>
     <table>
       <thead>
         <tr>
@@ -822,6 +858,13 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
           <td class="text-end font-bold">${formatCurrency(sale.total, currency, lang)}</td>
         </tr>`).join('')}</tbody>
       </table>
+    ` : ''}
+    ${((summary.recordedReturnDetails || []).length > 0 || summary.recordedReturnsIncomplete) ? `
+      <h3 class="section-heading">${isAr ? 'مرتجعات الوردية المسجلة' : 'RECORDED SHIFT REFUNDS'}</h3>
+      <table><thead><tr><th>${isAr ? 'الفاتورة الأصلية' : 'Original invoice'}</th><th>${isAr ? 'المستخدم' : 'User'}</th><th>${isAr ? 'الدفع والتوقيت' : 'Payment and time'}</th><th class="text-end">${isAr ? 'مبلغ الرد' : 'Refund amount'}</th></tr></thead>
+      <tbody>${(summary.recordedReturnDetails || []).map(ret => `<tr><td>${escapeHtml(ret.invoiceNumber || (isAr ? 'فاتورة غير محددة' : 'Invoice unavailable'))}</td><td>${escapeHtml(ret.createdByName || '-')}</td><td>${escapeHtml(ret.paymentMethod || '-')} · ${formatDateTime(ret.createdAt,lang)}</td><td class="text-end font-bold">${formatCurrency(-ret.amount,currency,lang)}</td></tr>`).join('')}</tbody></table>
+      ${summary.recordedReturnsIncomplete ? `<p>${isAr ? 'بعض تفاصيل المرتجعات غير متاحة' : 'Some refund details are unavailable'}</p>` : ''}
+      <p>${isAr ? 'ضريبة المرتجعات غير مؤكدة في هذا التقرير' : 'Refund VAT is not verified in this report'}</p>
     ` : ''}
     ${(summary.expenseDetails || []).length > 0 ? `
       <h3 class="section-heading">${isAr ? 'المصروفات بالتفصيل' : 'Expense Details'}</h3>
