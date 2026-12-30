@@ -21,7 +21,12 @@ CREATE FUNCTION private.pos_barcode_lock_branch(b uuid) RETURNS void LANGUAGE pl
 BEGIN
  IF b IS NULL THEN RETURN; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('premier:barcode-import:'||b::text,0));
+ -- Use an actual private MVCC marker. A stale REPEATABLE READ snapshot must
+ -- fail serialization after enrollment, not silently observe disabled/absent.
  PERFORM 1 FROM public.branches WHERE id=b FOR UPDATE;
+ IF NOT FOUND THEN RETURN; END IF;
+ INSERT INTO private.pos_barcode_branch_opt_in(branch_id,enabled) VALUES(b,false) ON CONFLICT DO NOTHING;
+ PERFORM 1 FROM private.pos_barcode_branch_opt_in WHERE branch_id=b FOR UPDATE;
 END $f$;
 CREATE FUNCTION private.pos_barcode_enabled(b uuid) RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $f$
  SELECT EXISTS(SELECT FROM private.pos_barcode_branch_opt_in WHERE branch_id=b AND enabled);

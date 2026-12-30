@@ -27,7 +27,7 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
    await q("SELECT set_config('app.register_branch','off',true)");
    await q("INSERT INTO public.categories(id,branch_id,name) VALUES($1,$3,'CI A'),($2,$4,'CI legacy')",[cat,cat2,branch,other]);
    await insert(p1,other,cat2,'٠٠١٢٣');await insert(p2,other,cat2,'00123');
-   expect((await q('SELECT count(*)::int n FROM private.pos_barcode_branch_opt_in WHERE branch_id IN ($1,$2)',[branch,other])).rows[0].n).toBe(0);
+   expect((await q('SELECT count(*)::int n FROM private.pos_barcode_branch_opt_in WHERE branch_id IN ($1,$2) AND enabled',[branch,other])).rows[0].n).toBe(0);
    await auth(user);expect(await state(branch)).toEqual({branch_id:branch,enabled:false});
    await reject(()=>q('SELECT public.audit_pos_barcode_guard($1)',[branch]),/BARCODE_GUARD_FORBIDDEN/);
    await reject(()=>enable(branch),/BARCODE_GUARD_FORBIDDEN/);
