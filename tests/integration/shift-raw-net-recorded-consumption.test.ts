@@ -11,20 +11,23 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
  const q=(sql:string,args:unknown[]=[])=>db.query(sql,args);
  const actor=(id:string)=>q("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true)",[id,JSON.stringify({sub:id,role:'authenticated'})]);
  it('subtracts the three void units and one refunded unit from gross four, retains exact boundaries and zero/negative net',async()=>{
-  const [org,otherOrg,a,b,c,whA,whB,whC,raw,zeroRaw,siblingRaw,otherRaw,unit,reader,denied,sale]=Array.from({length:16},()=>u());
+  const [org,otherOrg,a,b,c,whA,whB,whC,raw,zeroRaw,siblingRaw,otherRaw,unit,reader,denied,sale,admin]=Array.from({length:17},()=>u());
   const tag=u().slice(0,8),role='ci_shift_report_'+tag,deniedRole='ci_shift_denied_'+tag;
   await q('BEGIN');
   try{
    await q("insert into public.organizations(id,name,slug,business_type) values($1,'CI shift report',$1::uuid::text,'restaurant'),($2,'CI other org',$2::uuid::text,'restaurant')",[org,otherOrg]);
    await q("insert into public.branches(id,name,organization_id,is_active) values($1,'CI net A',$4,true),($2,'CI net B',$4,true),($3,'CI net C',$5,true)",[a,b,c,org,otherOrg]);
    await q("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values($1,'CI shift reader','CI shift reader','[\"shifts.report.shift\",\"history.unlimited\"]','branch',true),($2,'CI denied','CI denied','[\"products.view\"]','branch',true)",[role,deniedRole]);
+   await q("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]'::jsonb,'global',true) on conflict(role) do nothing");
    await q("select set_config('app.register_branch','on',true)");
-   for(const [id,r] of [[reader,role],[denied,deniedRole]]){
+   for(const [id,r] of [[admin,'super_admin'],[reader,role],[denied,deniedRole]]){
     await q('insert into auth.users(id,email) values($1,$2)',[id,id+'@ci.invalid']);
     await q("insert into public.users(id,email,full_name,role,branch_id,is_active) values($1,$2,'CI operator',$3,$4,true)",[id,id+'@ci.invalid',r,a]);
    }
    await q("select set_config('app.register_branch','off',true)");
-   await actor(reader);
+   // Fixture setup uses the existing synthetic authorized seed actor.
+   // The report itself is tested only as the ordinary branch reader.
+   await actor(admin);
    await q("insert into public.warehouses(id,branch_id,name,warehouse_type) values($1,$4,'CI raw A','raw'),($2,$5,'CI raw B','raw'),($3,$6,'CI raw C','raw')",[whA,whB,whC,a,b,c]);
    await q("insert into public.measurement_units(id,code,name,symbol,is_active) values($1,$2,'CI piece','pc',true)",[unit,'CIU-'+tag]);
    for(const [id,branch,name] of [[raw,a,'CI tissue'],[zeroRaw,a,'CI zero'],[siblingRaw,b,'CI sibling'],[otherRaw,c,'CI other']]){
@@ -57,7 +60,7 @@ const local=!!url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostn
     try{await expect(read(branch,start,end)).rejects.toThrow(reason);}
     finally{await q('ROLLBACK TO SAVEPOINT report_reject');await q('RELEASE SAVEPOINT report_reject');}
    };
-   await q('SET LOCAL ROLE authenticated');
+   await actor(reader);await q('SET LOCAL ROLE authenticated');
    expect((await q("select public.can_permission('shifts.report.shift') shift,public.can_permission('reports.costing') costing,public.is_pos_admin() admin")).rows[0]).toEqual({shift:true,costing:false,admin:false});
    const rows=await read(a);
    expect(rows).toHaveLength(2);
