@@ -1,7 +1,7 @@
 import { rpc } from '../rpc';
 import type { FixedThermalTemplate } from '@/features/pos/services/localPrintAgent';
 
-export type ExactStation = {id:string;code:string;nameAr:string;nameEn:string;pending?:number;station:'kitchen'|'bar'};
+export type ExactStation = {id:string;code:string;nameAr:string;nameEn:string;pending?:number;review?:number;station:'kitchen'|'bar'};
 export type ExactStationConfig = {version:1;enabled:boolean;stations:ExactStation[]};
 export type ExactJob = {id:string;branchId:string;stationId:string;claimId:string;template:FixedThermalTemplate};
 export const exactPrint = {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  filterPrintQueueJobs, printQueueDiagnostics, printQueueErrorLabel, isLegacyTextOnlyVoidNotice, printQueueReviewLabel, printQueueJobSummary, isStalePrintJob,
+  filterPrintQueueJobs, printQueueDiagnostics, printQueueErrorLabel, isLegacyTextOnlyVoidNotice, printQueueReviewLabel, printQueueStatusLabel, isDeferredVoidReview, printQueueJobSummary, isStalePrintJob,
 } from '../../src/features/pos/services/printQueueDiagnostics';
 import type { CloudPrintQueueRow } from '../../src/features/pos/services/cloudPrint';
 
@@ -72,4 +72,23 @@ it('marks only actual legacy text-only VOID formats for review and never hides t
   expect(isLegacyTextOnlyVoidNotice({...old,payload:{text:'generic'}})).toBe(false);
   expect(isLegacyTextOnlyVoidNotice({...old,payload:{...old.payload,template:undefined}})).toBe(false);
   expect(printQueueReviewLabel({...old,status:'printed'},true)).toBe(null);
+});
+
+it('shows terminal cancellation and review without treating them as stale or pending dispatch', () => {
+  const superseded = make({status:'superseded'});
+  const held = make({status:'pending',void_review_state:'deferred_native_busy'});
+  expect(isDeferredVoidReview(held)).toBe(true);
+  expect(printQueueStatusLabel(superseded,true)).toBe('أُلغي قبل الطباعة');
+  expect(printQueueStatusLabel(held,false)).toBe('Void review');
+  expect(printQueueReviewLabel(held,true)).toContain('منع أي إرسال جديد');
+  expect(isStalePrintJob(held,Date.now())).toBe(false);
+  expect(filterPrintQueueJobs([superseded,held], 'pending','')).toEqual([]);
+  expect(filterPrintQueueJobs([superseded,held], 'review','')).toEqual([held]);
+  expect(filterPrintQueueJobs([superseded,held], 'superseded','')).toEqual([superseded]);
+  expect(filterPrintQueueJobs([superseded,held], 'all','')).toHaveLength(2);
+});
+
+ it('describes failed review reads without implying print success',()=>{
+  expect(printQueueErrorLabel('PRINT_REVIEW_READ_FAILED',false)).toContain('unavailable until refresh');
+  expect(printQueueErrorLabel('PRINT_REVIEW_RESPONSE_INVALID',true)).toContain('حتى نجاح التحديث');
 });

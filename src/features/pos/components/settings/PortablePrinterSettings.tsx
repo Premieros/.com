@@ -37,10 +37,10 @@ export function PortablePrinterSettings() {
   },[branch,bridge,can]);
   if(!can('settings.manage'))return null;
   const labels:Record<NativeStation,string>=ar?{cashier:'الكاشير',kitchen:'المطبخ',bar:'البار'}:{cashier:'Cashier',kitchen:'Kitchen',bar:'Bar'};
-  type Row={key:string;label:string;station:NativeStation;id?:string;pending?:number};
+  type Row={key:string;label:string;station:NativeStation;id?:string;pending?:number;review?:number};
   const fixed=(station:NativeStation):Row=>({key:station,label:labels[station],station});
   const rows:Row[]=exact && bridge && bridge.version>=3
-    ? [fixed('cashier'),...exact.stations.map(s=>({key:exactRouteKey(s.id),label:ar?s.nameAr:s.nameEn,station:s.station,id:s.id,pending:s.pending}))]
+    ? [fixed('cashier'),...exact.stations.map(s=>({key:exactRouteKey(s.id),label:ar?s.nameAr:s.nameEn,station:s.station,id:s.id,pending:s.pending,review:s.review}))]
     : (exact?.enabled?[fixed('cashier')]:legacyStations.map(fixed));
   const save=async(row:Row)=>{
     const {station,id,key}=row;
@@ -106,6 +106,7 @@ export function PortablePrinterSettings() {
     {bridge&&branch&&rows.map(row=><div key={row.key} className="flex flex-wrap items-center gap-2">
       <strong>{row.label}</strong>
       {!!row.pending&&<span role="status" className="text-xs text-ui-muted">{ar?`أوامر في الانتظار: ${row.pending}`:`Waiting jobs: ${row.pending}`}</span>}
+      {!!row.review&&<span role="status" className="text-xs text-ui-warning">{ar?`تذاكر تحتاج مراجعة الإلغاء: ${row.review}`:`Void review: ${row.review}`}</span>}
       {row.id&&!routes[row.key]?.name&&<span className="text-xs text-ui-muted">{ar?'مفيش طابعة مختارة على الجهاز ده':'No printer selected on this computer'}</span>}
       <select aria-label={row.label} value={routes[row.key]?.name||''} onChange={e=>setRoutes(old=>({...old,[row.key]:{name:e.target.value,width:old[row.key]?.width||80}}))}>
         <option value="">{ar?'اختر الطابعة':'Select printer'}</option>
