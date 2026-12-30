@@ -53,8 +53,11 @@ test('Treasury saved day report opens a readable in-app preview on mobile even w
  await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();await expect(page).toHaveURL(/#\/dashboard$/);
  await page.setViewportSize({width:390,height:844});
  await page.goto('/#/treasury');
- const button=page.getByRole('button',{name:'تقرير اليوم'}).first();
- await expect(button).toBeVisible();await button.click();
+ const panel=page.getByTestId('treasury-day-close-reconciliation-panel');
+ await expect(panel).toContainText(day);
+ const button=panel.getByRole('button',{name:'تقرير اليوم',exact:true});
+ await expect(button).toHaveCount(1);await expect(button).toBeVisible();await button.click();
+ await expect.poll(()=>requested).toEqual([{p_branch_id:branch,p_day:day}]);
  const dialog=page.getByRole('dialog',{name:'معاينة تقرير الإغلاق'});
  await expect(dialog).toBeVisible();
  const frame=dialog.locator('iframe');
