@@ -24,6 +24,7 @@ import { isRunningInElectron } from '../services/localPrintAgent';
 import { portableBridge } from '../services/portablePrint';
 import { processSaleForOrder, nextInvoiceNumber, fetchBranchWarehouseId, createSaleOperationKey, type ProcessSalePayload } from '../services/payment';
 import { browserCheckoutStorage, checkoutAttemptStorageKey, checkoutRejectionConfirmsNoSale, clearCheckoutAttempt, getOrCreateCheckoutAttempt, hasStoredCheckoutAttempt } from '../services/checkoutAttempt';
+import { parseRawShortageAdvice, type RawShortageAdvice } from '@/features/trade/services/rawShortagePurchaseDraft';
 import type { KitchenSendItem, KitchenStationDispatchSummary, PosItemTransferResult } from '../types';
 
 export interface ActiveShiftInfo {
@@ -117,6 +118,48 @@ export function usePosOrder(input: UsePosOrderInput) {
     Boolean(pendingCheckoutRef.current) || hasStoredCheckoutAttempt(
       browserCheckoutStorage(), checkoutAttemptStorageKey(user?.id || 'unknown-user', branchId),
     ), [branchId, user?.id]);
+
+  const [shortageState, setShortageState] = useState<{ advice: RawShortageAdvice; cartKey: string; generation: number } | null>(null);
+  const shortageRevision = useRef(0);
+  const shortageScopeKey = JSON.stringify([user?.id, branchId, activeOrderId]);
+  const currentCartKey = JSON.stringify(cartToItems(cart));
+  const shortageScope = useRef({ scopeKey: shortageScopeKey, generation: 0, cartKey: currentCartKey });
+  if (shortageScope.current.scopeKey !== shortageScopeKey) {
+    shortageScope.current = { scopeKey: shortageScopeKey, generation: shortageScope.current.generation + 1, cartKey: currentCartKey };
+  } else {
+    shortageScope.current.cartKey = currentCartKey;
+  }
+  const rawShortageAdvice = shortageState?.generation === shortageScope.current.generation
+    && shortageState.cartKey === currentCartKey && !activeOrderId && !hasUnresolvedCheckout()
+    ? shortageState.advice : null;
+  const clearRawShortageAdvice = useCallback(() => { ++shortageRevision.current; setShortageState(null); }, []);
+  const requestRawShortagePreview = useCallback(async (
+    proposed: CartItem[], expectedCartKey: string, knownWarehouse?: string | null,
+  ) => {
+    // This is only called after an existing local guard blocks the action.
+    // No sale is sent; never interfere with an unresolved financial attempt.
+    const revision = ++shortageRevision.current;
+    setShortageState(null);
+    if (!user?.id || !branchId || activeOrderId || !proposed.length || hasUnresolvedCheckout()
+      || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    const generation = shortageScope.current.generation;
+    const unchanged = () => revision === shortageRevision.current
+      && generation === shortageScope.current.generation
+      && shortageScope.current.cartKey === expectedCartKey
+      && !hasUnresolvedCheckout();
+    try {
+      const warehouseId = knownWarehouse || await fetchBranchWarehouseId(branchId, null);
+      if (!warehouseId || !unchanged()) return;
+      const { data, error } = await api.pos.previewStrictDirectRawShortage({
+        p_branch_id: branchId, p_warehouse_id: warehouseId, p_items: cartToItems(proposed),
+      });
+      if (error || !unchanged()) return;
+      const advice = parseRawShortageAdvice(data, { ownerId: user.id, branchId, warehouseId, source: 'before_send' });
+      if (advice) setShortageState({ advice, cartKey: expectedCartKey, generation });
+    } catch {
+      // Existing local guard/message stays authoritative; no guessed or partial advice.
+    }
+  }, [user?.id, branchId, activeOrderId, hasUnresolvedCheckout]);
 
   const [settledOrderId, setSettledOrderId] = useState<string | null>(null);
   const orderLoading = !!orderId && settledOrderId !== orderId;
@@ -247,11 +290,6 @@ export function usePosOrder(input: UsePosOrderInput) {
     const totalProductQty = cart
       .filter((i) => i.product.id === product.id)
       .reduce((sum, i) => sum + i.quantity, 0);
-    if (!isNegativeEligible(product.id) && totalProductQty + quantity > stock) {
-      show(`${product.name}: ${t('insufficientStock')} (${stock})`, 'error');
-      return;
-    }
-
     const incoming: CartItem = {
       product,
       unit_name: 'piece',
@@ -264,6 +302,14 @@ export function usePosOrder(input: UsePosOrderInput) {
       item_note: itemNote,
     };
     const incomingKey = cartLineKey(incoming);
+    if (!isNegativeEligible(product.id) && totalProductQty + quantity > stock) {
+      show(`${product.name}: ${t('insufficientStock')} (${stock})`, 'error');
+      const proposed = cart.some((item) => cartLineKey(item) === incomingKey)
+        ? cart.map((item) => cartLineKey(item) === incomingKey ? { ...item, quantity: item.quantity + quantity } : item)
+        : [...cart, incoming];
+      void requestRawShortagePreview(proposed, currentCartKey);
+      return;
+    }
 
     setCart((prev) => {
       // Separate barcode scans can complete together after modifier loading.
@@ -278,7 +324,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       }
       return [...prev, incoming];
     });
-  }, [getStock, isNegativeEligible, cart, show, t]);
+  }, [getStock, isNegativeEligible, cart, show, t, requestRawShortagePreview, currentCartKey]);
 
   const updateQty = useCallback((lineKey: string, delta: number) => {
     const target = cart.find((i) => cartLineKey(i) === lineKey);
@@ -288,12 +334,17 @@ export function usePosOrder(input: UsePosOrderInput) {
       const totalProductQty = cart
         .filter((i) => i.product.id === target.product.id)
         .reduce((sum, i) => sum + i.quantity, 0);
-      if (!isNegativeEligible(target.product.id) && totalProductQty + delta > stock) { show(`${t('insufficientStock')} (${stock})`, 'error'); return; }
+      if (!isNegativeEligible(target.product.id) && totalProductQty + delta > stock) {
+        show(`${t('insufficientStock')} (${stock})`, 'error');
+        const proposed = cart.map((item) => cartLineKey(item) === lineKey ? { ...item, quantity: item.quantity + delta } : item);
+        void requestRawShortagePreview(proposed, currentCartKey);
+        return;
+      }
     }
     setCart((prev) => prev
       .map((i) => cartLineKey(i) === lineKey ? { ...i, quantity: Math.max(0, i.quantity + delta) } : i)
       .filter((i) => i.quantity > 0));
-  }, [getStock, isNegativeEligible, cart, show, t]);
+  }, [getStock, isNegativeEligible, cart, show, t, requestRawShortagePreview, currentCartKey]);
 
   const setQty = useCallback((lineKey: string, qty: number) => {
     const target = cart.find((i) => cartLineKey(i) === lineKey);
@@ -305,11 +356,18 @@ export function usePosOrder(input: UsePosOrderInput) {
     const maxForLine = isNegativeEligible(target.product.id)
       ? Number.MAX_SAFE_INTEGER
       : Math.max(0, stock - otherQty);
-    if (qty > maxForLine) { show(`${t('insufficientStock')} (${stock})`, 'error'); qty = maxForLine; }
+    if (qty > maxForLine) {
+      show(`${t('insufficientStock')} (${stock})`, 'error');
+      const proposed = cart.map((item) => cartLineKey(item) === lineKey ? { ...item, quantity: qty } : item);
+      const clamped = cart.map((item) => cartLineKey(item) === lineKey ? { ...item, quantity: maxForLine } : item)
+        .filter((item) => item.quantity > 0);
+      void requestRawShortagePreview(proposed, JSON.stringify(cartToItems(clamped)));
+      qty = maxForLine;
+    }
     setCart((prev) => prev
       .map((i) => cartLineKey(i) === lineKey ? { ...i, quantity: Math.max(0, qty) } : i)
       .filter((i) => i.quantity > 0));
-  }, [cart, getStock, isNegativeEligible, show, t]);
+  }, [cart, getStock, isNegativeEligible, show, t, requestRawShortagePreview]);
 
   const removeFromCart = useCallback((lineKey: string) => setCart((prev) => prev.filter((i) => cartLineKey(i) !== lineKey)), []);
   const clearCart = useCallback(() => setCart(EMPTY_CART), []);
@@ -329,6 +387,13 @@ export function usePosOrder(input: UsePosOrderInput) {
       .reduce((sum, i) => sum + i.quantity, 0);
     if (!isNegativeEligible(nextItem.product.id) && otherQty + nextItem.quantity > stock) {
       show(`${nextItem.product.name}: ${t('insufficientStock')} (${stock})`, 'error');
+      const withoutOld = cart.filter((item) => cartLineKey(item) !== lineKey);
+      const key = cartLineKey(nextItem);
+      const proposed = withoutOld.some((item) => cartLineKey(item) === key)
+        ? withoutOld.map((item) => cartLineKey(item) === key
+          ? { ...item, quantity: item.quantity + nextItem.quantity, discount_amount: item.discount_amount + nextItem.discount_amount } : item)
+        : [...withoutOld, nextItem];
+      void requestRawShortagePreview(proposed, currentCartKey);
       return false;
     }
     setCart((prev) => {
@@ -343,7 +408,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       return [...withoutOld, nextItem];
     });
     return true;
-  }, [cart, getStock, isNegativeEligible, show, t]);
+  }, [cart, getStock, isNegativeEligible, show, t, requestRawShortagePreview, currentCartKey]);
 
   const taxRate = effSettings?.tax_enabled ? (effSettings?.tax_rate || 0) : 0;
   const totals = useMemo(
@@ -868,6 +933,7 @@ export function usePosOrder(input: UsePosOrderInput) {
 
   const completeSale = useCallback(async (splitPayments?: readonly SplitTenderInput[]): Promise<boolean> => {
     if (mutationLockRef.current || cart.length === 0 || completing) return false;
+    clearRawShortageAdvice();
     if (!branchId) { show(t('selectBranchFirst'), 'error'); return false; }
     const factoryDirect = allowShiftlessDirectFactorySale && !activeOrderId && !tableId && orderType === 'takeaway';
     if (!activeShift && !factoryDirect) { show(t('shiftRequired'), 'error'); return false; }
@@ -908,7 +974,13 @@ export function usePosOrder(input: UsePosOrderInput) {
       if (!activeOrderId) {
         for (const item of cart) {
           const stock = getStock(item.product.id);
-          if (!isNegativeEligible(item.product.id) && stock < item.quantity) { show(`${item.product.name}: ${t('insufficientStock')} (${stock})`, 'error'); return false; }
+          if (!isNegativeEligible(item.product.id) && stock < item.quantity) {
+            show(`${item.product.name}: ${t('insufficientStock')} (${stock})`, 'error');
+            if (!splitPayments && paymentMethod !== 'instapay' && paymentMethod !== 'bank_transfer') {
+              await requestRawShortagePreview(cart, currentCartKey);
+            }
+            return false;
+          }
         }
       }
 
@@ -979,10 +1051,27 @@ export function usePosOrder(input: UsePosOrderInput) {
         p_guest_count: guestCount,
       };
       pendingCheckoutRef.current = { fingerprint, payload };
-      const { result, error: saleError } = await processSaleForOrder(payload, 'online', splitPayments, factoryDirect);
+      const attemptedGeneration = shortageScope.current.generation;
+      const { result, error: saleError, localStockBlock } = await processSaleForOrder(payload, 'online', splitPayments, factoryDirect);
       if (result && !result.success && !retrying && checkoutRejectionConfirmsNoSale(result.error)) {
         pendingCheckoutRef.current = null;
         clearCheckoutAttempt(attemptStorage, attemptStorageKey, fingerprint, operationKey);
+        if (!activeOrderId && !splitPayments && paymentMethod !== 'instapay' && paymentMethod !== 'bank_transfer' && user?.id && payload.p_warehouse_id
+          && attemptedGeneration === shortageScope.current.generation
+          && shortageScope.current.cartKey === currentCartKey && !hasUnresolvedCheckout()) {
+          const advice = parseRawShortageAdvice(result, { ownerId: user.id, branchId, warehouseId: payload.p_warehouse_id,
+            source: 'checkout_refusal', operationKey });
+          if (advice) setShortageState({ advice, cartKey: currentCartKey, generation: attemptedGeneration });
+        }
+      }
+      // Explicit local stock block is emitted only before sending the server sale.
+      // Discard a new, never-sent marker, but NEVER discard a prior unresolved attempt.
+      if (localStockBlock && !retrying && !activeOrderId && !splitPayments
+        && paymentMethod !== 'instapay' && paymentMethod !== 'bank_transfer'
+        && attemptedGeneration === shortageScope.current.generation && shortageScope.current.cartKey === currentCartKey) {
+        pendingCheckoutRef.current = null;
+        clearCheckoutAttempt(attemptStorage, attemptStorageKey, fingerprint, operationKey);
+        if (!hasUnresolvedCheckout()) await requestRawShortagePreview(cart, currentCartKey, payload.p_warehouse_id);
       }
       if (saleError) {
         show(saleError === 'CHECK_CONNECTION_BEFORE_SETTLEMENT'
@@ -1060,7 +1149,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       mutationLockRef.current = false;
       setCompleting(false);
     }
-  }, [cart, completing, branchId, branchName, activeShift, allowShiftlessDirectFactorySale, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user, hasUnresolvedCheckout]);
+  }, [cart, completing, branchId, branchName, activeShift, allowShiftlessDirectFactorySale, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user, hasUnresolvedCheckout, clearRawShortageAdvice, requestRawShortagePreview, currentCartKey]);
 
   const printReceipt = useCallback(async () => {
     if (orderLoading || mutationLockRef.current) {
@@ -1177,7 +1266,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     activeOrderId, activeOrderNumber, activeTable,
     checkoutOpen, setCheckoutOpen,
     completing, orderLoading, kitchenSending, kitchenSentItems, kitchenDispatch, manualKitchenStations,
-    mutationLockRef, hasUnresolvedCheckout,
+    mutationLockRef, hasUnresolvedCheckout, rawShortageAdvice, clearRawShortageAdvice,
     qrRevision,
     lastReceipt, receiptSaleId, closeReceipt,
     subtotal, discountValue, taxAmount, total, change,

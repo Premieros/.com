@@ -1,4 +1,5 @@
 import { ProcurementRegisterTools } from '../components/ProcurementRegisterTools';
+import { receiveRawShortagePurchaseWindow, type RawShortageAdvice, type RawShortageReceiver } from '../services/rawShortagePurchaseDraft';
 import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
@@ -57,7 +58,7 @@ type InlineRawUnit = { id: string; name: string; symbol?: string | null };
 const EMPTY_LINE: PurchaseFormItem = { line_type: 'product', product_id: '', raw_material_id: '', unit_name: 'piece', quantity: 1, unit_cost: 0 };
 
 type SupplierOption = Pick<Supplier, 'id' | 'branch_id' | 'name'>;
-type WarehouseOption = Pick<Warehouse, 'id' | 'branch_id' | 'name'>;
+type WarehouseOption = Pick<Warehouse, 'id' | 'branch_id' | 'name' | 'is_active'>;
 type ProductOption = Pick<Product, 'id' | 'name' | 'sku' | 'barcode'>;
 type RawMaterialOption = Pick<RawMaterial, 'id' | 'branch_id' | 'name' | 'code' | 'unit_id'> & {
   unit?: Pick<NonNullable<RawMaterial['unit']>, 'name' | 'symbol'> | null;
@@ -94,6 +95,10 @@ export function PurchasesPage() {
   const { effectiveSettings } = useSettings();
   const { branches } = useBranches();
   const location = useLocation();
+  const shortageNonce = new URLSearchParams(location.search).get('rawShortage');
+  const [incomingShortage, setIncomingShortage] = useState<RawShortageAdvice | null>(null);
+  const [shortageScope, setShortageScope] = useState<RawShortageAdvice | null>(null);
+  const shortageReceiver = useRef<RawShortageReceiver | null>(null);
   const {
     guardPurchase,
     interceptDbError,
@@ -199,7 +204,7 @@ export function PurchasesPage() {
     const supplierQuery = supabase.from('suppliers').select('id,branch_id,name').order('name').eq('branch_id', metaBranch);
     const productQuery = supabase.from('products').select('id,name,sku,barcode').eq('is_active', true).order('name').eq('branch_id', metaBranch);
     const rawMaterialQuery = supabase.from('raw_materials').select('id,branch_id,name,code,unit_id,unit:measurement_units!raw_materials_unit_id_fkey(name,symbol)').eq('is_active', true).order('name').eq('branch_id', metaBranch);
-    const warehouseQuery = supabase.from('warehouses').select('id,branch_id,name').order('name').eq('branch_id', metaBranch);
+    const warehouseQuery = supabase.from('warehouses').select('id,branch_id,name,is_active').order('name').eq('branch_id', metaBranch);
     try {
     const [s, pr, rm, w, u] = await Promise.all([
       supplierQuery,
@@ -260,6 +265,7 @@ export function PurchasesPage() {
     const targetBranchId = branchScope.actionBranchId;
     if (!can('purchases.manage') || !targetBranchId || !metaReady || modalOpen || purchaseSaving || unresolvedPurchase || pendingCreate || purchaseStorageUnavailable) return;
     currentCreateOperation.current = null;
+    setShortageScope(null);
     const targetSupplier = suppliers.find((supplier) => supplier.branch_id === targetBranchId);
     const targetWarehouse = warehouses.find((warehouse) => warehouse.branch_id === targetBranchId);
     const draft = {
@@ -392,6 +398,88 @@ export function PurchasesPage() {
     }
     return [{ value: stockUnit, label: stockUnit }];
   };
+
+  // The shortage handoff is advisory and one-use. It never resumes a sale or
+  // writes a purchase. Independently require the current native create scope,
+  // metadata and recovery guards before opening the existing invoice modal.
+  const liveShortageScope = useRef({
+    ownerId: user?.id, branchId: branchScope.actionBranchId, allowed: can('purchases.view') && can('purchases.manage'),
+  });
+  liveShortageScope.current = { ownerId: user?.id, branchId: branchScope.actionBranchId, allowed: can('purchases.view') && can('purchases.manage') };
+  const removeShortageNonce = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete('rawShortage');
+    navigate({ pathname: location.pathname, search: params.toString() ? '?' + params.toString() : '' }, { replace: true, state: location.state });
+  };
+  const rejectShortageDraft = () => {
+    shortageReceiver.current?.reject();
+    setIncomingShortage(null);
+    removeShortageNonce();
+    show(lang === 'ar'
+      ? 'تعذر تجهيز مسودة نقص الخامات. راجع الفرع والصلاحيات وإعدادات الخامات والمورد أو محاولة حفظ معلقة؛ لم تُرسل مشتريات.'
+      : 'Could not prepare the shortage draft. Review branch access, units, supplier setup or a pending purchase; no purchase was sent.', 'warning');
+  };
+  useEffect(() => {
+    if (!shortageNonce || !user?.id || branchScope.loading) return;
+    const branchId = branchScope.actionBranchId;
+    if (!branchId || !liveShortageScope.current.allowed) { rejectShortageDraft(); return; }
+    const ownerId = user.id;
+    const receiver = receiveRawShortagePurchaseWindow(shortageNonce, ownerId, branchId, (advice) => {
+      if (liveShortageScope.current.ownerId !== ownerId || liveShortageScope.current.branchId !== branchId
+        || !liveShortageScope.current.allowed) { rejectShortageDraft(); return; }
+      setIncomingShortage(advice);
+    }, rejectShortageDraft);
+    if (!receiver) { rejectShortageDraft(); return; }
+    shortageReceiver.current = receiver;
+    return () => { receiver.close(); if (shortageReceiver.current === receiver) shortageReceiver.current = null; };
+    // Scope changes invalidate the one-use channel; do not reconnect on metadata/form renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shortageNonce, user?.id, branchScope.actionBranchId, branchScope.loading, can('purchases.view'), can('purchases.manage')]);
+
+  useEffect(() => {
+    if (!incomingShortage) return;
+    if (!user?.id || incomingShortage.ownerId !== user.id || incomingShortage.branchId !== branchScope.actionBranchId
+      || !branchScope.selectedBranchSet.has(incomingShortage.branchId) || !can('purchases.view') || !can('purchases.manage')
+      || modalOpen || !!viewModal || rawModalOpen || purchaseSaving || scanCreating || !!unresolvedPurchase || !!pendingCreate || purchaseStorageUnavailable) {
+      rejectShortageDraft(); return;
+    }
+    if (!metaReady) { if (metaKey && metaFailed === metaKey) rejectShortageDraft(); return; }
+    const warehouse = warehouses.find((w) => w.id === incomingShortage.warehouseId
+      && w.branch_id === incomingShortage.branchId && w.is_active === true);
+    if (!warehouse || !suppliers.some((supplier) => supplier.branch_id === incomingShortage.branchId)) { rejectShortageDraft(); return; }
+    const draftLines: PurchaseFormItem[] = [];
+    for (const shortage of incomingShortage.lines) {
+      const raw = rawMaterials.find((m) => m.id === shortage.rawMaterialId && m.branch_id === incomingShortage.branchId);
+      if (!raw || raw.unit_id !== shortage.unitId || !rawUnits.some((unit) => unit.id === shortage.unitId)
+        || !(raw.unit?.symbol || raw.unit?.name)) { rejectShortageDraft(); return; }
+      const stockUnit = purchaseUnitOptions(raw.id)[0]?.value;
+      if (!stockUnit) { rejectShortageDraft(); return; }
+      draftLines.push({ line_type: 'raw', product_id: '', raw_material_id: raw.id,
+        unit_name: stockUnit, quantity: shortage.quantity, unit_cost: 0, priceStatus: 'manual' });
+    }
+    const draft = {
+      supplier_id: '', warehouse_id: warehouse.id, branch_id: incomingShortage.branchId, payment_method: 'cash', notes: '',
+    } satisfies typeof form;
+    if (!guardPurchase({ warehousesCount: warehouses.length, suppliersCount: suppliers.length, productsCount: products.length,
+      rawMaterialsCount: rawMaterials.length, formData: { form: draft, lineItems: draftLines } })) {
+      rejectShortageDraft(); return;
+    }
+    currentCreateOperation.current = null;
+    setEditingPurchase(null);
+    setShortageScope(incomingShortage);
+    setForm(draft);
+    setLineItems(draftLines);
+    setModalOpen(true);
+    shortageReceiver.current?.accept();
+    setIncomingShortage(null);
+    removeShortageNonce();
+    // Scope and metadata changes are rechecked above before this one-use draft opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingShortage, user?.id, branchScope.actionBranchId, branchScope.scopeKey, metaReady, metaKey, metaFailed,
+    modalOpen, viewModal, rawModalOpen, purchaseSaving, scanCreating, unresolvedPurchase, pendingCreate, purchaseStorageUnavailable,
+    suppliers, warehouses, rawMaterials, rawUnits, can('purchases.view'), can('purchases.manage')]);
+
+  useEffect(() => { if (!modalOpen) setShortageScope(null); }, [modalOpen]);
 
   const selectRawMaterial = (id: string, index?: number) => {
     const branchId = form.branch_id;
@@ -619,6 +707,12 @@ export function PurchasesPage() {
   };
 
   const savePurchase = async (onStart: () => void, onDispatch: (reference: string) => void, markUnconfirmed: (reference: string) => void) => {
+    if (shortageScope && (shortageScope.ownerId !== user?.id || shortageScope.branchId !== form.branch_id
+      || shortageScope.branchId !== branchScope.actionBranchId || shortageScope.warehouseId !== form.warehouse_id
+      || !can('purchases.view') || !can('purchases.manage'))) {
+      show(lang === 'ar' ? 'تغير نطاق مسودة النقص. أعد فتحها من البيع؛ لم يُرسل الحفظ.' : 'The shortage draft scope changed. Reopen it from POS; no save was sent.', 'error');
+      return;
+    }
     // Legacy materials can lack unit_id. Fail before requesting a new
     // invoice number, before writing the protected attempt, and before any
     // conversion using the display-only unit fallback. Never guess a unit.
@@ -1104,6 +1198,9 @@ export function PurchasesPage() {
         size="xl"
       >
         <div className="space-y-4">
+          {shortageScope && <p data-testid="purchase-shortage-draft" className="rounded-md border border-ui-warning/30 bg-ui-warning/10 p-3 text-sm text-ui-text">
+            {lang === 'ar' ? 'مسودة من نقص الخامات في المخزن المحدد. الكميات حسب الرصيد وقت التحقق؛ اختر المورد وأدخل الأسعار يدويًا ثم احفظ الفاتورة بنفسك.' : 'Draft from raw shortages in the selected warehouse. Quantities reflect the balance at the check; choose a supplier, enter prices manually, then save yourself.'}
+          </p>}
           {editingPurchase && (
             <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
               {lang === 'ar'
@@ -1116,7 +1213,7 @@ export function PurchasesPage() {
               <option value="">--</option>
               {formSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </Select>
-            <Select disabled={!formMetaReady} label={t('warehouse')} value={form.warehouse_id} onChange={(e) => setForm({ ...form, warehouse_id: e.target.value })}>
+            <Select disabled={!formMetaReady || !!shortageScope} label={t('warehouse')} value={form.warehouse_id} onChange={(e) => setForm({ ...form, warehouse_id: e.target.value })}>
               <option value="">--</option>
               {formWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </Select>
@@ -1128,7 +1225,7 @@ export function PurchasesPage() {
                 if (!branchScope.selectedBranchSet.has(nextBranchId) || hasSelectedLines || purchaseSaving || scanCreateLock.current) return;
                 setForm(prev => ({ ...prev, branch_id: nextBranchId, supplier_id: '', warehouse_id: '' }));
               }}
-              disabled={hasSelectedLines || purchaseSaving || scanCreating}
+              disabled={hasSelectedLines || purchaseSaving || scanCreating || !!shortageScope}
             >
               <option value="">--</option>
               {branches.filter(b => branchScope.selectedBranchSet.has(b.id)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
