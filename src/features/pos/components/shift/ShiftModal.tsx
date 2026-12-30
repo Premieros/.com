@@ -1,5 +1,4 @@
-import { addPrintPreviewExit } from '@/lib/printPreviewExit';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Timer, X, AlertCircle, CheckCircle2, Printer, FileText, ShoppingBag, Utensils, CreditCard, LockKeyhole, Banknote } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatCurrency } from '@/lib/format';
@@ -7,9 +6,12 @@ import { supabase } from '@/api';
 import * as api from '@/api';
 import { useToast } from '@/components/Toast';
 import { useCan } from '@/lib/permissions';
-import { buildThermalZReportHtml, buildA4ZReportHtml, type ShiftClosingSummary } from '@/features/trade/services/shiftClosingReport';
+import { useAuth } from '@/context/AuthContext';
+import { getActiveBranchId } from '@/lib/activeBranch';
+import { buildA4ZReportHtml, type ShiftClosingSummary } from '@/features/trade/services/shiftClosingReport';
 import { fetchShiftClosingReportServer } from '@/features/trade/services/shiftClosingFinancials';
 import { enqueueAutomaticShiftZReport } from '@/features/trade/services/automaticShiftPrint';
+import { dismissInvalidInlineShiftReportPreview,openInlineShiftReportPreview,requestThermalShiftReportPrint,type ReportPrintScope } from '@/features/trade/services/shiftReportPrint';
 
 interface ShiftModalProps {
   isOpen: boolean;
@@ -32,27 +34,55 @@ export function ShiftModal({
   const isAr = lang === 'ar';
   const { show } = useToast();
   const can = useCan();
+  const {user,session,loading:authLoading}=useAuth();
+  const actorId=!authLoading&&user?.is_active===true&&session?.user.id===user.id&&session.access_token?user.id:'';
+  const printingRef=useRef(false);
+  const reportMounted=useRef(true);
+  const reportAllowed=can('shifts.view')&&can('pos.view');
+  const ownerKey=JSON.stringify([actorId,branchId,reportAllowed,getActiveBranchId()]);
+  const manualKey=JSON.stringify([ownerKey,activeShift?.id,isOpen]);
+  const scopeState=useRef({actorId,branchId,shiftId:activeShift?.id,isOpen,allowed:reportAllowed,ownerKey,manualKey,generation:0,manualGeneration:0});
+  scopeState.current={actorId,branchId,shiftId:activeShift?.id,isOpen,allowed:reportAllowed,ownerKey,manualKey,
+    generation:scopeState.current.generation+(scopeState.current.ownerKey===ownerKey?0:1),
+    manualGeneration:scopeState.current.manualGeneration+(scopeState.current.manualKey===manualKey?0:1)};
+  useEffect(()=>{
+    reportMounted.current=true;
+    return()=>{reportMounted.current=false;scopeState.current.generation++;dismissInvalidInlineShiftReportPreview();};
+  },[]);
+  useEffect(()=>{dismissInvalidInlineShiftReportPreview();});
+  const scopeForShift=(manual:boolean):ReportPrintScope=>{
+    const requestedBranch=branchId,requestedShift=activeShift?.id,activeBranch=getActiveBranchId();
+    const generation=scopeState.current.generation,manualGeneration=scopeState.current.manualGeneration;
+    // Automatic closing reports belong to the still-mounted POS owner, not
+    // the closing dialog; an explicit preview retires with that dialog.
+    return {actorId,current:()=>Boolean(reportMounted.current&&actorId&&requestedBranch&&scopeState.current.actorId===actorId&&
+      scopeState.current.allowed&&scopeState.current.generation===generation&&scopeState.current.branchId===requestedBranch&&getActiveBranchId()===activeBranch&&
+      (!manual||(scopeState.current.manualGeneration===manualGeneration&&scopeState.current.isOpen&&scopeState.current.shiftId===requestedShift)))};
+  };
 
   const [closingCash, setClosingCash] = useState<number | ''>('');
   const [notes, setNotes] = useState('');
   const [closing, setClosing] = useState(false);
   const [sensitiveAction, setSensitiveAction] = useState<'force_close' | 'open_drawer' | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
-  const [summary, setSummary] = useState<ShiftClosingSummary | null>(null);
+  const [summaryRecord,setSummaryRecord]=useState<{actorId:string;data:ShiftClosingSummary}|null>(null);
+  const summary=summaryRecord?.actorId===actorId&&summaryRecord.data.shiftId===activeShift?.id&&summaryRecord.data.branchId===branchId?summaryRecord.data:null;
   const [closeBlock, setCloseBlock] = useState<{ openOrderCount: number; openTableCount: number } | null>(null);
 
   useEffect(() => {
-    if (isOpen && activeShift?.id) {
+    let retired=false;
+    setSummaryRecord(null);
+    if (isOpen && activeShift?.id && branchId && actorId && reportAllowed) {
+      const requestedShift=activeShift.id,requestedBranch=branchId;
       setCloseBlock(null);
       setLoadingSummary(true);
-      fetchShiftClosingReportServer(activeShift.id)
-        .then((data) => setSummary(data))
-        .catch((err) => console.warn('Could not load live shift summary', err))
-        .finally(() => setLoadingSummary(false));
-    } else {
-      setSummary(null);
-    }
-  }, [isOpen, activeShift?.id, branchId]);
+      fetchShiftClosingReportServer(requestedShift)
+        .then(data=>{if(!retired&&data.shiftId===requestedShift&&data.branchId===requestedBranch)setSummaryRecord({actorId,data});})
+        .catch(err=>{if(!retired)console.warn('Could not load live shift summary',err);})
+        .finally(()=>{if(!retired)setLoadingSummary(false);});
+    }else setLoadingSummary(false);
+    return ()=>{retired=true;};
+  },[isOpen,activeShift?.id,branchId,actorId,reportAllowed]);
 
   if (!isOpen) return null;
 
@@ -60,38 +90,26 @@ export function ShiftModal({
   const actualAmount = typeof closingCash === 'number' ? closingCash : 0;
   const difference = typeof closingCash === 'number' ? actualAmount - expectedAmount : 0;
 
-  const handlePrintThermal = () => {
-    if (!summary) return;
-    const effectiveSummary: ShiftClosingSummary = {
-      ...summary,
-      actualAmount: typeof closingCash === 'number' ? closingCash : summary.actualAmount,
-      difference: typeof closingCash === 'number' ? difference : summary.difference,
-      notes: notes || summary.notes,
-    };
-    const html = buildThermalZReportHtml(effectiveSummary, currency, lang);
-    const win = window.open('', '_blank', 'width=380,height=600');
-    if (win) {
-      win.document.write(html);
-      win.document.close();
-      addPrintPreviewExit(win);
-    }
+  const effectiveReport=():ShiftClosingSummary|null=>{
+    if(!summary||summary.shiftId!==activeShift?.id||summary.branchId!==branchId)return null;
+    if(summary.closedAt)return summary;
+    return {...summary,actualPreviewEntered:typeof closingCash==='number',actualAmount:typeof closingCash==='number'?closingCash:summary.actualAmount,
+      difference:typeof closingCash==='number'?difference:summary.difference,notes:notes||summary.notes};
   };
-
-  const handlePrintA4 = () => {
-    if (!summary) return;
-    const effectiveSummary: ShiftClosingSummary = {
-      ...summary,
-      actualAmount: typeof closingCash === 'number' ? closingCash : summary.actualAmount,
-      difference: typeof closingCash === 'number' ? difference : summary.difference,
-      notes: notes || summary.notes,
-    };
-    const html = buildA4ZReportHtml(effectiveSummary, currency, lang);
-    const win = window.open('', '_blank', 'width=900,height=800');
-    if (win) {
-      win.document.write(html);
-      win.document.close();
-      addPrintPreviewExit(win);
-    }
+  const handlePrintThermal=async()=>{
+    const s=effectiveReport();const scope=scopeForShift(true);
+    if(!s||!scope.current()||printingRef.current)return;
+    printingRef.current=true;
+    try{
+      const result=await requestThermalShiftReportPrint({summary:s,currency,lang,scope,cloud:false});
+      if(!result.accepted)show(isAr?'تعذر تأكيد طباعة تقرير الوردية. راجع الطابعة وسجل الطباعة قبل إعادة الطلب.':'Shift report printing was not confirmed. Check the printer and print log before retrying.','warning');
+      else if(!result.preview)show(isAr?'تم إرسال تقرير الوردية للطابعة المحددة':'Shift report submitted to the configured printer','success');
+    }finally{printingRef.current=false;}
+  };
+  const handlePrintA4=()=>{
+    const s=effectiveReport();const scope=scopeForShift(true);
+    if(!s||!scope.current()||printingRef.current)return;
+    openInlineShiftReportPreview(buildA4ZReportHtml(s,currency,lang),lang,scope);
   };
 
   const requestManagerApproval = async (
@@ -125,6 +143,7 @@ export function ShiftModal({
       show(isAr ? 'أدخل المبلغ الفعلي أولاً' : 'Enter the actual cash amount first', 'error');
       return;
     }
+    const autoReportScope=scopeForShift(false);
     setSensitiveAction('force_close');
     try {
       const { data, error } = await api.shifts.forceClose({
@@ -154,6 +173,7 @@ export function ShiftModal({
         branchId: branchId || '',
         currency,
         lang,
+        scope:autoReportScope,
       });
       if (!zQueued.accepted) {
         show(
@@ -215,6 +235,7 @@ export function ShiftModal({
       return;
     }
 
+    const autoReportScope=scopeForShift(false);
     setClosing(true);
     try {
       const { data, error } = await api.shifts.close({
@@ -261,6 +282,7 @@ export function ShiftModal({
         branchId: branchId || '',
         currency,
         lang,
+        scope:autoReportScope,
       });
       if (!zQueued.accepted) {
         show(
@@ -287,6 +309,7 @@ export function ShiftModal({
       return;
     }
 
+    const autoReportScope=scopeForShift(false);
     setClosing(true);
     try {
       const { data, error } = await api.shifts.closeWithOpenOrders({
@@ -307,6 +330,7 @@ export function ShiftModal({
         branchId: branchId || '',
         currency,
         lang,
+        scope:autoReportScope,
       });
       if (!zQueued.accepted) {
         show(

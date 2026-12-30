@@ -1,34 +1,20 @@
 import type { Language } from '@/lib/types';
-import { enqueueCloudReportPrint } from '@/features/pos/services/cloudPrint';
-import { isCloudPrintConfiguredForBranch } from '@/features/pos/services/printMode';
-import { openBrowserPrintDocument } from '@/features/pos/services/browserPrint';
-import { buildThermalZReportHtml, buildThermalZReportText } from './shiftClosingReport';
 import { fetchShiftClosingReportServer } from './shiftClosingFinancials';
+import { requestThermalShiftReportPrint, type ReportPrintScope } from './shiftReportPrint';
 
 export async function enqueueAutomaticShiftZReport(params: {
   shiftId: string;
   branchId: string;
   currency: string;
   lang: Language;
-}): Promise<{ accepted: boolean; jobId?: string; stationCode?: string; error?: string }> {
+  scope: ReportPrintScope;
+}): Promise<{ accepted: boolean; preview?: boolean; jobId?: string; stationCode?: string; error?: string }> {
   try {
+    if (!params.scope.current()) return {accepted:false,error:'PRINT_BRANCH_CHANGED'};
     const summary = await fetchShiftClosingReportServer(params.shiftId);
-    if (!isCloudPrintConfiguredForBranch(params.branchId)) {
-      return openBrowserPrintDocument(buildThermalZReportHtml(summary, params.currency, params.lang), 80)
-        ? { accepted: true }
-        : { accepted: false, error: 'BROWSER_PRINT_BLOCKED' };
-    }
-    return await enqueueCloudReportPrint({
-      branchId: params.branchId,
-      payload: {
-        text: buildThermalZReportText(summary, params.currency, params.lang),
-        paperWidthMm: 80,
-        copies: 1,
-      },
-      // One automatic close print per shift. Retrying the same close-side effect
-      // resolves to the same queue job instead of generating duplicate paper.
-      idempotencyKey: `zreport:auto:${params.shiftId}`,
-    });
+    if (summary.shiftId!==params.shiftId || summary.branchId!==params.branchId || !summary.closedAt || !params.scope.current())
+      return {accepted:false,error:'SHIFT_REPORT_SCOPE_MISMATCH'};
+    return await requestThermalShiftReportPrint({summary,currency:params.currency,lang:params.lang,scope:params.scope,automatic:true});
   } catch (error) {
     return {
       accepted: false,
