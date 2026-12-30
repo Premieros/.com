@@ -11,7 +11,7 @@ import { getActiveBranchId } from '@/lib/activeBranch';
 import { buildA4ZReportHtml, type ShiftClosingSummary } from '@/features/trade/services/shiftClosingReport';
 import { fetchShiftClosingReportServer } from '@/features/trade/services/shiftClosingFinancials';
 import { enqueueAutomaticShiftZReport } from '@/features/trade/services/automaticShiftPrint';
-import { openInlineShiftReportPreview,requestThermalShiftReportPrint,type ReportPrintScope } from '@/features/trade/services/shiftReportPrint';
+import { dismissInvalidInlineShiftReportPreview,openInlineShiftReportPreview,requestThermalShiftReportPrint,type ReportPrintScope } from '@/features/trade/services/shiftReportPrint';
 
 interface ShiftModalProps {
   isOpen: boolean;
@@ -37,13 +37,27 @@ export function ShiftModal({
   const {user,session,loading:authLoading}=useAuth();
   const actorId=!authLoading&&user?.is_active===true&&session?.user.id===user.id&&session.access_token?user.id:'';
   const printingRef=useRef(false);
-  const scopeState=useRef({actorId,branchId,shiftId:activeShift?.id,isOpen});
-  scopeState.current={actorId,branchId,shiftId:activeShift?.id,isOpen};
+  const reportMounted=useRef(true);
+  const reportAllowed=can('shifts.view')&&can('pos.view');
+  const ownerKey=JSON.stringify([actorId,branchId,reportAllowed,getActiveBranchId()]);
+  const manualKey=JSON.stringify([ownerKey,activeShift?.id,isOpen]);
+  const scopeState=useRef({actorId,branchId,shiftId:activeShift?.id,isOpen,allowed:reportAllowed,ownerKey,manualKey,generation:0,manualGeneration:0});
+  scopeState.current={actorId,branchId,shiftId:activeShift?.id,isOpen,allowed:reportAllowed,ownerKey,manualKey,
+    generation:scopeState.current.generation+(scopeState.current.ownerKey===ownerKey?0:1),
+    manualGeneration:scopeState.current.manualGeneration+(scopeState.current.manualKey===manualKey?0:1)};
+  useEffect(()=>{
+    reportMounted.current=true;
+    return()=>{reportMounted.current=false;scopeState.current.generation++;dismissInvalidInlineShiftReportPreview();};
+  },[]);
+  useEffect(()=>{dismissInvalidInlineShiftReportPreview();});
   const scopeForShift=(manual:boolean):ReportPrintScope=>{
     const requestedBranch=branchId,requestedShift=activeShift?.id,activeBranch=getActiveBranchId();
-    return {actorId,current:()=>Boolean(actorId&&requestedBranch&&scopeState.current.actorId===actorId&&
-      scopeState.current.branchId===requestedBranch&&getActiveBranchId()===activeBranch&&
-      (!manual||(scopeState.current.isOpen&&scopeState.current.shiftId===requestedShift)))};
+    const generation=scopeState.current.generation,manualGeneration=scopeState.current.manualGeneration;
+    // Automatic closing reports belong to the still-mounted POS owner, not
+    // the closing dialog; an explicit preview retires with that dialog.
+    return {actorId,current:()=>Boolean(reportMounted.current&&actorId&&requestedBranch&&scopeState.current.actorId===actorId&&
+      scopeState.current.allowed&&scopeState.current.generation===generation&&scopeState.current.branchId===requestedBranch&&getActiveBranchId()===activeBranch&&
+      (!manual||(scopeState.current.manualGeneration===manualGeneration&&scopeState.current.isOpen&&scopeState.current.shiftId===requestedShift)))};
   };
 
   const [closingCash, setClosingCash] = useState<number | ''>('');
@@ -58,7 +72,7 @@ export function ShiftModal({
   useEffect(() => {
     let retired=false;
     setSummaryRecord(null);
-    if (isOpen && activeShift?.id && branchId && actorId) {
+    if (isOpen && activeShift?.id && branchId && actorId && reportAllowed) {
       const requestedShift=activeShift.id,requestedBranch=branchId;
       setCloseBlock(null);
       setLoadingSummary(true);
@@ -68,7 +82,7 @@ export function ShiftModal({
         .finally(()=>{if(!retired)setLoadingSummary(false);});
     }else setLoadingSummary(false);
     return ()=>{retired=true;};
-  },[isOpen,activeShift?.id,branchId,actorId]);
+  },[isOpen,activeShift?.id,branchId,actorId,reportAllowed]);
 
   if (!isOpen) return null;
 
@@ -78,7 +92,8 @@ export function ShiftModal({
 
   const effectiveReport=():ShiftClosingSummary|null=>{
     if(!summary||summary.shiftId!==activeShift?.id||summary.branchId!==branchId)return null;
-    return {...summary,actualPreviewEntered:!summary.closedAt&&typeof closingCash==='number',actualAmount:typeof closingCash==='number'?closingCash:summary.actualAmount,
+    if(summary.closedAt)return summary;
+    return {...summary,actualPreviewEntered:typeof closingCash==='number',actualAmount:typeof closingCash==='number'?closingCash:summary.actualAmount,
       difference:typeof closingCash==='number'?difference:summary.difference,notes:notes||summary.notes};
   };
   const handlePrintThermal=async()=>{

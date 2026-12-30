@@ -12,6 +12,12 @@ export type ReportPrintScope = {
 };
 type ReportPrintResult = { accepted: boolean; preview?: boolean; error?: string; jobId?: string; stationCode?: string };
 let dismissPreview: (() => void) | undefined;
+let previewCurrent: (() => boolean) | undefined;
+
+/** Retire a preview owned by a workspace whose verified scope has changed. */
+export function dismissInvalidInlineShiftReportPreview(): void {
+  if (previewCurrent && !previewCurrent()) dismissPreview?.();
+}
 const inFlight = new Set<string>();
 const uncertain = new Set<string>();
 const autoAccepted = new Set<string>();
@@ -56,10 +62,11 @@ export function openInlineShiftReportPreview(html: string, lang: Language, scope
     if(disposed)return;disposed=true;
     window.removeEventListener('keydown',onKey);
     cleanup.branch?.();cleanup.auth?.();overlay.remove();
-    if(dismissPreview===dismiss)dismissPreview=undefined;
+    if(dismissPreview===dismiss){dismissPreview=undefined;previewCurrent=undefined;}
   };
   const onKey=(ev:KeyboardEvent)=>{if(ev.key==='Escape')dismiss()};
   dismissPreview=dismiss;
+  previewCurrent=scope.current;
   print.onclick=()=>{
     if (!scope.current() || disposed) { dismiss(); return; }
     if (print.disabled) return;

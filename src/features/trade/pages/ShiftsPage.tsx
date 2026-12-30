@@ -28,7 +28,7 @@ import { buildA4ZReportHtml } from '../services/shiftClosingReport';
 import { fetchShiftClosingReportServer } from '../services/shiftClosingFinancials';
 import { buildA4DayClosingReportHtml, fetchDayClosingReportServer } from '../services/dayClosingReport';
 import { getActiveBranchId } from '@/lib/activeBranch';
-import { openInlineShiftReportPreview, requestThermalShiftReportPrint, type ReportPrintScope } from '../services/shiftReportPrint';
+import { dismissInvalidInlineShiftReportPreview, openInlineShiftReportPreview, requestThermalShiftReportPrint, type ReportPrintScope } from '../services/shiftReportPrint';
 import { enqueueAutomaticShiftZReport } from '../services/automaticShiftPrint';
 
 interface ShiftUserRow { id: string; full_name: string | null; email: string | null; }
@@ -110,11 +110,27 @@ export function ShiftsPage() {
   const [printingId, setPrintingId] = useState<string | null>(null);
   const printingRef = useRef(false);
   const actorId=!authLoading&&user?.is_active===true&&session?.user.id===user.id&&session.access_token?user.id:'';
-  const reportContext = useRef({ actorId, branches: branchScope.selectedBranchIds });
-  reportContext.current = { actorId, branches: branchScope.selectedBranchIds };
+  const reportMounted = useRef(true);
+  const reportAllowed = can('shifts.view') && !branchScope.loading;
+  const reportKey = JSON.stringify([actorId, reportAllowed, [...branchScope.selectedBranchIds].sort(), getActiveBranchId()]);
+  const reportContext = useRef({ key: reportKey, generation: 0, actorId, allowed: reportAllowed, branches: branchScope.selectedBranchIds });
+  reportContext.current = {
+    key: reportKey, generation: reportContext.current.generation + (reportContext.current.key === reportKey ? 0 : 1),
+    actorId, allowed: reportAllowed, branches: branchScope.selectedBranchIds,
+  };
+  useEffect(() => {
+    reportMounted.current=true;
+    return () => {
+      reportMounted.current=false;
+      reportContext.current.generation++;
+      dismissInvalidInlineShiftReportPreview();
+    };
+  },[]);
+  useEffect(() => { dismissInvalidInlineShiftReportPreview(); });
   const scopeForReport = (branchId: string): ReportPrintScope => {
-    const active = getActiveBranchId();
-    return {actorId,current:()=>Boolean(actorId && branchId && reportContext.current.actorId===actorId &&
+    const active = getActiveBranchId(), generation=reportContext.current.generation;
+    return {actorId,current:()=>Boolean(reportMounted.current && actorId && branchId && reportContext.current.actorId===actorId &&
+      reportContext.current.generation===generation && reportContext.current.allowed &&
       reportContext.current.branches.includes(branchId) && getActiveBranchId()===active)};
   };
   const [dayCloseModal, setDayCloseModal] = useState(false);

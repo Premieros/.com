@@ -2,6 +2,7 @@
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { act,cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { formatFinancialCurrency } from '@/lib/format';
 import type { ShiftClosingSummary } from '@/features/trade/services/shiftClosingReport';
 const m=vi.hoisted(()=>({
   report:vi.fn(),day:vi.fn(),cloud:vi.fn(),native:vi.fn(),show:vi.fn(),authEvent:vi.fn(),
@@ -37,7 +38,7 @@ import { ShiftsPage } from '@/features/trade/pages/ShiftsPage';
 import { ShiftModal } from '@/features/pos/components/shift/ShiftModal';
 import { enqueueAutomaticShiftZReport } from '@/features/trade/services/automaticShiftPrint';
 import { requestThermalShiftReportPrint } from '@/features/trade/services/shiftReportPrint';
-beforeEach(()=>{vi.resetAllMocks();m.bridge=false;m.cloudEnabled=false;m.actor='cashier1';m.selected=['branch1'];setActiveBranchId('branch1');m.report.mockResolvedValue(summary);m.day.mockResolvedValue({branchId:'branch1',businessDate:'2026-12-30'});m.native.mockResolvedValue({success:true,state:'accepted'});m.cloud.mockResolvedValue({accepted:true});vi.spyOn(window,'open').mockReturnValue(null);});
+beforeEach(()=>{vi.resetAllMocks();m.bridge=false;m.cloudEnabled=false;m.actor='cashier1';m.selected=['branch1'];m.permissions=()=>true;setActiveBranchId('branch1');m.report.mockResolvedValue(summary);m.day.mockResolvedValue({branchId:'branch1',businessDate:'2026-12-30'});m.native.mockResolvedValue({success:true,state:'accepted'});m.cloud.mockResolvedValue({accepted:true});vi.spyOn(window,'open').mockReturnValue(null);});
 afterEach(()=>{cleanup();const modal=document.querySelector('[data-shift-print-preview]');if(modal){fireEvent.click(modal.querySelectorAll('button')[0]);}vi.restoreAllMocks();});
 const page=()=>render(<MemoryRouter><ShiftsPage/></MemoryRouter>);
 const scope={actorId:'cashier1',current:()=>true};
@@ -75,6 +76,41 @@ describe('Z report does not require popup permission',()=>{
     expect(document.querySelector('[data-shift-print-preview]')).toBeNull();
     setActiveBranchId('branch1');fireEvent.click(screen.getAllByTitle('Print Thermal Z-Report')[0]);await openPreview();
     act(()=>setActiveBranchId('branch2'));expect(document.querySelector('[data-shift-print-preview]')).toBeNull();
+  });
+  it('retires a pending report when the shifts workspace unmounts',async()=>{
+    const view=page();let finish!:(v:ShiftClosingSummary)=>void;
+    m.report.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    fireEvent.click(screen.getAllByTitle('Print Thermal Z-Report')[0]);
+    view.unmount();await act(async()=>finish(summary));
+    expect(document.querySelector('[data-shift-print-preview]')).toBeNull();
+    expect(m.native).not.toHaveBeenCalled();expect(m.cloud).not.toHaveBeenCalled();
+  });
+  it('dismisses an existing preview immediately on permission revocation or unmount',async()=>{
+    const view=page();fireEvent.click(screen.getAllByTitle('Print Thermal Z-Report')[0]);await openPreview();
+    m.permissions=()=>false;
+    view.rerender(<MemoryRouter><ShiftsPage/></MemoryRouter>);
+    expect(document.querySelector('[data-shift-print-preview]')).toBeNull();
+    m.permissions=()=>true;view.rerender(<MemoryRouter><ShiftsPage/></MemoryRouter>);
+    fireEvent.click(screen.getAllByTitle('Print Thermal Z-Report')[0]);await openPreview();
+    view.unmount();expect(document.querySelector('[data-shift-print-preview]')).toBeNull();
+  });
+  it('a closed summary never substitutes local counted cash or notes for recorded values',async()=>{
+    render(<ShiftModal isOpen onClose={vi.fn()} branchId="branch1" activeShift={{id:'shift1',expected:123,opened_at:shift.opened_at,opening_amount:10}} currency="EGP" onShiftClosed={vi.fn()}/>);
+    const btn=await screen.findByRole('button',{name:'Print Thermal Z-Report'});
+    fireEvent.change(screen.getByPlaceholderText('0.00'),{target:{value:'987654'}});
+    fireEvent.change(screen.getByPlaceholderText('Any closing remarks...'),{target:{value:'local-only-note'}});
+    fireEvent.click(btn);const overlay=await openPreview();const frame=overlay.querySelector('iframe')!;
+    expect(frame.srcdoc).toContain('Actual recorded cash count');
+    expect(frame.srcdoc).toContain(formatFinancialCurrency(summary.actualAmount,'EGP','en'));
+    expect(frame.srcdoc).not.toContain(formatFinancialCurrency(987654,'EGP','en'));
+    expect(frame.srcdoc).toContain('test snapshot');expect(frame.srcdoc).not.toContain('local-only-note');
+  });
+  it('closing the POS dialog retires its manual report preview even without a branch change',async()=>{
+    const props={onClose:vi.fn(),branchId:'branch1',activeShift:{id:'shift1',expected:123,opened_at:shift.opened_at,opening_amount:10},currency:'EGP',onShiftClosed:vi.fn()};
+    const view=render(<ShiftModal {...props} isOpen/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Print Thermal Z-Report'}));await openPreview();
+    view.rerender(<ShiftModal {...props} isOpen={false}/>);
+    expect(document.querySelector('[data-shift-print-preview]')).toBeNull();
   });
   it('POS shift modal uses same in-app preview with operator-entered values intact',async()=>{
     render(<ShiftModal isOpen onClose={vi.fn()} branchId="branch1" activeShift={{id:'shift1',expected:123,opened_at:shift.opened_at,opening_amount:10}} currency="EGP" onShiftClosed={vi.fn()}/>);
