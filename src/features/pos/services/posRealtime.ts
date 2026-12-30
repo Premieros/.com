@@ -31,6 +31,7 @@ interface SharedChannel {
   pendingListeners: Set<() => void>;
   timer: ReturnType<typeof setTimeout> | null;
   debounceMs: number;
+  pendingSince: number | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -80,6 +81,7 @@ export function posRealtimeEventMatchesWatchedOrders(
 
 // One realtime channel per branch, ref-counted. Server-side branch filters remain
 // on tables that carry branch_id; order_items relevance is filtered per listener.
+const MAX_REFRESH_WAIT_MS = 1_000;
 const sharedChannels = new Map<string, SharedChannel>();
 
 function getSharedChannel(branchId: string, debounceMs: number): SharedChannel {
@@ -92,6 +94,24 @@ function getSharedChannel(branchId: string, debounceMs: number): SharedChannel {
     pendingListeners: new Set(),
     timer: null,
     debounceMs,
+    pendingSince: null,
+  };
+
+  const schedule = () => {
+    if (entry.pendingListeners.size === 0) return;
+    const now = Date.now();
+    entry.pendingSince ??= now;
+    // Keep quiet-period coalescing, but do not let sustained events defer a
+    // verified snapshot indefinitely. This timer only exists for queued events.
+    const delay = Math.min(entry.debounceMs, Math.max(0, MAX_REFRESH_WAIT_MS - (now - entry.pendingSince)));
+    if (entry.timer !== null) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+      entry.timer = null;
+      entry.pendingSince = null;
+      const pending = [...entry.pendingListeners];
+      entry.pendingListeners.clear();
+      pending.forEach((listener) => listener());
+    }, delay);
   };
 
   const trigger = (event: PosRealtimeEvent) => {
@@ -100,15 +120,7 @@ function getSharedChannel(branchId: string, debounceMs: number): SharedChannel {
         entry.pendingListeners.add(listener.onEvent);
       }
     }
-    if (entry.pendingListeners.size === 0) return;
-
-    if (entry.timer) clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => {
-      entry.timer = null;
-      const pending = [...entry.pendingListeners];
-      entry.pendingListeners.clear();
-      pending.forEach((listener) => listener());
-    }, entry.debounceMs);
+    schedule();
   };
 
   entry.channel = supabase
@@ -139,15 +151,7 @@ function getSharedChannel(branchId: string, debounceMs: number): SharedChannel {
       // successful rejoin, without replaying any writes or adding polling.
       if (status === 'SUBSCRIBED' && !(typeof document !== 'undefined' && document.hidden)) {
         for (const listener of entry.listeners) entry.pendingListeners.add(listener.onEvent);
-        if (entry.pendingListeners.size > 0) {
-          if (entry.timer) clearTimeout(entry.timer);
-          entry.timer = setTimeout(() => {
-            entry.timer = null;
-            const pending = [...entry.pendingListeners];
-            entry.pendingListeners.clear();
-            pending.forEach((callback) => callback());
-          }, entry.debounceMs);
-        }
+        schedule();
       }
     });
 
@@ -168,8 +172,12 @@ export function subscribePosRealtime({
   return () => {
     entry.listeners.delete(registration);
     entry.pendingListeners.delete(onEvent);
+    if (entry.pendingListeners.size === 0) {
+      if (entry.timer !== null) clearTimeout(entry.timer);
+      entry.timer = null;
+      entry.pendingSince = null;
+    }
     if (entry.listeners.size === 0) {
-      if (entry.timer) clearTimeout(entry.timer);
       entry.pendingListeners.clear();
       void supabase.removeChannel(entry.channel);
       sharedChannels.delete(branchId);
