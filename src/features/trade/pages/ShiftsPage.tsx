@@ -1,7 +1,6 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
-import { addPrintPreviewExit } from '@/lib/printPreviewExit';
 import { useMovementActors } from '@/hooks/useMovementActors';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Timer, Play, Square, Printer, FileText, CalendarCheck, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -25,12 +24,11 @@ import { BranchBadge } from '@/components/BranchBadge';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
 import type { Shift, RpcResult } from '@/lib/types';
-import { buildThermalZReportHtml, buildThermalZReportText, buildA4ZReportHtml } from '../services/shiftClosingReport';
+import { buildA4ZReportHtml } from '../services/shiftClosingReport';
 import { fetchShiftClosingReportServer } from '../services/shiftClosingFinancials';
 import { buildA4DayClosingReportHtml, fetchDayClosingReportServer } from '../services/dayClosingReport';
-import { enqueueCloudReportPrint } from '../../pos/services/cloudPrint';
-import { isCloudPrintConfiguredForBranch } from '../../pos/services/printMode';
-import { openBrowserPrintDocument } from '../../pos/services/browserPrint';
+import { getActiveBranchId } from '@/lib/activeBranch';
+import { dismissInvalidInlineShiftReportPreview, openInlineShiftReportPreview, requestThermalShiftReportPrint, type ReportPrintScope } from '../services/shiftReportPrint';
 import { enqueueAutomaticShiftZReport } from '../services/automaticShiftPrint';
 
 interface ShiftUserRow { id: string; full_name: string | null; email: string | null; }
@@ -78,7 +76,7 @@ function businessDateForShift(openedAt: string, businessDayStart = '00:00'): str
 export function ShiftsPage() {
   const { t, lang } = useLanguage();
   const { show } = useToast();
-  const { user } = useAuth();
+  const { user,session,loading:authLoading } = useAuth();
   const branchFilter = useBranchFilter();
   const branchScope = useBranchScope();
   const can = useCan();
@@ -110,6 +108,31 @@ export function ShiftsPage() {
   const [closeBlock, setCloseBlock] = useState<CloseBlock | null>(null);
   const [closing, setClosing] = useState(false);
   const [printingId, setPrintingId] = useState<string | null>(null);
+  const printingRef = useRef(false);
+  const actorId=!authLoading&&user?.is_active===true&&session?.user.id===user.id&&session.access_token?user.id:'';
+  const reportMounted = useRef(true);
+  const reportAllowed = can('shifts.view') && !branchScope.loading;
+  const reportKey = JSON.stringify([actorId, reportAllowed, [...branchScope.selectedBranchIds].sort(), getActiveBranchId()]);
+  const reportContext = useRef({ key: reportKey, generation: 0, actorId, allowed: reportAllowed, branches: branchScope.selectedBranchIds });
+  reportContext.current = {
+    key: reportKey, generation: reportContext.current.generation + (reportContext.current.key === reportKey ? 0 : 1),
+    actorId, allowed: reportAllowed, branches: branchScope.selectedBranchIds,
+  };
+  useEffect(() => {
+    reportMounted.current=true;
+    return () => {
+      reportMounted.current=false;
+      reportContext.current.generation++;
+      dismissInvalidInlineShiftReportPreview();
+    };
+  },[]);
+  useEffect(() => { dismissInvalidInlineShiftReportPreview(); });
+  const scopeForReport = (branchId: string): ReportPrintScope => {
+    const active = getActiveBranchId(), generation=reportContext.current.generation;
+    return {actorId,current:()=>Boolean(reportMounted.current && actorId && branchId && reportContext.current.actorId===actorId &&
+      reportContext.current.generation===generation && reportContext.current.allowed &&
+      reportContext.current.branches.includes(branchId) && getActiveBranchId()===active)};
+  };
   const [dayCloseModal, setDayCloseModal] = useState(false);
   const [dayClosing, setDayClosing] = useState(false);
   const [dayDate, setDayDate] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }));
@@ -196,7 +219,7 @@ export function ShiftsPage() {
     setCloseForm({ actual_amount: expected, notes: '' });
   };
 
-  const finishClose = async (res: ShiftCloseResult, preservedOpenOrders: boolean) => {
+  const finishClose = async (res: ShiftCloseResult, preservedOpenOrders: boolean, autoReportScope: ReportPrintScope) => {
     if (!closeTarget) return;
     await logAudit('update', 'shifts', closeTarget.id, {
       expected: res.expected,
@@ -212,8 +235,9 @@ export function ShiftsPage() {
     const zQueued = await enqueueAutomaticShiftZReport({
       shiftId: closeTarget.id,
       branchId: closeTarget.branch_id,
-      currency,
+      currency: effectiveSettings(closeTarget.branch_id)?.currency || currency,
       lang,
+      scope: autoReportScope,
     });
     if (!zQueued.accepted) {
       show(
@@ -240,6 +264,7 @@ export function ShiftsPage() {
 
   const closeShift = async () => {
     if (!closeTarget || closing) return;
+    const autoReportScope=scopeForReport(closeTarget.branch_id);
     setClosing(true);
     try {
       const { data, error: closeError } = await api.shifts.close({
@@ -267,7 +292,7 @@ export function ShiftsPage() {
         show(res?.detail || res?.error || t('error'), 'error');
         return;
       }
-      await finishClose(res, false);
+      await finishClose(res, false, autoReportScope);
     } finally {
       setClosing(false);
     }
@@ -275,6 +300,7 @@ export function ShiftsPage() {
 
   const closeShiftWithOpenOrders = async () => {
     if (!closeTarget || closing || !can('shifts.close') || !can('shifts.close_with_open_orders')) return;
+    const autoReportScope=scopeForReport(closeTarget.branch_id);
     setClosing(true);
     try {
       const { data, error: closeError } = await api.shifts.closeWithOpenOrders({
@@ -288,51 +314,37 @@ export function ShiftsPage() {
         show(res?.detail || res?.error || t('error'), 'error');
         return;
       }
-      await finishClose(res, true);
+      await finishClose(res, true, autoReportScope);
     } finally {
       setClosing(false);
     }
   };
 
   const handlePrintZReport = async (shift: Shift, format: 'thermal' | 'a4') => {
+    if(printingRef.current)return;
+    const scope=scopeForReport(shift.branch_id);
+    if(!scope.current())return;
+    printingRef.current=true;
     setPrintingId(shift.id);
     try {
-      const summary = await fetchShiftClosingReportServer(shift.id);
-      if (format === 'thermal') {
-        if (!isCloudPrintConfiguredForBranch(shift.branch_id)) {
-          if (!openBrowserPrintDocument(buildThermalZReportHtml(summary, currency, lang), 80)) {
-            show(isAr ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة.' : 'Print popup blocked. Allow popups.', 'warning');
-          }
-          return;
+      const summary=await fetchShiftClosingReportServer(shift.id);
+      if(!scope.current()||summary.shiftId!==shift.id||summary.branchId!==shift.branch_id)throw Error('SHIFT_REPORT_SCOPE_MISMATCH');
+      const reportCurrency=effectiveSettings(shift.branch_id)?.currency||currency;
+      if(format==='thermal'){
+        const result=await requestThermalShiftReportPrint({summary,currency:reportCurrency,lang,scope});
+        if(!result.accepted){
+          show(isAr?'تعذر تأكيد طباعة تقرير الوردية. راجع الطابعة وسجل الطباعة قبل إعادة الطلب.':'Shift report printing was not confirmed. Check the printer and print log before retrying.','warning');
+        }else if(!result.preview){
+          show(isAr?'تم إرسال Z-Report إلى محطة طباعة الكاشير':'Z-Report submitted to the cashier print station','success');
         }
-        const text = buildThermalZReportText(summary, currency, lang);
-        const queued = await enqueueCloudReportPrint({
-          branchId: shift.branch_id,
-          payload: { text, paperWidthMm: 80, copies: 1 },
-          idempotencyKey: `zreport:${shift.id}:${summary.closedAt || 'open'}:${Date.now()}`,
-        });
-        if (!queued.accepted) {
-          show(
-            isAr
-              ? `تعذر إرسال Z-Report لمحطة الكاشير: ${queued.error || 'PRINT_QUEUE_FAILED'}`
-              : `Could not queue Z-Report to cashier station: ${queued.error || 'PRINT_QUEUE_FAILED'}`,
-            'error',
-          );
-          return;
-        }
-        show(
-          isAr ? 'تم إرسال Z-Report إلى محطة طباعة الكاشير' : 'Z-Report queued to the cashier print station',
-          'success',
-        );
         return;
       }
-
-      const html = buildA4ZReportHtml(summary, currency, lang);
-      const w = window.open('', '_blank', 'width=900,height=800');
-      if (w) { w.document.write(html); w.document.close(); addPrintPreviewExit(w); }
-    } catch (err: unknown) {
-      show(err instanceof Error ? err.message : 'Error generating report', 'error');
-    } finally {
+      if(!openInlineShiftReportPreview(buildA4ZReportHtml(summary,reportCurrency,lang),lang,scope))
+        throw Error('PRINT_BRANCH_CHANGED');
+    }catch(err:unknown){
+      show(err instanceof Error?err.message:'Error generating report','error');
+    }finally{
+      printingRef.current=false;
       setPrintingId(null);
     }
   };
@@ -347,21 +359,29 @@ export function ShiftsPage() {
       : dayDate;
   };
 
-  const printDayReport = async (reportDateOverride?: string) => {
+  const printDayReport = async (reportDateOverride?: string, autoScope?: { branchId:string; scope:ReportPrintScope }) => {
     if (!targetBranchId) { show(t('selectBranchFirst'), 'error'); return; }
-    const reportDate = reportDateOverride || await resolveCurrentBusinessDate();
+    if(printingRef.current)return;
+    const requestedBranch=autoScope?.branchId||targetBranchId;
+    const scope=autoScope?.scope||scopeForReport(requestedBranch);
+    if(!scope.current())return;
+    printingRef.current=true;
     try {
-      const report = await fetchDayClosingReportServer(targetBranchId, reportDate);
-      const html = buildA4DayClosingReportHtml(report, currency, lang);
-      const w = window.open('', '_blank', 'width=1000,height=850');
-      if (w) { w.document.write(html); w.document.close(); addPrintPreviewExit(w); }
-    } catch (err: unknown) {
-      show(err instanceof Error ? err.message : (isAr ? 'تعذر تحميل تقرير اليوم' : 'Could not load day report'), 'error');
-    }
+      const reportDate=reportDateOverride||await resolveCurrentBusinessDate();
+      if(!scope.current())return;
+      const report=await fetchDayClosingReportServer(requestedBranch,reportDate);
+      if(!scope.current()||report.branchId!==requestedBranch||report.businessDate!==reportDate)throw Error('DAY_REPORT_SCOPE_MISMATCH');
+      const reportCurrency=effectiveSettings(requestedBranch)?.currency||currency;
+      if(!openInlineShiftReportPreview(buildA4DayClosingReportHtml(report,reportCurrency,lang),lang,scope))
+        throw Error('PRINT_BRANCH_CHANGED');
+    }catch(err:unknown){
+      show(err instanceof Error?err.message:(isAr?'تعذر تحميل تقرير اليوم':'Could not load day report'),'error');
+    }finally{printingRef.current=false;}
   };
 
   const closeDay = async () => {
     if (!targetBranchId || dayClosing) { if (!targetBranchId) show(t('selectBranchFirst'), 'error'); return; }
+    const autoScope={branchId:targetBranchId,scope:scopeForReport(targetBranchId)};
     setDayClosing(true);
     try {
       const { data, error: closeError } = await api.shifts.dayClose({
@@ -421,7 +441,7 @@ export function ShiftsPage() {
           : (isAr ? 'تم إغلاق اليوم وحفظ التقرير الثابت' : 'Day closed and immutable snapshot saved'), 'success');
       setDayCloseModal(false);
       await reloadShifts();
-      await printDayReport(closedBusinessDate);
+      await printDayReport(closedBusinessDate,autoScope);
     } finally {
       setDayClosing(false);
     }

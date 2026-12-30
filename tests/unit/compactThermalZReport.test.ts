@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatFinancialCurrency } from '@/lib/format';
 import {
   buildA4ZReportHtml, buildThermalZReportHtml, buildThermalZReportText, type ShiftClosingSummary,
 } from '@/features/trade/services/shiftClosingReport';
@@ -38,9 +38,14 @@ describe('compact Premier thermal Z report', () => {
     expect(html).toContain('UNIQUE-INVOICE');
     expect(html).toContain('UNIQUE-EXPENSE');
     expect(html).toContain(lang === 'ar' ? 'طرق الدفع' : 'PAYMENT METHODS');
-    for (const amount of [summary.netSales, summary.expenses, summary.expectedAmount, summary.actualAmount, summary.difference]) {
+    for (const amount of [summary.netSales, summary.expenses]) {
       expect(html).toContain(formatCurrency(amount, 'EGP', lang));
     }
+    // Drawer rows use precision-preserving formatting, and remain distinct from sales.
+    for (const amount of [summary.expectedAmount, summary.actualAmount, summary.difference, summary.expectedAmount-summary.openingAmount]) {
+      for (const output of [html,a4]) expect(output).toContain(formatFinancialCurrency(amount,'EGP',lang));
+    }
+    expect(html).toContain(lang==='ar'?'صافي حركة الدرج (دون رصيد الافتتاح)':'Net drawer movement (excludes opening)');
     expect(a4).toContain('UNIQUE-PRODUCT');
     expect(a4).toContain('UNIQUE-INGREDIENT');
   });

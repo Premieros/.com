@@ -1,5 +1,5 @@
 import { supabase } from '@/api';
-import { formatCurrency, formatDateTime, escapeHtml } from '@/lib/format';
+import { formatCurrency, formatFinancialCurrency, formatDateTime, escapeHtml } from '@/lib/format';
 import type { Language } from '@/lib/types';
 
 export interface ShiftClosingSummary {
@@ -12,6 +12,8 @@ export interface ShiftClosingSummary {
   openingAmount: number;
   expectedAmount: number;
   actualAmount: number;
+  // Client-entered count on an open POS preview only; never a recorded close.
+  actualPreviewEntered?: boolean;
   difference: number;
   notes: string | null;
 
@@ -422,7 +424,7 @@ export function buildThermalZReportText(summary: ShiftClosingSummary, currency =
     `${isAr ? 'الإلغاءات' : 'Voids'}: ${money(summary.voids)}`,
     `${isAr ? 'المصروفات' : 'Expenses'}: ${money(summary.expenses)}`,
     `${isAr ? 'مشتريات كاش' : 'Cash Purchases'}: ${money(summary.cashPurchases || 0)}`,
-    `${isAr ? 'صافي المبيعات' : 'Net Sales'}: ${money(summary.netSales)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
+    `${isAr ? 'صافي المبيعات (كل طرق الدفع)' : 'Net Sales (all payment methods)'}: ${money(summary.netSales)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
     `${isAr ? 'صافي الإيراد' : 'Net Revenue'}: ${money(summary.netRevenue)}${returnSummaryMismatch ? (isAr ? ' (ملخص يحتاج مطابقة)' : ' (summary needs reconciliation)') : ''}`,
     line,
     summary.recordedMovementSummaryApplied ? (isAr ? 'صافي حركات طرق الدفع' : 'NET PAYMENT MOVEMENTS') : (isAr ? 'طرق الدفع / PAYMENTS' : 'PAYMENTS'),
@@ -445,13 +447,16 @@ export function buildThermalZReportText(summary: ShiftClosingSummary, currency =
     rows.push(isAr ? 'ضريبة المرتجعات غير مؤكدة في هذا التقرير' : 'Refund VAT is not verified in this report');
   }
 
+  const drawer=drawerPresentation(summary,isAr);
+  const drawerMoney=(n:number)=>Number.isFinite(n)?money(n):drawer.unavailable;
   rows.push(
     line,
     isAr ? 'النقدية / CASH DRAWER' : 'CASH DRAWER',
-    `${isAr ? 'رصيد الافتتاح' : 'Opening Cash'}: ${money(summary.openingAmount)}`,
-    `${isAr ? 'المتوقع بالدرج' : 'Expected Cash'}: ${money(summary.expectedAmount)}`,
-    `${isAr ? 'الفعلي بالدرج' : 'Actual Counted'}: ${money(summary.actualAmount)}`,
-    `${isAr ? 'الفارق' : 'Difference'}: ${money(summary.difference)}`,
+    `${isAr ? 'رصيد الافتتاح' : 'Opening Cash'}: ${drawerMoney(summary.openingAmount)}`,
+    `${drawer.movement}: ${drawerMoney(drawer.movementAmount)}`,
+    `${drawer.expected}: ${drawerMoney(summary.expectedAmount)}`,
+    `${drawer.actual}: ${drawer.counted?drawerMoney(summary.actualAmount):drawer.notCounted}`,
+    `${drawer.difference}: ${drawer.counted?drawerMoney(summary.difference):drawer.notCounted}`,
     line,
     isAr
       ? 'التفاصيل الكاملة متاحة في تقرير A4'
@@ -461,11 +466,31 @@ export function buildThermalZReportText(summary: ShiftClosingSummary, currency =
   return rows.join('\r\n');
 }
 
+// One display-only explanation of the saved drawer expectation. It does not
+// derive a new balance or change any recorded closing amount.
+function drawerPresentation(summary:ShiftClosingSummary,isAr:boolean){
+  const counted=Boolean(summary.closedAt||summary.actualPreviewEntered);
+  return {
+    counted,
+    expected:isAr?'المبلغ المطلوب عدّه بالدرج (المتوقع)':'Expected cash to count',
+    movement:isAr?'صافي حركة الدرج (دون رصيد الافتتاح)':'Net drawer movement (excludes opening)',
+    movementAmount:summary.expectedAmount-summary.openingAmount,
+    actual:summary.closedAt?(isAr?'النقدية الفعلية المسجلة (العد)':'Actual recorded cash count'):
+      (isAr?'النقدية المدخلة (معاينة قبل الإغلاق)':'Entered count (before-close preview)'),
+    difference:summary.closedAt?(isAr?'الفارق المسجل (عجز / زيادة)':'Recorded difference (short / over)'):
+      (isAr?'الفارق في المعاينة':'Preview difference'),
+    notCounted:isAr?'لم يتم العد بعد':'Not counted yet',
+    unavailable:isAr?'غير متاح':'Unavailable',
+  };
+}
+
 export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency = 'EGP', lang: Language = 'ar'): string {
   const isAr = lang === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
 
-  const diffColor = Math.abs(summary.difference) > 0.01 ? '#dc2626' : '#16a34a';
+  const drawer=drawerPresentation(summary,isAr);
+  const drawerMoney=(n:number)=>Number.isFinite(n)?formatFinancialCurrency(n,currency,lang):drawer.unavailable;
+  const diffColor = !drawer.counted ? '#64748b' : Math.abs(summary.difference) > 0.01 ? '#dc2626' : '#16a34a';
 
   return `<!doctype html>
 <html dir="${dir}" lang="${isAr ? 'ar' : 'en'}">
@@ -560,7 +585,7 @@ export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency =
   ${(summary.recordedReturnDetails?.length || summary.recordedReturnsIncomplete) ? `<div class="flex justify-between py-1"><span>${isAr ? 'مرتجعات الوردية المسجلة:' : 'Recorded shift refunds:'}</span><span>${formatCurrency(-(summary.recordedReturnDetails || []).reduce((sum,ret)=>sum+ret.amount,0),currency,lang)}</span></div>` : ''}
   ${(summary.recordedReturnsIncomplete || (summary.recordedReturnDetails?.length && Math.abs(summary.recordedReturnDetails.reduce((sum,ret)=>sum+ret.amount,0)-summary.returns)>0.005)) ? `<div style="font-size:9px;">${isAr ? 'ملخص صافي المبيعات يحتاج مطابقة' : 'Net sales summary needs reconciliation'}</div>` : ''}
   <div class="flex justify-between py-1 font-black border-t border-b" style="font-size: 12px;">
-    <span>${isAr ? 'صافي المبيعات:' : 'Net Sales:'}</span>
+    <span>${isAr ? 'صافي المبيعات (كل طرق الدفع):' : 'Net Sales (all payment methods):'}</span>
     <span>${formatCurrency(summary.netSales, currency, lang)}</span>
   </div>
 
@@ -596,7 +621,7 @@ export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency =
   <div class="section-title">${isAr ? 'تسوية الدرج والنقدية' : 'CASH RECONCILIATION'}</div>
   <div class="flex justify-between py-1">
     <span>${isAr ? 'رصيد الافتتاح:' : 'Opening Cash:'}</span>
-    <span>${formatCurrency(summary.openingAmount, currency, lang)}</span>
+    <span>${drawerMoney(summary.openingAmount)}</span>
   </div>
   <div class="flex justify-between py-1">
     <span>${isAr ? 'المصروفات:' : 'Expenses:'}</span>
@@ -607,16 +632,20 @@ export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency =
     <span>-${formatCurrency(summary.cashPurchases || 0, currency, lang)}</span>
   </div>
   <div class="flex justify-between py-1">
-    <span>${isAr ? 'المتوقع بالدرج:' : 'Expected Cash:'}</span>
-    <span class="font-bold">${formatCurrency(summary.expectedAmount, currency, lang)}</span>
+    <span>${drawer.movement}:</span>
+    <span>${drawerMoney(drawer.movementAmount)}</span>
+  </div>
+  <div class="flex justify-between py-1 font-black border-b">
+    <span>${drawer.expected}:</span>
+    <span>${drawerMoney(summary.expectedAmount)}</span>
   </div>
   <div class="flex justify-between py-1">
-    <span>${isAr ? 'الفعلي بالدرج:' : 'Actual Counted:'}</span>
-    <span class="font-bold">${formatCurrency(summary.actualAmount, currency, lang)}</span>
+    <span>${drawer.actual}:</span>
+    <span class="font-bold">${drawer.counted?drawerMoney(summary.actualAmount):drawer.notCounted}</span>
   </div>
   <div class="flex justify-between py-1 font-black" style="color: ${diffColor};">
-    <span>${isAr ? 'الفارق (عجز / زيادة):' : 'Difference:'}</span>
-    <span>${formatCurrency(summary.difference, currency, lang)}</span>
+    <span>${drawer.difference}:</span>
+    <span>${drawer.counted?drawerMoney(summary.difference):drawer.notCounted}</span>
   </div>
 
   ${(summary.expenseDetails || []).length > 0 ? `
@@ -670,7 +699,9 @@ export function buildThermalZReportHtml(summary: ShiftClosingSummary, currency =
 export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP', lang: Language = 'ar'): string {
   const isAr = lang === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
-  const diffColor = Math.abs(summary.difference) > 0.01 ? '#dc2626' : '#16a34a';
+  const drawer=drawerPresentation(summary,isAr);
+  const drawerMoney=(n:number)=>Number.isFinite(n)?formatFinancialCurrency(n,currency,lang):drawer.unavailable;
+  const diffColor = !drawer.counted ? '#64748b' : Math.abs(summary.difference) > 0.01 ? '#dc2626' : '#16a34a';
 
   return `<!doctype html>
 <html dir="${dir}" lang="${isAr ? 'ar' : 'en'}">
@@ -768,7 +799,7 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
     <!-- Top KPI Cards -->
     <div class="grid-4">
       <div class="card">
-        <div class="label">${isAr ? 'صافي المبيعات' : 'Net Sales'}</div>
+        <div class="label">${isAr ? 'صافي المبيعات (كل طرق الدفع)' : 'Net Sales (all payment methods)'}</div>
         <div class="val" style="color: #2563eb;">${formatCurrency(summary.netSales, currency, lang)}</div>
       </div>
       <div class="card">
@@ -780,8 +811,8 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
         <div class="val">${formatCurrency(summary.avgTicket, currency, lang)}</div>
       </div>
       <div class="card">
-        <div class="label">${isAr ? 'فارق الصندوق' : 'Drawer Difference'}</div>
-        <div class="val" style="color: ${diffColor};">${formatCurrency(summary.difference, currency, lang)}</div>
+        <div class="label">${drawer.expected}</div>
+        <div class="val" style="color: #2563eb;">${drawerMoney(summary.expectedAmount)}</div>
       </div>
     </div>
 
@@ -796,7 +827,7 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
             <tr><td>${(summary.recordedReturnDetails?.length || summary.recordedReturnsIncomplete) ? (isAr ? 'ضريبة المبيعات الأصلية:' : 'Original sales tax:') : (isAr ? 'إجمالي الضرائب:' : 'Total Taxes:')}</td><td class="text-end font-bold">+${formatCurrency(summary.totalTaxes, currency, lang)}</td></tr>
             ${(summary.recordedReturnDetails?.length || summary.recordedReturnsIncomplete) ? `<tr><td>${isAr ? 'مرتجعات الوردية المسجلة:' : 'Recorded shift refunds:'}</td><td class="text-end font-bold">${formatCurrency(-(summary.recordedReturnDetails || []).reduce((sum,ret)=>sum+ret.amount,0),currency,lang)}</td></tr>` : ''}
             ${(summary.recordedReturnsIncomplete || (summary.recordedReturnDetails?.length && Math.abs(summary.recordedReturnDetails.reduce((sum,ret)=>sum+ret.amount,0)-summary.returns)>0.005)) ? `<tr><td colspan="2">${isAr ? 'ملخص صافي المبيعات يحتاج مطابقة' : 'Net sales summary needs reconciliation'}</td></tr>` : ''}
-            <tr style="background: #f1f5f9; font-weight: 900;"><td>${isAr ? 'صافي الإيراد (Net):' : 'Net Revenue:'}</td><td class="text-end font-bold">${formatCurrency(summary.netSales, currency, lang)}</td></tr>
+            <tr style="background: #f1f5f9; font-weight: 900;"><td>${isAr ? 'صافي المبيعات (كل طرق الدفع):' : 'Net Sales (all payment methods):'}</td><td class="text-end font-bold">${formatCurrency(summary.netSales, currency, lang)}</td></tr>
           </tbody>
         </table>
       </div>
@@ -805,12 +836,13 @@ export function buildA4ZReportHtml(summary: ShiftClosingSummary, currency = 'EGP
         <h3 class="section-heading">${isAr ? 'تسوية عهدة النقدية' : 'Cash Reconciliation'}</h3>
         <table>
           <tbody>
-            <tr><td>${isAr ? 'رصيد الافتتاح:' : 'Opening Cash:'}</td><td class="text-end">${formatCurrency(summary.openingAmount, currency, lang)}</td></tr>
-            <tr><td>${isAr ? 'المصروفات النقدية:' : 'Cash Expenses:'}</td><td class="text-end">-${formatCurrency(summary.expenses, currency, lang)}</td></tr>
+            <tr><td>${isAr ? 'رصيد الافتتاح:' : 'Opening Cash:'}</td><td class="text-end">${drawerMoney(summary.openingAmount)}</td></tr>
+            <tr><td>${isAr ? 'المصروفات المسجلة:' : 'Recorded Expenses:'}</td><td class="text-end">-${formatCurrency(summary.expenses, currency, lang)}</td></tr>
             <tr><td>${isAr ? 'مشتريات الكاش:' : 'Cash Purchases:'}</td><td class="text-end">-${formatCurrency(summary.cashPurchases || 0, currency, lang)}</td></tr>
-            <tr><td>${isAr ? 'المتوقع بالدرج:' : 'Expected Cash:'}</td><td class="text-end font-bold">${formatCurrency(summary.expectedAmount, currency, lang)}</td></tr>
-            <tr><td>${isAr ? 'الفعلي بالدرج (العد):' : 'Actual Counted:'}</td><td class="text-end font-bold">${formatCurrency(summary.actualAmount, currency, lang)}</td></tr>
-            <tr style="background: #f8fafc; font-weight: 900; color: ${diffColor};"><td>${isAr ? 'الفارق (عجز / زيادة):' : 'Difference:'}</td><td class="text-end">${formatCurrency(summary.difference, currency, lang)}</td></tr>
+            <tr><td>${drawer.movement}:</td><td class="text-end">${drawerMoney(drawer.movementAmount)}</td></tr>
+            <tr style="background:#eff6ff;font-weight:900"><td>${drawer.expected}:</td><td class="text-end">${drawerMoney(summary.expectedAmount)}</td></tr>
+            <tr><td>${drawer.actual}:</td><td class="text-end font-bold">${drawer.counted?drawerMoney(summary.actualAmount):drawer.notCounted}</td></tr>
+            <tr style="background: #f8fafc; font-weight: 900; color: ${diffColor};"><td>${drawer.difference}:</td><td class="text-end">${drawer.counted?drawerMoney(summary.difference):drawer.notCounted}</td></tr>
           </tbody>
         </table>
       </div>

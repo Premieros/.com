@@ -33,7 +33,7 @@ export function setActiveBranchId(id: string | null): void {
   listeners.forEach((l) => l());
 }
 
-function subscribe(listener: Listener): () => void {
+export function subscribeActiveBranchId(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -41,6 +41,6 @@ function subscribe(listener: Listener): () => void {
 }
 
 export function useActiveBranchId(): [string | null, (id: string | null) => void] {
-  const value = useSyncExternalStore(subscribe, getActiveBranchId, getActiveBranchId);
+  const value = useSyncExternalStore(subscribeActiveBranchId, getActiveBranchId, getActiveBranchId);
   return [value, setActiveBranchId];
 }
