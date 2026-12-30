@@ -27,7 +27,7 @@ export function reportSummaryPresentation(type: ReportType, lang: 'ar' | 'en'): 
     component_consumption: ['تكلفة الاستهلاك المسجلة', 'Recorded consumption cost'],
     recipe_costs: ['إجمالي تكلفة الوصفات', 'Total recipe costs'],
     production_waste: ['قيمة الهالك المسجلة', 'Recorded waste value'],
-    raw_material_consumption: ['قيمة الاستهلاك المسجلة', 'Recorded consumption value'],
+    raw_material_consumption: ['إجمالي قيمة الاستهلاك قبل المرتجعات والإلغاءات', 'Gross consumption value before returns and voids'],
     raw_material_current_cost: ['قيمة التكلفة الحالية', 'Current cost value'],
     raw_material_financial: ['القيمة المحاسبية المسجلة', 'Recorded accounting value'],
     sales_component_reconciliation: ['قيمة الاستهلاك النظري', 'Theoretical consumption value'],
@@ -45,8 +45,8 @@ export function reportSummaryPresentation(type: ReportType, lang: 'ar' | 'en'): 
       'Payment allocation may include credit; it is not entirely collected cash or treasury movement.',
     ],
     raw_material_consumption: [
-      'يعرض قيمة الحركات المسجلة، وليس إعادة تقييم المخزون بآخر سعر.',
-      'Shows recorded movement values, not inventory revaluation at the latest price.',
+      'عمود استهلاك المبيعات هو إجمالي الكمية المصروفة قبل المرتجعات والإلغاءات، وهي ضمن تسويات وحركات أخرى. صافي الاستهلاك المسجل تقرير مستقل من الحركات؛ الرصيد النهائي هنا لا يتغير. لا يعاد تقييم المخزون بآخر سعر.',
+      'Sales Consumption Qty is gross issued quantity before returns and voids, which are included in Other Net Qty. Recorded net raw consumption is a separate movement report; closing stock here is unchanged. No revaluation at current prices.',
     ],
     raw_material_financial: [
       'القيمة المحاسبية المسجلة تختلف عن إعادة التقييم بالسعر الحالي.',

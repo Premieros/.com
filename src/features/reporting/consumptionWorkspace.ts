@@ -16,8 +16,8 @@ export const CONSUMPTION_REPORT_LABELS: Record<ConsumptionReportType, { ar: stri
   },
   raw_material_consumption: {
     ar: 'حركة واستهلاك الخامات', en: 'Raw material movements',
-    noteAr: 'بيانات الحركات المسجلة؛ تختلف عن تكلفة الوصفة النظرية بالأسعار الحالية.',
-    noteEn: 'Recorded material movements, distinct from theoretical recipe cost at current prices.',
+    noteAr: 'حركة الخامات المسجلة؛ استهلاك المبيعات هنا إجمالي المصروف قبل المرتجعات والإلغاءات. لمعرفة الصافي بعدهما اختر صافي استهلاك الخامات المسجل.',
+    noteEn: 'Recorded material movements: sales consumption is gross issues before returns and voids. Choose Recorded net raw consumption to see the net quantity.',
   },
   top_consumed_components: {
     ar: 'أكثر المكونات استهلاكًا', en: 'Top consumed components',

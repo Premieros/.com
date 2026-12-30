@@ -175,7 +175,10 @@ export function getReportExcelProfile(reportType: ReportType, lang: 'ar' | 'en')
   };
 
   const profile = profiles[reportType];
-  const sourceNote = reportType === 'financial_reconciliation'
+  const sourceNote = reportType === 'raw_material_consumption'
+    ? pick(lang, 'استهلاك المبيعات وقيمته إجمالي المصروف قبل المرتجعات والإلغاءات؛ وهي ضمن تسويات وحركات أخرى. صافي الاستهلاك المسجل تقرير مستقل. لا يعاد تقييم المخزون.',
+      'Sales Consumption Qty and Consumption Value are gross issues before returns and voids; those reversals are included in Other Net Qty. Recorded net raw consumption is a separate report. No stock revaluation.')
+    : reportType === 'financial_reconciliation'
     ? pick(lang, 'تفاصيل الدفع + قيود الخزنة والبنك، مع إظهار أي فرق دون إخفائه.', 'Payment detail + treasury/bank journal entries; mismatches are shown explicitly.')
     : reportType === 'sales_component_reconciliation'
       ? pick(lang, 'الاستهلاك النظري = الكميات المباعة × المكونات الحالية المعتمدة؛ الفعلي = inventory_ledger المرتبط بنفس المبيعات وإرسال المطبخ المسوّى. أي بنود بلا منتج أو بلا مكونات تظهر في ملخص المطابقة ولا تُخفى.', 'Theoretical consumption = sold quantities × current canonical components; actual = inventory_ledger tied to the same sales and settled kitchen sends. Unmatched/componentless items are surfaced in the reconciliation summary.')
