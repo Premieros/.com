@@ -44,7 +44,7 @@ async function fixture(page:Page) {
   await expect(page).toHaveURL(/#\/dashboard$/);
   await page.getByTestId('app-header').waitFor({state:'visible'});
   await page.goto('/#/shifts');
-  await page.getByTitle('Print Thermal Z-Report').click();
+  await page.getByRole('button',{name:'Print Thermal Z-Report',exact:true}).click();
   const overlay=page.getByRole('dialog',{name:'Closing report preview'});
   await expect(overlay).toBeVisible();
   const iframe=overlay.locator('iframe');
