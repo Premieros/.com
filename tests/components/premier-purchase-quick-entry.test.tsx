@@ -294,3 +294,53 @@ it('never shows one purchase’s rows under another purchase when responses arri
   expect(dialog.queryByText('Stale first purchase line')).not.toBeInTheDocument();
   expect(dialog.getByText('Second purchase line')).toBeVisible();
 });
+
+const editRows=(raw:string,quantity:number,cost:number)=>({data:[{product_id:null,raw_material_id:raw,unit_name:'kg',quantity,unit_cost:cost}],error:null});
+const editButton=(invoice:string)=>within(screen.getByRole('row',{name:new RegExp(invoice)})).getByTitle('تعديل فاتورة المشتريات');
+it('keeps latest purchase edit B when earlier A item read settles after B',async()=>{
+  mocks.includePurchase=true;mocks.includeSecondPurchase=true;
+  let finishA!:(value:unknown)=>void;
+  mocks.detail.mockImplementationOnce(()=>new Promise(resolve=>{finishA=resolve;})).mockResolvedValueOnce(editRows('salt',7,22));
+  render(<MemoryRouter><PurchasesPage/></MemoryRouter>);
+  await screen.findByRole('row',{name:/PUR-LAYOUT/});
+  fireEvent.click(editButton('PUR-LAYOUT'));
+  await waitFor(()=>expect(mocks.detail).toHaveBeenCalledWith('layout-purchase-0'));
+  fireEvent.click(editButton('PUR-SECOND'));
+  const dialog=within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('تعديل فاتورة PUR-SECOND')).toBeVisible();
+  await act(async()=>finishA(editRows('rice',2,11)));
+  expect(dialog.getByText('تعديل فاتورة PUR-SECOND')).toBeVisible();
+  expect(dialog.getByLabelText('quantity 1')).toHaveValue(7);
+  expect(dialog.getByLabelText('cost 1')).toHaveValue(22);
+  expect(mocks.process).not.toHaveBeenCalled();
+});
+it('does not replace a deliberately opened new purchase with a delayed existing invoice edit',async()=>{
+  mocks.includePurchase=true;
+  let finish!:(value:unknown)=>void;
+  mocks.detail.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  render(<MemoryRouter><PurchasesPage/></MemoryRouter>);
+  await screen.findByRole('row',{name:/PUR-LAYOUT/});fireEvent.click(editButton('PUR-LAYOUT'));
+  await waitFor(()=>expect(mocks.detail).toHaveBeenCalledOnce());
+  const add=screen.getByRole('button',{name:/^add$/});
+  await waitFor(()=>expect(add).toBeEnabled());fireEvent.click(add);
+  const dialog=within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('purchaseInvoice')).toBeVisible();
+  await act(async()=>finish(editRows('rice',2,11)));
+  expect(dialog.getByText('purchaseInvoice')).toBeVisible();
+  expect(dialog.queryByText('تعديل فاتورة PUR-LAYOUT')).not.toBeInTheDocument();
+  expect(mocks.process).not.toHaveBeenCalled();
+});
+it('shows edit read failure and allows deliberate retry without opening an unverified editor',async()=>{
+  mocks.includePurchase=true;
+  mocks.detail.mockRejectedValueOnce(new Error('fixture network')).mockResolvedValueOnce(editRows('rice',3,11));
+  render(<MemoryRouter><PurchasesPage/></MemoryRouter>);
+  await screen.findByRole('row',{name:/PUR-LAYOUT/});fireEvent.click(editButton('PUR-LAYOUT'));
+  const status=await screen.findByTestId('purchase-edit-read-status');
+  await waitFor(()=>expect(within(status).getByRole('alert')).toHaveTextContent('PUR-LAYOUT'));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(editButton('PUR-LAYOUT'));
+  const dialog=within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('تعديل فاتورة PUR-LAYOUT')).toBeVisible();
+  expect(mocks.detail).toHaveBeenCalledTimes(2);
+  expect(mocks.process).not.toHaveBeenCalled();
+});
