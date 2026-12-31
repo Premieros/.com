@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m=vi.hoisted(()=>({read:vi.fn()}));
 vi.mock('@/api',()=>({pos:{getActiveShift:m.read}}));
-import { useScopedActiveShift } from '@/features/pos/hooks/useScopedActiveShift';
+import { useScopedActiveShift, useScopedShiftModalIntent } from '@/features/pos/hooks/useScopedActiveShift';
 
 const open=(id:string,expected=0)=>({data:{open:true,shift:{id,expected,opening_amount:0,opened_at:'2026-12-30T08:00:00Z'}},error:null});
 const closed={data:{open:false},error:null};
@@ -65,5 +65,25 @@ describe('scoped current shift read for the POS entry',()=>{
   view.rerender({required:false});
   expect(view.result.current.shiftChecked).toBe(true);expect(view.result.current.activeShift).toBeNull();
   expect(m.read).toHaveBeenCalledTimes(2);
+ });
+});
+
+describe('manual shift dialog intent',()=>{
+ it('requires fresh click after A→B→A, actor/session, shift, permission and pending transitions',()=>{
+  const initial={actor:'owner',branch:'a',session:'one',shift:'shift-a' as string|undefined,allowed:true};
+  const view=renderHook(p=>useScopedShiftModalIntent(p.actor,p.branch,p.session,p.shift,p.allowed),{initialProps:initial});
+  const click=()=>act(()=>view.result.current.open());
+  const verifyRetired=(next:typeof initial)=>{view.rerender(next);expect(view.result.current.isOpen).toBe(false);};
+  click();expect(view.result.current.isOpen).toBe(true);
+  verifyRetired({...initial,branch:'b',shift:'shift-b'});verifyRetired(initial);
+  click();expect(view.result.current.isOpen).toBe(true);
+  verifyRetired({...initial,shift:undefined});verifyRetired(initial);
+  click();verifyRetired({...initial,shift:'new-shift'});verifyRetired({...initial,actor:'other',session:'two'});
+  click();expect(view.result.current.isOpen).toBe(true);
+  verifyRetired({...initial,actor:'other',session:'two',allowed:false});verifyRetired(initial);
+  click();expect(view.result.current.isOpen).toBe(true);
+  const staleClose=view.result.current.close;act(()=>view.result.current.close());click();
+  act(()=>staleClose());expect(view.result.current.isOpen).toBe(true);
+  act(()=>view.result.current.close());expect(view.result.current.isOpen).toBe(false);
  });
 });

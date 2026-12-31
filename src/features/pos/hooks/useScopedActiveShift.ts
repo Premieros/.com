@@ -57,3 +57,16 @@ export function useScopedActiveShift(actorId: string | null | undefined, branchI
   const shiftChecked = !requiresShift || !branchId || scoped?.status === 'open' || scoped?.status === 'closed';
   return { activeShift, shiftChecked, shiftStatusError: scoped?.status === 'error', refresh };
 }
+
+/** A visible close dialog requires a fresh deliberate action for this verified
+ * scope. Losing verification closes it; even a same-shift retry never restores
+ * a previous closing intent. Keep modal ownership mounted for automatic reports. */
+export function useScopedShiftModalIntent(actorId: string | null | undefined, branchId: string, sessionIdentity: string | null, shiftId: string | undefined, allowed: boolean) {
+  const target = useMemo(() => allowed && actorId && branchId && sessionIdentity && shiftId
+    ? { actorId, branchId, sessionIdentity, shiftId } : null,
+  [allowed, actorId, branchId, sessionIdentity, shiftId]);
+  const [intent, setIntent] = useState<{ target: NonNullable<typeof target> } | null>(null);
+  const open = () => { if (target) setIntent({ target }); };
+  const close = () => setIntent(previous => previous === intent ? null : previous);
+  return { isOpen: !!target && intent?.target === target, open, close };
+}

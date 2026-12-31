@@ -22,7 +22,7 @@ import { installPosCatalogRefresh, resolvePosCatalogRefresh } from '../services/
 import type { Product, Customer, Settings, Branch, Category, RpcResult, Order, CartItem, DiningTable } from '@/lib/types';
 import { usePosOrder } from '../hooks/usePosOrder';
 import { useScopedDiningAreas } from '../hooks/useScopedDiningAreas';
-import { useScopedActiveShift } from '../hooks/useScopedActiveShift';
+import { useScopedActiveShift, useScopedShiftModalIntent } from '../hooks/useScopedActiveShift';
 import { fetchBranchWarehouseId } from '../services/payment';
 import { useActiveOrders } from '../hooks/useActiveOrders';
 import { usePosPermissions } from '../hooks/usePosPermissions';
@@ -114,7 +114,6 @@ export function PosWorkspacePage() {
   const [configItem, setConfigItem] = useState<CartItem | null>(null);
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [tableModalOpen, setTableModalOpen] = useState(false);
-  const [shiftModalOpen, setShiftModalOpen] = useState(false);
   const [saleStarted, setSaleStarted] = useState(false);
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferOrder, setTransferOrder] = useState<Order | null>(null);
@@ -142,6 +141,10 @@ export function PosWorkspacePage() {
   const { activeShift, shiftChecked, shiftStatusError, refresh: reloadShift } = useScopedActiveShift(
     floorActor, effectiveBranch, posSurface.requiresShift, session?.access_token ?? null,
   );
+
+  const shiftModalIntent = useScopedShiftModalIntent(floorActor, effectiveBranch, session?.access_token ?? null, activeShift?.id, shiftChecked && perms.canCloseShift);
+  const shiftModalOpen = shiftModalIntent.isOpen;
+  const verifiedCheckoutShift = shiftChecked && (!posSurface.requiresShift || !!activeShift);
 
   // POS catalog is intentionally stock-agnostic. Kitchen send is the
   // authoritative inventory deduction point and may drive raw stock negative.
@@ -373,7 +376,7 @@ export function PosWorkspacePage() {
       else if (configItem) setConfigItem(null);
       else if (customerModalOpen) setCustomerModalOpen(false);
       else if (tableModalOpen) setTableModalOpen(false);
-      else if (shiftModalOpen) setShiftModalOpen(false);
+      else if (shiftModalOpen) shiftModalIntent.close();
       else if (panel) setPanel(null);
       else if (pos.checkoutOpen) pos.setCheckoutOpen(false);
       else if (mobileOrderOpen) setMobileOrderOpen(false);
@@ -940,10 +943,10 @@ export function PosWorkspacePage() {
       total={pos.total}
       change={pos.change}
       completing={pos.completing}
-      canComplete={perms.canPay && !!effectiveBranch && shiftChecked}
+      canComplete={perms.canPay && !!effectiveBranch && verifiedCheckoutShift}
       canEditOrder={perms.canEditOrder}
       canDirectDiscount={perms.canDiscount}
-      onComplete={(splitPayments) => { if (perms.canPay && !blockUnsentOpenOrder()) void pos.completeSale(splitPayments); }}
+      onComplete={(splitPayments) => { if (perms.canPay && effectiveBranch && verifiedCheckoutShift && !blockUnsentOpenOrder()) void pos.completeSale(splitPayments); }}
       onBack={() => { pos.setCheckoutOpen(false); setMobileOrderOpen(true); }}
       currency={pos.effCurrency}
       cart={pos.cart}
@@ -1052,7 +1055,7 @@ export function PosWorkspacePage() {
         onBranchChange={handleBranchChange}
         shiftChecked={shiftChecked}
         activeShift={activeShift}
-        onOpenShiftModal={() => setShiftModalOpen(true)}
+        onOpenShiftModal={shiftModalIntent.open}
         onNewOrder={() => {
           pos.resetWorkspace();
           pos.setOrderType('takeaway');
@@ -1611,8 +1614,8 @@ export function PosWorkspacePage() {
 
       {/* Shift Modal */}
       <ShiftModal
-        isOpen={shiftModalOpen && shiftChecked && !!activeShift}
-        onClose={() => setShiftModalOpen(false)}
+        isOpen={shiftModalOpen}
+        onClose={shiftModalIntent.close}
         branchId={effectiveBranch}
         activeShift={activeShift}
         currency={pos.effCurrency}
