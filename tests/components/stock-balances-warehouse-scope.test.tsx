@@ -10,7 +10,6 @@ vi.mock('@/lib/branchScope',()=>({useBranchScope:()=>({selectedBranchIds:m.selec
 vi.mock('@/hooks/useBranches',()=>({useBranches:()=>({branches:m.branches,loading:m.loading})}));
 vi.mock('@/components/RecordFocus',()=>({RecordFocus:()=>null,useRecordFocus:()=>({id:null,clear:vi.fn()})}));
 vi.mock('@/features/inventory/components/InventoryRegisterTools',()=>({useDirectInventoryToolbar:()=>false}));
-vi.mock('@/components/WorkspaceToolbar',()=>({WorkspaceControls:({children}:{children:React.ReactNode})=><div>{children}</div>}));
 vi.mock('@/api',()=>({supabase:{from:(table:string)=>{
  const q={select:()=>q,in:(_column:string,ids:string[])=>{branches=ids;return q;},eq:()=>q,order:()=>q,range:()=>m.read(table,branches)};
  let branches:string[]=[];return q;
