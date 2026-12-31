@@ -77,7 +77,7 @@ test('mobile WebKit scroll layout: POS shift read failure remains unverified and
   await page.locator('form').getByRole('button',{name:/دخول|Sign in/i}).click();
   await expect(page).toHaveURL(/#\/dashboard$/);
   await page.goto('/#/pos/'+orderId);
-  const header=page.getByTestId('pos-top-action-bar'),grid=page.getByTestId('pos-product-grid'),scroll=page.getByTestId('pos-catalog-scroll');
+  const header=page.getByTestId('pos-top-action-bar'),grid=page.getByTestId('pos-product-grid');
   await expect(header.getByText('#POS-00046',{exact:true})).toBeVisible();
   await expect(header).toContainText('Table 10');
   await expect(header.getByTestId('pos-action-pay')).toBeVisible();
