@@ -4,7 +4,7 @@ import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors, fetchMovementActors, movementActorLabel } from '@/hooks/useMovementActors';
 import { useServerListSearch } from '@/hooks/useServerListSearch';
-import { useEffect, useState, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useState, useMemo, useRef, type KeyboardEvent } from 'react';
 import { Plus, Trash2, Eye, Download, Send, Check, X, PackageOpen, RotateCcw, Edit2 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '@/api';
@@ -117,6 +117,14 @@ export function PurchasesPage() {
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [viewModal, setViewModal] = useState<Purchase | null>(null);
   const purchaseViewRevision = useRef(0);
+  const editReadRevision = useRef(0);
+  const [editRead, setEditRead] = useState<{ invoice: string; status: 'loading' | 'error' } | null>(null);
+  const editScope = JSON.stringify([user?.id || null, branchScope.loading, branchScope.actionBranchId, branchScope.selectedBranchIds, can('purchases.manage')]);
+  useLayoutEffect(() => {
+    setEditRead(null);
+    return () => { ++editReadRevision.current; };
+  }, [editScope]);
+  const retireEditRead = () => { ++editReadRevision.current; setEditRead(null); };
   const [purchaseViewStatus, setPurchaseViewStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const purchaseSaveLock = useRef(false);
   const currentCreateOperation = useRef<string | null>(null);
@@ -234,6 +242,7 @@ export function PurchasesPage() {
   useEffect(() => {
     const state = location.state as { restoredDraft?: { form?: typeof form; lineItems?: PurchaseFormItem[] }; fromGuidance?: boolean } | null;
     if (state?.fromGuidance && state?.restoredDraft) {
+      retireEditRead();
       if (state.restoredDraft.form) setForm((prev) => ({
         ...prev,
         ...state.restoredDraft?.form,
@@ -285,6 +294,7 @@ export function PurchasesPage() {
     });
     if (!allowed) return;
 
+    retireEditRead();
     setEditingPurchase(null);
     setForm(draft);
     setLineItems(draftLines);
@@ -299,38 +309,48 @@ export function PurchasesPage() {
   });
 
   const openEdit = async (purchase: Purchase) => {
-    if (!can('purchases.manage') || purchase.status !== 'completed') return;
-    const { data, error: itemsError } = await supabase
-      .from('purchase_items')
-      .select('product_id,raw_material_id,unit_name,quantity,unit_cost')
-      .eq('purchase_id', purchase.id)
-      .order('created_at');
-    if (itemsError) { show(itemsError, 'error'); return; }
+    if (!user?.id || branchScope.loading || !branchScope.selectedBranchSet.has(purchase.branch_id || '')
+      || !can('purchases.manage') || purchase.status !== 'completed' || modalOpen) return;
+    const revision = ++editReadRevision.current;
+    setEditRead({ invoice: purchase.invoice_number, status: 'loading' });
+    try {
+      const { data, error: itemsError } = await supabase
+        .from('purchase_items')
+        .select('product_id,raw_material_id,unit_name,quantity,unit_cost')
+        .eq('purchase_id', purchase.id)
+        .order('created_at');
+      if (editReadRevision.current !== revision) return;
+      if (itemsError) { setEditRead({ invoice: purchase.invoice_number, status: 'error' }); return; }
 
-    const editableLines = ((data || []) as Array<Record<string, unknown>>).map((row) => ({
-      line_type: row.raw_material_id ? 'raw' as const : 'product' as const,
-      product_id: String(row.product_id || ''),
-      raw_material_id: String(row.raw_material_id || ''),
-      unit_name: String(row.unit_name || 'piece'),
-      quantity: Number(row.quantity || 0),
-      unit_cost: Number(row.unit_cost || 0),
-    }));
-    if (editableLines.length === 0) {
-      show(lang === 'ar' ? 'لا توجد بنود قابلة للتعديل في الفاتورة' : 'No editable items were found for this invoice', 'error');
-      return;
+      const editableLines = ((data || []) as Array<Record<string, unknown>>).map((row) => ({
+        line_type: row.raw_material_id ? 'raw' as const : 'product' as const,
+        product_id: String(row.product_id || ''),
+        raw_material_id: String(row.raw_material_id || ''),
+        unit_name: String(row.unit_name || 'piece'),
+        quantity: Number(row.quantity || 0),
+        unit_cost: Number(row.unit_cost || 0),
+      }));
+      if (editableLines.length === 0) {
+        setEditRead(null);
+        show(lang === 'ar' ? 'لا توجد بنود قابلة للتعديل في الفاتورة' : 'No editable items were found for this invoice', 'error');
+        return;
+      }
+
+      setEditRead(null);
+      setEditingPurchase(purchase);
+      setForm({
+        supplier_id: purchase.supplier_id || '',
+        warehouse_id: purchase.warehouse_id || '',
+        branch_id: purchase.branch_id || '',
+        payment_method: purchase.payment_method || 'cash',
+        notes: purchase.notes || '',
+      });
+      setLineItems(editableLines);
+      setViewModal(null);
+      setModalOpen(true);
+    } catch {
+      if (editReadRevision.current === revision) setEditRead({ invoice: purchase.invoice_number, status: 'error' });
     }
-
-    setEditingPurchase(purchase);
-    setForm({
-      supplier_id: purchase.supplier_id || '',
-      warehouse_id: purchase.warehouse_id || '',
-      branch_id: purchase.branch_id || '',
-      payment_method: purchase.payment_method || 'cash',
-      notes: purchase.notes || '',
-    });
-    setLineItems(editableLines);
-    setViewModal(null);
-    setModalOpen(true);
   };
 
   const addLine = () => setLineItems((current) => [...current, { ...EMPTY_LINE }]);
@@ -465,6 +485,7 @@ export function PurchasesPage() {
       rejectShortageDraft(); return;
     }
     currentCreateOperation.current = null;
+    retireEditRead();
     setEditingPurchase(null);
     setShortageScope(incomingShortage);
     setForm(draft);
@@ -915,11 +936,13 @@ export function PurchasesPage() {
   ) : null;
 
   const closePurchaseView = () => {
+    retireEditRead();
     purchaseViewRevision.current++;
     setViewModal(null);
   };
 
   const viewPurchase = async (p: Purchase) => {
+    retireEditRead();
     const revision = ++purchaseViewRevision.current;
     setViewItems([]);
     setPurchaseViewStatus('loading');
@@ -1189,6 +1212,13 @@ export function PurchasesPage() {
           ] : undefined} />
       </DesignListPanel>
 
+      {editRead && !viewModal && <div data-testid="purchase-edit-read-status" className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-ui-muted">
+        <p role={editRead.status === 'loading' ? 'status' : 'alert'}>{editRead.status === 'loading'
+          ? (lang === 'ar' ? `جارٍ تحميل بنود الفاتورة ${editRead.invoice}…` : `Loading invoice ${editRead.invoice}…`)
+          : (lang === 'ar' ? `تعذر تحميل بنود الفاتورة ${editRead.invoice}. أعد اختيار تعديل الفاتورة.` : `Could not load invoice ${editRead.invoice}. Select Edit invoice again.`)}</p>
+        <Button variant="secondary" size="sm" onClick={retireEditRead}>{t('cancel')}</Button>
+      </div>}
+
       {/* Add / Edit Purchase Modal */}
       <Modal
         open={modalOpen}
@@ -1376,6 +1406,9 @@ export function PurchasesPage() {
 
       {/* View Purchase Modal */}
       <Modal open={!!viewModal} onClose={closePurchaseView} title={t('purchaseInvoice')} size="lg">
+        {editRead && <p role={editRead.status === 'loading' ? 'status' : 'alert'} className="mb-2 text-sm text-ui-muted">{editRead.status === 'loading'
+          ? (lang === 'ar' ? `جارٍ تحميل بنود الفاتورة ${editRead.invoice}…` : `Loading invoice ${editRead.invoice}…`)
+          : (lang === 'ar' ? 'تعذر تحميل بنود الفاتورة. أعد اختيار تعديل الفاتورة.' : 'Could not load invoice. Select Edit invoice again.')}</p>}
         {viewModal && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4 text-sm">
