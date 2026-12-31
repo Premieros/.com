@@ -75,12 +75,12 @@ it('manual branch A then fixed B exposes the real B warehouse option, not a stal
    : ids.map(id=>balance(id,'Warehouse '+id.toUpperCase(),'Raw '+id.toUpperCase(),4)))));
  const ui=render(view());await screen.findByText('Raw A',{exact:true});
  fireEvent.change(screen.getByLabelText('Branch'),{target:{value:'a'}});
- await waitFor(()=>expect(screen.getByRole('option',{name:'Warehouse A',exact:true})).toBeInTheDocument());
+ await waitFor(()=>expect(screen.getByRole('option',{name:/^Warehouse A$/})).toBeInTheDocument());
  fireEvent.change(screen.getByLabelText('Warehouse'),{target:{value:'Warehouse A'}});
  m.branch='b';m.selected=['b'];ui.rerender(view());
  await screen.findByText('Raw B',{exact:true});
- expect(screen.getByRole('option',{name:'Warehouse B',exact:true})).toBeInTheDocument();
- expect(screen.queryByRole('option',{name:'Warehouse A',exact:true})).not.toBeInTheDocument();
+ expect(screen.getByRole('option',{name:/^Warehouse B$/})).toBeInTheDocument();
+ expect(screen.queryByRole('option',{name:/^Warehouse A$/})).not.toBeInTheDocument();
  fireEvent.change(screen.getByLabelText('Warehouse'),{target:{value:'Warehouse B'}});
  expect(screen.getByLabelText('Warehouse')).toHaveValue('Warehouse B');
  expect(screen.getByText('Raw B',{exact:true})).toBeVisible();
