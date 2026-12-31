@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { Timer, X, AlertCircle, CheckCircle2, Printer, FileText, ShoppingBag, Utensils, CreditCard, LockKeyhole, Banknote } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatCurrency } from '@/lib/format';
@@ -62,6 +62,9 @@ export function ShiftModal({
 
   const [closingCash, setClosingCash] = useState<number | ''>('');
   const [notes, setNotes] = useState('');
+  // Manual cash/notes belong to one deliberate dialog opening, never a
+  // previous branch/shift or an earlier opening after loss of verification.
+  useLayoutEffect(() => { setClosingCash(''); setNotes(''); }, [isOpen, actorId, branchId, activeShift?.id]);
   const [closing, setClosing] = useState(false);
   const [sensitiveAction, setSensitiveAction] = useState<'force_close' | 'open_drawer' | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);

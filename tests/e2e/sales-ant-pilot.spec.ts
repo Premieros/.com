@@ -839,6 +839,9 @@ async function setupInventoryReport(page:Page, mode:'cost'|'quantity'|'legacy'){
   return {writes,reads,result};
 }
 test('Inventory current levels keep different units and currencies separate and export the visible result',async({page})=>{
+  // Keep the valid snapshot timestamp distinct from the URL's ignored period end.
+  const snapshotTime=new Date('2026-12-20T12:34:56.000Z');
+  await page.clock.setFixedTime(snapshotTime);
   await page.setViewportSize({width:1440,height:900});
   const {writes,reads,result}=await setupInventoryReport(page,'cost');
   const labels=await result.locator('thead th').allTextContents();
@@ -853,6 +856,7 @@ test('Inventory current levels keep different units and currencies separate and 
   await expect(cell('Manufactured unit','Measurement unit')).toHaveText('Not recorded');
   await expect(cell('Manufactured unit','Current currency')).toHaveText('USD');
   await expect(result.getByText('Forbidden')).toHaveCount(0);
+  await expect(page.getByTestId('report-view-toolbar')).toContainText(snapshotTime.toISOString());
   await expect(page.getByTestId('report-view-toolbar')).not.toContainText('2026-12-31');
   await page.getByTestId('report-group-by').selectOption('Type');
   await page.getByTestId('report-pivot-column').selectOption('Branch');

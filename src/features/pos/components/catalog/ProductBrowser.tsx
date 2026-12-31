@@ -32,6 +32,7 @@ interface ProductBrowserProps {
   hasBranch: boolean;
   canModifyOrder: boolean;
   shiftChecked: boolean;
+  shiftStatusError?: boolean;
   shiftOpen: boolean;
   onSearch: (value: string) => void;
   onSelectCategory: (id: string) => void;
@@ -42,7 +43,7 @@ interface ProductBrowserProps {
   barcodeCaptureEnabled?: boolean;
 }
 
-export function ProductBrowser({ branchId = null, userId = null, enableStationNavigation = false, products, stockMap = {}, showAvailableStock = false, categories, search, selectedCategory, currency, hasBranch, canModifyOrder, shiftChecked, shiftOpen, onSearch, onSelectCategory, onAddToCart, onConfigureProduct, inputRef, barcodeScope = null, barcodeCaptureEnabled = false }: ProductBrowserProps) {
+export function ProductBrowser({ branchId = null, userId = null, enableStationNavigation = false, products, stockMap = {}, showAvailableStock = false, categories, search, selectedCategory, currency, hasBranch, canModifyOrder, shiftChecked, shiftStatusError = false, shiftOpen, onSearch, onSelectCategory, onAddToCart, onConfigureProduct, inputRef, barcodeScope = null, barcodeCaptureEnabled = false }: ProductBrowserProps) {
   const { t, lang } = useLanguage();
   const { show } = useToast();
   const isAr = lang === 'ar';
@@ -370,7 +371,7 @@ export function ProductBrowser({ branchId = null, userId = null, enableStationNa
       </div>
 
       <div data-testid="pos-catalog-scroll" className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain p-1.5 lg:p-3">
-        {hasBranch && !shiftChecked && <p role="status" className="mb-2 rounded-xl bg-ui-page-alt p-3 text-sm text-ui-muted">
+        {hasBranch && !shiftChecked && !shiftStatusError && <p role="status" className="mb-2 rounded-xl bg-ui-page-alt p-3 text-sm text-ui-muted">
           {isAr ? 'جار التحقق من الوردية قبل إضافة الأصناف…' : 'Checking the shift before adding items…'}
         </p>}
         {!hasBranch ? <div className="flex h-full flex-col items-center justify-center text-center text-ui-subtle"><ShoppingCart className="mb-3 h-10 w-10 opacity-20" /><p className="font-black">{isAr ? 'اختر الفرع أولاً' : 'Select a branch first'}</p></div> : filteredProducts.length === 0 ? <div className="flex h-full flex-col items-center justify-center text-center text-ui-subtle"><Package className="mb-3 h-10 w-10 opacity-20" /><p className="font-black">{t('noData')}</p></div> : (

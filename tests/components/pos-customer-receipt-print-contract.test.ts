@@ -11,7 +11,9 @@ describe('POS customer receipt print contract', () => {
   it('routes sale-screen print actions to the customer receipt, not the kitchen ticket', () => {
     expect(workspace).not.toContain('onPrint={pos.printKitchenTicket}');
     expect(workspace).toContain('onPrint={() => { if (!blockUnsentOpenOrder()) void pos.printReceipt(); }}');
-    expect(workspace).toContain('onComplete={(splitPayments) => { if (perms.canPay && !blockUnsentOpenOrder()) void pos.completeSale(splitPayments); }}');
+    expect(workspace).toContain('const verifiedCheckoutShift = shiftChecked && (!posSurface.requiresShift || !!activeShift);');
+    expect(workspace).toContain('canComplete={perms.canPay && !!effectiveBranch && verifiedCheckoutShift}');
+    expect(workspace).toContain('onComplete={(splitPayments) => { if (perms.canPay && effectiveBranch && verifiedCheckoutShift && !blockUnsentOpenOrder()) void pos.completeSale(splitPayments); }}');
     expect(workspace).toContain('perms.canPrint && pos.lastReceipt && pos.cart.length === 0');
   });
 

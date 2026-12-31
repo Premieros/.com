@@ -22,6 +22,7 @@ import { installPosCatalogRefresh, resolvePosCatalogRefresh } from '../services/
 import type { Product, Customer, Settings, Branch, Category, RpcResult, Order, CartItem, DiningTable } from '@/lib/types';
 import { usePosOrder } from '../hooks/usePosOrder';
 import { useScopedDiningAreas } from '../hooks/useScopedDiningAreas';
+import { useScopedActiveShift, useScopedShiftModalIntent } from '../hooks/useScopedActiveShift';
 import { fetchBranchWarehouseId } from '../services/payment';
 import { useActiveOrders } from '../hooks/useActiveOrders';
 import { usePosPermissions } from '../hooks/usePosPermissions';
@@ -102,8 +103,6 @@ export function PosWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [loadWarning, setLoadWarning] = useState('');
-  const [activeShift, setActiveShift] = useState<{ id: string; expected: number; opened_at: string; opening_amount: number } | null>(null);
-  const [shiftChecked, setShiftChecked] = useState(false);
   const [panel, setPanel] = useState<PosPanelId>(null);
   const [ordersCategory, setOrdersCategory] = useState<ActiveCategory>('all');
   const [mobileOrderOpen, setMobileOrderOpen] = useState(false);
@@ -115,7 +114,6 @@ export function PosWorkspacePage() {
   const [configItem, setConfigItem] = useState<CartItem | null>(null);
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [tableModalOpen, setTableModalOpen] = useState(false);
-  const [shiftModalOpen, setShiftModalOpen] = useState(false);
   const [saleStarted, setSaleStarted] = useState(false);
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferOrder, setTransferOrder] = useState<Order | null>(null);
@@ -140,30 +138,13 @@ export function PosWorkspacePage() {
   const branches = sharedBranches.length > 0 ? sharedBranches : offlineBranches;
   const effSettings: Settings | null = settings ? mergeEffectiveSettings(settings, effectiveBranch ? branchSettingsMap[effectiveBranch] : null) : null;
 
-  const reloadShift = useCallback(() => {
-    if (!posSurface.requiresShift) {
-      setShiftChecked(true);
-      setActiveShift(null);
-      return;
-    }
-    if (!effectiveBranch) {
-      setShiftChecked(true);
-      setActiveShift(null);
-      return;
-    }
-    setShiftChecked(false);
-    void api.pos.getActiveShift({ p_branch_id: effectiveBranch })
-      .then(({ data }) => {
-        const res = data as unknown as { open?: boolean; shift?: { id: string; expected: number; opened_at: string; opening_amount: number } } | null;
-        setActiveShift(res?.open ? (res.shift ?? null) : null);
-      })
-      .catch(() => setActiveShift(null))
-      .finally(() => setShiftChecked(true));
-  }, [effectiveBranch, posSurface.requiresShift]);
+  const { activeShift, shiftChecked, shiftStatusError, refresh: reloadShift } = useScopedActiveShift(
+    floorActor, effectiveBranch, posSurface.requiresShift, session?.access_token ?? null,
+  );
 
-  useEffect(() => {
-    reloadShift();
-  }, [reloadShift]);
+  const shiftModalIntent = useScopedShiftModalIntent(floorActor, effectiveBranch, session?.access_token ?? null, activeShift?.id, shiftChecked && perms.canCloseShift);
+  const shiftModalOpen = shiftModalIntent.isOpen;
+  const verifiedCheckoutShift = shiftChecked && (!posSurface.requiresShift || !!activeShift);
 
   // POS catalog is intentionally stock-agnostic. Kitchen send is the
   // authoritative inventory deduction point and may drive raw stock negative.
@@ -395,7 +376,7 @@ export function PosWorkspacePage() {
       else if (configItem) setConfigItem(null);
       else if (customerModalOpen) setCustomerModalOpen(false);
       else if (tableModalOpen) setTableModalOpen(false);
-      else if (shiftModalOpen) setShiftModalOpen(false);
+      else if (shiftModalOpen) shiftModalIntent.close();
       else if (panel) setPanel(null);
       else if (pos.checkoutOpen) pos.setCheckoutOpen(false);
       else if (mobileOrderOpen) setMobileOrderOpen(false);
@@ -962,10 +943,10 @@ export function PosWorkspacePage() {
       total={pos.total}
       change={pos.change}
       completing={pos.completing}
-      canComplete={perms.canPay && !!effectiveBranch}
+      canComplete={perms.canPay && !!effectiveBranch && verifiedCheckoutShift}
       canEditOrder={perms.canEditOrder}
       canDirectDiscount={perms.canDiscount}
-      onComplete={(splitPayments) => { if (perms.canPay && !blockUnsentOpenOrder()) void pos.completeSale(splitPayments); }}
+      onComplete={(splitPayments) => { if (perms.canPay && effectiveBranch && verifiedCheckoutShift && !blockUnsentOpenOrder()) void pos.completeSale(splitPayments); }}
       onBack={() => { pos.setCheckoutOpen(false); setMobileOrderOpen(true); }}
       currency={pos.effCurrency}
       cart={pos.cart}
@@ -1074,7 +1055,7 @@ export function PosWorkspacePage() {
         onBranchChange={handleBranchChange}
         shiftChecked={shiftChecked}
         activeShift={activeShift}
-        onOpenShiftModal={() => setShiftModalOpen(true)}
+        onOpenShiftModal={shiftModalIntent.open}
         onNewOrder={() => {
           pos.resetWorkspace();
           pos.setOrderType('takeaway');
@@ -1089,6 +1070,17 @@ export function PosWorkspacePage() {
         canReviewManualPayments={canReviewManualPayments}
         onReviewManualPayments={() => setManualPaymentApprovalsOpen(true)}
       />
+
+      {shiftStatusError ? (
+        <div role="alert" data-testid="pos-shift-status-error" className="flex items-center justify-between gap-2 border-b border-ui-warning/30 bg-ui-warning/10 px-3 py-2 text-xs text-ui-text">
+          <span className="min-w-0">{isAr ? 'تعذر التحقق من حالة الوردية. لم يتأكد وجود وردية مفتوحة أو مغلقة.' : 'Could not verify the shift status. No open or closed shift has been confirmed.'}</span>
+          <button type="button" onClick={() => void reloadShift()} className="shrink-0 rounded-lg border border-ui-warning/40 bg-ui-surface px-3 py-2 font-semibold">
+            {isAr ? 'إعادة التحقق' : 'Retry shift check'}
+          </button>
+        </div>
+      ) : !shiftChecked && (showTablesLanding || isCheckout) ? (
+        <p role="status" className="border-b border-ui-border bg-ui-page-alt px-3 py-2 text-xs text-ui-muted">{isAr ? 'جارٍ التحقق من حالة الوردية…' : 'Checking shift status…'}</p>
+      ) : null}
 
       {loadWarning && (
         <div data-testid="pos-load-warning" className="flex items-center justify-between gap-3 border-b border-ui-warning/30 bg-ui-warning/10 px-3 py-2 text-xs font-bold text-ui-text">
@@ -1285,6 +1277,7 @@ export function PosWorkspacePage() {
               hasBranch={!!effectiveBranch}
               canModifyOrder={canModifyCurrentOrder}
               shiftChecked={shiftChecked}
+              shiftStatusError={shiftStatusError}
               shiftOpen={!!activeShift || !posSurface.requiresShift}
               onSearch={setSearch}
               onSelectCategory={setSelectedCategory}
@@ -1622,7 +1615,7 @@ export function PosWorkspacePage() {
       {/* Shift Modal */}
       <ShiftModal
         isOpen={shiftModalOpen}
-        onClose={() => setShiftModalOpen(false)}
+        onClose={shiftModalIntent.close}
         branchId={effectiveBranch}
         activeShift={activeShift}
         currency={pos.effCurrency}
