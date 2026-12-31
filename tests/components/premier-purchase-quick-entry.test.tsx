@@ -30,9 +30,9 @@ vi.mock('@/api', () => {
       order: (...args: unknown[]) => { if (isPrice) mocks.order(...args); return builder; },
       limit: (size: number) => { mocks.limit(size); return builder; },
       maybeSingle: () => mocks.price(filters.branch_id, filters.raw_material_id),
-      then: (resolve: (value: unknown) => unknown) => (table === 'purchase_items'
+      then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => (table === 'purchase_items'
         ? mocks.detail(filters.purchase_id)
-        : Promise.resolve({ data: (fixtures[table as keyof typeof fixtures] ?? []).filter(row => !filters.branch_id || ('branch_id' in row && row.branch_id === filters.branch_id)), error: null })).then(resolve),
+        : Promise.resolve({ data: (fixtures[table as keyof typeof fixtures] ?? []).filter(row => !filters.branch_id || ('branch_id' in row && row.branch_id === filters.branch_id)), error: null })).then(resolve, reject),
     };
     return builder;
   }
