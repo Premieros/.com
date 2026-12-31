@@ -1,6 +1,7 @@
 import { supabase, costing as costingApi } from '@/api';
 import { escapeHtml, formatCurrency, formatFinancialCurrency, formatDateTime } from '@/lib/format';
 import type { Language } from '@/lib/types';
+import { dayTreasuryFundingHtml, type DayTreasuryFunding } from './dayTreasuryFunding';
 import { parseRecordedTestSaleAdjustments, recordedTestSaleAdjustmentHtml, verifyRecordedTestSaleDayTotals, type RecordedTestSaleAdjustments } from './testSaleAdjustmentPresentation';
 
 export interface DayClosingReport {
@@ -182,7 +183,7 @@ export async function fetchDayClosingReportServer(branchId: string, businessDate
   };
 }
 
-export function buildA4DayClosingReportHtml(report: DayClosingReport, currency = 'EGP', lang: Language = 'ar'): string {
+export function buildA4DayClosingReportHtml(report: DayClosingReport, currency = 'EGP', lang: Language = 'ar', treasuryFunding?: DayTreasuryFunding): string {
   const isAr = lang === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
   const money = (v: number) => formatCurrency(v, currency, lang);
@@ -228,6 +229,8 @@ ${report.historicalReconciled ? `<div style="margin-top:10px;padding:10px;border
 <tr><td>${isAr ? 'مصروفات كاش' : 'Cash expenses'}</td><td class="num negative">-${money(report.cashExpenses)}</td></tr>
 <tr><td>${isAr ? 'الكاش بعد الخارج' : 'Cash after outflows'}</td><td class="num strong">${correctedMoney(report.cashAfterOutflows)}</td></tr>
 </tbody></table>
+
+${dayTreasuryFundingHtml(treasuryFunding, lang)}
 
 ${recordedTestSaleAdjustmentHtml(report.recordedTestSaleAdjustments, lang, n => formatFinancialCurrency(n, currency, lang), 'section-heading')}
 

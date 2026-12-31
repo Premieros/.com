@@ -23,6 +23,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
 import type { TreasurySource, TreasuryTransaction } from '@/lib/types';
 import { buildA4DayClosingReportHtml, fetchDayClosingReportServer } from '@/features/trade/services/dayClosingReport';
+import { fetchDayTreasuryFunding } from '@/features/trade/services/dayTreasuryFunding';
 import { dismissInvalidInlineShiftReportPreview, openInlineShiftReportPreview, type ReportPrintScope } from '@/features/trade/services/shiftReportPrint';
 
 type ModalType = 'transfer' | 'deposit' | 'withdrawal' | null;
@@ -251,10 +252,12 @@ function TreasuryWorkspace({ scopeKey, actorId, reportPending }: { scopeKey: str
         show(isAr ? 'لم يتأكد تقرير الإغلاق المحفوظ لهذا الفرع والتاريخ. لم تُعرض بيانات بديلة.' : 'The saved closing report for this branch and date could not be verified. No substitute data was displayed.', 'error');
         return;
       }
+      const funding = await fetchDayTreasuryFunding(report,{current:scope.current,historyMinIso:history.minIso});
+      if (!scope.current()) return;
       const currencyNotice = isAr
         ? `عملة العرض من إعدادات الفرع الحالية: ${reportCurrency}. عملة الإغلاق وقت التسجيل غير متاحة؛ لم تُحوّل الأرقام.`
         : `Display currency (current branch settings): ${reportCurrency}. Original recorded currency is unavailable; amounts have not been converted.`;
-      const html = buildA4DayClosingReportHtml(report, reportCurrency, lang).replace('</h1>',
+      const html = buildA4DayClosingReportHtml(report, reportCurrency, lang, funding).replace('</h1>',
         `</h1><p data-display-currency-source="current-branch" style="font-size:11px;color:#475569">${escapeHtml(currencyNotice)}</p>`);
       if (!openInlineShiftReportPreview(html, lang, scope) && scope.current()) {
         show(isAr ? 'تعذر فتح معاينة تقرير إغلاق اليوم. حاول مرة أخرى.' : 'Could not open the day-closing report preview. Try again.', 'error');

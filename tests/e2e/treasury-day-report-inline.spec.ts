@@ -1,5 +1,6 @@
 import {ALL_PERMISSIONS} from '../../src/lib/permissionDefs';
 import {expect,test} from '@playwright/test';
+import {formatCurrency} from '../../src/lib/format';
 
 test('mobile WebKit scroll layout: Treasury saved day report opens a readable in-app preview on mobile even when browser popups are blocked',async({page})=>{
  test.setTimeout(150_000);
@@ -17,7 +18,7 @@ test('mobile WebKit scroll layout: Treasury saved day report opens a readable in
  historical_reconciled:false,business_day_mode:'fixed_time',window_start:day+'T00:00:00Z',window_end:day+'T22:00:00Z',gross_sales:123.45,net_sales:123.45,
  cash_sales:123.45,expenses:10,cash_purchases:5,net_after_expenses:113.45,net_after_expenses_and_cash_purchases:108.45,cash_expenses:10,cash_after_outflows:108.45,
  invoice_count:1,shift_count:1,payment_methods:[],shifts:[],sales_details:[],expense_details:[],cash_purchase_details:[],users:[]};
- const requested:unknown[]=[];let writes=0;
+ const requested:unknown[]=[];let writes=0;let fundingReads=0;
  await page.addInitScript(branchId=>{
   localStorage.setItem('pos_lang','ar');localStorage.setItem('pos_lang_preference_locked','1');
   localStorage.setItem('premier_active_branch',branchId);localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branchId]}));
@@ -46,6 +47,13 @@ test('mobile WebKit scroll layout: Treasury saved day report opens a readable in
   if(url.pathname.endsWith('/get_branch_treasury_day_close_reconciliation'))return json({success:true,rows:[close]});
   if(url.pathname.endsWith('/get_day_closing_report')){requested.push(request.postDataJSON());await new Promise(resolve=>setTimeout(resolve,150));return json(report);}
   if(url.pathname.endsWith('/get_raw_consumption_cost_breakdown'))return json([]);
+  if(url.pathname.endsWith('/treasury_transactions')&&url.searchParams.get('transaction_type')==='eq.deposit'){
+    fundingReads++;
+    expect(request.method()).toBe('GET');
+    expect(url.searchParams.get('branch_id')).toBe('eq.'+branch);
+    expect(url.searchParams.getAll('created_at')).toEqual(['gte.'+day+'T00:00:00Z','lt.'+day+'T22:00:00Z']);
+    return json([{id:'deposit-fixture',branch_id:branch,transaction_type:'deposit',reference_number:'TREASURY-FIXTURE-1',amount:18546.8,created_at:day+'T17:20:00Z'}]);
+  }
   return json([]);
  });
  await page.goto('/#/login');
@@ -69,6 +77,12 @@ test('mobile WebKit scroll layout: Treasury saved day report opens a readable in
  await expect(content).toContainText(day);
  await expect(content).toContainText('عملة العرض من إعدادات الفرع الحالية: EGP');
  await expect(content).toContainText('عملة الإغلاق وقت التسجيل غير متاحة');
+ const funding=dialog.frameLocator('iframe').locator('[data-day-treasury-funding="available"]');
+ await expect(funding).toContainText('TREASURY-FIXTURE-1');
+ await expect(funding).toContainText('18546.8');
+ await expect(funding).toContainText('ليست مبيعات أو إيرادات أو رصيد درج الوردية');
+ await expect(content).toContainText(formatCurrency(108.45,'EGP','ar'));
+ expect(fundingReads).toBe(1);
  await expect(dialog.getByRole('button',{name:'طباعة'})).toBeVisible();
  const closeButton=dialog.getByRole('button',{name:'إغلاق'});
  await expect(closeButton).toBeVisible();
