@@ -56,3 +56,22 @@ it('retires delayed evidence if the current report scope changes and paginates c
  expect(result.status==='available'&&result.rows.length).toBe(101);
  expect(m.range.mock.calls.slice(-2)).toEqual([[0,99],[100,199]]);
 });
+
+it('caps the appendix at 1000 records plus one sentinel and refuses partial display when exceeded',async()=>{
+ const page=(offset:number)=>Array.from({length:100},(_,i)=>({...deposit,id:'cap-'+(offset+i),reference_number:'CAP-'+(offset+i)}));
+ m.range.mockImplementation((start:number)=>Promise.resolve({data:start===1000?[]:page(start),error:null}));
+ const exact=await fetchDayTreasuryFunding(window,{current:()=>true});
+ expect(exact.status==='available'&&exact.rows.length).toBe(1000);
+ expect(m.range).toHaveBeenCalledTimes(11);
+ expect(m.range).toHaveBeenLastCalledWith(1000,1000);
+ m.range.mockClear();
+ m.range.mockImplementation((start:number)=>Promise.resolve({data:start===1000?[{...deposit,id:'overflow',reference_number:'OVERFLOW'}]:page(start),error:null}));
+ const overflow=await fetchDayTreasuryFunding(window,{current:()=>true});
+ expect(overflow).toEqual({status:'truncated'});
+ expect(m.range).toHaveBeenCalledTimes(11);
+ expect(m.range).toHaveBeenLastCalledWith(1000,1000);
+ const html=dayTreasuryFundingHtml(overflow,'en');
+ expect(html).toContain('partial amounts are not displayed');
+ expect(html).not.toContain('CAP-');
+ expect(html).not.toContain('18546.80');
+});
