@@ -1,4 +1,4 @@
-import { describe,expect,it } from 'vitest';import {canonicalTelemetryPage,safeTelemetryCode,telemetryMessageKey,safeTelemetryMessageKey} from '@/lib/controlCenterTelemetry';
+import { describe,expect,it } from 'vitest';import {canonicalTelemetryPage,safeTelemetryCode,telemetryMessageKey,safeTelemetryMessageKey,resolveVisibleTelemetryCode} from '@/lib/controlCenterTelemetry';
 describe('Control Center safe telemetry mapping',()=>{
  it('counts canonical pages only and strips POS entity IDs',()=>{
   expect(canonicalTelemetryPage('/pos/12345678-1234-1234-1234-123456789abc')).toBe('/pos');
@@ -30,4 +30,29 @@ it('catalog exactly matches visible normalized static messages and rejects arbit
  expect(safeTelemetryMessageKey('TIMEOUT_ERROR','PERMISSION_DENIED:ar')).toBe('UNAVAILABLE');
  expect(safeTelemetryMessageKey('TIMEOUT_ERROR','__proto__:ar')).toBe('UNAVAILABLE');
  expect(telemetryMessageKey('UNCLASSIFIED','بيانات عميل خاصة')).toBe('UNAVAILABLE');
+});
+
+it('classifies exact Arabic and English already-localized closed-order guards without leaking text',()=>{
+ for(const lang of ['ar','en'] as const){
+  const visible=catalog.ORDER_CLOSED[lang];
+  expect(safeTelemetryCode(visible)).toBe('ORDER_CLOSED');
+  expect(resolveVisibleTelemetryCode(visible,'toast_error',visible)).toBe('ORDER_CLOSED');
+  expect(telemetryMessageKey('ORDER_CLOSED',visible)).toBe('ORDER_CLOSED:'+lang);
+  expect(safeTelemetryCode(visible+' private customer')).toBe('UNCLASSIFIED');
+  expect(resolveVisibleTelemetryCode({message:visible},'toast_error',visible)).toBe('ORDER_CLOSED');
+ }
+});
+it('preserves explicit safe code, refuses conflicting/unknown or ambiguous catalog text, and keeps boundary semantics',()=>{
+ const closed=catalog.ORDER_CLOSED.ar;
+ expect(resolveVisibleTelemetryCode({code:'PERMISSION_DENIED'},'toast_error',closed)).toBe('PERMISSION_DENIED');
+ expect(telemetryMessageKey('PERMISSION_DENIED',closed)).toBe('UNAVAILABLE');
+ for(const lang of ['ar','en'] as const){
+  const ambiguous=catalog.TIMEOUT_TEXT[lang];
+  expect(safeTelemetryCode(ambiguous)).toBe('UNCLASSIFIED');
+  expect(resolveVisibleTelemetryCode('unclassified private context','toast_error',ambiguous)).toBe('UNCLASSIFIED');
+ }
+ expect(resolveVisibleTelemetryCode('statement timeout','toast_error',catalog.TIMEOUT_TEXT.ar)).toBe('TIMEOUT_ERROR');
+ expect(resolveVisibleTelemetryCode('private data','toast_error','unknown private data')).toBe('UNCLASSIFIED');
+ expect(resolveVisibleTelemetryCode('private data','react_boundary',closed)).toBe('CLIENT_EXCEPTION');
+ expect(resolveVisibleTelemetryCode('ORDER_CLOSED:ar','toast_error','ORDER_CLOSED:ar')).toBe('UNCLASSIFIED');
 });

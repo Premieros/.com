@@ -18,6 +18,8 @@ export function safeTelemetryCode(input:unknown):string {
  const text=typeof input==='string'?input:input instanceof Error?input.message:'';
  // Exact symbolic code only; common technical markers emit a fixed code.
  if(knownCodes.has(text))return text;
+ const localized=exactCatalogTelemetryCode(text);
+ if(localized)return localized;
  if(/(?:deadline exceeded|statement timeout|timed out|timeout)/i.test(text))return 'TIMEOUT_ERROR';
  if(/ChunkLoadError|Failed to fetch dynamically imported module/i.test(text))return 'CHUNK_LOAD_ERROR';
  if(/failed to fetch|networkerror|network timeout/i.test(text))return 'NETWORK_TIMEOUT';
@@ -25,6 +27,18 @@ export function safeTelemetryCode(input:unknown):string {
 }
 type StaticMessage = { codes: string[]; ar: string; en: string };
 const catalog: Record<string,StaticMessage> = messageCatalog;
+// A caller may already have localized a known guard. Only an exact static
+// catalog match with one unique existing code is safe classification; never
+// classify arbitrary detail, fuzzy prefixes, or ambiguous technical labels.
+function exactCatalogTelemetryCode(visible:unknown):string|null {
+ if(typeof visible!=='string')return null;
+ const codes=new Set<string>();
+ for(const entry of Object.values(catalog)){
+  if(visible!==entry.ar&&visible!==entry.en)continue;
+  for(const code of entry.codes)if(knownCodes.has(code))codes.add(code);
+ }
+ return codes.size===1?[...codes][0]:null;
+}
 export function safeTelemetryMessageKey(code:string,key:unknown):string {
  if(typeof key!=='string'||key.length>80)return 'UNAVAILABLE';
  const match=/^([A-Z_0-9]+):(ar|en)$/.exec(key);
@@ -40,8 +54,13 @@ export function telemetryMessageKey(code:string,visible:unknown):string {
  }
  return 'UNAVAILABLE';
 }
+export function resolveVisibleTelemetryCode(input:unknown,action:'toast_error'|'react_boundary',visible?:string):string {
+ const raw=safeTelemetryCode(input);
+ if(raw!=='UNCLASSIFIED')return raw;
+ return action==='react_boundary'?'CLIENT_EXCEPTION':exactCatalogTelemetryCode(visible)||raw;
+}
 export function reportVisibleIssue(input:unknown,action:'toast_error'|'react_boundary',visible?:string){
  if(!CONTROL_CENTER_ENABLED||typeof window==='undefined')return;
  // A diagnostic exception must not affect the user's action, even if event dispatch fails.
- try{const raw=safeTelemetryCode(input);const code=action==='react_boundary'&&raw==='UNCLASSIFIED'?'CLIENT_EXCEPTION':raw;window.dispatchEvent(new CustomEvent(CONTROL_CENTER_EVENT,{detail:{code,action,messageKey:action==='toast_error'?telemetryMessageKey(code,visible):'UNAVAILABLE'}}));}catch{/* best effort */}
+ try{const code=resolveVisibleTelemetryCode(input,action,visible);window.dispatchEvent(new CustomEvent(CONTROL_CENTER_EVENT,{detail:{code,action,messageKey:action==='toast_error'?telemetryMessageKey(code,visible):'UNAVAILABLE'}}));}catch{/* best effort */}
 }
