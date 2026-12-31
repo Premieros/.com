@@ -27,6 +27,7 @@ import type { Shift, RpcResult } from '@/lib/types';
 import { buildA4ZReportHtml } from '../services/shiftClosingReport';
 import { fetchShiftClosingReportServer } from '../services/shiftClosingFinancials';
 import { buildA4DayClosingReportHtml, fetchDayClosingReportServer } from '../services/dayClosingReport';
+import { fetchDayTreasuryFunding } from '../services/dayTreasuryFunding';
 import { getActiveBranchId } from '@/lib/activeBranch';
 import { dismissInvalidInlineShiftReportPreview, openInlineShiftReportPreview, requestThermalShiftReportPrint, type ReportPrintScope } from '../services/shiftReportPrint';
 import { enqueueAutomaticShiftZReport } from '../services/automaticShiftPrint';
@@ -112,7 +113,8 @@ export function ShiftsPage() {
   const actorId=!authLoading&&user?.is_active===true&&session?.user.id===user.id&&session.access_token?user.id:'';
   const reportMounted = useRef(true);
   const reportAllowed = can('shifts.view') && !branchScope.loading;
-  const reportKey = JSON.stringify([actorId, reportAllowed, [...branchScope.selectedBranchIds].sort(), getActiveBranchId()]);
+  const fundingAllowed = can('accounts.view') && (user?.role === 'super_admin' || can('shifts.day_close') || can('shifts.report.shift'));
+  const reportKey = JSON.stringify([actorId, reportAllowed, fundingAllowed, history.minIso ?? null, [...branchScope.selectedBranchIds].sort(), getActiveBranchId()]);
   const reportContext = useRef({ key: reportKey, generation: 0, actorId, allowed: reportAllowed, branches: branchScope.selectedBranchIds });
   reportContext.current = {
     key: reportKey, generation: reportContext.current.generation + (reportContext.current.key === reportKey ? 0 : 1),
@@ -371,8 +373,10 @@ export function ShiftsPage() {
       if(!scope.current())return;
       const report=await fetchDayClosingReportServer(requestedBranch,reportDate);
       if(!scope.current()||report.branchId!==requestedBranch||report.businessDate!==reportDate)throw Error('DAY_REPORT_SCOPE_MISMATCH');
+      const funding = fundingAllowed ? await fetchDayTreasuryFunding(report,{current:scope.current,historyMinIso:history.minIso}) : undefined;
+      if(!scope.current())return;
       const reportCurrency=effectiveSettings(requestedBranch)?.currency||currency;
-      if(!openInlineShiftReportPreview(buildA4DayClosingReportHtml(report,reportCurrency,lang),lang,scope))
+      if(!openInlineShiftReportPreview(buildA4DayClosingReportHtml(report,reportCurrency,lang,funding),lang,scope))
         throw Error('PRINT_BRANCH_CHANGED');
     }catch(err:unknown){
       show(err instanceof Error?err.message:(isAr?'تعذر تحميل تقرير اليوم':'Could not load day report'),'error');

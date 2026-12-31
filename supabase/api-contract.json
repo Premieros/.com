@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-30T12:28:00.000Z",
+  "generated_at": "2026-12-31T16:00:39.394Z",
   "source": "scripts/db/gen-contract.js (extracted from src/api/domains + src)",
   "rpcs": [
     {
@@ -2353,6 +2353,7 @@
     "suppliers",
     "system_settings",
     "treasury_accounts",
+    "treasury_transactions",
     "users",
     "v_current_sale_prices",
     "v_current_stock_position",
