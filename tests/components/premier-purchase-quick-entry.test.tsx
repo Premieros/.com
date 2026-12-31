@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   detail: vi.fn(), price: vi.fn(), process: vi.fn(), resolve: vi.fn(), show: vi.fn(), allowPrice: true,
-  nextNumber: vi.fn(), filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), includePurchase: false, includeSecondPurchase: false, aggregate: false,
+  nextNumber: vi.fn(), filters: vi.fn(), select: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), includePurchase: false, includeSecondPurchase: false, aggregate: false, actor: 'operator', actionBranch: 'branch-a', allowManage: true,
 }));
 vi.mock('@/api', () => {
   const fixtures = {
@@ -30,9 +30,9 @@ vi.mock('@/api', () => {
       order: (...args: unknown[]) => { if (isPrice) mocks.order(...args); return builder; },
       limit: (size: number) => { mocks.limit(size); return builder; },
       maybeSingle: () => mocks.price(filters.branch_id, filters.raw_material_id),
-      then: (resolve: (value: unknown) => unknown) => (table === 'purchase_items'
+      then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => (table === 'purchase_items'
         ? mocks.detail(filters.purchase_id)
-        : Promise.resolve({ data: (fixtures[table as keyof typeof fixtures] ?? []).filter(row => !filters.branch_id || ('branch_id' in row && row.branch_id === filters.branch_id)), error: null })).then(resolve),
+        : Promise.resolve({ data: (fixtures[table as keyof typeof fixtures] ?? []).filter(row => !filters.branch_id || ('branch_id' in row && row.branch_id === filters.branch_id)), error: null })).then(resolve, reject),
     };
     return builder;
   }
@@ -46,13 +46,13 @@ vi.mock('@/api', () => {
   };
 });
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'ar', t: (key: string) => key }) }));
-vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'operator', branch_id: 'branch-a' } }) }));
+vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: mocks.actor, branch_id: mocks.actionBranch } }) }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => null }));
-vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [], actionBranchId: 'branch-a', loading: false, isAggregate: mocks.aggregate, selectedBranchIds: mocks.aggregate ? ['branch-a', 'branch-b'] : ['branch-a'], selectedBranchSet: new Set(mocks.aggregate ? ['branch-a', 'branch-b'] : ['branch-a']) }) }));
+vi.mock('@/lib/branchScope', () => ({ useBranchScope: () => ({ branches: [], actionBranchId: mocks.actionBranch, loading: false, isAggregate: mocks.aggregate, selectedBranchIds: mocks.aggregate ? ['branch-a', 'branch-b'] : [mocks.actionBranch], selectedBranchSet: new Set(mocks.aggregate ? ['branch-a', 'branch-b'] : [mocks.actionBranch]) }) }));
 vi.mock('@/lib/useHistoryAccess', () => ({ useHistoryAccess: () => ({ minIso: null }) }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mocks.show }) }));
 vi.mock('@/lib/audit', () => ({ logAudit: async () => {} }));
-vi.mock('@/lib/permissions', () => ({ useCan: () => (key: string) => key === 'purchases.manage' || (key === 'raw_materials.view' && mocks.allowPrice) }));
+vi.mock('@/lib/permissions', () => ({ useCan: () => (key: string) => (key === 'purchases.manage' && mocks.allowManage) || (key === 'raw_materials.view' && mocks.allowPrice) }));
 vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }) }));
 vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: [{ id: 'branch-a', name: 'A' }, { id: 'branch-b', name: 'B' }] }) }));
 vi.mock('@/hooks/usePaginatedRows', () => ({ usePaginatedRows: () => ({
@@ -88,6 +88,9 @@ beforeEach(() => {
   mocks.includePurchase = false;
   mocks.includeSecondPurchase = false;
   mocks.aggregate = false;
+  mocks.actor = 'operator';
+  mocks.actionBranch = 'branch-a';
+  mocks.allowManage = true;
   mocks.price.mockReset().mockImplementation(async (_branch: string, raw: string) => ({
     data: raw === 'sugar' ? null : { unit_cost: raw === 'rice' ? '12.5' : '0' }, error: null,
   }));
@@ -293,4 +296,116 @@ it('never shows one purchase’s rows under another purchase when responses arri
   await act(async()=>first({data:[{product:{name:'Stale first purchase line'},quantity:1}],error:null}));
   expect(dialog.queryByText('Stale first purchase line')).not.toBeInTheDocument();
   expect(dialog.getByText('Second purchase line')).toBeVisible();
+});
+
+const editRows=(raw:string,quantity:number,cost:number)=>({data:[{product_id:null,raw_material_id:raw,unit_name:'kg',quantity,unit_cost:cost}],error:null});
+const editButton=(invoice:string)=>within(screen.getByRole('row',{name:new RegExp(invoice)})).getByTitle('تعديل فاتورة المشتريات');
+it('keeps latest purchase edit B when earlier A item read settles after B',async()=>{
+  mocks.includePurchase=true;mocks.includeSecondPurchase=true;
+  let finishA!:(value:unknown)=>void;
+  mocks.detail.mockImplementationOnce(()=>new Promise(resolve=>{finishA=resolve;})).mockResolvedValueOnce(editRows('salt',7,22));
+  render(<MemoryRouter><PurchasesPage/></MemoryRouter>);
+  await screen.findByRole('row',{name:/PUR-LAYOUT/});
+  fireEvent.click(editButton('PUR-LAYOUT'));
+  await waitFor(()=>expect(mocks.detail).toHaveBeenCalledWith('layout-purchase-0'));
+  fireEvent.click(editButton('PUR-SECOND'));
+  const dialog=within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('تعديل فاتورة PUR-SECOND')).toBeVisible();
+  await act(async()=>finishA(editRows('rice',2,11)));
+  expect(dialog.getByText('تعديل فاتورة PUR-SECOND')).toBeVisible();
+  expect(dialog.getByLabelText('quantity 1')).toHaveValue(7);
+  expect(dialog.getByLabelText('cost 1')).toHaveValue(22);
+  expect(mocks.process).not.toHaveBeenCalled();
+});
+it('does not replace a deliberately opened new purchase with a delayed existing invoice edit',async()=>{
+  mocks.includePurchase=true;
+  let finish!:(value:unknown)=>void;
+  mocks.detail.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  render(<MemoryRouter><PurchasesPage/></MemoryRouter>);
+  await screen.findByRole('row',{name:/PUR-LAYOUT/});fireEvent.click(editButton('PUR-LAYOUT'));
+  await waitFor(()=>expect(mocks.detail).toHaveBeenCalledOnce());
+  const add=screen.getByRole('button',{name:/^add$/});
+  await waitFor(()=>expect(add).toBeEnabled());fireEvent.click(add);
+  const dialog=within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('purchaseInvoice')).toBeVisible();
+  await act(async()=>finish(editRows('rice',2,11)));
+  expect(dialog.getByText('purchaseInvoice')).toBeVisible();
+  expect(dialog.queryByText('تعديل فاتورة PUR-LAYOUT')).not.toBeInTheDocument();
+  expect(mocks.process).not.toHaveBeenCalled();
+});
+it('shows edit read failure and allows deliberate retry without opening an unverified editor',async()=>{
+  mocks.includePurchase=true;
+  mocks.detail.mockRejectedValueOnce(new Error('fixture network')).mockResolvedValueOnce(editRows('rice',3,11));
+  render(<MemoryRouter><PurchasesPage/></MemoryRouter>);
+  await screen.findByRole('row',{name:/PUR-LAYOUT/});fireEvent.click(editButton('PUR-LAYOUT'));
+  const status=await screen.findByTestId('purchase-edit-read-status');
+  await waitFor(()=>expect(within(status).getByRole('alert')).toHaveTextContent('PUR-LAYOUT'));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(editButton('PUR-LAYOUT'));
+  const dialog=within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('تعديل فاتورة PUR-LAYOUT')).toBeVisible();
+  expect(mocks.detail).toHaveBeenCalledTimes(2);
+  expect(mocks.process).not.toHaveBeenCalled();
+});
+
+it.each(['actor','branch','permission'] as const)('retires pending purchase edit when %s scope changes',async(change)=>{
+  mocks.includePurchase=true;
+  let finish!:(value:unknown)=>void;
+  mocks.detail.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  const app=()=> <MemoryRouter><PurchasesPage/></MemoryRouter>;
+  const mounted=render(app());
+  await screen.findByRole('row',{name:/PUR-LAYOUT/});
+  fireEvent.click(editButton('PUR-LAYOUT'));
+  await waitFor(()=>expect(mocks.detail).toHaveBeenCalledOnce());
+  expect(within(screen.getByTestId('purchase-edit-read-status')).getByRole('status')).toHaveTextContent('PUR-LAYOUT');
+  if(change==='actor')mocks.actor='other-operator';
+  if(change==='branch')mocks.actionBranch='branch-b';
+  if(change==='permission')mocks.allowManage=false;
+  mounted.rerender(app());
+  await act(async()=>finish(editRows('rice',2,11)));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('purchase-edit-read-status')).not.toBeInTheDocument();
+  expect(mocks.process).not.toHaveBeenCalled();
+});
+it('explicitly cancels a pending purchase edit without opening a late editor',async()=>{
+  mocks.includePurchase=true;
+  let finish!:(value:unknown)=>void;
+  mocks.detail.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  render(<MemoryRouter><PurchasesPage/></MemoryRouter>);
+  await screen.findByRole('row',{name:/PUR-LAYOUT/});fireEvent.click(editButton('PUR-LAYOUT'));
+  const status=await screen.findByTestId('purchase-edit-read-status');
+  expect(within(status).getByRole('status')).toHaveTextContent('PUR-LAYOUT');
+  fireEvent.click(within(status).getByRole('button',{name:'cancel'}));
+  await act(async()=>finish(editRows('rice',2,11)));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('purchase-edit-read-status')).not.toBeInTheDocument();
+  expect(mocks.process).not.toHaveBeenCalled();
+});
+it('closing invoice details retires its pending edit, while a fresh deliberate detail edit works',async()=>{
+  mocks.includePurchase=true;
+  const viewed={data:[{product:{name:'Viewed invoice line'},quantity:1,unit_cost:5,total:5}],error:null};
+  let finish!:(value:unknown)=>void;
+  mocks.detail.mockResolvedValueOnce(viewed).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
+    .mockResolvedValueOnce(viewed).mockResolvedValueOnce(editRows('rice',4,12));
+  render(<MemoryRouter><PurchasesPage/></MemoryRouter>);
+  await screen.findByRole('row',{name:/PUR-LAYOUT/});
+  const opener=()=>within(screen.getByRole('row',{name:/PUR-LAYOUT/})).getByRole('button',{name:'عرض الفاتورة'});
+  fireEvent.click(opener());
+  const detail=within(await screen.findByRole('dialog'));
+  await detail.findByText('Viewed invoice line');
+  fireEvent.click(detail.getByRole('button',{name:'تعديل الفاتورة'}));
+  await waitFor(()=>expect(mocks.detail).toHaveBeenCalledTimes(2));
+  expect(detail.getByRole('status')).toHaveTextContent('PUR-LAYOUT');
+  fireEvent.click(detail.getByRole('button',{name:'Close'}));
+  await act(async()=>finish(editRows('rice',2,11)));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(opener());
+  const reopened=within(await screen.findByRole('dialog'));
+  await reopened.findByText('Viewed invoice line');
+  fireEvent.click(reopened.getByRole('button',{name:'تعديل الفاتورة'}));
+  const editor=within(await screen.findByRole('dialog',{name:'تعديل فاتورة PUR-LAYOUT'}));
+  expect(editor.getByLabelText('quantity 1')).toHaveValue(4);
+  expect(editor.getByLabelText('cost 1')).toHaveValue(12);
+  expect(mocks.detail).toHaveBeenCalledTimes(4);
+  expect(mocks.process).not.toHaveBeenCalled();
 });
