@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { supabase } from '@/api';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useBranchScope } from '@/lib/branchScope';
 import { useBranchFilter } from '@/lib/useBranchFilter';
@@ -34,6 +35,8 @@ async function allRows(table: string, columns: string, branchIds: string[], item
 }
 export function StockBalancesPage() {
   const { lang } = useLanguage();
+  const { user, session, loading: authLoading } = useAuth();
+  const actorId = !authLoading && user?.is_active === true && session?.user.id === user.id ? user.id : null;
   const record = useRecordFocus();
   const direct = useDirectInventoryToolbar();
   const [params] = useSearchParams();
@@ -55,14 +58,14 @@ export function StockBalancesPage() {
   const ids = record.id ? selectedBranchIds
     : fromDashboard ? (branch && selectedBranchIds.includes(branch) ? [branch] : selectedBranchIds)
       : fixedBranch ? [fixedBranch] : branch ? [branch] : branches.map(b => b.id);
-  const scopeKey = JSON.stringify([ids, record.id || null]);
+  const scopeKey = JSON.stringify([actorId, ids, record.id || null]);
   const [settledScope, setSettledScope] = useState<string | null>(null);
   // The warehouse filter belongs to the branch selection, not a previous scope.
   useLayoutEffect(() => { setWarehouse(''); }, [scopeKey]);
   useEffect(() => {
-    if (branchesLoading) return;
-    const [requestedIds, requestedItem] = JSON.parse(scopeKey) as [string[], string | null];
-    if (!requestedIds.length) {
+    if (authLoading || branchesLoading) return;
+    const [requestedActor, requestedIds, requestedItem] = JSON.parse(scopeKey) as [string | null, string[], string | null];
+    if (!requestedActor || !requestedIds.length) {
       setRows([]); setWarehouses([]); setError(''); setBusy(false); setSettledScope(scopeKey);
       return;
     }
@@ -94,8 +97,8 @@ export function StockBalancesPage() {
       finally { if (!cancelled) { setBusy(false); setSettledScope(scopeKey); } }
     })();
     return () => { cancelled = true; };
-  }, [scopeKey, branchesLoading, revision]);
-  const scopePending = branchesLoading || busy || settledScope !== scopeKey;
+  }, [scopeKey, authLoading, branchesLoading, revision]);
+  const scopePending = authLoading || branchesLoading || busy || settledScope !== scopeKey;
   const currentRows = !scopePending && !error ? rows : [];
   const currentWarehouses = !scopePending && !error ? warehouses : [];
   const result = useMemo(() => currentRows.filter(r => record.id ? r.itemId === record.id :
@@ -124,7 +127,7 @@ export function StockBalancesPage() {
       <WorkspaceControls filters active={!!branch || !!warehouse || kind !== 'all' || status !== 'all'}>
         <div className="grid gap-2 sm:grid-cols-2">
         {(!fixedBranch || fromDashboard && filterBranches.length > 1) && <select aria-label={ar ? 'الفرع' : 'Branch'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={branch} onChange={e => {setBranch(e.target.value);setWarehouse('');}}><option value="">{fromDashboard ? (ar ? 'الفروع المختارة' : 'Selected branches') : (ar ? 'كل الفروع' : 'All branches')}</option>{filterBranches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
-        <select aria-label={ar ? 'المخزن' : 'Warehouse'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={warehouse} onChange={e => setWarehouse(e.target.value)}><option value="">{ar ? 'كل المخازن' : 'All warehouses'}</option>{currentWarehouses.filter(w => !branch || w.branch_id === branch).map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
+        <select aria-label={ar ? 'المخزن' : 'Warehouse'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={warehouse} onChange={e => setWarehouse(e.target.value)}><option value="">{ar ? 'كل المخازن' : 'All warehouses'}</option>{currentWarehouses.filter(w => ids.includes(w.branch_id)).map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
         <select aria-label={ar ? 'النوع' : 'Type'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">{ar ? 'كل الأنواع' : 'All types'}</option><option value="product">{ar ? 'المنتجات' : 'Products'}</option><option value="raw">{ar ? 'الخامات' : 'Raw materials'}</option><option value="manufactured">{ar ? 'المصنّعات' : 'Manufactured'}</option></select>
         <select aria-label={ar ? 'حالة الرصيد' : 'Balance status'} className="rounded-lg border border-ui-border bg-ui-surface p-2" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">{ar ? 'كل الأرصدة' : 'All balances'}</option><option value="positive">{ar ? 'موجب' : 'Positive'}</option><option value="negative">{ar ? 'سالب' : 'Negative'}</option><option value="zero">{ar ? 'صفر' : 'Zero'}</option></select>
         </div>
