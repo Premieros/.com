@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RawMaterialsPage } from '@/features/manufacturing/pages/RawMaterialsPage';
 import { clearPaginatedRowsSessionCache } from '@/hooks/usePaginatedRows';
@@ -19,17 +20,17 @@ vi.mock('@/lib/permissions', () => ({ useCan: () => () => false }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => fixture.branch }));
 vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: fixture.branches, loading: false }) }));
 vi.mock('@/lib/audit', () => ({ logAudit: vi.fn() }));
-vi.mock('@/components/WorkspaceToolbar', () => ({ WorkspaceControls: ({children}: any) => <div>{children}</div> }));
+vi.mock('@/components/WorkspaceToolbar', () => ({ WorkspaceControls: ({children}: {children?: ReactNode}) => <div>{children}</div> }));
 vi.mock('@/components/design/renderPremierDesktopTable', () => ({ renderPremierDesktopTable: () => null }));
 vi.mock('@/components/design', () => ({
-  DesignSurface: ({children}: any) => <main>{children}</main>,
+  DesignSurface: ({children}: {children?: ReactNode}) => <main>{children}</main>,
   DesignPageHeader: () => null,
   DesignSearch: () => null,
-  DesignPanel: ({children}: any) => <section>{children}</section>,
-  DesignPagination: ({hasMore, onLoadMore}: any) => hasMore ? <button onClick={onLoadMore}>Load more</button> : null,
+  DesignPanel: ({children}: {children?: ReactNode}) => <section>{children}</section>,
+  DesignPagination: ({hasMore, onLoadMore}: {hasMore?: boolean; onLoadMore: () => void}) => hasMore ? <button onClick={onLoadMore}>Load more</button> : null,
 }));
 vi.mock('@/components/DataTable', () => ({
-  DataTable: ({data, loading, error}: any) => loading ? <p>Loading rows</p> : error ? <p role="alert">{error}</p> : <ul>{data.map((r: any) => <li key={r.id}>{r.id}</li>)}</ul>,
+  DataTable: ({data, loading, error}: {data: {id: string}[]; loading?: boolean; error?: string | null}) => loading ? <p>Loading rows</p> : error ? <p role="alert">{error}</p> : <ul>{data.map((r) => <li key={r.id}>{r.id}</li>)}</ul>,
 }));
 vi.mock('@/components/Modal', () => ({ Modal: () => null }));
 vi.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
