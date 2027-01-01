@@ -114,10 +114,29 @@ describe('raw materials operational tab reads', () => {
     fireEvent.change(quantity, { target: { value: '' } });
     fireEvent.click(dialog.getByRole('button', { name: 'save' }));
     expect(fixture.adjust).not.toHaveBeenCalled();
+    fireEvent.change(quantity, { target: { value: '1e309' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'save' }));
+    expect(fixture.adjust).not.toHaveBeenCalled();
     fireEvent.change(quantity, { target: { value: '0' } });
     fireEvent.click(dialog.getByRole('button', { name: 'save' }));
     await waitFor(() => expect(fixture.adjust).toHaveBeenCalledWith(expect.objectContaining({ p_new_quantity: 0, p_branch_id: 'branch-a' })));
     expect(fixture.adjust).toHaveBeenCalledOnce();
+  });
+  it('preserves explicit authorized branch/all selection and resets it when the header changes', async () => {
+    const view = render(<RawMaterialsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'stockByBranch' }));
+    await screen.findByText('stock-branch-a-0');
+    const branchSelect = screen.getByRole('combobox', { name: 'branch' });
+    fireEvent.change(branchSelect, { target: { value: 'branch-b' } });
+    await screen.findByText('stock-branch-b-0');
+    fireEvent.change(branchSelect, { target: { value: '' } });
+    await screen.findByText('stock-branch-a,branch-b-0');
+    expect(fixture.calls.filter(c => c.table === 'raw_material_inventory').at(-1)?.branch).toEqual(['branch-a', 'branch-b']);
+    fixture.branch = 'branch-b';
+    view.rerender(<RawMaterialsPage />);
+    await screen.findByText('stock-branch-b-0');
+    expect(branchSelect).toHaveValue('branch-b');
+    expect(screen.queryByText('stock-branch-a,branch-b-0')).toBeNull();
   });
   it('retires delayed previous-branch rows after a header change', async () => {
     fixture.delay = () => {};

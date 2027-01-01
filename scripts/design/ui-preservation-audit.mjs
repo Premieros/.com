@@ -240,6 +240,18 @@ if(base){
          reviewedActionMapping = "Select onChange={(e) => { const branchId = e.target.value; const role = createRoleOptions(branchId).includes(addForm.role) ? addForm.role : ''; setAddForm({ ...addForm, branch_id: branchId, role }); setBranchAccessIds(branchId ? [branchId] : []); }} | value={addForm.branch_id}";
        }
      }
+     // Raw-material register safety: preserve the same selector and quantity
+     // input with their exact value bindings. The selected scope follows the
+     // header, and an empty adjustment stays empty instead of becoming zero.
+     // Behavior is covered by raw-materials-operational-tabs.test.tsx.
+     if (baseline.file === 'src/features/manufacturing/pages/RawMaterialsPage.tsx') {
+       if (fingerprint === 'Select onChange={(e) => setStockBranch(e.target.value)} | value={stockBranch}') {
+         reviewedActionMapping = 'Select onChange={(e) => setStockSelection({ header: branchFilter, branch: e.target.value })} | value={stockBranch}';
+       }
+       if (fingerprint === 'Input onChange={(e) => setAdjustQty(parseFloat(e.target.value) || 0)} | value={adjustQty}') {
+         reviewedActionMapping = 'Input onChange={(e) => setAdjustQty(e.target.value)} | value={adjustQty}';
+       }
+     }
      if(Math.max(current.records[reviewedActionMapping]??0,current.records[financeScopeMapping]??0,current.records[fingerprint]??0,current.records[countMapping]??0,current.records[amountMapping]??0,current.records[customerBalanceMapping]??0,current.records[treasuryBalanceMapping]??0,current.records[namedAction]??0)<count)missing.push(baseline.file+' '+fingerprint);
    }
    for(const id of baseline.testIds) {
