@@ -7,6 +7,7 @@ import { useBranches } from '@/hooks/useBranches';
 import { useSettings } from '@/context/SettingsContext';
 import { formatCurrency } from '@/lib/format';
 import { qrError } from './errors';
+import { customerModifierText } from './customerModifiers';
 import type { QrCustomerHistory } from './service';
 import { filterQrCustomers, rankWithinCustomerBranch, sortQrCustomersByPurchases, type QrCustomerFilter } from './qrCustomerRanking';
 import { StaffGuestVisits } from './StaffGuestVisits';
@@ -131,6 +132,7 @@ export function QrCustomerHistoryPanel() {
                 {order.items.map((item, index) => <li key={index} className="rounded border border-ui-border bg-ui-page-alt p-2">
                   <strong>{item.name || (ar ? 'صنف غير مسمى' : 'Unnamed item')}</strong>
                   {' · '}{item.quantity} × {item.price}
+                  {customerModifierText(item,!ar) && <p className="mt-1 text-ui-muted">{customerModifierText(item,!ar)}</p>}
                   {item.notes && <p className="mt-1 text-ui-muted">{item.notes}</p>}
                 </li>)}
               </ul>}
