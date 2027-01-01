@@ -56,8 +56,24 @@ export function usePosOrder(input: UsePosOrderInput) {
   const pendingOfflineOperationKeyRef = useRef<string | null>(null);
   const pendingLinkedCheckoutRef = useRef<{ orderId: string; branchId: string; ownerId: string; fingerprint: string; splitPayments?: readonly SplitTenderInput[]; payload: ProcessSalePayload; preview: OrderSettlementPreview } | null>(null);
   const { preview: settlementPreview, load: loadScopedSettlementPreview, clear: clearSettlementPreview, isCurrent: isCurrentSettlementPreview } = useScopedSettlementPreview(base.activeOrderId, input.branchId);
-  const [settlementReceipt, setSettlementReceipt] = useState<ReceiptData | null>(null);
-  const [settlementReceiptSaleId, setSettlementReceiptSaleId] = useState<string | null>(null);
+  // Linked settlement and direct sale each keep their confirmed receipt.
+  // Remember the base receipt present at the linked settlement, so a later
+  // confirmed direct receipt wins immediately (including during auto-print).
+  const [settlementReceiptState, setSettlementReceiptState] = useState<{
+    receipt: ReceiptData;
+    saleId: string | null;
+    previousBaseReceipt: ReceiptData | null;
+  } | null>(null);
+  const visibleSettlementReceiptState = settlementReceiptState?.previousBaseReceipt === base.lastReceipt
+    ? settlementReceiptState
+    : null;
+  const settlementReceipt = visibleSettlementReceiptState?.receipt || null;
+  const settlementReceiptSaleId = visibleSettlementReceiptState?.saleId || null;
+  useEffect(() => {
+    if (settlementReceiptState && !visibleSettlementReceiptState) {
+      setSettlementReceiptState(current => current === settlementReceiptState ? null : current);
+    }
+  }, [settlementReceiptState, visibleSettlementReceiptState]);
 
   // While connected, verify the branch/order warehouse and refresh only
   // authoritative warehouse-scoped inventory rows. A zero-row result is NOT
@@ -442,8 +458,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         payments?: Array<{ payment_method: string; amount: number }>;
       };
       const receipt = buildSettlementReceipt(preview, result.invoice_number || invoiceNumber, payload.p_paid_amount, extended.payments || [], extended.sale_id);
-      setSettlementReceipt(receipt);
-      setSettlementReceiptSaleId(extended.sale_id || null);
+      setSettlementReceiptState({ receipt, saleId: extended.sale_id || null, previousBaseReceipt: base.lastReceipt });
       clearSettlementPreview();
       base.setCheckoutOpen(false);
       base.setPaidAmount(0);
@@ -605,7 +620,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     lastReceipt: settlementReceipt || base.lastReceipt,
     receiptSaleId: settlementReceiptSaleId || base.receiptSaleId,
     closeReceipt: () => {
-      setSettlementReceiptSaleId(null);
+      setSettlementReceiptState(current => current ? { ...current, saleId: null } : null);
       base.closeReceipt();
     },
     transferOrderToTable,
