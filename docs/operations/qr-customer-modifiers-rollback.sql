@@ -1032,8 +1032,8 @@ DO $restore$
 DECLARE production boolean; lf boolean; e record; p record; d text; target text; expected_digest text;
 BEGIN
  IF (SELECT count(*) FROM pg_temp.qr_modifier_rollback_preflight)<>13 THEN RAISE EXCEPTION 'QR_MODIFIER_ROLLBACK_METADATA_DRIFT'; END IF;
- SELECT bool_and(md5(f.prosrc)=e.lf_postimage),bool_and(md5(f.prosrc)=e.production_postimage)
- INTO lf,production FROM pg_temp.qr_modifier_rollback_exact_sources e JOIN pg_proc f ON f.oid=e.fn;
+ SELECT bool_and(md5(f.prosrc)=src.lf_postimage),bool_and(md5(f.prosrc)=src.production_postimage)
+ INTO lf,production FROM pg_temp.qr_modifier_rollback_exact_sources src JOIN pg_proc f ON f.oid=src.fn;
  IF NOT COALESCE(lf,false) AND NOT COALESCE(production,false) THEN RAISE EXCEPTION 'QR_MODIFIER_ROLLBACK_POSTIMAGE_DRIFT'; END IF;
  IF EXISTS (
  SELECT 1 FROM (VALUES
