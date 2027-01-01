@@ -30,6 +30,9 @@ export function qrError(error: unknown): string {
   if (message.includes('QR_ORDER_OPERATOR_REQUIRED')) return 'يجب قبول الطلب بواسطة مسؤول فاتورة الطاولة / The table order operator must accept.';
   if (message.includes('QR_RATE_LIMITED')) return 'طلبات كثيرة؛ يرجى الانتظار والتواصل مع الموظف / Please wait or contact staff.';
   if (message.includes('QR_LINK_INVALID')) return 'رابط الطاولة غير متاح / Table link unavailable.';
+  if (message.includes('MODIFIER_SELECTION_REQUIRED')) return 'اختر الإضافات الإلزامية للصنف.';
+  if (message.includes('TOO_MANY_MODIFIER_OPTIONS')) return 'عدد الإضافات أكبر من المسموح.';
+  if (/QR_MODIFIER_(UNAVAILABLE|INVALID|CHANGED)/.test(message)) return 'تغيرت إضافات الصنف أو لم تعد متاحة. راجع المنيو وأعد الاختيار.';
   if (message.includes('QR_PRODUCT_UNAVAILABLE')) return 'صنف غير متاح؛ حدّث المنيو / An item is unavailable; refresh the menu.';
   if (message.includes('QR_TABLE_SESSION_CHANGED') || message.includes('QR_REQUEST_EXPIRED')) return 'تغيرت جلسة الطاولة أو انتهت مهلة الطلب؛ ارفضه واطلب إرساله مجددًا / Reject this request and ask the guest to submit again.';
   return 'تعذر إتمام العملية. يمكنك المحاولة مرة أخرى أو التواصل مع الموظف / Please retry or contact staff.';
@@ -62,6 +65,11 @@ export function qrErrorEnglish(error: unknown): string {
     QR_SESSION_EXPIRED: 'Your session expired. Please start a new visit.',
     QR_SESSION_CONFLICT: 'This order belongs to a different visit. Contact our team.',
     QR_PRICE_CHANGED: 'Prices have changed. Please refresh the menu before ordering.',
+    MODIFIER_SELECTION_REQUIRED: 'Choose the required options for this item.',
+    TOO_MANY_MODIFIER_OPTIONS: 'Too many options are selected.',
+    QR_MODIFIER_UNAVAILABLE: 'An option is no longer available. Refresh the menu and select again.',
+    QR_MODIFIER_INVALID: 'Check the selected options and try again.',
+    QR_MODIFIER_CHANGED: 'The selected options changed. Refresh the menu and select again.',
     QR_PRODUCT_UNAVAILABLE: 'An item is unavailable. Refresh the menu.',
     QR_RATE_LIMITED: 'Too many attempts. Please wait and try again.',
     QR_REQUEST_EXPIRED: 'This request has expired. Please submit it again.',

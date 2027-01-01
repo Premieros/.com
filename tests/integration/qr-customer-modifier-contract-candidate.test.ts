@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const url=process.env.SUPABASE_DB_URL;
 const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
-(disposable?describe:describe.skip)('QR customer modifier stage A: private quote and native POS parity (never activated)',()=>{
+(disposable?describe:describe.skip)('QR customer modifier stage A/B: private quote and native staged routing (never activated)',()=>{
   const db=new Client({connectionString:url});
   beforeAll(async()=>{
     await db.connect();
@@ -17,7 +17,7 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
   const identity=(user:string,role='authenticated')=>q(
     "select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true),set_config('request.jwt.claims',$2,true),set_config('app.register_branch','off',true)",
     [user,JSON.stringify({sub:user,role})]);
-  it('protects the private quote, matches the actual staff resolver and posts configured lines through native kitchen and settlement once',async()=>{
+  it('proves private quote, actual staged guest intake/approval and native kitchen/settlement once',async()=>{
     const [org,otherOrg,branch,foreign,wh,admin,cashier,product,optional,unpublished,otherProduct,requiredGroup,optionalGroup,foreignGroup,a,b,extra,inactive,foreignOption,table,raw,unit,shift]=Array.from({length:23},()=>id());
     const marker=org.slice(0,8);
     await q('BEGIN');
@@ -50,7 +50,7 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       await q("insert into public.product_modifier_groups(id,branch_id,name,name_en,min_selections,max_selections,sort_order,is_active) values($1,$4,'الحجم','Size',1,1,1,true),($2,$4,'إضافة','Extra',0,1,2,true),($3,$5,'Foreign group','Foreign group',0,1,1,true)",[requiredGroup,optionalGroup,foreignGroup,branch,foreign]);
       await q("insert into public.product_modifier_group_products(group_id,product_id,branch_id,sort_order) values($1,$4,$7,1),($2,$4,$7,2),($2,$5,$7,1),($3,$6,$8,1)",[requiredGroup,optionalGroup,foreignGroup,product,optional,otherProduct,branch,foreign]);
       await q("insert into public.product_modifier_options(id,branch_id,group_id,name,name_en,price_delta,is_active,sort_order) values($1,$6,$8,'كبير','Large',5,true,1),($2,$6,$8,'أكبر','XL',8,true,2),($3,$6,$9,'إضافة','Extra',2,true,1),($4,$6,$9,'Inactive','Inactive',4,false,2),($5,$7,$10,'Foreign','Foreign',50,true,1)",[a,b,extra,inactive,foreignOption,branch,foreign,requiredGroup,optionalGroup,foreignGroup]);
-      await q("insert into public.product_modifier_inventory_effects(branch_id,option_id,target_type,raw_material_id,quantity_delta) values($1,$2,'raw_material',$4,2),($1,$3,'raw_material',$4,1)",[branch,a,b,raw]);
+      await q("insert into public.product_modifier_inventory_effects(branch_id,option_id,target_type,raw_material_id,quantity_delta) values($1,$2,'raw_material',$5,2),($1,$3,'raw_material',$5,1),($1,$4,'raw_material',$5,1)",[branch,a,b,extra,raw]);
       await q("insert into public.dining_tables(id,branch_id,name,status) values($1,$2,'CI QR table','vacant')",[table,branch]);
       await q("insert into public.shifts(id,branch_id,cashier_id,status,opening_amount) values($1,$2,$3,'open',0)",[shift,branch,cashier]);
       await q('SET LOCAL ROLE authenticated');
@@ -103,9 +103,71 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
         const actual=await rpc('select public.resolve_product_modifiers($1,$2,$3::jsonb) result',[product,branch,JSON.stringify(candidate.modifier_option_ids)]);
         expect(actual).toMatchObject({success:true,price_delta:candidate.price_delta,snapshot:candidate.snapshot});
       }
-      const requested=[first,second].map(c=>({product_id:product,unit_name:'piece',quantity:1,unit_price:c.price,modifier_option_ids:c.modifier_option_ids,notes:''}));
-      const order=await rpc("select public.create_order(p_branch_id=>$1,p_order_type=>'dine_in',p_table_id=>$2,p_items=>$3::jsonb) result",[branch,table,JSON.stringify(requested)]);
-      expect(order,JSON.stringify(order)).toMatchObject({success:true,order_id:expect.any(String)});
+      // This is an isolated, reversible test-only route replacement. No migration.
+      await q('RESET ROLE');
+      const routeAcl=async()=>(await q("select p.oid::regprocedure::text fn,p.proacl::text acl,p.proowner,p.prosecdef,p.proconfig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='qr_private' and p.proname=any($1::text[]) order by fn",[['menu_core_scoped','submit_selected_core','guest_place','decide','decide_delivery','track_core']])).rows;
+      const previousAcl=await routeAcl(); expect(previousAcl).toHaveLength(6);
+      await q(readFileSync(new URL('../fixtures/qr-customer-modifier-route-candidate.sql',import.meta.url),'utf8'));
+      expect(await routeAcl()).toEqual(previousAcl);
+      const requested=[first,second].map(c=>({product_id:product,quantity:1,price:c.price,modifier_option_ids:c.modifier_option_ids,notes:''}));
+      const guestIdentity=async()=>{
+        await q("select set_config('app.user_id','',true),set_config('app.jwt','{}',true),set_config('request.jwt.claims','{\"role\":\"anon\"}',true)");
+        await q('SET LOCAL ROLE anon');
+      };
+      const requestKey=id(),session=id().replace(/-/g,'')+id().replace(/-/g,'');
+      const place=(items:unknown,key=requestKey)=>rpc('select public.qr_place($1,$2,$3,$4::jsonb,$5) result',[token,session,key,JSON.stringify(items),table]);
+      const reject=async(action:()=>Promise<unknown>,error:string)=>{
+        await q('SAVEPOINT candidate_reject');
+        await expect(action()).rejects.toThrow(error);
+        await q('ROLLBACK TO SAVEPOINT candidate_reject');
+        await q('RELEASE SAVEPOINT candidate_reject');
+      };
+      await guestIdentity();
+      const routedCatalog=await rpc('select public.qr_public_catalog($1) result',[token]);
+      const required=routedCatalog.products.find((p:{id:string})=>p.id===product);
+      expect(required.modifier_groups).toEqual(projection);
+      expect(routedCatalog.products.map((p:{id:string})=>p.id).sort()).toEqual([product,optional].sort());
+      await reject(()=>place([{...requested[0],modifier_option_ids:[]}],id()),'MODIFIER_SELECTION_REQUIRED');
+      await reject(()=>place([{...requested[0],modifier_option_ids:[a,b]}],id()),'TOO_MANY_MODIFIER_OPTIONS');
+      await reject(()=>place([{...requested[0],modifier_option_ids:[a,inactive]}],id()),'INVALID_MODIFIER_OPTION');
+      await reject(()=>place([{...requested[0],modifier_option_ids:[a,foreignOption]}],id()),'INVALID_MODIFIER_OPTION');
+      await reject(()=>place([{...requested[0],price:20}],id()),'QR_PRICE_CHANGED');
+      await reject(()=>place([requested[0],requested[0]],id()),'QR_DUPLICATE_PRODUCT');
+      await q('RESET ROLE');
+      expect((await q('select count(*)::int n from qr_private.requests where branch_id=$1',[branch])).rows[0].n).toBe(0);
+      expect((await q('select count(*)::int n from public.orders where branch_id=$1',[branch])).rows[0].n).toBe(0);
+      await guestIdentity();
+      const request=await place(requested);
+      expect(request,JSON.stringify(request)).toMatchObject({id:expect.any(String),status:'pending'});
+      expect(await place([{...requested[0],modifier_option_ids:[...requested[0].modifier_option_ids].reverse()},requested[1]])).toEqual(request);
+      await reject(()=>place([requested[1]]),'QR_IDEMPOTENCY_CONFLICT');
+      await q('RESET ROLE');
+      const stored=(await q('select payload,items,status from qr_private.requests where id=$1',[request.id])).rows[0];
+      expect(stored.status).toBe('pending');
+      expect(stored.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({...requested[0],name:'CI required',modifiers_snapshot:first.snapshot}),
+        expect.objectContaining({...requested[1],name:'CI required',modifiers_snapshot:second.snapshot}),
+      ]));
+      expect(stored.items).toHaveLength(2);
+      expect(stored.payload.every((p:{modifiers_snapshot?:unknown})=>p.modifiers_snapshot===undefined)).toBe(true);
+      await identity(cashier);await q('SET LOCAL ROLE authenticated');
+      const inbox=await rpc('select public.qr_inbox($1) result',[branch]);
+      expect(inbox.find((row:{id:string})=>row.id===request.id)?.items).toEqual(stored.items);
+      const review=()=>rpc('select public.qr_review($1,true,$2) result',[request.id,table]);
+      // Pending quote becomes stale before acceptance; no order is written.
+      await q('RESET ROLE');
+      await q('SAVEPOINT stale_quote');
+      await q('update public.product_modifier_options set price_delta=6 where id=$1',[a]);
+      await q('SET LOCAL ROLE authenticated');
+      await reject(review,'QR_PRICE_CHANGED');
+      await q('RESET ROLE');
+      expect((await q('select count(*)::int n from public.orders where branch_id=$1',[branch])).rows[0].n).toBe(0);
+      expect((await q('select status from qr_private.requests where id=$1',[request.id])).rows[0].status).toBe('pending');
+      await q('ROLLBACK TO SAVEPOINT stale_quote');await q('RELEASE SAVEPOINT stale_quote');
+      await q('SET LOCAL ROLE authenticated');
+      const order=await review();
+      expect(order,JSON.stringify(order)).toMatchObject({status:'accepted',order_id:expect.any(String)});
+      expect(await review()).toEqual(order);
       const orderId=order.order_id;
       await q('RESET ROLE');
       const lines=(await q("select quantity::numeric as quantity,unit_price::numeric as price,modifier_option_ids,modifiers_snapshot from public.order_items where order_id=$1 order by unit_price",[orderId])).rows;
@@ -128,12 +190,58 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       const sold=(await q("select modifier_option_ids,modifiers_snapshot from public.sale_items where sale_id=$1 order by unit_price",[sale.sale_id])).rows;
       expect(sold).toEqual([{modifier_option_ids:first.modifier_option_ids,modifiers_snapshot:first.snapshot},{modifier_option_ids:second.modifier_option_ids,modifiers_snapshot:second.snapshot}]);
       const rawRemaining=Number((await q("select sum(quantity) qty from public.raw_material_batches where branch_id=$1 and warehouse_id=$2 and raw_material_id=$3",[branch,wh,raw])).rows[0].qty);
-      expect(rawRemaining).toBe(5); // 2 base units + 2 Large + 1 XL, exactly once.
+      expect(rawRemaining).toBe(4); // 2 base units + 2 Large + 1 XL + 1 Extra, exactly once.
       const cash=(await q("select count(*)::int n,sum(amount) amount from public.shift_operations where shift_id=$1 and reference_type='sale' and reference_id=$2",[shift,sale.sale_id])).rows[0];
       expect(cash.n).toBe(1);expect(Number(cash.amount)).toBe(55);
       const gl=(await q("select count(distinct j.id)::int entries,coalesce(sum(l.debit-l.credit),0) delta,coalesce(sum(l.debit-l.credit) filter(where l.account_id=public.resolve_account_key($1,'cash')),0) cash from public.journal_entries j join public.journal_entry_lines l on l.journal_entry_id=j.id where j.branch_id=$1 and j.reference_type='sale' and j.reference_id=$2",[branch,sale.sale_id])).rows[0];
       expect(gl.entries).toBe(1);expect(Number(gl.delta)).toBeCloseTo(0,5);expect(Number(gl.cash)).toBeCloseTo(55,5);
-      expect((await q('select count(*)::int n from qr_private.requests where branch_id=$1',[branch])).rows[0].n).toBe(0);
+      expect((await q("select count(*)::int n from qr_private.requests where branch_id=$1 and status='accepted'",[branch])).rows[0].n).toBe(1);
+      // Exercise the exact secure guest pickup/delivery/dine-in wrappers, not the POS directly.
+      await identity(admin);await q('SET LOCAL ROLE authenticated');
+      await rpc('select public.qr_save_customer_settings($1,true,$2::jsonb,$3::text[],true) result',[branch,'{}',[]]);
+      await q('RESET ROLE');
+      const nextTable=id();
+      await q("insert into public.dining_tables(id,branch_id,name,status) values($1,$2,'CI QR secure table','vacant')",[nextTable,branch]);
+      for(const [type,phone] of [['pickup','01000001101'],['delivery','01000001102'],['dine_in','01000001103']]){
+        const nextSession=id().replace(/-/g,'')+id().replace(/-/g,'');
+        const nextKey=id(),address=type==='delivery'?'CI synthetic address only':null;
+        const chosenTable=type==='dine_in'?nextTable:null;
+        const photo=type==='dine_in'?'data:image/jpeg;base64,/9j/'+'A'.repeat(64):null;
+        await guestIdentity();
+        const visit=await rpc('select public.qr_guest_begin($1,$2,$3,$4,$5,$6,$7,$8) result',
+          [token,nextSession,phone,'CI guest',type,chosenTable,photo,null]);
+        expect(visit).toMatchObject({id:expect.any(String),order_type:type});
+        const menu=await rpc('select public.qr_guest_menu($1,$2) result',[token,nextSession]);
+        expect(menu.products.find((p:{id:string})=>p.id===product).modifier_groups).toEqual(projection);
+        const placeSecure=(items:unknown,key=nextKey)=>type==='delivery'?
+          rpc('select public.qr_guest_place_delivery($1,$2,$3,$4::jsonb,$5) result',[token,nextSession,key,JSON.stringify(items),address]):
+          rpc('select public.qr_guest_place($1,$2,$3,$4::jsonb,$5) result',[token,nextSession,key,JSON.stringify(items),chosenTable]);
+        await reject(()=>placeSecure([{...requested[0],modifier_option_ids:[foreignOption]}],id()),'INVALID_MODIFIER_OPTION');
+        const secureRequest=await placeSecure([requested[0]]);
+        expect(secureRequest).toMatchObject({id:expect.any(String),status:'pending'});
+        expect(await placeSecure([requested[0]])).toMatchObject({id:secureRequest.id,status:'pending'});
+        await q('RESET ROLE');await identity(cashier);await q('SET LOCAL ROLE authenticated');
+        const approveSecure=()=>rpc('select public.qr_review($1,true,$2) result',[secureRequest.id,chosenTable]);
+        if(type==='dine_in'){
+          await reject(approveSecure,'QR_PHOTO_REVIEW_REQUIRED');
+          await rpc('select public.qr_guest_photo($1,true) result',[visit.id]);
+        }
+        const accepted=await approveSecure();
+        expect(accepted,JSON.stringify(accepted)).toMatchObject({status:'accepted',order_id:expect.any(String)});
+        expect(await approveSecure()).toEqual(accepted);
+        await q('RESET ROLE');
+        const saved=(await q('select order_type from public.orders where id=$1 and branch_id=$2',[accepted.order_id,branch])).rows[0];
+        expect(saved.order_type).toBe(type==='pickup'?'takeaway':type);
+        const acceptedItems=(await q("select unit_price::text price,modifier_option_ids,modifiers_snapshot from public.order_items where order_id=$1",[accepted.order_id])).rows;
+        expect(acceptedItems.map(x=>({...x,price:Number(x.price)}))).toEqual([{price:27,modifier_option_ids:first.modifier_option_ids,modifiers_snapshot:first.snapshot}]);
+        await guestIdentity();
+        const tracked=await rpc('select public.qr_guest_track($1,$2) result',[token,nextSession]);
+        expect(tracked.requests.find((r:{id:string})=>r.id===secureRequest.id)?.items).toEqual(expect.arrayContaining([expect.objectContaining({modifier_option_ids:first.modifier_option_ids,modifiers_snapshot:first.snapshot})]));
+        expect(tracked.bills.find((bill:{id:string})=>bill.id===accepted.order_id)?.items).toEqual(expect.arrayContaining([expect.objectContaining({modifiers_snapshot:first.snapshot})]));
+        await q('RESET ROLE');
+      }
+      expect((await q("select count(*)::int n from qr_private.requests where branch_id=$1 and status='accepted'",[branch])).rows[0].n).toBe(4);
+      expect((await q("select count(*)::int n from public.sales where branch_id=$1",[branch])).rows[0].n).toBe(1);
     }finally{await q('ROLLBACK');}
   });
 });

@@ -4,7 +4,7 @@
 
 The shared public customer QR route currently returns product ID/name/description/base price/image/category only. `menu_core_scoped` deliberately excludes products with mandatory modifiers. `QrItem` has no option selection, and the QR submit/review paths validate base price and empty modifier arrays, while the POS uses actual modifier IDs and snapshots. Showing option buttons alone, exposing internal staff catalog or removing the mandatory guard would create unsafe orders.
 
-This draft proves a **private contract candidate** in disposable native PostgreSQL only. It adds no migration, public endpoint, production grant, UI, branch configuration, order, or data change. The current deployed checkout remains fail-closed.
+This draft stages a **private contract candidate** in disposable native PostgreSQL and dormant UI support for actual modifier-bearing catalog responses. It adds no migration, public endpoint, production grant, branch configuration, order, or data change. The current deployed API still does not emit modifier groups and remains fail-closed. Route replacements exist only in a synthetic test fixture, never in the production migration directory.
 
 ## Stage A (this draft)
 
@@ -12,6 +12,10 @@ This draft proves a **private contract candidate** in disposable native PostgreS
 - Private quote validates canonical UUID list (bounded, unique, normalized), product/group/link/branch membership, active options and required/maximum counts; derives total unit price and immutable display snapshot from server data. Required groups with insufficient active choices fail closed. No role gets execute permission; no token/visit endpoint uses these test helpers. Future integration MUST derive branch from existing validated token and visit, never accept an arbitrary public branch coordinate.
 - Actual authenticated staff resolver stays unchanged. Native CI checks candidate price and snapshot against real deployed staff resolver, preserves real public mandatory guard, and exercises two differently configured lines through actual POS creation, KDS, and settlement. This is parity proof only, not customer approval proof.
 - All fixtures are synthetic, restricted to disposable loopback test DB and rolled back.
+
+## Stage B (draft, tests pending)
+
+The test-only fixture installs candidate bodies of the six existing QR core functions inside a rolled-back disposable transaction, preserving ACL/ownership/security settings. It exercises public catalog/guest request and real staff inbox and approval, legacy table and secure dine-in/pickup/delivery, exact replay, invalid selection, quote drift, native configured lines and kitchen/payment. Dormant UI code consumes only actual groups from a catalog response, uses stable cart identities by product plus sorted option IDs, and preserves exact retry without sending client display snapshots as price evidence. Synthetic browser tests cover Arabic/BUNKER and no external requests. If tests fail or source has drifted, correct the candidate before any release. Current production route, API and configuration stay unchanged.
 
 ## Required before activation
 
