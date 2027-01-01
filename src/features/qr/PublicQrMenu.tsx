@@ -240,8 +240,12 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
   const count = items.reduce((sum, i) => sum + i.quantity, 0);
   const appearance = menu?.appearance || {};
   const currency = menu?.currency || 'ج.م';
-  const categories = [...new Map((menu?.products || []).filter(p => p.category_id).map(p => [p.category_id!, { id: p.category_id!, name: p.category_name || 'أصناف', product: p }])).values()];
-  const filtered = (menu?.products || []).filter(p => (!category || p.category_id === category) && (!onlyFavorites || favorites.includes(p.id)) && `${p.name} ${p.description || ''}`.toLowerCase().includes(query.toLowerCase()));
+  // A public menu can be unavailable or incomplete without blocking the
+  // separate visit recovery flow. Only an actual catalog array is counted.
+  const catalogReady = Array.isArray(menu?.products);
+  const catalog = catalogReady ? (menu?.products ?? []) : [];
+  const categories = [...new Map(catalog.filter(p => p.category_id).map(p => [p.category_id!, { id: p.category_id!, name: p.category_name || 'أصناف', product: p }])).values()];
+  const filtered = catalog.filter(p => (!category || p.category_id === category) && (!onlyFavorites || favorites.includes(p.id)) && `${p.name} ${p.description || ''}`.toLowerCase().includes(query.toLowerCase()));
   // Adapted from Restaurant & Cafe Website Menu.tsx (MIT, restaurant-cafe.LICENSE).
   switch (sortMode) {
     case 'price-asc': filtered.sort((a, b) => a.price - b.price); break;
@@ -307,7 +311,7 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
           {appearance.banner_text && <p>{appearance.banner_text}</p>}
         </section>}
         <div className="cafe-menu-heading">
-          <div><h2>{isBunker ? 'Our Menu' : 'المنيو'}</h2>{menu && <p className="bunker-menu-count storefront-menu-count" aria-live="polite">{filtered.length} {isBunker ? (filtered.length === 1 ? 'item' : 'items') + ' available' : 'صنف متاح'}</p>}</div>
+          <div><h2>{isBunker ? 'Our Menu' : 'المنيو'}</h2>{catalogReady && <p className="bunker-menu-count storefront-menu-count" aria-live="polite">{filtered.length} {isBunker ? (filtered.length === 1 ? 'item' : 'items') + ' available' : 'صنف متاح'}</p>}</div>
           <select className="storefront-sort" aria-label={isBunker ? 'Sort menu' : 'ترتيب المنيو'} value={sortMode} onChange={e => setSortMode(e.target.value as typeof sortMode)}>
             <option value="default">{isBunker ? 'Default order' : 'الترتيب الافتراضي'}</option>
             <option value="price-asc">{isBunker ? 'Price: low to high' : 'السعر من الأقل للأعلى'}</option>
@@ -317,7 +321,7 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
           {onlyFavorites && <button type="button" onClick={() => setOnlyFavorites(false)}>{isBunker ? 'Clear favorites filter' : 'إلغاء فلتر المفضلة'}</button>}
         </div>
         {!menu && !error && <p className="customer-empty" role="status">{isBunker ? 'Loading menu…' : 'جارٍ تحميل المنيو…'}</p>}
-        {menu && filtered.length === 0 && <div className="customer-empty"><ShoppingBag size={32} aria-hidden="true" /><p>{menu.products.length ? (isBunker ? 'No items match these filters.' : 'لا توجد أصناف مطابقة للفلاتر.') : (isBunker ? 'No items available yet.' : 'لا توجد أصناف للعرض حاليًا.')}</p>{menu.products.length > 0 && <button type="button" onClick={resetFilters}>{isBunker ? 'Clear filters' : 'مسح الفلاتر'}</button>}</div>}
+        {menu && filtered.length === 0 && <div className="customer-empty"><ShoppingBag size={32} aria-hidden="true" /><p>{!catalogReady ? (isBunker ? 'Unable to load menu items.' : 'تعذر تحميل أصناف المنيو.') : catalog.length ? (isBunker ? 'No items match these filters.' : 'لا توجد أصناف مطابقة للفلاتر.') : (isBunker ? 'No items available yet.' : 'لا توجد أصناف للعرض حاليًا.')}</p>{catalog.length > 0 && <button type="button" onClick={resetFilters}>{isBunker ? 'Clear filters' : 'مسح الفلاتر'}</button>}</div>}
         {!menu && !error && <div className="customer-products" role="status" aria-label={isBunker ? 'Loading menu' : 'جارٍ تحميل المنيو'}>
           {Array.from({ length: 4 }, (_, index) => <div className="customer-product storefront-skeleton" key={index} aria-hidden="true">
             <div className="customer-product-image" /><span className="block h-6" />
@@ -348,7 +352,7 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
         </button>}
         {!retry && <button className="customer-refresh" disabled={busy} onClick={() => window.location.reload()}>{isBunker ? 'Refresh menu & prices' : 'تحديث المنيو والأسعار'}</button>}
       </> : page === 'visit' && demoPreview ? <section className="customer-cart customer-demo-checkout" role="status"><div className="customer-section-title"><h2>{demoOrder ? 'Demo order confirmed' : 'Demo order preview'}</h2></div>{demoOrder ? <><p className="customer-demo-notice"><strong>SIMULATION ONLY</strong> · The products are in the branch catalog, but this test order was not sent to staff, the kitchen, or the sales system.</p><div className="customer-demo-summary">{demoOrder.items.map(item => <div key={item.product_id} className="customer-demo-summary-line"><span>{item.quantity} × {item.name}</span><strong>{(item.price * item.quantity).toFixed(2)} {currency}</strong>{item.notes && <small>Note: {item.notes}</small>}</div>)}</div><div className="customer-total"><span>Demo total</span><strong>{demoOrder.total.toFixed(2)} {currency}</strong></div><p className="customer-table-hint">No payment was taken. Your test order was not registered.</p><button className="customer-primary" onClick={() => { setDemoOrder(null); setPage('home'); }}>Try another order</button></> : <><p className="customer-demo-notice">Add products to your cart and press <strong>Simulate order</strong> to preview a confirmation without sending anything.</p><button className="customer-primary" onClick={() => setPage(items.length ? 'cart' : 'home')}>{items.length ? 'Continue to cart' : 'Explore menu'}</button></>}</section> : page === 'visit' ? <>{orderSwitcher}{!browseOnly && <GuestVisitPanel secure={secure} key={visit.session} token={token} session={visit.session} table={table} currency={currency} tracking={visit.tracking} error={visit.error} refresh={visit.refresh} newVisit={() => { if (!retry) { visit.newVisit(); setReceipt(''); setTable(''); } }} />}</> : <section className="customer-cart"><ol className="bunker-checkout-steps storefront-steps" aria-label={isBunker ? 'Order progress' : 'مراحل الطلب'}><li className={!checkout ? 'is-current' : ''} aria-current={!checkout ? 'step' : undefined}>1 · {isBunker ? 'Review cart' : 'مراجعة السلة'}</li><li className={checkout ? 'is-current' : ''} aria-current={checkout ? 'step' : undefined}>2 · {delivery ? (isBunker ? 'Address' : 'العنوان') : (isBunker ? 'Order details' : 'تفاصيل الطلب')}</li><li>3 · {isBunker ? 'Send' : 'إرسال'}</li></ol><div className="customer-section-title"><h2>{isBunker ? 'Your cart' : 'سلتك'}</h2><span>{count} {isBunker ? 'items' : 'أصناف'}</span></div>{items.length === 0 && !receipt && <div className="customer-empty"><ShoppingBag size={42} /><p>{isBunker ? 'Your cart is waiting for something delicious.' : 'سلتك في انتظار اختياراتك'}</p><button onClick={() => setPage('home')}>{isBunker ? 'Explore menu' : 'استكشف المنيو'}</button></div>}{items.map(item => {
-          const product = menu?.products.find(candidate => candidate.id === item.product_id);
+          const product = catalog.find(candidate => candidate.id === item.product_id);
           const name = product?.name || item.name || (isBunker ? 'Item' : 'صنف');
           return <article className="customer-cart-item cafe-cart-item" key={item.product_id}>
             {product && <div className="cafe-cart-photo"><FoodImage product={product} demo={demoPreview} /></div>}
