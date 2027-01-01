@@ -62,6 +62,8 @@ describe('Premier linked-settlement receipt toolbar lifecycle',()=>{
     mocks.build.mockRejectedValueOnce(new mocks.ApprovalError('REPRINT_APPROVAL_PENDING','approval pending'));
     await act(async()=>{await expect(view.result.current.printReceipt()).resolves.toBeUndefined();});
     expect(mocks.show).toHaveBeenCalledWith(expect.stringContaining('manager'),'success');expect(mocks.print).not.toHaveBeenCalled();expect(mocks.charge).toHaveBeenCalledOnce();
+    await act(async()=>{await view.result.current.printReceipt();});
+    expect(mocks.print).toHaveBeenCalledOnce(); expect(mocks.charge).toHaveBeenCalledOnce();
   });
   it('cannot send two simultaneous print invocations for the same paid receipt',async()=>{
     const view=await completed();
