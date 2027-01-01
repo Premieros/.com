@@ -22,7 +22,14 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
     const marker=org.slice(0,8);
     await q('BEGIN');
     try{
-      await q(readFileSync(new URL('../fixtures/qr-customer-modifier-candidate.sql',import.meta.url),'utf8'));
+      const routeAcl=async()=>(await q("select p.oid::regprocedure::text fn,p.proacl::text acl,p.proowner,p.prosecdef,p.proconfig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='qr_private' and p.proname=any($1::text[]) order by fn",[['menu_core_scoped','submit_selected_core','guest_place','decide','decide_delivery','track_core','branch_customer_history']])).rows;
+      const previousAcl=await routeAcl(); expect(previousAcl).toHaveLength(7);
+
+      // Run the exact candidate release source; never apply a production migration.
+      const baseline=(await q("select p.oid::regprocedure::text fn,md5(p.prosrc) digest from pg_proc p where p.oid=ANY(ARRAY['qr_private.menu_core_scoped(text,boolean)','qr_private.submit_selected_core(text,uuid,jsonb,uuid)','qr_private.guest_place(text,text,uuid,jsonb,uuid)','qr_private.decide(uuid,boolean)','qr_private.decide_delivery(uuid,boolean)','qr_private.track_core(text,text)','qr_private.branch_customer_history(uuid)','public.save_modifier_group(uuid,uuid,jsonb,jsonb)','public.archive_modifier_group(uuid)','public.save_product_modifiers(uuid,jsonb)','public.set_modifier_group_product_link(uuid,uuid,uuid,boolean)','qr_private.configure(uuid,uuid[])','qr_private.save_settings(uuid,boolean,jsonb,text[])']::regprocedure[]) order by fn")).rows;
+      console.info('QR_MODIFIER_RELEASE_BASELINE',JSON.stringify(baseline));
+      await q(readFileSync(new URL('../../docs/operations/qr-customer-modifiers-activation.sql',import.meta.url),'utf8'));
+      expect(await routeAcl()).toEqual(previousAcl);
       await q("insert into public.organizations(id,name,slug,business_type) values($1,'QR modifier CI',$1::uuid::text,'restaurant'),($2,'Foreign modifier CI',$2::uuid::text,'restaurant')",[org,otherOrg]);
       await q("insert into public.branches(id,name,is_active,organization_id) values($1,'CI modifier QR',true,$3),($2,'CI foreign QR',true,$4)",[branch,foreign,org,otherOrg]);
       await q("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]','global',true) on conflict(role) do nothing");
@@ -58,16 +65,16 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       const token=await rpc('select public.qr_branch_code($1) result',[branch]);
       expect(token).toMatch(/^[a-f0-9]{64}$/);
       await q('RESET ROLE');
-      const quote=(pid:string,options:unknown,scope=branch)=>rpc('select qr_private.customer_modifier_quote_candidate($1,$2,$3::jsonb) result',[scope,pid,JSON.stringify(options)]);
-      const projection=await rpc('select qr_private.customer_modifier_catalog_candidate($1,$2) result',[branch,product]);
+      const quote=(pid:string,options:unknown,scope=branch)=>rpc('select qr_private.customer_modifier_quote_v1($1,$2,$3::jsonb) result',[scope,pid,JSON.stringify(options)]);
+      const projection=await rpc('select qr_private.customer_modifier_catalog_v1($1,$2) result',[branch,product]);
       expect(projection).toEqual([
         {id:requiredGroup,name:'الحجم',name_en:'Size',min_selections:1,max_selections:1,options:[
           {id:a,name:'كبير',name_en:'Large',price_delta:5,is_default:false},{id:b,name:'أكبر',name_en:'XL',price_delta:8,is_default:false}]},
         {id:optionalGroup,name:'إضافة',name_en:'Extra',min_selections:0,max_selections:1,options:[
           {id:extra,name:'إضافة',name_en:'Extra',price_delta:2,is_default:false}]},
       ]);
-      expect(await rpc('select qr_private.customer_modifier_catalog_candidate($1,$2) result',[branch,unpublished])).toBeNull();
-      expect(await rpc('select qr_private.customer_modifier_catalog_candidate($1,$2) result',[branch,otherProduct])).toBeNull();
+      expect(await rpc('select qr_private.customer_modifier_catalog_v1($1,$2) result',[branch,unpublished])).toBeNull();
+      expect(await rpc('select qr_private.customer_modifier_catalog_v1($1,$2) result',[branch,otherProduct])).toBeNull();
       expect(await quote(product,[])).toMatchObject({success:false,error:'MODIFIER_SELECTION_REQUIRED'});
       expect(await quote(product,[a,b])).toMatchObject({success:false,error:'TOO_MANY_MODIFIER_OPTIONS'});
       expect(await quote(product,[a,a])).toMatchObject({success:false,error:'DUPLICATE_MODIFIER_OPTION'});
@@ -84,8 +91,8 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       expect(second).toMatchObject({success:true,price:28,price_delta:8,modifier_option_ids:[b]});
       expect(await quote(product,[a,extra])).toEqual(first);
       for(const role of ['anon','authenticated','service_role']){
-        expect((await q("select has_function_privilege($1,'qr_private.customer_modifier_quote_candidate(uuid,uuid,jsonb)','EXECUTE') ok",[role])).rows[0].ok).toBe(false);
-        expect((await q("select has_function_privilege($1,'qr_private.customer_modifier_catalog_candidate(uuid,uuid)','EXECUTE') ok",[role])).rows[0].ok).toBe(false);
+        expect((await q("select has_function_privilege($1,'qr_private.customer_modifier_quote_v1(uuid,uuid,jsonb)','EXECUTE') ok",[role])).rows[0].ok).toBe(false);
+        expect((await q("select has_function_privilege($1,'qr_private.customer_modifier_catalog_v1(uuid,uuid)','EXECUTE') ok",[role])).rows[0].ok).toBe(false);
       }
       expect((await q("select has_function_privilege('anon','public.resolve_product_modifiers(uuid,uuid,jsonb)','EXECUTE') ok")).rows[0].ok).toBe(false);
       // The real public route is deliberately unchanged, including its mandatory guard.
@@ -103,13 +110,8 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
         const actual=await rpc('select public.resolve_product_modifiers($1,$2,$3::jsonb) result',[product,branch,JSON.stringify(candidate.modifier_option_ids)]);
         expect(actual).toMatchObject({success:true,price_delta:candidate.price_delta,snapshot:candidate.snapshot});
       }
-      // This is an isolated, reversible test-only route replacement. No migration.
+      // Exact activation source is already installed inside this rolled-back synthetic transaction.
       await q('RESET ROLE');
-      const routeAcl=async()=>(await q("select p.oid::regprocedure::text fn,p.proacl::text acl,p.proowner,p.prosecdef,p.proconfig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='qr_private' and p.proname=any($1::text[]) order by fn",[['menu_core_scoped','submit_selected_core','guest_place','decide','decide_delivery','track_core','branch_customer_history']])).rows;
-      const previousAcl=await routeAcl(); expect(previousAcl).toHaveLength(7);
-      await q(readFileSync(new URL('../fixtures/qr-customer-modifier-route-candidate.sql',import.meta.url),'utf8'));
-      await q(readFileSync(new URL('../fixtures/qr-customer-modifier-history-candidate.sql',import.meta.url),'utf8'));
-      expect(await routeAcl()).toEqual(previousAcl);
       const requested=[first,second].map(c=>({product_id:product,quantity:1,price:c.price,modifier_option_ids:c.modifier_option_ids,notes:''}));
       const guestIdentity=async()=>{
         await q("select set_config('app.user_id','',true),set_config('app.jwt','{}',true),set_config('request.jwt.claims','{\"role\":\"anon\"}',true)");

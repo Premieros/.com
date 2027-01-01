@@ -15,18 +15,18 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
     const signatures=[
       'qr_private.menu_core_scoped(text,boolean)','qr_private.submit_selected_core(text,uuid,jsonb,uuid)',
       'qr_private.guest_place(text,text,uuid,jsonb,uuid)','qr_private.decide(uuid,boolean)',
-      'qr_private.decide_delivery(uuid,boolean)','qr_private.track_core(text,text)',
+      'qr_private.decide_delivery(uuid,boolean)','qr_private.track_core(text,text)','qr_private.branch_customer_history(uuid)',
       'public.save_modifier_group(uuid,uuid,jsonb,jsonb)','public.archive_modifier_group(uuid)',
       'public.save_product_modifiers(uuid,jsonb)','public.set_modifier_group_product_link(uuid,uuid,uuid,boolean)',
       'qr_private.configure(uuid,uuid[])','qr_private.save_settings(uuid,boolean,jsonb,text[])',
     ];
     const helpers=[
-      'qr_private.customer_assert_snapshot_candidate(uuid,jsonb,text)',
-      'qr_private.customer_line_snapshot_candidate(uuid,jsonb,text)',
-      'qr_private.customer_items_canonical_candidate(jsonb)',
-      'qr_private.customer_modifier_quote_candidate(uuid,uuid,jsonb)',
-      'qr_private.customer_modifier_catalog_candidate(uuid,uuid)',
-      'qr_private.customer_modifier_fence_candidate(uuid,boolean)',
+      'qr_private.customer_assert_snapshot_v1(uuid,jsonb,text)',
+      'qr_private.customer_line_snapshot_v1(uuid,jsonb,text)',
+      'qr_private.customer_items_canonical_v1(jsonb)',
+      'qr_private.customer_modifier_quote_v1(uuid,uuid,jsonb)',
+      'qr_private.customer_modifier_catalog_v1(uuid,uuid)',
+      'qr_private.customer_modifier_fence_v1(uuid,boolean)',
     ];
     type Definition={fn:string;def:string;acl:string|null;owner:string;config:string[]|null;secure:boolean};
     const metadata=async():Promise<Definition[]> => (await seed.query(
@@ -64,9 +64,7 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       const staffPid=await pid(staff),editorPid=await pid(editor),guestAPid=await pid(guestA),guestBPid=await pid(guestB);
       original=await metadata();expect(original).toHaveLength(signatures.length);
       await seed.query('BEGIN');
-      for(const file of ['qr-customer-modifier-candidate.sql','qr-customer-modifier-route-candidate.sql','qr-customer-modifier-fence-candidate.sql']){
-        await seed.query(readFileSync(new URL('../fixtures/'+file,import.meta.url),'utf8'));
-      }
+      await seed.query(readFileSync(new URL('../../docs/operations/qr-customer-modifiers-activation.sql',import.meta.url),'utf8'));
       const staged=await metadata();
       const permissions=(rows:Definition[])=>rows.map(m=>({fn:m.fn,acl:m.acl,owner:m.owner,config:m.config,secure:m.secure}));
       expect(permissions(staged)).toEqual(permissions(original));

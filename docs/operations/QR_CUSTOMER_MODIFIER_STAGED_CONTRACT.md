@@ -35,3 +35,8 @@ This test-only stage installs branch-scoped transaction serialization on the exa
 ## Stage D — original request labels in existing authorized customer history
 
 The existing customer-history reader preserves the original bounded request item labels from stored server-created modifier snapshots. It returns the customer-facing group/option names only, with no additional identifier, internal cost, inventory or recipe information. Previously saved no-modifier items retain their original response shape. Native synthetic guest visits verify the same selected labels in each original request, staff inbox, accepted bill and history, using existing access checks and unchanged ACL. Still fixture-only; no activation.
+
+
+## Release source — consolidated dormant draft
+
+`docs/operations/qr-customer-modifiers-activation.sql` contains the reviewed consolidation of stages A–D, under permanent private v1 helper names. It is deliberately outside `supabase/migrations` and loaded directly by both synthetic PostgreSQL integration suites; exact authorization metadata comparison before/after and no guest, staff or service helper grants are mandatory. A baseline source digest is emitted from synthetic CI for release-owner review against the authorized project's installed functions. Generate the numbered migration using the Supabase CLI only after matching current main, checking exact installed baseline, current migration ledger and all CI. The latest visible repository migration is `20261230122800`. No SQL or settings have been applied to production. The release owner must separately review the generated migration, its atomic application and verification, and follow mandatory deployment approvals.
