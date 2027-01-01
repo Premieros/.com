@@ -3,18 +3,28 @@ import { useBunkerCustomerTheme } from './useBunkerPublicTheme';
 import { supabase } from '@/api';
 import { BranchSocialLinks } from './BranchSocialLinks';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Heart, Search, ShoppingBag, Home, MapPin, Plus, Minus, Trash2, UtensilsCrossed, ReceiptText, Check, Sun, Moon, ChevronLeft, X } from 'lucide-react';
+import { ArrowRight, Heart, Search, ShoppingBag, Home, MapPin, Plus, Minus, Trash2, UtensilsCrossed, ReceiptText, Check, Sun, Moon, ChevronLeft, X, LayoutGrid, Coffee, CupSoda, Sandwich, CakeSlice } from 'lucide-react';
 import { ProductImage } from '@/features/catalog/components/ProductImage';
 import { qrPublic } from '@/api/domains/qrPublic';
 import type { GuestIdentity, GuestOrderType, QrAppearance, QrItem, QrProduct, QrTable } from './service';
 import { qrError, qrErrorEnglish } from './errors';
 import './customer-menu.css';
+import './customer-storefront.css';
 import { useGuestVisit } from './useGuestVisit';
 import { CartFulfillment } from './CartFulfillment';
 import { GuestVisitPanel } from './GuestVisitPanel';
 
 interface Draft { key: string; items: QrItem[]; table: string; session?: string; address?: string }
 interface Menu { table_name: string; table_id: string; branch_name: string; currency: string; appearance?: QrAppearance; tables: QrTable[]; products: QrProduct[] }
+
+// Category icons are decorative only. Names and selection always come from the branch catalog.
+function CategoryIcon({ name }: { name: string }) {
+  const Icon = /coffee|tea|قهو|شاي|كافي/i.test(name) ? Coffee
+    : /drink|juice|water|مشروب|عصير|مياه/i.test(name) ? CupSoda
+    : /burger|sandwich|برجر|ساندوتش/i.test(name) ? Sandwich
+    : /dessert|sweet|cake|حلو|كيك/i.test(name) ? CakeSlice : UtensilsCrossed;
+  return <Icon size={18} strokeWidth={1.7} aria-hidden="true" />;
+}
 
 function foodSymbol(name: string) {
   if (/coffee|قهو|كافي|espresso|latte/i.test(name)) return '☕';
@@ -242,7 +252,10 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
   const disabled = busy || !!retry || changingFulfillment;
   const resetFilters = () => { setQuery(''); setCategory(''); setOnlyFavorites(false); setSortMode('default'); };
   const themeButton = isBunker && <button type="button" className="bunker-theme-toggle" aria-label={bunkerMode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleBunkerTheme}>{bunkerMode === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button>;
-  const orderTypeLabel = delivery ? 'Delivery' : pickup ? 'Pickup' : identity ? 'Dine in' : 'Choose at checkout';
+  const orderTypeLabel = delivery ? (isBunker ? 'Delivery' : 'توصيل')
+    : pickup ? (isBunker ? 'Pickup' : 'استلام من الفرع')
+    : identity ? (isBunker ? 'Dine in' : 'داخل المطعم')
+    : (isBunker ? 'Choose at checkout' : 'اختر عند إتمام الطلب');
   function openProduct(p: QrProduct) { setDetail(p); setQuantity(cart[p.id]?.quantity || 1); setNote(cart[p.id]?.notes || ''); }
   function addProduct() {
     if (!detail || disabled) return;
@@ -250,36 +263,47 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
     setDetail(null); setReceipt('');
   }
   function changeQuantity(id: string, value: number) { setCart(c => ({ ...c, [id]: { ...c[id], quantity: Math.max(0, Math.min(99, Math.trunc(value) || 0)) } })); }
-  return <main dir={isBunker ? "ltr" : "rtl"} data-bunker-theme={isBunker ? bunkerMode : undefined} className={`customer-app customer-order-menu${page === 'home' && count > 0 && !detail ? ' customer-has-cart-dock' : ''}${isBunker ? " bunker-customer" : ""}`}>
-    {!isBunker && <CustomerSupportLink token={token} />}
+  return <main dir={isBunker ? "ltr" : "rtl"} lang={isBunker ? "en" : "ar"} data-bunker-theme={isBunker ? bunkerMode : undefined} className={`customer-app customer-storefront customer-order-menu${page === 'home' && count > 0 && !detail ? ' customer-has-cart-dock' : ''}${isBunker ? " bunker-customer" : ""}`}>
     {detail ? <>
-      <header className="customer-detail-header"><button aria-label={isBunker ? "Back to menu" : "العودة للمنيو"} onClick={() => setDetail(null)}>{isBunker ? <ChevronLeft size={22} /> : <ArrowRight size={22} />}</button><h1>{isBunker ? "Item details" : "تفاصيل الصنف"}</h1><button aria-label={isBunker ? 'Add to favorites' : 'إضافة للمفضلة'} aria-pressed={favorites.includes(detail.id)} onClick={() => setFavorites(f => f.includes(detail.id) ? f.filter(id => id !== detail.id) : [...f, detail.id])}><Heart size={22} fill={favorites.includes(detail.id) ? '#ff8a35' : 'none'} /></button>{isBunker && <CustomerSupportLink token={token} english />}</header>
+      <header className="customer-detail-header"><button aria-label={isBunker ? "Back to menu" : "العودة للمنيو"} onClick={() => setDetail(null)}>{isBunker ? <ChevronLeft size={22} /> : <ArrowRight size={22} />}</button><h1>{isBunker ? "Item details" : "تفاصيل الصنف"}</h1><button aria-label={isBunker ? 'Add to favorites' : 'إضافة للمفضلة'} aria-pressed={favorites.includes(detail.id)} onClick={() => setFavorites(f => f.includes(detail.id) ? f.filter(id => id !== detail.id) : [...f, detail.id])}><Heart size={22} fill={favorites.includes(detail.id) ? '#ff8a35' : 'none'} /></button><CustomerSupportLink token={token} english={isBunker} /></header>
       <div className="customer-detail-image"><FoodImage key={detail.id} product={detail} large demo={demoPreview} /></div>
       <div className="customer-detail-copy"><span className="customer-eyebrow">{detail.category_name || (isBunker ? 'BUNKER menu' : 'منيو الفرع')}</span><h2>{detail.name}</h2><strong className="customer-price">{Number(detail.price).toFixed(2)} <small>{currency}</small></strong>
-        <p>{detail.description || (isBunker ? 'Prepared with care. Add your notes before choosing.' : 'يُحضّر لك بكل عناية. أضف ملاحظاتك قبل تأكيد الاختيار.')}</p>
+        {detail.description && <p>{detail.description}</p>}
         <div className="customer-choice"><span>{isBunker ? 'Quantity' : 'الكمية'}</span><div className="customer-stepper"><button disabled={disabled || quantity <= 1} aria-label={isBunker ? 'Decrease quantity' : 'تقليل الكمية'} onClick={() => setQuantity(q => q - 1)}><Minus size={18} /></button><output>{quantity}</output><button disabled={disabled || quantity >= 99} aria-label={isBunker ? 'Increase quantity' : 'زيادة الكمية'} onClick={() => setQuantity(q => q + 1)}><Plus size={18} /></button></div></div>
         <label className="customer-note">{isBunker ? 'Notes for our team' : 'ملاحظات للموظف'}<textarea maxLength={300} placeholder={isBunker ? 'Any special requests?' : 'هل لديك طلب خاص؟'} value={note} disabled={disabled} onChange={e => setNote(e.target.value)} /></label>
       </div><div className="customer-detail-action"><button className="customer-primary" disabled={disabled} onClick={addProduct}>{isBunker ? 'Add to cart' : 'أضف إلى السلة'} <span>{(detail.price * quantity).toFixed(2)} {currency}</span></button></div>
     </> : <>
-      <header className="customer-header"><div className="customer-brand-icon">{appearance.logo_url ? <img src={appearance.logo_url} alt={isBunker ? 'BUNKER logo' : 'شعار الفرع'} /> : <UtensilsCrossed size={25} />}</div><div><h1>{appearance.brand_name || menu?.branch_name || (isBunker ? 'BUNKER' : 'أهلًا بك')}</h1><p><MapPin size={12} />{appearance.subtitle || (isBunker ? 'Burger & Specialty Coffee' : 'منيو الفرع')}</p></div><button className="customer-favorite" aria-label={isBunker ? "Favorites" : "عرض المفضلة"} aria-pressed={onlyFavorites} onClick={() => { setOnlyFavorites(v => !v); setPage('home'); }}><Heart fill={onlyFavorites ? '#ff8a35' : 'none'} size={25} /></button>{themeButton}{isBunker && <CustomerSupportLink token={token} english />}</header>
+      <header className="customer-header storefront-head">
+        <div className="customer-brand-icon">{appearance.logo_url ? <img src={appearance.logo_url} alt={isBunker ? 'BUNKER logo' : 'شعار الفرع'} /> : <UtensilsCrossed size={25} aria-hidden="true" />}</div>
+        <div className="storefront-brand-copy">
+          <h1>{appearance.brand_name || menu?.branch_name || (isBunker ? 'BUNKER' : 'منيو الفرع')}</h1>
+          <p>{appearance.subtitle || (isBunker ? 'Burger & Specialty Coffee' : 'طلب العملاء')}</p>
+        </div>
+        <button type="button" className="customer-favorite" aria-label={isBunker ? "Favorites" : "عرض المفضلة"} aria-pressed={onlyFavorites} onClick={() => { setOnlyFavorites(v => !v); setPage('home'); }}><Heart fill={onlyFavorites ? 'currentColor' : 'none'} size={22} /></button>
+        {themeButton}<CustomerSupportLink token={token} english={isBunker} />
+        {page === 'home' && <div className="bunker-order-context storefront-context">
+          <MapPin size={20} aria-hidden="true" />
+          <div><small>{isBunker ? 'How to receive your order' : 'طريقة استلام طلبك'}</small><strong>{orderTypeLabel}{identity?.table_name && !withoutTable ? ' · ' + identity.table_name : ''}</strong></div>
+          {identity && <button type="button" disabled={disabled} onClick={() => setPage('cart')}>{isBunker ? 'Review' : 'مراجعة'}</button>}
+        </div>}
+      </header>
       {isBunker && <BranchSocialLinks slug="bunker" />}
       {demoPreview && <p className="customer-demo-notice" role="status"><strong>MENU PREVIEW</strong> · Browse the current BUNKER menu and test checkout. No actual order or payment is created.</p>}
       {error && <p role="alert" className="customer-alert">{error}</p>}
       {recoveryCode && <div className="customer-recovery" role="status"><strong>{isBunker ? 'Your recovery code:' : 'رمز استرجاع طلبك:'} <b dir="ltr">{recoveryCode}</b></strong><p>{isBunker ? 'Keep this code to open your order on another device. Do not share it. Ask our team for help if lost.' : 'احتفظ به لفتح طلبك من جهاز جديد. لا تشاركه مع الآخرين. إذا نسيته اطلب رمزًا جديدًا من الموظف.'}</p></div>}
       {receipt && <div role="status" className="customer-receipt"><Check size={26} /><strong>{isBunker ? 'Your order has reached our team' : 'وصل طلبك للموظف'}</strong><p>{receipt}</p><small>{isBunker ? 'Track your order under My Order.' : 'تابع حالة طلبك وحسابك من زر «طلبي».'}</small></div>}
       {page === 'home' ? <>
-        {isBunker && <div className="bunker-order-context"><MapPin size={18} aria-hidden="true" /><div><small>How to receive your order</small><strong>{orderTypeLabel}{identity?.table_name && !withoutTable ? ' · ' + identity.table_name : ''}</strong></div>{identity && <button type="button" disabled={disabled} onClick={() => setPage('cart')}>Review</button>}</div>}
-        {isBunker && (appearance.banner_text || appearance.banner_image_url) && <section className="bunker-menu-banner" aria-label="Restaurant announcement">
+        {(appearance.banner_text || appearance.banner_image_url) && <section className="bunker-menu-banner storefront-banner" aria-label={isBunker ? 'Restaurant announcement' : 'إعلان الفرع'}>
           {appearance.banner_image_url && <img src={appearance.banner_image_url} alt="" loading="lazy" decoding="async" />}
           {appearance.banner_text && <p>{appearance.banner_text}</p>}
-        </section>}
+        </section>
         <div className="cafe-menu-heading">
-          <div><h2>{isBunker ? 'Our Menu' : 'المنيو'}</h2>{isBunker && menu && <p className="bunker-menu-count" aria-live="polite">{filtered.length} {filtered.length === 1 ? 'item' : 'items'} available</p>}</div>
+          <div><h2>{isBunker ? 'Our Menu' : 'المنيو'}</h2>{menu && <p className="bunker-menu-count storefront-menu-count" aria-live="polite">{filtered.length} {isBunker ? (filtered.length === 1 ? 'item' : 'items') + ' available' : 'صنف متاح'}</p>}</div>
           {onlyFavorites && <button type="button" onClick={() => setOnlyFavorites(false)}>{isBunker ? 'Clear favorites filter' : 'إلغاء فلتر المفضلة'}</button>}
         </div>
         <div className="cafe-menu-controls">
           <div className="customer-search"><Search size={20} aria-hidden="true" />
-            <input aria-label={isBunker ? 'Search menu' : 'ابحث في المنيو'} placeholder={isBunker ? 'Search our menu…' : 'ابحث في المنيو…'} value={query} onChange={e => setQuery(e.target.value)} />{isBunker && query && <button type="button" aria-label="Clear search" onClick={() => setQuery('')}><X size={18} /></button>}
+            <input aria-label={isBunker ? 'Search menu' : 'ابحث في المنيو'} placeholder={isBunker ? 'Search our menu…' : 'ابحث في المنيو…'} value={query} onChange={e => setQuery(e.target.value)} />{query && <button type="button" aria-label={isBunker ? 'Clear search' : 'مسح البحث'} onClick={() => setQuery('')}><X size={18} aria-hidden="true" /></button>}
           </div>
           <select aria-label={isBunker ? 'Sort menu' : 'ترتيب المنيو'} value={sortMode} onChange={e => setSortMode(e.target.value as typeof sortMode)}>
             <option value="default">{isBunker ? 'Default order' : 'الترتيب الافتراضي'}</option>
@@ -289,13 +313,13 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
           </select>
         </div>
         <div className="cafe-category-tabs" role="group" aria-label={isBunker ? 'Menu categories' : 'أقسام المنيو'}>
-          <button type="button" aria-pressed={!category} onClick={() => setCategory('')}>{isBunker ? 'All' : 'الكل'}</button>
-          {categories.map(c => <button type="button" key={c.id} aria-pressed={category === c.id} onClick={() => setCategory(c.id)}>{c.name}</button>)}
+          <button type="button" aria-pressed={!category} onClick={() => setCategory('')}><LayoutGrid size={18} strokeWidth={1.7} aria-hidden="true" />{isBunker ? 'All' : 'الكل'}</button>
+          {categories.map(c => <button type="button" key={c.id} aria-pressed={category === c.id} onClick={() => setCategory(c.id)}><CategoryIcon name={c.name} />{c.name}</button>)}
         </div>
         {!menu && !error && <p className="customer-empty" role="status">{isBunker ? 'Loading menu…' : 'جارٍ تحميل المنيو…'}</p>}
-        {menu && filtered.length === 0 && (isBunker ? <div className="customer-empty"><ShoppingBag size={32} aria-hidden="true" /><p>{menu.products.length ? 'No items match these filters.' : 'No items available yet.'}</p>{menu.products.length > 0 && <button type="button" onClick={resetFilters}>Clear filters</button>}</div> : <p className="customer-empty">لا توجد أصناف للعرض حاليًا.</p>)}
+        {menu && filtered.length === 0 && <div className="customer-empty"><ShoppingBag size={32} aria-hidden="true" /><p>{menu.products.length ? (isBunker ? 'No items match these filters.' : 'لا توجد أصناف مطابقة للفلاتر.') : (isBunker ? 'No items available yet.' : 'لا توجد أصناف للعرض حاليًا.')}</p>{menu.products.length > 0 && <button type="button" onClick={resetFilters}>{isBunker ? 'Clear filters' : 'مسح الفلاتر'}</button>}</div>}
         {!menu && !error && <div className="customer-products" role="status" aria-label={isBunker ? 'Loading menu' : 'جارٍ تحميل المنيو'}>
-          {Array.from({ length: 4 }, (_, index) => <div className="customer-product motion-safe:animate-pulse" key={index} aria-hidden="true">
+          {Array.from({ length: 4 }, (_, index) => <div className="customer-product storefront-skeleton" key={index} aria-hidden="true">
             <div className="customer-product-image" /><span className="block h-6" />
           </div>)}
         </div>}
@@ -323,7 +347,7 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
           {isBunker ? 'Show more items' : 'عرض أصناف إضافية'}
         </button>}
         {!retry && <button className="customer-refresh" disabled={busy} onClick={() => window.location.reload()}>{isBunker ? 'Refresh menu & prices' : 'تحديث المنيو والأسعار'}</button>}
-      </> : page === 'visit' && demoPreview ? <section className="customer-cart customer-demo-checkout" role="status"><div className="customer-section-title"><h2>{demoOrder ? 'Demo order confirmed' : 'Demo order preview'}</h2></div>{demoOrder ? <><p className="customer-demo-notice"><strong>SIMULATION ONLY</strong> · The products are in the branch catalog, but this test order was not sent to staff, the kitchen, or the sales system.</p><div className="customer-demo-summary">{demoOrder.items.map(item => <div key={item.product_id} className="customer-demo-summary-line"><span>{item.quantity} × {item.name}</span><strong>{(item.price * item.quantity).toFixed(2)} {currency}</strong>{item.notes && <small>Note: {item.notes}</small>}</div>)}</div><div className="customer-total"><span>Demo total</span><strong>{demoOrder.total.toFixed(2)} {currency}</strong></div><p className="customer-table-hint">No payment was taken. Your test order was not registered.</p><button className="customer-primary" onClick={() => { setDemoOrder(null); setPage('home'); }}>Try another order</button></> : <><p className="customer-demo-notice">Add products to your cart and press <strong>Simulate order</strong> to preview a confirmation without sending anything.</p><button className="customer-primary" onClick={() => setPage(items.length ? 'cart' : 'home')}>{items.length ? 'Continue to cart' : 'Explore menu'}</button></>}</section> : page === 'visit' ? <>{orderSwitcher}{!browseOnly && <GuestVisitPanel secure={secure} key={visit.session} token={token} session={visit.session} table={table} currency={currency} tracking={visit.tracking} error={visit.error} refresh={visit.refresh} newVisit={() => { if (!retry) { visit.newVisit(); setReceipt(''); setTable(''); } }} />}</> : <section className="customer-cart">{isBunker && <ol className="bunker-checkout-steps" aria-label="Order progress"><li className={!checkout ? 'is-current' : ''} aria-current={!checkout ? 'step' : undefined}>1 · Review cart</li><li className={checkout ? 'is-current' : ''} aria-current={checkout ? 'step' : undefined}>2 · {delivery ? 'Address' : 'Order details'}</li><li>3 · Send</li></ol>}<div className="customer-section-title"><h2>{isBunker ? 'Your cart' : 'سلتك'}</h2><span>{count} {isBunker ? 'items' : 'أصناف'}</span></div>{items.length === 0 && !receipt && <div className="customer-empty"><ShoppingBag size={42} /><p>{isBunker ? 'Your cart is waiting for something delicious.' : 'سلتك في انتظار اختياراتك'}</p><button onClick={() => setPage('home')}>{isBunker ? 'Explore menu' : 'استكشف المنيو'}</button></div>}{items.map(item => {
+      </> : page === 'visit' && demoPreview ? <section className="customer-cart customer-demo-checkout" role="status"><div className="customer-section-title"><h2>{demoOrder ? 'Demo order confirmed' : 'Demo order preview'}</h2></div>{demoOrder ? <><p className="customer-demo-notice"><strong>SIMULATION ONLY</strong> · The products are in the branch catalog, but this test order was not sent to staff, the kitchen, or the sales system.</p><div className="customer-demo-summary">{demoOrder.items.map(item => <div key={item.product_id} className="customer-demo-summary-line"><span>{item.quantity} × {item.name}</span><strong>{(item.price * item.quantity).toFixed(2)} {currency}</strong>{item.notes && <small>Note: {item.notes}</small>}</div>)}</div><div className="customer-total"><span>Demo total</span><strong>{demoOrder.total.toFixed(2)} {currency}</strong></div><p className="customer-table-hint">No payment was taken. Your test order was not registered.</p><button className="customer-primary" onClick={() => { setDemoOrder(null); setPage('home'); }}>Try another order</button></> : <><p className="customer-demo-notice">Add products to your cart and press <strong>Simulate order</strong> to preview a confirmation without sending anything.</p><button className="customer-primary" onClick={() => setPage(items.length ? 'cart' : 'home')}>{items.length ? 'Continue to cart' : 'Explore menu'}</button></>}</section> : page === 'visit' ? <>{orderSwitcher}{!browseOnly && <GuestVisitPanel secure={secure} key={visit.session} token={token} session={visit.session} table={table} currency={currency} tracking={visit.tracking} error={visit.error} refresh={visit.refresh} newVisit={() => { if (!retry) { visit.newVisit(); setReceipt(''); setTable(''); } }} />}</> : <section className="customer-cart"><ol className="bunker-checkout-steps storefront-steps" aria-label={isBunker ? 'Order progress' : 'مراحل الطلب'}><li className={!checkout ? 'is-current' : ''} aria-current={!checkout ? 'step' : undefined}>1 · {isBunker ? 'Review cart' : 'مراجعة السلة'}</li><li className={checkout ? 'is-current' : ''} aria-current={checkout ? 'step' : undefined}>2 · {delivery ? (isBunker ? 'Address' : 'العنوان') : (isBunker ? 'Order details' : 'تفاصيل الطلب')}</li><li>3 · {isBunker ? 'Send' : 'إرسال'}</li></ol><div className="customer-section-title"><h2>{isBunker ? 'Your cart' : 'سلتك'}</h2><span>{count} {isBunker ? 'items' : 'أصناف'}</span></div>{items.length === 0 && !receipt && <div className="customer-empty"><ShoppingBag size={42} /><p>{isBunker ? 'Your cart is waiting for something delicious.' : 'سلتك في انتظار اختياراتك'}</p><button onClick={() => setPage('home')}>{isBunker ? 'Explore menu' : 'استكشف المنيو'}</button></div>}{items.map(item => {
           const product = menu?.products.find(candidate => candidate.id === item.product_id);
           const name = product?.name || item.name || (isBunker ? 'Item' : 'صنف');
           return <article className="customer-cart-item cafe-cart-item" key={item.product_id}>
@@ -349,7 +373,11 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
           tables={menu?.tables ?? []} english={isBunker}
           locked={busy || !!retry || (hasSubmitted && !onStartNextOrder)} newOrder={hasSubmitted}
           saving={changingFulfillment} editing={editingFulfillment} setEditing={setEditingFulfillment} onSave={changeFulfillment} />}
-        <div className="customer-total"><span>{isBunker ? 'Subtotal' : 'إجمالي الأصناف'}</span><strong>{total.toFixed(2)} {currency}</strong></div><p className="customer-table-hint">{demoPreview ? 'Demo only — no payment, tax invoice, or real order will be created.' : isBunker ? 'Taxes are calculated on your branch bill. Payment is handled by our team.' : 'الضرائب حسب فاتورة الفرع · الدفع لدى الموظف'}</p>
+        <div className={`storefront-cart-summary${items.length > 0 && !editingFulfillment && (!checkout || retry) ? ' storefront-cart-summary--dock' : ''}`}>
+          <div className="customer-total"><span>{isBunker ? 'Subtotal' : 'إجمالي الأصناف'}</span><strong><bdi>{total.toFixed(2)} {currency}</bdi></strong></div><p className="customer-table-hint">{demoPreview ? 'Demo only — no payment, tax invoice, or real order will be created.' : isBunker ? 'Taxes are calculated on your branch bill. Payment is handled by our team.' : 'الضرائب حسب فاتورة الفرع · الدفع لدى الموظف'}</p>
+          {browseOnly && !demoPreview && <button className="customer-primary" disabled={!items.length || disabled} onClick={() => onGuestCheckout?.(items)}>{isBunker ? 'Choose how to receive your order' : 'اختيار طريقة استلام الطلب'}</button>}
+          {(!browseOnly || demoPreview) && !editingFulfillment && (!checkout || retry) && <button className="customer-primary" disabled={busy || changingFulfillment || (!retry && (!items.length || (!demoPreview && !table && !withoutTable)))} onClick={() => needsDeliveryAddress && !retry ? setCheckout(true) : void submit()}>{demoPreview ? 'Simulate order — no charge' : busy ? (isBunker ? 'Sending…' : 'جارٍ الإرسال…') : retry ? (isBunker ? 'Retry the same order' : 'إعادة إرسال نفس الطلب بأمان') : needsDeliveryAddress ? (isBunker ? 'Continue to address' : 'متابعة إلى العنوان') : (isBunker ? 'Place order' : 'إرسال الطلب للموظف')}</button>}
+        </div>
         {!editingFulfillment && checkout && delivery && !retry && <form className="customer-delivery-checkout" onSubmit={event => {
           event.preventDefault();
           const address = [area, street, building, directions].map(value => value.trim()).filter(Boolean).join('، ');
@@ -364,8 +392,6 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
           <button className="customer-primary" disabled={busy || !items.length}>{isBunker ? 'Send order to restaurant' : 'إرسال الطلب للمطعم'}</button>
           <button type="button" className="customer-refresh" onClick={() => setCheckout(false)}>{isBunker ? 'Back to cart' : 'العودة للسلة'}</button>
         </form>}
-        {browseOnly && !demoPreview && <button className="customer-primary" disabled={!items.length || disabled} onClick={() => onGuestCheckout?.(items)}>{isBunker ? 'Choose how to receive your order' : 'اختيار طريقة استلام الطلب'}</button>}
-        {(!browseOnly || demoPreview) && !editingFulfillment && (!checkout || retry) && <button className="customer-primary" disabled={busy || changingFulfillment || (!retry && (!items.length || (!demoPreview && !table && !withoutTable)))} onClick={() => needsDeliveryAddress && !retry ? setCheckout(true) : void submit()}>{demoPreview ? 'Simulate order — no charge' : busy ? (isBunker ? 'Sending…' : 'جارٍ الإرسال…') : retry ? (isBunker ? 'Retry the same order' : 'إعادة إرسال نفس الطلب بأمان') : needsDeliveryAddress ? (isBunker ? 'Continue to address' : 'متابعة إلى العنوان') : (isBunker ? 'Place order' : 'إرسال الطلب للموظف')}</button>}
         {retry && <p className="customer-alert">{isBunker ? 'Previous order status is uncertain. Retry the same request to prevent duplicates.' : 'نتيجة الطلب السابق غير مؤكدة. أعد إرساله بنفس الرقم لتجنب التكرار.'}</p>}
       </section>}
       {page === 'home' && count > 0 && <button type="button" className="customer-cart-dock" onClick={() => setPage('cart')}>
