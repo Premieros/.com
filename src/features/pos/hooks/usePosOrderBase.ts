@@ -857,9 +857,9 @@ export function usePosOrder(input: UsePosOrderInput) {
             'error',
           );
         } else if (res.error === 'PERMISSION_DENIED' && (res.permission === 'pos.send_kitchen' || res.detail?.includes('pos.send_kitchen'))) {
-          show(isAr ? 'لا توجد صلاحية إرسال للمطبخ لهذا المستخدم.' : 'This user does not have Send to Kitchen permission.', 'error');
+          show(isAr ? 'لا توجد صلاحية إرسال للمطبخ لهذا المستخدم.' : 'This user does not have Send to Kitchen permission.', 'error', 'PERMISSION_DENIED');
         } else {
-          show(userFacingErrorMessage({ error: res.error, detail: res.detail, permission: res.permission }, isAr ? 'ar' : 'en'), 'error');
+          show(userFacingErrorMessage({ error: res.error, detail: res.detail, permission: res.permission }, isAr ? 'ar' : 'en'), 'error', res.error);
         }
         return false;
       }
