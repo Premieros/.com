@@ -293,28 +293,28 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
       {recoveryCode && <div className="customer-recovery" role="status"><strong>{isBunker ? 'Your recovery code:' : 'رمز استرجاع طلبك:'} <b dir="ltr">{recoveryCode}</b></strong><p>{isBunker ? 'Keep this code to open your order on another device. Do not share it. Ask our team for help if lost.' : 'احتفظ به لفتح طلبك من جهاز جديد. لا تشاركه مع الآخرين. إذا نسيته اطلب رمزًا جديدًا من الموظف.'}</p></div>}
       {receipt && <div role="status" className="customer-receipt"><Check size={26} /><strong>{isBunker ? 'Your order has reached our team' : 'وصل طلبك للموظف'}</strong><p>{receipt}</p><small>{isBunker ? 'Track your order under My Order.' : 'تابع حالة طلبك وحسابك من زر «طلبي».'}</small></div>}
       {page === 'home' ? <>
-        {(appearance.banner_text || appearance.banner_image_url) && <section className="bunker-menu-banner storefront-banner" aria-label={isBunker ? 'Restaurant announcement' : 'إعلان الفرع'}>
-          {appearance.banner_image_url && <img src={appearance.banner_image_url} alt="" loading="lazy" decoding="async" />}
-          {appearance.banner_text && <p>{appearance.banner_text}</p>}
-        </section>
-        <div className="cafe-menu-heading">
-          <div><h2>{isBunker ? 'Our Menu' : 'المنيو'}</h2>{menu && <p className="bunker-menu-count storefront-menu-count" aria-live="polite">{filtered.length} {isBunker ? (filtered.length === 1 ? 'item' : 'items') + ' available' : 'صنف متاح'}</p>}</div>
-          {onlyFavorites && <button type="button" onClick={() => setOnlyFavorites(false)}>{isBunker ? 'Clear favorites filter' : 'إلغاء فلتر المفضلة'}</button>}
-        </div>
         <div className="cafe-menu-controls">
           <div className="customer-search"><Search size={20} aria-hidden="true" />
             <input aria-label={isBunker ? 'Search menu' : 'ابحث في المنيو'} placeholder={isBunker ? 'Search our menu…' : 'ابحث في المنيو…'} value={query} onChange={e => setQuery(e.target.value)} />{query && <button type="button" aria-label={isBunker ? 'Clear search' : 'مسح البحث'} onClick={() => setQuery('')}><X size={18} aria-hidden="true" /></button>}
           </div>
-          <select aria-label={isBunker ? 'Sort menu' : 'ترتيب المنيو'} value={sortMode} onChange={e => setSortMode(e.target.value as typeof sortMode)}>
+        </div>
+        <div className="cafe-category-tabs" role="group" aria-label={isBunker ? 'Menu categories' : 'أقسام المنيو'}>
+          <button type="button" aria-pressed={!category} onClick={() => setCategory('')}><LayoutGrid size={18} strokeWidth={1.7} aria-hidden="true" />{isBunker ? 'All' : 'الكل'}</button>
+          {categories.map(c => <button type="button" key={c.id} aria-pressed={category === c.id} onClick={() => setCategory(c.id)}><CategoryIcon name={c.name} />{c.name}</button>)}
+        </div>
+        {(appearance.banner_text || appearance.banner_image_url) && <section className="bunker-menu-banner storefront-banner" aria-label={isBunker ? 'Restaurant announcement' : 'إعلان الفرع'}>
+          {appearance.banner_image_url && <img src={appearance.banner_image_url} alt="" loading="lazy" decoding="async" />}
+          {appearance.banner_text && <p>{appearance.banner_text}</p>}
+        </section>}
+        <div className="cafe-menu-heading">
+          <div><h2>{isBunker ? 'Our Menu' : 'المنيو'}</h2>{menu && <p className="bunker-menu-count storefront-menu-count" aria-live="polite">{filtered.length} {isBunker ? (filtered.length === 1 ? 'item' : 'items') + ' available' : 'صنف متاح'}</p>}</div>
+          <select className="storefront-sort" aria-label={isBunker ? 'Sort menu' : 'ترتيب المنيو'} value={sortMode} onChange={e => setSortMode(e.target.value as typeof sortMode)}>
             <option value="default">{isBunker ? 'Default order' : 'الترتيب الافتراضي'}</option>
             <option value="price-asc">{isBunker ? 'Price: low to high' : 'السعر من الأقل للأعلى'}</option>
             <option value="price-desc">{isBunker ? 'Price: high to low' : 'السعر من الأعلى للأقل'}</option>
             <option value="name">{isBunker ? 'Name' : 'الاسم'}</option>
           </select>
-        </div>
-        <div className="cafe-category-tabs" role="group" aria-label={isBunker ? 'Menu categories' : 'أقسام المنيو'}>
-          <button type="button" aria-pressed={!category} onClick={() => setCategory('')}><LayoutGrid size={18} strokeWidth={1.7} aria-hidden="true" />{isBunker ? 'All' : 'الكل'}</button>
-          {categories.map(c => <button type="button" key={c.id} aria-pressed={category === c.id} onClick={() => setCategory(c.id)}><CategoryIcon name={c.name} />{c.name}</button>)}
+          {onlyFavorites && <button type="button" onClick={() => setOnlyFavorites(false)}>{isBunker ? 'Clear favorites filter' : 'إلغاء فلتر المفضلة'}</button>}
         </div>
         {!menu && !error && <p className="customer-empty" role="status">{isBunker ? 'Loading menu…' : 'جارٍ تحميل المنيو…'}</p>}
         {menu && filtered.length === 0 && <div className="customer-empty"><ShoppingBag size={32} aria-hidden="true" /><p>{menu.products.length ? (isBunker ? 'No items match these filters.' : 'لا توجد أصناف مطابقة للفلاتر.') : (isBunker ? 'No items available yet.' : 'لا توجد أصناف للعرض حاليًا.')}</p>{menu.products.length > 0 && <button type="button" onClick={resetFilters}>{isBunker ? 'Clear filters' : 'مسح الفلاتر'}</button>}</div>}
