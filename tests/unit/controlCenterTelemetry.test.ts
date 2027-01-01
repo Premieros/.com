@@ -56,3 +56,18 @@ it('preserves explicit safe code, refuses conflicting/unknown or ambiguous catal
  expect(resolveVisibleTelemetryCode('private data','react_boundary',closed)).toBe('CLIENT_EXCEPTION');
  expect(resolveVisibleTelemetryCode('ORDER_CLOSED:ar','toast_error','ORDER_CLOSED:ar')).toBe('UNCLASSIFIED');
 });
+
+it('preserves a known RPC error field without exporting permission or business detail',()=>{
+ const result={success:false,error:'PERMISSION_DENIED',detail:'PERMISSION_DENIED: pos.send_kitchen'};
+ const visible=userFacingErrorMessage(result,'ar');
+ expect(visible).not.toBe(catalog.PERMISSION_DENIED.ar);
+ expect(safeTelemetryCode(result)).toBe('PERMISSION_DENIED');
+ expect(resolveVisibleTelemetryCode(result,'toast_error',visible)).toBe('PERMISSION_DENIED');
+ expect(telemetryMessageKey('PERMISSION_DENIED',visible)).toBe('UNAVAILABLE');
+ expect(safeTelemetryCode({success:false,error:'ORDER_CLOSED'})).toBe('ORDER_CLOSED');
+ expect(safeTelemetryCode({code:'57014',error:'PERMISSION_DENIED'})).toBe('SQLSTATE_57014');
+ expect(safeTelemetryCode({code:'ORDER_CLOSED',error:'PERMISSION_DENIED'})).toBe('ORDER_CLOSED');
+ expect(safeTelemetryCode({code:'UNRECOGNIZED',error:'PERMISSION_DENIED'})).toBe('UNCLASSIFIED');
+ expect(safeTelemetryCode({error:'PERMISSION_DENIED customer private'})).toBe('UNCLASSIFIED');
+ expect(safeTelemetryCode({error:'arbitrary private data',detail:'ORDER_CLOSED'})).toBe('UNCLASSIFIED');
+});
