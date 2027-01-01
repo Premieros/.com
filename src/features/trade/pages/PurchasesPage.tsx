@@ -1,3 +1,4 @@
+import { fetchAllReportRows, type RangePageQuery } from '@/features/reporting/fetchAllReportRows';
 import { ProcurementRegisterTools } from '../components/ProcurementRegisterTools';
 import { receiveRawShortagePurchaseWindow, type RawShortageAdvice, type RawShortageReceiver } from '../services/rawShortagePurchaseDraft';
 import { useQuickCreateIntent } from '@/hooks/useQuickCreateIntent';
@@ -209,29 +210,33 @@ export function PurchasesPage() {
     setMetaFailed(null);
     if (!metaBranch || !metaKey) return;
     const scope = metaKey;
+    // Every choice must be available, including the raw item at the tail of a
+    // large catalog. Stop requesting additional pages if the draft scope changes.
+    const readAll = <T,>(query: RangePageQuery<T>) => fetchAllReportRows<T>({
+      range(from, to) {
+        if (request !== metaRequest.current) return Promise.reject(new Error('PURCHASE_METADATA_SCOPE_CHANGED'));
+        return query.range(from, to);
+      },
+    }, 500);
     const supplierQuery = supabase.from('suppliers').select('id,branch_id,name').order('name').eq('branch_id', metaBranch);
     const productQuery = supabase.from('products').select('id,name,sku,barcode').eq('is_active', true).order('name').eq('branch_id', metaBranch);
     const rawMaterialQuery = supabase.from('raw_materials').select('id,branch_id,name,code,unit_id,unit:measurement_units!raw_materials_unit_id_fkey(name,symbol)').eq('is_active', true).order('name').eq('branch_id', metaBranch);
     const warehouseQuery = supabase.from('warehouses').select('id,branch_id,name,is_active').order('name').eq('branch_id', metaBranch);
     try {
     const [s, pr, rm, w, u] = await Promise.all([
-      supplierQuery,
-      productQuery,
-      rawMaterialQuery,
-      warehouseQuery,
-      supabase.from('measurement_units').select('id,name,symbol').eq('is_active', true).order('name'),
+      readAll(supplierQuery.order('id')),
+      readAll(productQuery.order('id')),
+      readAll(rawMaterialQuery.order('id')),
+      readAll(warehouseQuery.order('id')),
+      readAll(supabase.from('measurement_units').select('id,name,symbol').eq('is_active', true).order('name').order('id')),
     ]);
     if (request !== metaRequest.current) return;
-    if (s.error || pr.error || rm.error || w.error || u.error) {
-      setMetaFailed(scope);
-      return;
-    }
     setMetaReadyBranch(scope);
-    setSuppliers((s.data as SupplierOption[]) || []);
-    setProducts((pr.data as ProductOption[]) || []);
-    setRawMaterials((rm.data as unknown as RawMaterialOption[]) || []);
-    setWarehouses((w.data as WarehouseOption[]) || []);
-    setRawUnits((u.data as InlineRawUnit[]) || []);
+    setSuppliers(s as SupplierOption[]);
+    setProducts(pr as ProductOption[]);
+    setRawMaterials(rm as unknown as RawMaterialOption[]);
+    setWarehouses(w as WarehouseOption[]);
+    setRawUnits(u as InlineRawUnit[]);
     } catch {
       if (request === metaRequest.current) setMetaFailed(scope);
     }

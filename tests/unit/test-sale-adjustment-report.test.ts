@@ -103,3 +103,37 @@ describe('recorded test sale adjustment read-only presentation',()=>{
     expect(verifyRecordedTestSaleDayTotals({...day(),cash_sales:1},proof!)).toBe(false);
   });
 });
+
+it('day report distinguishes absent open-shift cash count and verified zero closed cash count',async()=>{
+ m.day.mockResolvedValue({data:{...day(false),shifts:[
+ {shift_id:'open-fixture',cashier_name:'Open fixture',opened_at:when,closed_at:null,opening_amount:10,expected_amount:null,actual_amount:null,difference:null,status:'open'},
+ {shift_id:'closed-fixture',cashier_name:'Closed fixture',opened_at:when,closed_at:when,opening_amount:10,expected_amount:0,actual_amount:0,difference:0,status:'closed'}]},error:null});
+ const report=await fetchDayClosingReportServer('synthetic-branch','2026-12-30');
+ expect(report.shifts[0]).toMatchObject({expectedAmount:null,actualAmount:null,difference:null});
+ expect(report.shifts[1]).toMatchObject({expectedAmount:0,actualAmount:0,difference:0});
+ const output=doc(buildA4DayClosingReportHtml(report,'EGP','en'));
+ const open=Array.from(output.querySelectorAll('tr')).find(row=>row.textContent?.includes('Open fixture'));
+ expect(open?.textContent).toContain('Not counted');
+ expect(open?.textContent).toContain('Unavailable');
+ const closed=Array.from(output.querySelectorAll('tr')).find(row=>row.textContent?.includes('Closed fixture'));
+ expect(closed?.textContent).not.toContain('Not counted');
+});
+
+it('day A4 shows the recorded payment methods and original tax basis without inventing net VAT or combining tender totals',async()=>{
+ m.day.mockResolvedValue({data:{...day(false),payment_methods:[
+ {method:'cash',invoice_count:1,sales_total:2.8,source_quality:'canonical'},
+ {method:'credit',invoice_count:1,sales_total:5,source_quality:'receivable'},
+ {method:'card',invoice_count:0,sales_total:null}]},error:null});
+ const report=await fetchDayClosingReportServer('synthetic-branch','2026-12-30');
+ const html=buildA4DayClosingReportHtml(report,'EGP','en'),section=doc(html).querySelector('[data-day-payment-methods]');
+ expect(section?.textContent).toContain('Cash');expect(section?.textContent).toContain('2.80');
+ expect(section?.textContent).toContain('Receivable');expect(section?.textContent).toContain('Unavailable');
+ expect(html).toContain('Original sales tax');expect(html).toContain('Refund VAT is not verified');
+ expect(report.netSales).toBe(2.8);
+});
+it('day raw-cost section labels the current gross issues source and does not call it net after returns',async()=>{
+ m.day.mockResolvedValue({data:day(false),error:null});
+ m.cost.mockResolvedValue({data:[{raw_material_id:'raw-fixture',raw_material_name:'Fixture raw',unit_name:'piece',consumed_quantity:4,actual_quantity:4,estimated_quantity:0,actual_cost:8,estimated_cost:0,displayed_cost:8}],error:null});
+ const html=buildA4DayClosingReportHtml(await fetchDayClosingReportServer('synthetic-branch','2026-12-30'),'EGP','en');
+ expect(html).toContain('Gross raw issues');expect(html).toContain('Returns are not deducted');expect(html).toContain('current cost view');
+});

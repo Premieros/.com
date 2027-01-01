@@ -34,10 +34,11 @@ export interface DayClosingReport {
   cashAfterOutflows: number;
   invoiceCount: number;
   shiftCount: number;
-  paymentMethods: Array<{ method: string; invoiceCount: number; salesTotal: number }>;
+  paymentMethodsAvailable?: boolean;
+  paymentMethods: Array<{ method: string; invoiceCount: number | null; salesTotal: number | null; sourceQuality?: string }>;
   shifts: Array<{
     shiftId: string; cashierId: string; cashierName: string; openedAt: string; closedAt: string | null;
-    openingAmount: number; expectedAmount: number; actualAmount: number; difference: number; status: string;
+    openingAmount: number; expectedAmount: number | null; actualAmount: number | null; difference: number | null; status: string;
   }>;
   salesDetails: Array<{
     saleId: string; invoiceNumber: string; userId: string; userName: string; subtotal: number; discountAmount: number;
@@ -65,6 +66,11 @@ export interface DayClosingReport {
 }
 
 const n = (v: unknown) => Number(v || 0);
+const recordedAmount = (v: unknown): number | null => {
+  if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) return null;
+  const amount = Number(v);
+  return Number.isFinite(amount) ? amount : null;
+};
 const s = (v: unknown) => String(v || '');
 
 export async function fetchDayClosingReportServer(branchId: string, businessDate: string): Promise<DayClosingReport> {
@@ -134,16 +140,19 @@ export async function fetchDayClosingReportServer(branchId: string, businessDate
     cashAfterOutflows: n(raw.cash_after_outflows),
     invoiceCount: n(raw.invoice_count),
     shiftCount: n(raw.shift_count),
+    paymentMethodsAvailable: Array.isArray(raw.payment_methods),
     paymentMethods: Array.isArray(raw.payment_methods) ? raw.payment_methods.map((x) => {
-      const r = x as Record<string, unknown>;
-      return { method: s(r.method), invoiceCount: n(r.invoice_count), salesTotal: n(r.sales_total) };
+      const r = x && typeof x === 'object' ? x as Record<string, unknown> : {};
+      const count = recordedAmount(r.invoice_count);
+      return { method: s(r.method), invoiceCount: count !== null && Number.isInteger(count) && count >= 0 ? count : null,
+        salesTotal: recordedAmount(r.sales_total), sourceQuality: typeof r.source_quality === 'string' ? r.source_quality : undefined };
     }) : [],
     shifts: Array.isArray(raw.shifts) ? raw.shifts.map((x) => {
       const r = x as Record<string, unknown>;
       return {
         shiftId: s(r.shift_id), cashierId: s(r.cashier_id), cashierName: s(r.cashier_name), openedAt: s(r.opened_at),
-        closedAt: r.closed_at ? s(r.closed_at) : null, openingAmount: n(r.opening_amount), expectedAmount: n(r.expected_amount),
-        actualAmount: n(r.actual_amount), difference: n(r.difference), status: s(r.status),
+        closedAt: r.closed_at ? s(r.closed_at) : null, openingAmount: n(r.opening_amount), expectedAmount: recordedAmount(r.expected_amount),
+        actualAmount: r.status === 'open' ? null : recordedAmount(r.actual_amount), difference: r.status === 'open' ? null : recordedAmount(r.difference), status: s(r.status),
       };
     }) : [],
     salesDetails: Array.isArray(raw.sales_details) ? raw.sales_details.map((x) => {
@@ -183,6 +192,26 @@ export async function fetchDayClosingReportServer(branchId: string, businessDate
   };
 }
 
+function dayPaymentMethodsHtml(report: DayClosingReport, currency: string, lang: Language): string {
+  const ar = lang === 'ar';
+  const unavailable = ar ? 'غير متاح' : 'Unavailable';
+  const labels: Record<string, [string,string]> = {
+    cash: ['نقدي','Cash'], card: ['بطاقة','Card'], transfer: ['تحويل','Transfer'], bank_transfer: ['تحويل بنكي','Bank transfer'],
+    instapay: ['إنستاباي','InstaPay'], credit: ['آجل','Receivable'], split: ['مختلط','Split'],
+  };
+  const quality = (value?: string): string => value === 'canonical' ? (ar ? 'مسجل' : 'Recorded')
+    : value === 'legacy_journal_fallback' ? (ar ? 'مصدر محاسبي سابق' : 'Legacy accounting source')
+    : value === 'receivable' ? (ar ? 'مديونية' : 'Receivable') : (ar ? 'المصدر غير مسجل' : 'Source not recorded');
+  const rows = report.paymentMethods;
+  const body = report.paymentMethodsAvailable === false ? `<p>${unavailable}</p>` : !rows.length
+    ? `<p>${ar ? 'لا توجد صفوف دفع مسجلة في التقرير.' : 'No payment-method rows recorded in the report.'}</p>`
+    : `<table><thead><tr><th>${ar ? 'الطريقة' : 'Method'}</th><th>${ar ? 'الفواتير' : 'Invoices'}</th><th>${ar ? 'القيمة المسجلة' : 'Recorded amount'}</th><th>${ar ? 'المصدر' : 'Source'}</th></tr></thead><tbody>${rows.map(row => {
+      const label = Object.prototype.hasOwnProperty.call(labels,row.method) ? labels[row.method][ar ? 0 : 1] : row.method || unavailable;
+      return `<tr><td>${escapeHtml(label)}</td><td class="num">${row.invoiceCount === null ? unavailable : row.invoiceCount}</td><td class="num">${row.salesTotal === null ? unavailable : formatFinancialCurrency(row.salesTotal,currency,lang)}</td><td>${quality(row.sourceQuality)}</td></tr>`;
+    }).join('')}</tbody></table>`;
+  return `<section data-day-payment-methods><h2>${ar ? 'طرق الدفع المسجلة' : 'Recorded payment methods'}</h2><p>${ar ? 'القيم كما وردت في التقرير؛ ليست رصيد الدرج. قد تظهر الفاتورة المختلطة ضمن أكثر من طريقة، والآجل ليس تحصيلًا نقديًا. التصحيحات المسجلة مبينة بشكل منفصل.' : 'Amounts as recorded in the report, not drawer balance. A split invoice may count under multiple methods; receivables are not cash. Recorded corrections are disclosed separately.'}</p>${body}</section>`;
+}
+
 export function buildA4DayClosingReportHtml(report: DayClosingReport, currency = 'EGP', lang: Language = 'ar', treasuryFunding?: DayTreasuryFunding): string {
   const isAr = lang === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
@@ -220,7 +249,7 @@ ${report.historicalReconciled ? `<div style="margin-top:10px;padding:10px;border
 <tr><td>${isAr ? 'إجمالي المبيعات' : 'Gross sales'}</td><td class="num">${money(report.grossSales)}</td></tr>
 <tr><td>${isAr ? 'الخصومات' : 'Discounts'}</td><td class="num negative">-${money(report.discounts)}</td></tr>
 <tr><td>${isAr ? 'المرتجعات' : 'Returns'}</td><td class="num negative">-${money(report.returns)}</td></tr>
-<tr><td>${isAr ? 'الضرائب' : 'Taxes'}</td><td class="num">${money(report.taxes)}</td></tr>
+<tr><td>${report.returns !== 0 ? (isAr ? 'ضريبة المبيعات الأصلية' : 'Original sales tax') : (isAr ? 'الضرائب' : 'Taxes')}</td><td class="num">${money(report.taxes)}${report.returns !== 0 ? `<br><small>${isAr ? 'ضريبة المرتجعات غير مؤكدة' : 'Refund VAT is not verified'}</small>` : ''}</td></tr>
 <tr><td>${isAr ? 'صافي المبيعات' : 'Net sales'}</td><td class="num strong">${correctedMoney(report.netSales)}</td></tr>
 <tr><td>${isAr ? 'إجمالي المصروفات' : 'Expenses'}</td><td class="num negative">-${money(report.expenses)}</td></tr>
 <tr><td>${isAr ? 'مشتريات الكاش' : 'Cash purchases'}</td><td class="num negative">-${money(report.cashPurchases)}</td></tr>
@@ -230,20 +259,22 @@ ${report.historicalReconciled ? `<div style="margin-top:10px;padding:10px;border
 <tr><td>${isAr ? 'الكاش بعد الخارج' : 'Cash after outflows'}</td><td class="num strong">${correctedMoney(report.cashAfterOutflows)}</td></tr>
 </tbody></table>
 
+${dayPaymentMethodsHtml(report, currency, lang)}
+
 ${dayTreasuryFundingHtml(treasuryFunding, lang)}
 
 ${recordedTestSaleAdjustmentHtml(report.recordedTestSaleAdjustments, lang, n => formatFinancialCurrency(n, currency, lang), 'section-heading')}
 
 <h2>${isAr ? 'الشفتات' : 'Shifts'}</h2>
 <table><thead><tr><th>${isAr ? 'المستخدم' : 'User'}</th><th>${isAr ? 'فتح' : 'Opened'}</th><th>${isAr ? 'إغلاق' : 'Closed'}</th><th class="num">${isAr ? 'المتوقع' : 'Expected'}</th><th class="num">${isAr ? 'الفعلي' : 'Actual'}</th><th class="num">${isAr ? 'الفرق' : 'Difference'}</th></tr></thead>
-<tbody>${report.shifts.map(x=>`<tr><td>${escapeHtml(x.cashierName)}</td><td>${formatDateTime(x.openedAt,lang)}</td><td>${x.closedAt?formatDateTime(x.closedAt,lang):'-'}</td><td class="num">${money(x.expectedAmount)}</td><td class="num">${money(x.actualAmount)}</td><td class="num">${money(x.difference)}</td></tr>`).join('')}</tbody></table>
+<tbody>${report.shifts.map(x=>`<tr><td>${escapeHtml(x.cashierName)}</td><td>${formatDateTime(x.openedAt,lang)}</td><td>${x.closedAt?formatDateTime(x.closedAt,lang):'-'}</td><td class="num">${x.expectedAmount === null ? (isAr ? 'غير متاح' : 'Unavailable') : money(x.expectedAmount)}</td><td class="num">${x.actualAmount === null ? (x.status === 'open' ? (isAr ? 'لم يُعدّ' : 'Not counted') : (isAr ? 'غير متاح' : 'Unavailable')) : money(x.actualAmount)}</td><td class="num">${x.difference === null ? '—' : money(x.difference)}</td></tr>`).join('')}</tbody></table>
 
 <h2>${isAr ? 'كل مستخدم — التفاصيل' : 'Every user — details'}</h2>
 <table><thead><tr><th>${isAr ? 'المستخدم' : 'User'}</th><th class="num">${isAr ? 'الفواتير' : 'Invoices'}</th><th class="num">${isAr ? 'المبيعات' : 'Sales'}</th><th class="num">${isAr ? 'الخصومات' : 'Discounts'}</th><th class="num">${isAr ? 'المرتجعات' : 'Returns'}</th><th class="num">${isAr ? 'المصروفات' : 'Expenses'}</th><th class="num">${isAr ? 'مشتريات كاش' : 'Cash purchases'}</th></tr></thead>
 <tbody>${report.users.map(x=>`<tr><td>${escapeHtml(x.displayName)}</td><td class="num">${x.invoiceCount}</td><td class="num">${money(x.salesTotal)}</td><td class="num">${money(x.discounts)}</td><td class="num">${money(x.returns)}</td><td class="num">${money(x.expenses)}</td><td class="num">${money(x.cashPurchases)}</td></tr>`).join('')}</tbody></table>
 
 ${report.rawMaterials.length > 0 ? `
-<h2>${isAr ? 'المواد الخام المستهلكة' : 'Raw materials consumed'}</h2>
+<h2>${isAr ? 'إجمالي صرف الخامات — عرض التكلفة الحالي' : 'Gross raw issues — current cost view'}</h2>
 <table><thead><tr>
 <th>${isAr ? 'الخامة' : 'Material'}</th>
 <th class="num">${isAr ? 'الكمية' : 'Quantity'}</th>
@@ -260,7 +291,7 @@ ${report.rawMaterials.map(x=>`<tr>
 </tr>`).join('')}
 </tbody></table>
 <div style="font-size:10px;color:#6b7280;margin-top:-10px;margin-bottom:16px;">
-${isAr ? 'التكلفة الفعلية لا تشمل الجزء السالب غير المسوّى؛ الجزء السالب يظهر كتقدير مستقل حتى وصول الشراء وتسوية FIFO.' : 'Actual cost excludes unsettled negative stock; negative consumption is shown separately as an estimate until a purchase settles FIFO.'}
+${isAr ? 'هذا البيان الحالي من حركات صرف الخامات وليس جزءًا من نسخة الإغلاق المحفوظة. لم تُخصم مرتجعات الخامات. تكلفة الجزء السالب غير المسوّى تقديرية حتى تسوية FIFO.' : 'This is the current cost view of raw issue movements, not part of the saved closing snapshot. Returns are not deducted. Unsettled negative stock is separately estimated until FIFO settlement.'}
 </div>
 ` : ''}
 
