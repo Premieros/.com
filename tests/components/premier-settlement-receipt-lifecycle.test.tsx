@@ -157,3 +157,18 @@ it('retires linked receipt after ordinary authorized branch selection without re
   expect(view.result.current.lastReceipt).toBeNull();
   expect(mocks.charge).toHaveBeenCalledOnce();
 });
+
+it('does not dispatch a delayed linked receipt after the fixture branch selection changes',async()=>{
+  const view=renderHook(({props})=>usePosOrder(props),{initialProps:{props:input}});
+  await act(async()=>{expect(await view.result.current.completeSale()).toBe(true);});
+  let finish!: (html:string)=>void;
+  mocks.build.mockImplementationOnce(()=>new Promise<string>(r=>{finish=r;}));
+  let pending!:Promise<void>;
+  act(()=>{pending=view.result.current.printReceipt();});
+  view.rerender({props:{...input,branchId:'other-fixture-branch',branchName:'Other fixture'}});
+  view.rerender({props:input});
+  await act(async()=>{finish('synthetic receipt');await pending;});
+  expect(mocks.print).not.toHaveBeenCalled();
+  expect(view.result.current.lastReceipt).toBeNull();
+  expect(mocks.charge).toHaveBeenCalledOnce();
+});
