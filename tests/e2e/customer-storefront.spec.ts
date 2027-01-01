@@ -70,6 +70,29 @@ for (const english of [false, true]) {
     const support = root.locator('header').getByRole('link', { name: label('الشكاوى والاستفسارات', 'Complaints'), exact: true });
     await expect(support).toHaveAttribute('href', '/#/customer-support/' + supportBranch + (english ? '?lang=en' : ''));
     const categoryList = page.getByRole('group', { name: label('أقسام المنيو', 'Menu categories') });
+    const assertHeaderContrast = async () => {
+      // Verify the actual composited heading/subtitle against the rendered
+      // brand band, not merely the declared tokens or CSS selector.
+      const ratios = await root.locator('.storefront-head').evaluate(header => {
+        const rgb = (value: string) => (value.match(/[0-9.]+/g) || []).slice(0,3).map(Number);
+        const luminance = (channels: number[]) => channels.map(value => {
+          const c = value / 255;
+          return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+        }).reduce((total, c, i) => total + c * [ .2126, .7152, .0722 ][i], 0);
+        const background = rgb(getComputedStyle(header).backgroundColor);
+        const backgroundLuminance = luminance(background);
+        return [...header.querySelectorAll('h1, .storefront-brand-copy p')].map(node => {
+          const style = getComputedStyle(node);
+          const opacity = Number(style.opacity);
+          const foreground = rgb(style.color).map((value, i) => value * opacity + background[i] * (1 - opacity));
+          const foregroundLuminance = luminance(foreground);
+          return (Math.max(backgroundLuminance, foregroundLuminance) + .05) / (Math.min(backgroundLuminance, foregroundLuminance) + .05);
+        });
+      });
+      expect(ratios).toHaveLength(2);
+      for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+    };
+    await assertHeaderContrast();
     for (const width of [320,390,768,1024]) {
       await page.setViewportSize({ width, height: 844 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -89,6 +112,15 @@ for (const english of [false, true]) {
       expect(categoriesBox!.y + categoriesBox!.height).toBeLessThanOrEqual(bannerBox!.y + 1);
       expect(bannerBox!.y + bannerBox!.height).toBeLessThanOrEqual(firstCard!.y + 1);
       if (width === 390) expect(firstCard!.y).toBeLessThan(navBox!.y);
+      if (width === 1024) {
+        const firstAdd = page.getByRole('button', { name: label('إضافة ', 'Add ') + productNames[0], exact: true });
+        for (let index = 0; index < 4; index++) {
+          const addBox = await root.locator('.cafe-food-card').nth(index).locator('.customer-add').boundingBox();
+          expect(addBox!.y + addBox!.height).toBeLessThanOrEqual(navBox!.y + 1);
+        }
+        // Actionability check without actually adding or placing an order.
+        await firstAdd.click({ trial: true });
+      }
       if (width === 390 || width === 1024) await test.info().attach(`storefront-${language}-${width}`, {
         body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
       });
@@ -98,6 +130,10 @@ for (const english of [false, true]) {
       await expect(root).toHaveAttribute('data-bunker-theme', 'dark');
       await page.getByRole('button', { name: 'Switch to light mode' }).click();
       await expect(root).toHaveAttribute('data-bunker-theme', 'light');
+      await assertHeaderContrast();
+      await test.info().attach('storefront-English-light-390', {
+        body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+      });
     }
     const search = page.getByRole('textbox', { name: label('ابحث في المنيو', 'Search menu') });
     await search.fill('no matching product');
