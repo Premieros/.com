@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const url=process.env.SUPABASE_DB_URL;
 const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
-(disposable?describe:describe.skip)('QR customer modifier stage A/B: private quote and native staged routing (never activated)',()=>{
+(disposable?describe:describe.skip)('QR customer modifier migration replay and exact preactivation profiles (disposable only)',()=>{
   const db=new Client({connectionString:url});
   beforeAll(async()=>{
     await db.connect();
@@ -17,12 +17,16 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
   const identity=(user:string,role='authenticated')=>q(
     "select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true),set_config('request.jwt.claims',$2,true),set_config('app.register_branch','off',true)",
     [user,JSON.stringify({sub:user,role})]);
-  it.each([false,true])('proves exact activation, native guest intake/approval and settlement (production CRLF=%s)',async(productionFormat)=>{
+  it.each(['lf','production','installed'] as const)('proves exact activation, native guest intake/approval and settlement (%s)',async(mode)=>{
     const [org,otherOrg,branch,foreign,wh,admin,cashier,product,optional,unpublished,otherProduct,requiredGroup,optionalGroup,foreignGroup,a,b,extra,inactive,foreignOption,table,raw,unit,shift]=Array.from({length:23},()=>id());
     const marker=org.slice(0,8);
     await q('BEGIN');
     try{
-      if(productionFormat)await q(readFileSync(new URL('../fixtures/qr-customer-modifier-production-format.sql',import.meta.url),'utf8'));
+      const activation=readFileSync(new URL('../../supabase/migrations/20270101124851_qr_customer_modifiers_v1.sql',import.meta.url),'utf8');
+      expect(activation).toBe(readFileSync(new URL('../../docs/operations/qr-customer-modifiers-activation.sql',import.meta.url),'utf8'));
+      expect((await q("select to_regprocedure('qr_private.customer_modifier_catalog_v1(uuid,uuid)') is not null installed")).rows[0].installed).toBe(true);
+      if(mode!=='installed')await q(readFileSync(new URL('../fixtures/qr-customer-modifier-native-preimages.sql',import.meta.url),'utf8'));
+      if(mode==='production')await q(readFileSync(new URL('../fixtures/qr-customer-modifier-production-format.sql',import.meta.url),'utf8'));
       const routeAcl=async()=>(await q("select p.oid::regprocedure::text fn,p.proacl::text acl,p.proowner,p.prosecdef,p.proconfig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='qr_private' and p.proname=any($1::text[]) order by fn",[['menu_core_scoped','submit_selected_core','guest_place','decide','decide_delivery','track_core','branch_customer_history']])).rows;
       const previousAcl=await routeAcl(); expect(previousAcl).toHaveLength(7);
 
@@ -64,7 +68,8 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       const token=await rpc('select public.qr_branch_code($1) result',[branch]);
       expect(token).toMatch(/^[a-f0-9]{64}$/);
       await q('RESET ROLE');
-      // Prove the actual legacy behavior before activating the candidate source.
+      // Prove the actual legacy behavior before activating the exact migration source.
+      if(mode!=='installed'){
       await q("select set_config('app.user_id','',true),set_config('app.jwt','{}',true),set_config('request.jwt.claims','{\"role\":\"anon\"}',true)");
       await q('SET LOCAL ROLE anon');
       const baselineCatalog=await rpc('select public.qr_public_catalog($1) result',[token]);
@@ -76,8 +81,7 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       await q('RESET ROLE');
       expect((await q('select count(*)::int n from qr_private.requests where branch_id=$1',[branch])).rows[0].n).toBe(0);
       expect((await q('select count(*)::int n from public.orders where branch_id=$1',[branch])).rows[0].n).toBe(0);
-      const activation=readFileSync(new URL('../../docs/operations/qr-customer-modifiers-activation.sql',import.meta.url),'utf8');
-      if(!productionFormat){
+      if(mode==='lf'){
         await q('SAVEPOINT unknown_preimage');
         await q("DO $drift$ DECLARE f regprocedure:='qr_private.configure(uuid,uuid[])'::regprocedure; b text; d text; BEGIN SELECT prosrc INTO b FROM pg_proc WHERE oid=f; d:=pg_get_functiondef(f); EXECUTE replace(d,b,b||E'\\n'); END $drift$;");
         await expect(q(activation)).rejects.toThrow('QR_MODIFIERS_RELEASE_BASELINE_DRIFT');
@@ -86,6 +90,7 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       }
       await q(activation);
       expect(await routeAcl()).toEqual(previousAcl);
+      }
       const quote=(pid:string,options:unknown,scope=branch)=>rpc('select qr_private.customer_modifier_quote_v1($1,$2,$3::jsonb) result',[scope,pid,JSON.stringify(options)]);
       const projection=await rpc('select qr_private.customer_modifier_catalog_v1($1,$2) result',[branch,product]);
       expect(projection).toEqual([

@@ -6,7 +6,7 @@ import { describe,expect,it } from 'vitest';
 const url=process.env.SUPABASE_DB_URL;
 const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
 (local?describe:describe.skip)('QR modifier candidate committed race (disposable only)',()=>{
-  it.each([false,true])('serializes catalog edits/staff review and duplicate guest intake, restores exact source (production CRLF=%s)',async(productionFormat)=>{
+  it.each(['lf','production','installed'] as const)('serializes catalog edits/staff review and duplicate guest intake, restores exact source (%s)',async(mode)=>{
     const [seed,editor,staff,guestA,guestB,observe]=Array.from({length:6},()=>new Client({connectionString:url,statement_timeout:7000}));
     const clients=[seed,editor,staff,guestA,guestB,observe];
     const [org,branch,otherBranch,wh,admin,operator,product,group,option,t1,t2,t3,shift]=Array.from({length:13},()=>id());
@@ -28,9 +28,10 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       'qr_private.customer_modifier_catalog_v1(uuid,uuid)',
       'qr_private.customer_modifier_fence_v1(uuid,boolean)',
     ];
+    const allSignatures=[...signatures,...helpers];
     type Definition={fn:string;def:string;acl:string|null;owner:string;config:string[]|null;secure:boolean};
     const metadata=async():Promise<Definition[]> => (await seed.query(
-      "select p.oid::regprocedure::text fn,pg_get_functiondef(p.oid) def,p.proacl::text acl,p.proowner::text owner,p.proconfig config,p.prosecdef secure from pg_proc p where p.oid=any($1::regprocedure[]) order by fn",[signatures])).rows;
+      "select p.oid::regprocedure::text fn,pg_get_functiondef(p.oid) def,p.proacl::text acl,p.proowner::text owner,p.proconfig config,p.prosecdef secure from pg_proc p where p.oid=any($1::regprocedure[]) order by fn",[allSignatures])).rows;
     const identity=async(c:Client,user:string|null)=>{
       await c.query("select set_config('app.user_id',$1,true),set_config('app.jwt',$2,true),set_config('request.jwt.claims',$2,true),set_config('app.register_branch','off',true)",[user??'',JSON.stringify(user?{sub:user,role:'authenticated'}:{role:'anon'})]);
       await c.query(user?'SET LOCAL ROLE authenticated':'SET LOCAL ROLE anon');
@@ -53,7 +54,6 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       await seed.query('BEGIN');
       try{
         for(const old of original)await seed.query(old.def);
-        for(const fn of helpers)await seed.query('DROP FUNCTION '+fn);
         expect(await metadata()).toEqual(original);
         await seed.query('COMMIT');
       }catch(error){await seed.query('ROLLBACK');throw error;}
@@ -62,10 +62,15 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
     try{
       expect((await seed.query('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
       const staffPid=await pid(staff),editorPid=await pid(editor),guestAPid=await pid(guestA),guestBPid=await pid(guestB);
-      original=await metadata();expect(original).toHaveLength(signatures.length);
+      original=await metadata();expect(original).toHaveLength(allSignatures.length);
       await seed.query('BEGIN');
-      if(productionFormat)await seed.query(readFileSync(new URL('../fixtures/qr-customer-modifier-production-format.sql',import.meta.url),'utf8'));
-      await seed.query(readFileSync(new URL('../../docs/operations/qr-customer-modifiers-activation.sql',import.meta.url),'utf8'));
+      const activation=readFileSync(new URL('../../supabase/migrations/20270101124851_qr_customer_modifiers_v1.sql',import.meta.url),'utf8');
+      expect(activation).toBe(readFileSync(new URL('../../docs/operations/qr-customer-modifiers-activation.sql',import.meta.url),'utf8'));
+      if(mode!=='installed'){
+        await seed.query(readFileSync(new URL('../fixtures/qr-customer-modifier-native-preimages.sql',import.meta.url),'utf8'));
+        if(mode==='production')await seed.query(readFileSync(new URL('../fixtures/qr-customer-modifier-production-format.sql',import.meta.url),'utf8'));
+        await seed.query(activation);
+      }
       const staged=await metadata();
       const permissions=(rows:Definition[])=>rows.map(m=>({fn:m.fn,acl:m.acl,owner:m.owner,config:m.config,secure:m.secure}));
       expect(permissions(staged)).toEqual(permissions(original));
