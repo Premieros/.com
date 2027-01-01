@@ -15,6 +15,12 @@ export function safeTelemetryCode(input:unknown):string {
  const code=typeof input==='object'&&input!==null&&'code' in input?String((input as {code:unknown}).code):'';
  if(code==='57014')return 'SQLSTATE_57014';
  if(knownCodes.has(code))return code;
+ // RPC result envelopes expose a distinct, exact symbolic error field.
+ // An explicit transport code keeps precedence; details/roles are never inputs.
+ if(!code&&typeof input==='object'&&input!==null&&Object.prototype.hasOwnProperty.call(input,'error')){
+  const rpcCode=(input as {error:unknown}).error;
+  if(typeof rpcCode==='string'&&knownCodes.has(rpcCode))return rpcCode;
+ }
  const text=typeof input==='string'?input:input instanceof Error?input.message:'';
  // Exact symbolic code only; common technical markers emit a fixed code.
  if(knownCodes.has(text))return text;
