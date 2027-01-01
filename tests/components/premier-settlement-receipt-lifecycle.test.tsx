@@ -141,3 +141,19 @@ describe('Premier receipt chronology after linked then direct sale',()=>{
     expect(observed).toBe('NEW-2');expect(observedId).toBe(newer.saleId);
   });
 });
+
+it('retires linked receipt after ordinary authorized branch selection without replay on returning', async()=>{
+  const view=renderHook(({props})=>usePosOrder(props),{initialProps:{props:input}});
+  await act(async()=>{expect(await view.result.current.completeSale()).toBe(true);});
+  expect(view.result.current.lastReceipt?.invoice).toBe('OLD-1');
+  // Same fixture operator, two ordinary branch choices; no external request.
+  const other={...input,branchId:'other-fixture-branch',branchName:'Other fixture'};
+  view.rerender({props:other});
+  expect(view.result.current.lastReceipt).toBeNull();
+  expect(view.result.current.receiptSaleId).toBeNull();
+  await act(async()=>{await view.result.current.printReceipt();});
+  expect(mocks.build).not.toHaveBeenCalled();expect(mocks.print).not.toHaveBeenCalled();
+  view.rerender({props:input});
+  expect(view.result.current.lastReceipt).toBeNull();
+  expect(mocks.charge).toHaveBeenCalledOnce();
+});
