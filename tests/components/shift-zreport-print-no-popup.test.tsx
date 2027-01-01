@@ -2,10 +2,10 @@
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { formatFinancialCurrency } from '@/lib/format';
+import { formatCurrency, formatFinancialCurrency } from '@/lib/format';
 import type { ShiftClosingSummary } from '@/features/trade/services/shiftClosingReport';
 const m=vi.hoisted(()=>({
-  report:vi.fn(),day:vi.fn(),close:vi.fn(),cloud:vi.fn(),native:vi.fn(),show:vi.fn(),authEvent:vi.fn(),
+  report:vi.fn(),day:vi.fn(),close:vi.fn(),active:vi.fn(),cloud:vi.fn(),native:vi.fn(),show:vi.fn(),authEvent:vi.fn(),
   bridge:false,cloudEnabled:false,actor:'cashier1',selected:['branch1'],permissions:():boolean=>true,
 }));
 const shift={id:'shift1',branch_id:'branch1',cashier_id:'cashier1',opened_at:'2026-12-30T07:00:00Z',closed_at:'2026-12-30T10:00:00Z',
@@ -16,7 +16,7 @@ const summary:ShiftClosingSummary={shiftId:'shift1',branchId:'branch1',branchNam
   orderTypes:[],paymentMethods:[{method:'cash',label:'Cash',count:1,total:113}],productsSold:[],ingredientsConsumed:[]};
 const rows=[shift];const branches=[{id:'branch1',name:'CI Restaurant'}];
 vi.mock('@/api',()=>({supabase:{from:()=>({select:async()=>({data:[],error:null})}),auth:{onAuthStateChange:(cb:unknown)=>{m.authEvent(cb);return {data:{subscription:{unsubscribe:vi.fn()}}};}}},
-  shifts:{close:m.close,getCurrentBusinessDay:async()=>({data:{success:true,business_date:'2026-12-30'},error:null})},pos:{}}));
+  shifts:{close:m.close,getCurrentBusinessDay:async()=>({data:{success:true,business_date:'2026-12-30'},error:null})},pos:{getActiveShift:m.active}}));
 vi.mock('@/context/AuthContext',()=>({useAuth:()=>({user:{id:m.actor,is_active:true,branch_id:'branch1'},session:{user:{id:m.actor},access_token:'synthetic'},loading:false})}));
 vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({t:(k:string)=>k,lang:'en',dir:'ltr'})}));
 vi.mock('@/context/SettingsContext',()=>({useSettings:()=>({effectiveSettings:()=>({currency:'EGP'}),branchSettingsMap:{},autoCloseReviews:{}})}));
@@ -38,7 +38,7 @@ import { ShiftsPage } from '@/features/trade/pages/ShiftsPage';
 import { ShiftModal } from '@/features/pos/components/shift/ShiftModal';
 import { enqueueAutomaticShiftZReport } from '@/features/trade/services/automaticShiftPrint';
 import { requestThermalShiftReportPrint } from '@/features/trade/services/shiftReportPrint';
-beforeEach(()=>{vi.resetAllMocks();m.bridge=false;m.cloudEnabled=false;m.actor='cashier1';m.selected=['branch1'];m.permissions=()=>true;setActiveBranchId('branch1');m.report.mockResolvedValue(summary);m.close.mockResolvedValue({data:{success:true},error:null});m.day.mockResolvedValue({branchId:'branch1',businessDate:'2026-12-30'});m.native.mockResolvedValue({success:true,state:'accepted'});m.cloud.mockResolvedValue({accepted:true});vi.spyOn(window,'open').mockReturnValue(null);});
+beforeEach(()=>{vi.resetAllMocks();rows.splice(0,rows.length,shift);m.active.mockResolvedValue({data:{open:true,shift:{id:shift.id,expected:123}},error:null});m.bridge=false;m.cloudEnabled=false;m.actor='cashier1';m.selected=['branch1'];m.permissions=()=>true;setActiveBranchId('branch1');m.report.mockResolvedValue(summary);m.close.mockResolvedValue({data:{success:true},error:null});m.day.mockResolvedValue({branchId:'branch1',businessDate:'2026-12-30'});m.native.mockResolvedValue({success:true,state:'accepted'});m.cloud.mockResolvedValue({accepted:true});vi.spyOn(window,'open').mockReturnValue(null);});
 afterEach(()=>{cleanup();const modal=document.querySelector('[data-shift-print-preview]');if(modal){fireEvent.click(modal.querySelectorAll('button')[0]);}vi.restoreAllMocks();});
 const page=()=>render(<MemoryRouter><ShiftsPage/></MemoryRouter>);
 const scope={actorId:'cashier1',current:()=>true};
@@ -198,4 +198,55 @@ describe('Z report does not require popup permission',()=>{
     m.bridge=true;setActiveBranchId('branch2');const res=await requestThermalShiftReportPrint({summary,currency:'EGP',lang:'en',scope:{...scope,actorId:'other'}});
     expect(res.accepted).toBe(false);expect(m.native).not.toHaveBeenCalled();expect(m.cloud).not.toHaveBeenCalled();
   });
+});
+
+
+it('does not use stale stored/opening cash or open a close form when live shift verification fails',async()=>{
+  rows.splice(0,rows.length,{...shift,status:'open',closed_at:null,actual_amount:null} as unknown as typeof shift);
+  m.active.mockResolvedValue({data:null,error:{message:'fixture read failure'}});
+  page();
+  fireEvent.click((await screen.findAllByTitle('closeShift'))[0]);
+  await waitFor(()=>expect(m.show).toHaveBeenCalledWith(expect.stringContaining('verify the current shift'),'error'));
+  expect(screen.queryByRole('dialog',{name:'closeShift'})).toBeNull();
+  expect(m.close).not.toHaveBeenCalled();
+});
+it('manual close requires an explicitly entered actual amount, preserves valid zero expected and negative counted cash',async()=>{
+  rows.splice(0,rows.length,{...shift,status:'open',closed_at:null,actual_amount:null} as unknown as typeof shift);
+  m.active.mockResolvedValue({data:{open:true,shift:{id:shift.id,expected:0}},error:null});
+  page();fireEvent.click((await screen.findAllByTitle('closeShift'))[0]);
+  const dialog=await screen.findByRole('dialog',{name:'closeShift'});
+  const input=within(dialog).getByLabelText(/Actual drawer balance/i);
+  expect(input).toHaveValue(null);
+  const confirm=within(dialog).getByRole('button',{name:'closeShift'});
+  expect(confirm).toBeDisabled();
+  fireEvent.change(input,{target:{value:'-5'}});
+  fireEvent.click(confirm);
+  await waitFor(()=>expect(m.close).toHaveBeenCalledWith(expect.objectContaining({p_shift_id:shift.id,p_actual_amount:-5})));
+});
+it('POS close shows verified expected zero rather than nonzero opening if detailed report is unavailable',async()=>{
+ m.report.mockRejectedValueOnce(new Error('fixture report unavailable'));
+ render(<ShiftModal isOpen onClose={vi.fn()} branchId="branch1" activeShift={{id:'shift1',expected:0,opened_at:shift.opened_at,opening_amount:10}} currency="EGP" onShiftClosed={vi.fn()}/>);
+ const label=await screen.findByText('Expected Cash');
+ expect(label.parentElement?.textContent).toBe('Expected Cash'+formatCurrency(0,'EGP','en'));
+});
+
+it('retires delayed close verification after ordinary branch selection changes',async()=>{
+ rows.splice(0,rows.length,{...shift,status:'open',closed_at:null,actual_amount:null} as unknown as typeof shift);
+ const view=page();await waitFor(()=>expect(m.active).toHaveBeenCalled());
+ let finish!:(value:unknown)=>void;
+ m.active.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ fireEvent.click((await screen.findAllByTitle('closeShift'))[0]);
+ act(()=>{m.selected=['branch2'];setActiveBranchId('branch2');});
+ view.rerender(<MemoryRouter><ShiftsPage/></MemoryRouter>);
+ act(()=>{m.selected=['branch1'];setActiveBranchId('branch1');});
+ view.rerender(<MemoryRouter><ShiftsPage/></MemoryRouter>);
+ await act(async()=>finish({data:{open:true,shift:{id:shift.id,expected:0}},error:null}));
+ expect(screen.queryByRole('dialog',{name:'closeShift'})).toBeNull();expect(m.close).not.toHaveBeenCalled();
+});
+it('rejects mismatched active shift response instead of using stored expected',async()=>{
+ rows.splice(0,rows.length,{...shift,status:'open',closed_at:null,actual_amount:null} as unknown as typeof shift);
+ m.active.mockResolvedValue({data:{open:true,shift:{id:'other-fixture',expected:0}},error:null});
+ page();fireEvent.click((await screen.findAllByTitle('closeShift'))[0]);
+ await waitFor(()=>expect(m.show).toHaveBeenCalledWith(expect.stringContaining('verify the current shift'),'error'));
+ expect(screen.queryByRole('dialog',{name:'closeShift'})).toBeNull();expect(m.close).not.toHaveBeenCalled();
 });
