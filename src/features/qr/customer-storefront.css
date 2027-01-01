@@ -1007,3 +1007,36 @@ body:has(.customer-app.customer-storefront:not(.bunker-customer)) { background: 
 .customer-storefront[dir="rtl"] .customer-detail-intro > p { font-size: 15px; line-height: 1.65; }
 .customer-storefront[dir="rtl"] .customer-build-selection small { font-size: 13px; line-height: 1.5; }
 .customer-storefront[dir="rtl"] .customer-build-selection strong { line-height: 1.55; }
+
+/* A missing photo must not crowd out the controls; actual catalog images keep
+   the full editorial treatment. The desktop total belongs to the controls
+   column, not over the independent photo/selection summary. */
+.customer-app.customer-storefront .customer-detail-stage .customer-detail-image:has([data-product-image-fallback="true"]) {
+  aspect-ratio: auto;
+  min-height: 0;
+  padding: 0;
+  border-radius: 14px;
+}
+.customer-app.customer-storefront .customer-detail-stage .customer-detail-image [data-product-image-fallback="true"] {
+  min-height: 80px;
+  height: auto;
+  max-height: none;
+  border-radius: 13px;
+}
+@media (min-width: 760px) {
+  .customer-app.customer-storefront .customer-detail-stage .customer-detail-image:not(:has([data-product-image-fallback="true"])) {
+    aspect-ratio: 16 / 10;
+    max-height: 300px;
+  }
+  .customer-app.customer-storefront .customer-detail-stage .customer-detail-action {
+    position: sticky;
+    inset-inline: auto;
+    bottom: 12px;
+    transform: none;
+    margin-block-start: 16px;
+    width: 100%;
+    max-width: none;
+    padding: 12px;
+    border-radius: 14px;
+  }
+}

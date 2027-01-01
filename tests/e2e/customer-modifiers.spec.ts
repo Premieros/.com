@@ -67,12 +67,18 @@ for(const english of [false,true]){
     await expect(chosen).toContainText(label('كبير','Large'));
     await expect(chosen).toContainText(label('كريمة','Cream'));
     await page.evaluate(()=>window.scrollTo(0,0));
+    const fallback=await root.locator('.customer-detail-stage .customer-detail-image').boundingBox();
+    expect(fallback?.height).toBeLessThanOrEqual(100);
     await test.info().attach(`modifier-detail-${language}`,{body:await page.screenshot({animations:'disabled'}),contentType:'image/png'});
     await page.setViewportSize({width:1024,height:768});
     const visual=await root.locator('.customer-detail-visual').boundingBox(),controls=await root.locator('.customer-detail-copy').boundingBox();
     expect(visual).not.toBeNull();expect(controls).not.toBeNull();
     if(visual&&controls){expect(Math.abs(visual.y-controls.y)).toBeLessThan(5);
-      expect(english?visual.x+visual.width<=controls.x:controls.x+controls.width<=visual.x).toBe(true);}
+      expect(english?visual.x+visual.width<=controls.x:controls.x+controls.width<=visual.x).toBe(true);
+      const dock=await root.locator('.customer-detail-action').boundingBox();
+      expect(dock).not.toBeNull();
+      if(dock) { expect(dock.x).toBeGreaterThanOrEqual(controls.x-1);expect(dock.x+dock.width).toBeLessThanOrEqual(controls.x+controls.width+1); }
+    }
     await page.emulateMedia({reducedMotion:'reduce'});
     expect(await chosen.locator('li').first().evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
     expect(await progress.locator('span').evaluate(el=>getComputedStyle(el).transitionDuration)).toBe('0s');
