@@ -1,15 +1,15 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Product } from '@/lib/types';
-const mocks=vi.hoisted(()=>({show:vi.fn(),charge:vi.fn(),build:vi.fn(),print:vi.fn()}));
-vi.mock('@/api',()=>({supabase:{}}));
+const mocks=vi.hoisted(()=>({show:vi.fn(),charge:vi.fn(),createOrder:vi.fn(),sendKitchen:vi.fn(),build:vi.fn(),print:vi.fn()}));
+vi.mock('@/api',()=>({supabase:{},floorPlan:{createOrder:mocks.createOrder}}));
 vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'en',t:(key:string)=>key})}));
 vi.mock('@/context/AuthContext',()=>({useAuth:()=>({user:{id:'fixture-user',is_active:true},session:{user:{id:'fixture-user'}}})}));
 vi.mock('@/components/Toast',()=>({useToast:()=>({show:mocks.show})}));
 vi.mock('@/lib/audit',()=>({logAudit:vi.fn()}));
 vi.mock('@/features/pos/services/posOrders',()=>({fetchOrderForWorkspace:vi.fn()}));
 vi.mock('@/features/qr/service',()=>({qrError:vi.fn()}));
-vi.mock('@/features/pos/services/kitchen',()=>({sendOrderToKitchen:vi.fn()}));
+vi.mock('@/features/pos/services/kitchen',()=>({sendOrderToKitchen:mocks.sendKitchen}));
 vi.mock('@/features/pos/services/cloudPrint',()=>({enqueueCloudOpenOrderPrint:vi.fn()}));
 vi.mock('@/features/pos/services/desktopPrint',()=>({receiptPrintFailureMessage:(code:string)=>code,supportsDesktopQueue:()=>false}));
 vi.mock('@/features/pos/services/printMode',()=>({isCloudPrintConfiguredForBranch:()=>false}));
@@ -72,4 +72,37 @@ it('does not dispatch a delayed direct receipt after ordinary branch selection c
   expect(mocks.print).not.toHaveBeenCalled();
   expect(view.result.current.lastReceipt).toBeNull();
   expect(mocks.charge).toHaveBeenCalledOnce();
+});
+
+it('keeps the explicitly known send-kitchen permission refusal code alongside the existing localized toast',async()=>{
+  const view=renderHook(usePosOrder,{initialProps:a});
+  act(()=>view.result.current.addToCart(product));
+  mocks.createOrder.mockResolvedValueOnce({data:{success:true,order_id:'fixture-order',order_number:'ORDER-1'},error:null});
+  mocks.sendKitchen.mockResolvedValueOnce({success:false,error:'PERMISSION_DENIED',permission:'pos.send_kitchen'});
+  await act(async()=>{expect(await view.result.current.sendToKitchen()).toBe(false);});
+  expect(mocks.sendKitchen).toHaveBeenCalledOnce();
+  expect(mocks.show).toHaveBeenCalledWith('This user does not have Send to Kitchen permission.','error','PERMISSION_DENIED');
+  expect(mocks.charge).not.toHaveBeenCalled();
+});
+it('retains known station-configuration refusal code and existing guard/message without trying payment or dispatch again',async()=>{
+  const view=renderHook(usePosOrder,{initialProps:a});
+  act(()=>view.result.current.addToCart(product));
+  mocks.createOrder.mockResolvedValueOnce({data:{success:true,order_id:'fixture-order',order_number:'ORDER-1'},error:null});
+  mocks.sendKitchen.mockResolvedValueOnce({success:false,error:'KITCHEN_STATION_NOT_CONFIGURED'});
+  await act(async()=>{expect(await view.result.current.sendToKitchen()).toBe(false);});
+  expect(mocks.sendKitchen).toHaveBeenCalledOnce();
+  expect(mocks.show).toHaveBeenCalledWith(expect.stringContaining('no valid prep station'),'error','KITCHEN_STATION_NOT_CONFIGURED');
+  expect(mocks.charge).not.toHaveBeenCalled();
+});
+
+it('retains direct sale known refusal when the existing visible detail has precedence',async()=>{
+ const view=renderHook(usePosOrder,{initialProps:a});
+ act(()=>view.result.current.addToCart(product));
+ act(()=>view.result.current.setPaidAmount(10));
+ mocks.charge.mockResolvedValueOnce({result:{success:false,error:'PERMISSION_DENIED',detail:'PERMISSION_DENIED: pos.payment.take'},error:null});
+ await act(async()=>{expect(await view.result.current.completeSale()).toBe(false);});
+ expect(mocks.charge).toHaveBeenCalledOnce();
+ expect(mocks.show).toHaveBeenCalledWith('PERMISSION_DENIED: pos.payment.take','error','PERMISSION_DENIED');
+ expect(view.result.current.lastReceipt).toBeNull();
+ expect(mocks.print).not.toHaveBeenCalled();
 });

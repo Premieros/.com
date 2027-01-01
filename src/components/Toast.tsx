@@ -12,7 +12,7 @@ interface Toast {
 }
 
 interface ToastContextValue {
-  show: (message: unknown, type?: ToastType) => void;
+  show: (message: unknown, type?: ToastType, diagnosticCode?: string) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | undefined>(undefined);
@@ -24,10 +24,10 @@ function normalizeToastMessage(message: unknown, type: ToastType): string {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const show = useCallback((message: unknown, type: ToastType = 'success') => {
+  const show = useCallback((message: unknown, type: ToastType = 'success', diagnosticCode?: string) => {
     const id = Date.now() + Math.random();
     const normalizedMessage = normalizeToastMessage(message, type);
-    if (type === 'error') reportVisibleIssue(message, 'toast_error', normalizedMessage);
+    if (type === 'error') reportVisibleIssue(message, 'toast_error', normalizedMessage, diagnosticCode);
     setToasts((prev) => [...prev, { id, message: normalizedMessage, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
