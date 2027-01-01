@@ -28,8 +28,6 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       // Run the exact candidate release source; never apply a production migration.
       const baseline=(await q("select p.oid::regprocedure::text fn,md5(p.prosrc) digest from pg_proc p where p.oid=ANY(ARRAY['qr_private.menu_core_scoped(text,boolean)','qr_private.submit_selected_core(text,uuid,jsonb,uuid)','qr_private.guest_place(text,text,uuid,jsonb,uuid)','qr_private.decide(uuid,boolean)','qr_private.decide_delivery(uuid,boolean)','qr_private.track_core(text,text)','qr_private.branch_customer_history(uuid)','public.save_modifier_group(uuid,uuid,jsonb,jsonb)','public.archive_modifier_group(uuid)','public.save_product_modifiers(uuid,jsonb)','public.set_modifier_group_product_link(uuid,uuid,uuid,boolean)','qr_private.configure(uuid,uuid[])','qr_private.save_settings(uuid,boolean,jsonb,text[])']::regprocedure[]) order by fn")).rows;
       console.info('QR_MODIFIER_RELEASE_BASELINE',JSON.stringify(baseline));
-      await q(readFileSync(new URL('../../docs/operations/qr-customer-modifiers-activation.sql',import.meta.url),'utf8'));
-      expect(await routeAcl()).toEqual(previousAcl);
       await q("insert into public.organizations(id,name,slug,business_type) values($1,'QR modifier CI',$1::uuid::text,'restaurant'),($2,'Foreign modifier CI',$2::uuid::text,'restaurant')",[org,otherOrg]);
       await q("insert into public.branches(id,name,is_active,organization_id) values($1,'CI modifier QR',true,$3),($2,'CI foreign QR',true,$4)",[branch,foreign,org,otherOrg]);
       await q("insert into public.roles(role,name_ar,name_en,permissions,scope,is_active) values('super_admin','مدير النظام','Super Admin','[]','global',true) on conflict(role) do nothing");
@@ -65,6 +63,20 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       const token=await rpc('select public.qr_branch_code($1) result',[branch]);
       expect(token).toMatch(/^[a-f0-9]{64}$/);
       await q('RESET ROLE');
+      // Prove the actual legacy behavior before activating the candidate source.
+      await q("select set_config('app.user_id','',true),set_config('app.jwt','{}',true),set_config('request.jwt.claims','{\"role\":\"anon\"}',true)");
+      await q('SET LOCAL ROLE anon');
+      const baselineCatalog=await rpc('select public.qr_public_catalog($1) result',[token]);
+      expect(baselineCatalog.products.map((p:{id:string})=>p.id)).toEqual([optional]);
+      expect(baselineCatalog.products[0]).not.toHaveProperty('modifier_groups');
+      await q('SAVEPOINT baseline_reject');
+      await expect(rpc('select public.qr_place($1,$2,$3,$4::jsonb,$5) result',[token,id().replace(/-/g,'')+id().replace(/-/g,''),id(),JSON.stringify([{product_id:product,quantity:1,price:20,notes:''}]),table])).rejects.toThrow();
+      await q('ROLLBACK TO SAVEPOINT baseline_reject');await q('RELEASE SAVEPOINT baseline_reject');
+      await q('RESET ROLE');
+      expect((await q('select count(*)::int n from qr_private.requests where branch_id=$1',[branch])).rows[0].n).toBe(0);
+      expect((await q('select count(*)::int n from public.orders where branch_id=$1',[branch])).rows[0].n).toBe(0);
+      await q(readFileSync(new URL('../../docs/operations/qr-customer-modifiers-activation.sql',import.meta.url),'utf8'));
+      expect(await routeAcl()).toEqual(previousAcl);
       const quote=(pid:string,options:unknown,scope=branch)=>rpc('select qr_private.customer_modifier_quote_v1($1,$2,$3::jsonb) result',[scope,pid,JSON.stringify(options)]);
       const projection=await rpc('select qr_private.customer_modifier_catalog_v1($1,$2) result',[branch,product]);
       expect(projection).toEqual([
