@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
 import { CheckCircle, XCircle, AlertCircle, Info, X } from 'lucide-react';
-import { reportVisibleIssue } from '@/lib/controlCenterTelemetry';
+import { reportVisibleIssue, safeTelemetryCode } from '@/lib/controlCenterTelemetry';
 import { userFacingErrorMessage } from '@/lib/userFacingError';
 
 type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -12,7 +12,7 @@ interface Toast {
 }
 
 interface ToastContextValue {
-  show: (message: unknown, type?: ToastType) => void;
+  show: (message: unknown, type?: ToastType, diagnosticCode?: string) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | undefined>(undefined);
@@ -24,10 +24,16 @@ function normalizeToastMessage(message: unknown, type: ToastType): string {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const show = useCallback((message: unknown, type: ToastType = 'success') => {
+  const show = useCallback((message: unknown, type: ToastType = 'success', diagnosticCode?: string) => {
     const id = Date.now() + Math.random();
     const normalizedMessage = normalizeToastMessage(message, type);
-    if (type === 'error') reportVisibleIssue(message, 'toast_error', normalizedMessage);
+    if (type === 'error') {
+      // A localized caller may still know its exact symbolic source.
+      // Preserve it only through the existing allowlist; keep arbitrary or
+      // absent context out of the event and use the original fallback.
+      const safeCode = diagnosticCode === undefined ? 'UNCLASSIFIED' : safeTelemetryCode({ code: diagnosticCode });
+      reportVisibleIssue(safeCode === 'UNCLASSIFIED' ? message : { code: safeCode }, 'toast_error', normalizedMessage);
+    }
     setToasts((prev) => [...prev, { id, message: normalizedMessage, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
