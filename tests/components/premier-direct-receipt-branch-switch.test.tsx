@@ -1,0 +1,61 @@
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Product } from '@/lib/types';
+const mocks=vi.hoisted(()=>({show:vi.fn(),charge:vi.fn(),build:vi.fn(),print:vi.fn()}));
+vi.mock('@/api',()=>({supabase:{}}));
+vi.mock('@/context/LanguageContext',()=>({useLanguage:()=>({lang:'en',t:(key:string)=>key})}));
+vi.mock('@/context/AuthContext',()=>({useAuth:()=>({user:{id:'fixture-user',is_active:true},session:{user:{id:'fixture-user'}}})}));
+vi.mock('@/components/Toast',()=>({useToast:()=>({show:mocks.show})}));
+vi.mock('@/lib/audit',()=>({logAudit:vi.fn()}));
+vi.mock('@/features/pos/services/posOrders',()=>({fetchOrderForWorkspace:vi.fn()}));
+vi.mock('@/features/qr/service',()=>({qrError:vi.fn()}));
+vi.mock('@/features/pos/services/kitchen',()=>({sendOrderToKitchen:vi.fn()}));
+vi.mock('@/features/pos/services/cloudPrint',()=>({enqueueCloudOpenOrderPrint:vi.fn()}));
+vi.mock('@/features/pos/services/desktopPrint',()=>({receiptPrintFailureMessage:(code:string)=>code,supportsDesktopQueue:()=>false}));
+vi.mock('@/features/pos/services/printMode',()=>({isCloudPrintConfiguredForBranch:()=>false}));
+vi.mock('@/features/pos/services/localPrintAgent',()=>({isRunningInElectron:()=>false}));
+vi.mock('@/features/pos/services/portablePrint',()=>({portableBridge:()=>null}));
+vi.mock('@/features/pos/services/payment',()=>({fetchBranchWarehouseId:vi.fn().mockResolvedValue('fixture-wh'),nextInvoiceNumber:vi.fn().mockResolvedValue('INV-A'),createSaleOperationKey:()=> 'fixture-op',processSaleForOrder:mocks.charge}));
+vi.mock('@/features/pos/services/checkoutAttempt',()=>({browserCheckoutStorage:()=>null,checkoutAttemptStorageKey:()=> 'fixture',checkoutRejectionConfirmsNoSale:()=>false,clearCheckoutAttempt:vi.fn(),getOrCreateCheckoutAttempt:()=>({operationKey:'fixture-op'}),hasStoredCheckoutAttempt:()=>false}));
+vi.mock('@/features/trade/services/rawShortagePurchaseDraft',()=>({parseRawShortageAdvice:vi.fn()}));
+vi.mock('@/features/pos/utils/printing',()=>({
+  customerReceiptWidthMm:()=>80,buildReceiptHtml:mocks.build,sendAuthorizedCustomerReceipt:mocks.print,
+  ReceiptPrintApprovalError:class extends Error{},printOpenReceiptLocally:vi.fn(),buildReceiptFixedTemplate:vi.fn(),buildReceiptThermalText:vi.fn(),enqueueAutomaticReceiptPrint:vi.fn(),printPosKitchenTicket:vi.fn(),EXPLICIT_PRINT_REQUIRED:'EXPLICIT_PRINT_REQUIRED',
+}));
+import {usePosOrder,type UsePosOrderInput} from '@/features/pos/hooks/usePosOrderBase';
+const product={id:'fixture-product',name:'Fixture',sale_price:10} as Product;
+const a={branchId:'fixture-a',branchName:'Fixture A',orderId:null,customers:[],products:[product],stockMap:{'fixture-product':10},activeShift:{id:'fixture-shift'},effSettings:{receipt_auto_print:false,customerReceiptLayout:'thermal',currency:'EGP'}} as unknown as UsePosOrderInput;
+const b={...a,branchId:'fixture-b',branchName:'Fixture B'};
+beforeEach(()=>{
+  vi.clearAllMocks();
+  mocks.charge.mockResolvedValue({result:{success:true,sale_id:'fixture-sale-a',invoice_number:'INV-A'},error:null});
+  mocks.build.mockResolvedValue('synthetic-receipt');mocks.print.mockResolvedValue({success:true});
+});
+afterEach(cleanup);
+async function sale(view:ReturnType<typeof renderHook<ReturnType<typeof usePosOrder>,UsePosOrderInput>>){
+  act(()=>view.result.current.addToCart(product));
+  act(()=>view.result.current.setPaidAmount(10));
+  await act(async()=>{expect(await view.result.current.completeSale()).toBe(true);});
+}
+it('retains direct receipt across same-branch workspace reset for legitimate explicit print',async()=>{
+  const view=renderHook(usePosOrder,{initialProps:a});
+  await sale(view);
+  expect(view.result.current.lastReceipt?.invoice).toBe('INV-A');
+  act(()=>view.result.current.resetWorkspace());
+  expect(view.result.current.lastReceipt?.invoice).toBe('INV-A');
+  await act(async()=>{await view.result.current.printReceipt();});
+  expect(mocks.print).toHaveBeenCalledOnce();expect(mocks.charge).toHaveBeenCalledOnce();
+});
+it('retires direct receipt when the same fixture operator changes branch and does not revive it on return',async()=>{
+  const view=renderHook(usePosOrder,{initialProps:a});
+  await sale(view);
+  expect(view.result.current.lastReceipt?.invoice).toBe('INV-A');
+  view.rerender(b);
+  expect(view.result.current.lastReceipt).toBeNull();
+  expect(view.result.current.receiptSaleId).toBeNull();
+  await act(async()=>{await view.result.current.printReceipt();});
+  expect(mocks.build).not.toHaveBeenCalled();expect(mocks.print).not.toHaveBeenCalled();
+  view.rerender(a);
+  expect(view.result.current.lastReceipt).toBeNull();
+  expect(mocks.charge).toHaveBeenCalledOnce();
+});
