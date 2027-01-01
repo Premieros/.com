@@ -821,3 +821,15 @@ body:has(.customer-app.customer-storefront:not(.bunker-customer)) { background: 
 @media (prefers-reduced-motion: reduce) {
   .customer-storefront * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* Customer-visible modifier groups use the branch's existing storefront palette. */
+.customer-storefront .customer-modifiers { display:grid; gap:12px; margin-block:18px; }
+.customer-storefront .customer-modifier-group { min-inline-size:0; padding:10px 12px 12px; border:1px solid var(--store-border); border-radius:14px; background:var(--store-surface); }
+.customer-storefront .customer-modifier-group legend { font-size:1rem; color:var(--store-ink); font-weight:700; padding-inline:4px; }
+.customer-storefront .customer-modifier-group > p { font-size:.82rem; color:var(--store-muted); margin:0 0 9px; }
+.customer-storefront .customer-modifier-option { display:flex; align-items:center; gap:10px; min-height:44px; padding:5px 0; border-bottom:1px solid var(--store-border); cursor:pointer; color:var(--store-ink); }
+.customer-storefront .customer-modifier-option:last-child { border-bottom:0; }
+.customer-storefront .customer-modifier-option input { flex:none; width:20px; height:20px; accent-color:var(--store-accent); }
+.customer-storefront .customer-modifier-option span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.customer-storefront .customer-modifier-option small { flex:none; color:var(--store-muted); font-size:.8rem; }
+.customer-storefront .customer-modifier-summary { display:block; color:var(--store-muted); line-height:1.45; overflow-wrap:anywhere; }
