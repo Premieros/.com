@@ -59,3 +59,17 @@ it('retires direct receipt when the same fixture operator changes branch and doe
   expect(view.result.current.lastReceipt).toBeNull();
   expect(mocks.charge).toHaveBeenCalledOnce();
 });
+
+it('does not dispatch a delayed direct receipt after ordinary branch selection changes',async()=>{
+  const view=renderHook(usePosOrder,{initialProps:a});
+  await sale(view);
+  let finish!: (html:string)=>void;
+  mocks.build.mockImplementationOnce(()=>new Promise<string>(r=>{finish=r;}));
+  let pending!:Promise<void>;
+  act(()=>{pending=view.result.current.printReceipt();});
+  view.rerender(b);view.rerender(a);
+  await act(async()=>{finish('synthetic receipt');await pending;});
+  expect(mocks.print).not.toHaveBeenCalled();
+  expect(view.result.current.lastReceipt).toBeNull();
+  expect(mocks.charge).toHaveBeenCalledOnce();
+});
