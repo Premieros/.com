@@ -88,8 +88,10 @@ body:has(.customer-app.customer-storefront:not(.bunker-customer)) { background: 
   color: var(--store-band-ink);
   background: var(--store-band);
 }
-.customer-storefront .storefront-head :is(h1,p) {
-  color: var(--store-band-ink);
+.customer-app.customer-storefront .storefront-head :is(h1,p) {
+  /* The header keeps its own contrast over the branch-themed band, including
+     the existing BUNKER light-theme text rules elsewhere in the page. */
+  color: var(--store-band-ink) !important;
   margin: 0;
   letter-spacing: 0;
   text-align: start;
@@ -102,7 +104,7 @@ body:has(.customer-app.customer-storefront:not(.bunker-customer)) { background: 
   overflow-wrap: anywhere;
 }
 .customer-app.customer-storefront .storefront-head p {
-  color: var(--store-band-ink);
+  color: var(--store-band-ink) !important;
   opacity: .88;
   font-size: 13px;
   line-height: 1.5;
@@ -787,7 +789,16 @@ body:has(.customer-app.customer-storefront:not(.bunker-customer)) { background: 
     border: 1px solid var(--store-border);
     border-radius: 24px;
   }
-  .customer-app.customer-storefront .storefront-head { border-radius: 24px 24px 20px 20px; }
+  .customer-app.customer-storefront .storefront-head {
+    padding-block: 12px;
+    gap: 8px;
+    margin-bottom: 16px;
+    border-radius: 24px 24px 20px 20px;
+  }
+  .customer-app.customer-storefront .storefront-head .storefront-context { padding: 8px 12px; }
+  .customer-app.customer-storefront .storefront-banner { margin-bottom: 12px; }
+  .customer-app.customer-storefront .storefront-banner p { padding: 12px 16px; }
+  .customer-app.customer-storefront .cafe-menu-heading { margin-block: 12px 8px; }
   .customer-app.customer-storefront .cafe-food-grid,
   .customer-app.customer-storefront .customer-products:has(.storefront-skeleton) {
     grid-template-columns: repeat(auto-fill,minmax(204px,1fr));
