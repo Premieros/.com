@@ -20,6 +20,16 @@ describe('public QR mobile order intake', () => {
     expect(mocks.rpc.mock.calls.filter(([name]) => name === 'qr_track' || name === 'qr_guest_track')).toHaveLength(0);
     expect(checkout).not.toHaveBeenCalled();
   });
+  it('keeps visit recovery available without claiming a count for an incomplete catalog', async () => {
+    mocks.rpc.mockImplementation((name: string) => Promise.resolve(name === 'qr_public_catalog'
+      ? { data: { branch_name: 'Our Cafe' }, error: null } : { data: null, error: null }));
+    render(<PublicQrMenu token={token} onGuestCheckout={vi.fn()} orderSwitcher={<button type="button">استرجاع طلبي</button>} />);
+    expect(await screen.findByText('تعذر تحميل أصناف المنيو.')).toBeInTheDocument();
+    expect(screen.queryByText(/صنف متاح/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'طلبي وحسابي' }));
+    expect(screen.getByRole('button', { name: 'استرجاع طلبي' })).toBeInTheDocument();
+    expect(mocks.rpc.mock.calls.some(([name]) => /place|submit|begin/.test(String(name)))).toBe(false);
+  });
   it('uses a nonpersistent anonymous client and renders the table without login', async () => {
     render(<PublicQrMenu token={token} />);
     expect(await screen.findByRole('heading', { name: 'Tea' })).toBeInTheDocument();
