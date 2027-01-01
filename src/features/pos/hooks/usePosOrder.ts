@@ -1,4 +1,5 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
+import { useReceiptScopeGeneration } from './useReceiptScopeGeneration';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import type { SplitTenderInput } from '@/api';
@@ -47,7 +48,9 @@ export function usePosOrder(input: UsePosOrderInput) {
   const { t, lang } = useLanguage();
   const isAr = lang === 'ar';
   const { show } = useToast();
-  const { user } = useAuth();
+  const { user, session } = useAuth();
+  const receiptScope = useReceiptScopeGeneration(input.branchId, user?.id, session?.user.id, user?.is_active !== false);
+  const receiptGeneration = receiptScope.current.generation;
   const [offlineCompleting, setOfflineCompleting] = useState(false);
   const settlementLockRef = useRef(false);
   const settledReceiptPrintLockRef = useRef(false);
@@ -63,8 +66,9 @@ export function usePosOrder(input: UsePosOrderInput) {
     receipt: ReceiptData;
     saleId: string | null;
     previousBaseReceipt: ReceiptData | null;
+    generation: number;
   } | null>(null);
-  const visibleSettlementReceiptState = settlementReceiptState?.previousBaseReceipt === base.lastReceipt
+  const visibleSettlementReceiptState = settlementReceiptState?.generation === receiptGeneration && settlementReceiptState.previousBaseReceipt === base.lastReceipt
     ? settlementReceiptState
     : null;
   const settlementReceipt = visibleSettlementReceiptState?.receipt || null;
@@ -458,7 +462,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         payments?: Array<{ payment_method: string; amount: number }>;
       };
       const receipt = buildSettlementReceipt(preview, result.invoice_number || invoiceNumber, payload.p_paid_amount, extended.payments || [], extended.sale_id);
-      setSettlementReceiptState({ receipt, saleId: extended.sale_id || null, previousBaseReceipt: base.lastReceipt });
+      setSettlementReceiptState({ receipt, saleId: extended.sale_id || null, previousBaseReceipt: base.lastReceipt, generation: receiptGeneration });
       clearSettlementPreview();
       base.setCheckoutOpen(false);
       base.setPaidAmount(0);
@@ -512,7 +516,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       settlementLockRef.current = false;
       setOfflineCompleting(false);
     }
-  }, [base, buildSettlementReceipt, clearSettlementPreview, input.activeShift?.id, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, offlineCompleting, show, t, user?.id]);
+  }, [base, buildSettlementReceipt, clearSettlementPreview, input.activeShift?.id, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, offlineCompleting, show, t, user?.id, receiptGeneration]);
 
   const printReceipt = useCallback(async () => {
     if (base.orderLoading || settledReceiptPrintLockRef.current) return;
@@ -533,6 +537,7 @@ export function usePosOrder(input: UsePosOrderInput) {
         settledReceiptPrintLockRef.current = true;
         try {
           const html = await buildReceiptHtml(settlementReceipt, input.effSettings, lang, isAr);
+          if (receiptScope.current.generation !== receiptGeneration) return;
           const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(input.effSettings));
           if (!result.success) show(receiptPrintFailureMessage(result.error, isAr), 'warning');
         } catch (error) {
@@ -589,7 +594,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       return;
     }
     show(isAr ? 'تم إرسال الحساب إلى محطة طباعة الكاشير.' : 'Open check queued to the cashier print station.', 'success');
-  }, [base, buildSettlementReceipt, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, perms.canPrint, settlementReceipt, show]);
+  }, [base, buildSettlementReceipt, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, perms.canPrint, settlementReceipt, show, receiptGeneration, receiptScope]);
 
   const settlementTotals = base.checkoutOpen && base.activeOrderId && settlementPreview
     ? {
@@ -620,7 +625,7 @@ export function usePosOrder(input: UsePosOrderInput) {
     lastReceipt: settlementReceipt || base.lastReceipt,
     receiptSaleId: settlementReceiptSaleId || base.receiptSaleId,
     closeReceipt: () => {
-      setSettlementReceiptState(current => current ? { ...current, saleId: null } : null);
+      setSettlementReceiptState(current => current?.generation === receiptGeneration ? { ...current, saleId: null } : current);
       base.closeReceipt();
     },
     transferOrderToTable,

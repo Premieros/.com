@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useReceiptScopeGeneration } from './useReceiptScopeGeneration';
 import { supabase } from '@/api';
 import * as api from '@/api';
 import type { SplitTenderInput } from '@/api';
@@ -193,8 +194,21 @@ export function usePosOrder(input: UsePosOrderInput) {
   const manualKitchenStations = !isRunningInElectron() && !portableBridge() && canPrintKitchen && kitchenDispatch && !kitchenDispatch.outcome_unconfirmed
     ? kitchenDispatch.stations.filter(station => station.state === 'failed' && station.detail === EXPLICIT_PRINT_REQUIRED && kitchenSentItems.some(item => item.station_code === station.station_code && station.station_code.toLowerCase() !== 'cashier')).map(station => station.station_code)
     : [];
-  const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
-  const [receiptSaleId, setReceiptSaleId] = useState<string | null>(null);
+  const receiptScope = useReceiptScopeGeneration(branchId, user?.id, session?.user.id, user?.is_active !== false);
+  const receiptGeneration = receiptScope.current.generation;
+  const [directReceiptState, setDirectReceiptState] = useState<{
+    receipt: ReceiptData;
+    saleId: string | null;
+    generation: number;
+  } | null>(null);
+  const visibleDirectReceipt = directReceiptState?.generation === receiptGeneration ? directReceiptState : null;
+  const lastReceipt = visibleDirectReceipt?.receipt || null;
+  const receiptSaleId = visibleDirectReceipt?.saleId || null;
+  useEffect(() => {
+    if (directReceiptState && !visibleDirectReceipt) {
+      setDirectReceiptState(current => current === directReceiptState ? null : current);
+    }
+  }, [directReceiptState, visibleDirectReceipt]);
 
   const effCurrency = effSettings?.currency || 'EGP';
 
@@ -1126,8 +1140,7 @@ export function usePosOrder(input: UsePosOrderInput) {
           amount: Number(payment.amount || 0),
         })),
       };
-      setLastReceipt(receiptPayload);
-      setReceiptSaleId(saleId);
+      setDirectReceiptState({ receipt: receiptPayload, saleId, generation: receiptGeneration });
       setCheckoutOpen(false);
       setCart(EMPTY_CART);
       setDiscountAmount(0);
@@ -1170,7 +1183,7 @@ export function usePosOrder(input: UsePosOrderInput) {
       mutationLockRef.current = false;
       setCompleting(false);
     }
-  }, [orderLoading, cart, completing, branchId, branchName, activeShift, allowShiftlessDirectFactorySale, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user, hasUnresolvedCheckout, clearRawShortageAdvice, requestRawShortagePreview, currentCartKey]);
+  }, [orderLoading, cart, completing, branchId, branchName, activeShift, allowShiftlessDirectFactorySale, orderType, tableId, getStock, isNegativeEligible, paymentMethod, total, paidAmount, customerId, subtotal, discountValue, discountType, taxAmount, change, activeOrderId, activeOrderNumber, guestCount, customers, activeTable, effSettings, lang, isAr, show, showReceiptPrintError, t, user, hasUnresolvedCheckout, clearRawShortageAdvice, requestRawShortagePreview, currentCartKey, receiptGeneration]);
 
   const printReceipt = useCallback(async () => {
     if (orderLoading || mutationLockRef.current) {
@@ -1247,14 +1260,17 @@ export function usePosOrder(input: UsePosOrderInput) {
       }
       if (!lastReceipt) return;
       const html = await buildReceiptHtml(lastReceipt, effSettings, lang, isAr);
+      if (receiptScope.current.generation !== receiptGeneration) return;
       const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(effSettings));
       if (!result.success) show(receiptPrintFailureMessage(result.error, isAr), 'warning');
     } catch (error) {
       showReceiptPrintError(error);
     }
-  }, [cart, lastReceipt, effSettings, activeOrderNumber, branchId, branchName, subtotal, discountValue, taxAmount, total, customers, customerId, activeTable, orderType, guestCount, user, t, lang, isAr, showReceiptPrintError, persistCart, show, orderLoading]);
+  }, [cart, lastReceipt, effSettings, activeOrderNumber, branchId, branchName, subtotal, discountValue, taxAmount, total, customers, customerId, activeTable, orderType, guestCount, user, t, lang, isAr, showReceiptPrintError, persistCart, show, orderLoading, receiptGeneration, receiptScope]);
 
-  const closeReceipt = useCallback(() => setReceiptSaleId(null), []);
+  const closeReceipt = useCallback(() => {
+    setDirectReceiptState(current => current?.generation === receiptGeneration ? { ...current, saleId: null } : current);
+  }, [receiptGeneration]);
 
   const resetWorkspace = useCallback(() => {
     qrRevision.current = 0;
