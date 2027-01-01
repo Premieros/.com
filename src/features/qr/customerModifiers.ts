@@ -50,7 +50,7 @@ export function customerModifierQuote(product: QrProduct, optionIds: readonly st
   return { valid: countsValid && snapshot.length === ids.length, price: Math.max(0, Math.round(price * 100) + delta) / 100, ids, snapshot };
 }
 
-export function customerModifierText(item: { modifiers_snapshot?: QrModifierSnapshot[] }, english: boolean) {
+export function customerModifierText(item: { modifiers_snapshot?: Pick<QrModifierSnapshot, 'group_name' | 'group_name_en' | 'option_name' | 'option_name_en'>[] }, english: boolean) {
   if (!Array.isArray(item.modifiers_snapshot)) return '';
   return item.modifiers_snapshot.filter(option => option && typeof option.group_name === 'string' && typeof option.option_name === 'string').map(option => {
     const group = english ? option.group_name_en || option.group_name : option.group_name;

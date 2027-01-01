@@ -105,9 +105,10 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
       }
       // This is an isolated, reversible test-only route replacement. No migration.
       await q('RESET ROLE');
-      const routeAcl=async()=>(await q("select p.oid::regprocedure::text fn,p.proacl::text acl,p.proowner,p.prosecdef,p.proconfig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='qr_private' and p.proname=any($1::text[]) order by fn",[['menu_core_scoped','submit_selected_core','guest_place','decide','decide_delivery','track_core']])).rows;
-      const previousAcl=await routeAcl(); expect(previousAcl).toHaveLength(6);
+      const routeAcl=async()=>(await q("select p.oid::regprocedure::text fn,p.proacl::text acl,p.proowner,p.prosecdef,p.proconfig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='qr_private' and p.proname=any($1::text[]) order by fn",[['menu_core_scoped','submit_selected_core','guest_place','decide','decide_delivery','track_core','branch_customer_history']])).rows;
+      const previousAcl=await routeAcl(); expect(previousAcl).toHaveLength(7);
       await q(readFileSync(new URL('../fixtures/qr-customer-modifier-route-candidate.sql',import.meta.url),'utf8'));
+      await q(readFileSync(new URL('../fixtures/qr-customer-modifier-history-candidate.sql',import.meta.url),'utf8'));
       expect(await routeAcl()).toEqual(previousAcl);
       const requested=[first,second].map(c=>({product_id:product,quantity:1,price:c.price,modifier_option_ids:c.modifier_option_ids,notes:''}));
       const guestIdentity=async()=>{
@@ -238,6 +239,10 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
         const tracked=await rpc('select public.qr_guest_track($1,$2) result',[token,nextSession]);
         expect(tracked.requests.find((r:{id:string})=>r.id===secureRequest.id)?.items).toEqual(expect.arrayContaining([expect.objectContaining({modifier_option_ids:first.modifier_option_ids,modifiers_snapshot:first.snapshot})]));
         expect(tracked.bills.find((bill:{id:string})=>bill.id===accepted.order_id)?.items).toEqual(expect.arrayContaining([expect.objectContaining({modifiers_snapshot:first.snapshot})]));
+        await q('RESET ROLE');await identity(admin);await q('SET LOCAL ROLE authenticated');
+        const records=await rpc('select public.qr_customer_history($1) result',[branch]);
+        const history=records.flatMap((p:{orders:{id:string,items:unknown[]}[]})=>p.orders).find((r:{id:string})=>r.id===secureRequest.id);
+        expect(history?.items).toEqual(expect.arrayContaining([expect.objectContaining({modifiers_snapshot:first.snapshot.map((o:{group_name:string,group_name_en?:string,option_name:string,option_name_en?:string})=>({group_name:o.group_name,group_name_en:o.group_name_en||'',option_name:o.option_name,option_name_en:o.option_name_en||''}))})]));
         await q('RESET ROLE');
       }
       expect((await q("select count(*)::int n from qr_private.requests where branch_id=$1 and status='accepted'",[branch])).rows[0].n).toBe(4);

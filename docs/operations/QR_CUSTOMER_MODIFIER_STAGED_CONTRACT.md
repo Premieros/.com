@@ -30,3 +30,8 @@ The test-only fixture installs candidate bodies of the six existing QR core func
 ## Stage C — independent-transaction consistency (candidate only)
 
 This test-only stage installs branch-scoped transaction serialization on the exact staged guest catalog/order and authorized admin writer functions in a synthetic local PostgreSQL database. The race suite exercises the real application functions and restores their exact source/ACL/ownership after testing. It is not activated, is not a migration and must not be merged or deployed independently. No guest/staff permissions were widened. Actual release requires consolidated source-reviewed checks and migration approval by the release owner.
+
+
+## Stage D — original request labels in existing authorized customer history
+
+The existing customer-history reader preserves the original bounded request item labels from stored server-created modifier snapshots. It returns the customer-facing group/option names only, with no additional identifier, internal cost, inventory or recipe information. Previously saved no-modifier items retain their original response shape. Native synthetic guest visits verify the same selected labels in each original request, staff inbox, accepted bill and history, using existing access checks and unchanged ACL. Still fixture-only; no activation.

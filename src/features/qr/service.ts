@@ -41,6 +41,7 @@ export interface BranchRatingSummary {
 
 export interface QrCustomerOrderItem {
   name: string; quantity: string; price: string; notes: string;
+  modifiers_snapshot?: Pick<QrModifierSnapshot, 'group_name' | 'group_name_en' | 'option_name' | 'option_name_en'>[];
 }
 export interface QrCustomerOrderHistory {
   id: string;
