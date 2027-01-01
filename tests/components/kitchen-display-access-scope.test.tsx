@@ -150,6 +150,8 @@ it('labels later sends by their recorded send time and hides the old station whi
   fireEvent.change(screen.getByRole('combobox', { name: 'محطة المطبخ' }), { target: { value: 'bar' } });
   expect(screen.queryByText('Fast addition')).not.toBeInTheDocument();
   await waitFor(() => expect(resolveStation).toBeDefined());
+  expect(screen.getByRole('status', { name: 'جارٍ تحميل طلبات المطبخ' })).toBeVisible();
+  expect(screen.queryByText('لا توجد طلبات نشطة ضمن المحطات المسموح بها')).not.toBeInTheDocument();
   await act(async () => resolveStation?.({ data: [{ ...ticket('43'), station: 'bar' }], error: null }));
   expect(screen.getByText('#43')).toBeVisible();
   expect(screen.getByText('المحطة: البار')).toBeVisible();
@@ -176,4 +178,93 @@ it('reads the queue and card labels together with no additional order context lo
   expect(state.rpc).toHaveBeenCalledWith('get_kitchen_display_queue', { p_branch_id: 'branch-a', p_station: null });
   expect(state.rpc.mock.calls.some(([name]) => name === 'get_kitchen_queue')).toBe(false);
   expect(state.context).not.toHaveBeenCalled();
+});
+
+
+it('shows a genuine new kitchen send even with the bell muted and never advertises an old transfer or restored ticket', async () => {
+  const firstRead = Date.now();
+  const oldSent = new Date(firstRead - 60_000).toISOString();
+  const freshSent = new Date(firstRead + 60_000).toISOString();
+  const line = (id: string, sent_at: string) => ({ order_item_id: id, product_name: id, sent_at, quantity: 1, modifiers: null, notes: null });
+  const old = { ...ticket('old'), created_at: oldSent, items: [line('Old food', oldSent)] };
+  const fresh = { ...ticket('new'), created_at: freshSent, items: [line('New food', freshSent)] };
+  const transferred = { ...ticket('transfer'), created_at: oldSent, items: [line('Cloned old food', oldSent)] };
+  let tickets = [old];
+  state.rpc.mockImplementation(async (name: string) => {
+    if (name === 'get_kitchen_display_queue') return { data: tickets.map(t => ({ ...t, display_context: {} })), error: null };
+    return { data: name === 'get_kitchen_transfer_notices' ? { success: true, rows: [] } : [], error: null };
+  });
+  const view = render(<KitchenDisplayPage />);
+  expect(await screen.findByText('Old food')).toBeVisible();
+  expect(screen.queryByTestId('kds-new-send-notice')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
+  tickets = [old, fresh];
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('New food')).toBeVisible();
+  expect(screen.getByTestId('kds-new-send-notice')).toHaveTextContent('New kitchen send received');
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss arrival notice' }));
+  expect(screen.queryByTestId('kds-new-send-notice')).toBeNull();
+  tickets = [old, fresh, transferred];
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('Cloned old food')).toBeVisible();
+  expect(screen.queryByTestId('kds-new-send-notice')).toBeNull();
+  tickets = [old, fresh];
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(screen.queryByText('Cloned old food')).toBeNull());
+  expect(screen.queryByTestId('kds-new-send-notice')).toBeNull();
+  // A new authorization context starts with a baseline, not a false arrival.
+  state.branchId = 'branch-b';
+  view.rerender(<KitchenDisplayPage />);
+  expect(screen.queryByTestId('kds-new-send-notice')).toBeNull();
+  expect(await screen.findByText('New food')).toBeVisible();
+  expect(screen.queryByTestId('kds-new-send-notice')).toBeNull();
+});
+
+it('does not let a delayed supplemental transfer notice overwrite a fresher same-station response', async () => {
+  const notice = (id: string, product_name: string) => ({
+    event_id: id, created_at: '2026-12-03T10:00:00Z', product_name, quantity: 1,
+    station: 'kit', split_bill: false, source_table: 'A', target_table: 'B', target_order_number: '42',
+  });
+  let finishOld: ((value: unknown) => void) | undefined;
+  let noticeReads = 0;
+  state.rpc.mockImplementation((name: string) => {
+    if (name === 'get_kitchen_display_queue') return Promise.resolve({ data: [{ ...ticket('42'), display_context: {} }], error: null });
+    if (name === 'get_kitchen_transfer_notices') {
+      if (++noticeReads === 1) return new Promise(resolve => { finishOld = resolve; });
+      return Promise.resolve({ data: { success: true, rows: [notice('new', 'Current transfer')] }, error: null });
+    }
+    return Promise.resolve({ data: [], error: null });
+  });
+  render(<KitchenDisplayPage />);
+  expect(await screen.findByText('#42')).toBeVisible();
+  await waitFor(() => expect(finishOld).toBeDefined());
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText(/Current transfer/)).toBeVisible();
+  await act(async () => finishOld?.({ data: { success: true, rows: [notice('old', 'Stale transfer')] }, error: null }));
+  expect(screen.queryByText(/Stale transfer/)).toBeNull();
+  expect(screen.getByText(/Current transfer/)).toBeVisible();
+});
+
+
+it('retires a failed previous station while the newly selected station is loading', async () => {
+  let resolveBar: ((value: unknown) => void) | undefined;
+  state.rpc.mockImplementation((name: string, params: { p_station?: string }) => {
+    if (name === 'get_my_kitchen_stations') return Promise.resolve({ data: [
+      { code: 'bar', name_en: 'Bar', name_ar: 'البار', is_active: true },
+    ], error: null });
+    if (name === 'get_kitchen_display_queue') {
+      if (params.p_station === 'bar') return new Promise(resolve => { resolveBar = resolve; });
+      return Promise.resolve({ data: null, error: { message: 'KDS_QUEUE_FAILED' } });
+    }
+    return Promise.resolve({ data: { success: true, rows: [] }, error: null });
+  });
+  render(<KitchenDisplayPage />);
+  expect(await screen.findByTestId('kds-load-error')).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Kitchen station' }), { target: { value: 'bar' } });
+  await waitFor(() => expect(resolveBar).toBeDefined());
+  expect(screen.queryByTestId('kds-load-error')).toBeNull();
+  expect(screen.getByRole('status', { name: 'Loading kitchen orders' })).toBeVisible();
+  expect(screen.queryByText('No active orders in your allowed stations')).toBeNull();
+  await act(async () => resolveBar?.({ data: [{ ...ticket('bar-order'), station: 'bar', display_context: {} }], error: null }));
+  expect(screen.getByText('#bar-order')).toBeVisible();
 });
