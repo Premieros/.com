@@ -2,7 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  base: {} as { cart: Array<{product:{id:string;name:string};quantity:number}>; activeOrderId: string|null; [key:string]: unknown }, show: vi.fn(), build: vi.fn(), print: vi.fn(), basePrint: vi.fn(),
+  base: {} as { cart: Array<{product:{id:string;name:string};quantity:number}>; activeOrderId: string|null; [key:string]: unknown }, show: vi.fn(), build: vi.fn(), print: vi.fn(), basePrint: vi.fn(), directSale: vi.fn(),
   charge: vi.fn(), review: vi.fn(), canPrint: true,
   ApprovalError: class extends Error { constructor(public code: string, message: string) { super(message); } },
 }));
@@ -37,8 +37,9 @@ async function completed() {
 }
 beforeEach(()=>{
   vi.clearAllMocks(); mocks.canPrint=true;
-  mocks.base={cart:[entry],activeOrderId:'fixture-order',activeOrderNumber:'ORDER-1',orderLoading:false,mutationLockRef:{current:false},orderType:'takeaway',tableId:null,customerId:'',paidAmount:10,total:10,discountType:'amount',paymentMethod:'cash',setCheckoutOpen:vi.fn(),setPaidAmount:vi.fn(),resetWorkspace:()=>{mocks.base.activeOrderId=null;mocks.base.cart=[];},printReceipt:mocks.basePrint,closeReceipt:vi.fn(),hasUnresolvedCheckout:()=>false};
+  mocks.base={cart:[entry],lastReceipt:null,receiptSaleId:null,completeSale:mocks.directSale,activeOrderId:'fixture-order',activeOrderNumber:'ORDER-1',orderLoading:false,mutationLockRef:{current:false},orderType:'takeaway',tableId:null,customerId:'',paidAmount:10,total:10,discountType:'amount',paymentMethod:'cash',setCheckoutOpen:vi.fn(),setPaidAmount:vi.fn(),resetWorkspace:()=>{mocks.base.activeOrderId=null;mocks.base.cart=[];},printReceipt:mocks.basePrint,closeReceipt:vi.fn(),hasUnresolvedCheckout:()=>false};
   mocks.review.mockResolvedValue({preview:{has_payable_items:true,warehouse_id:'fixture-wh',items:[{product_id:'fixture-item',quantity:1,unit_price:10,total:10}],subtotal:10,discount_amount:0,tax_amount:0,total:10,delivery_fee_amount:0},error:null});
+  mocks.directSale.mockResolvedValue(false);
   mocks.charge.mockResolvedValue({result:{success:true,order_completed:true,sale_id:'fixture-sale',invoice_number:'OLD-1'},error:null});
   mocks.build.mockResolvedValue('fixture-receipt'); mocks.print.mockResolvedValue({success:true}); mocks.basePrint.mockResolvedValue(undefined);
 });
@@ -84,5 +85,51 @@ describe('Premier linked-settlement receipt toolbar lifecycle',()=>{
     mocks.canPrint=true;view.rerender(); mocks.print.mockResolvedValueOnce({success:false,error:'BROWSER_PRINT_BLOCKED'});
     await act(async()=>{await view.result.current.printReceipt();});
     expect(mocks.show).toHaveBeenCalledWith('BROWSER_PRINT_BLOCKED','warning');expect(mocks.charge).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Premier receipt chronology after linked then direct sale',()=>{
+  const newer = { invoice:'NEW-2',saleId:'fixture-direct-sale' };
+  async function startDirect(view:Awaited<ReturnType<typeof completed>>) {
+    act(()=>{view.result.current.closeReceipt();});
+    mocks.base.cart=[{...entry,product:{id:'next-item',name:'Next'}}];view.rerender();
+  }
+  it('a confirmed newer direct receipt supersedes the former linked receipt on screen and explicit print',async()=>{
+    const view=await completed(); await startDirect(view);
+    mocks.directSale.mockImplementationOnce(async()=>{
+      mocks.base.lastReceipt=newer;mocks.base.receiptSaleId=newer.saleId;mocks.base.cart=[];
+      return true;
+    });
+    await act(async()=>{expect(await view.result.current.completeSale()).toBe(true);});
+    view.rerender();
+    expect(view.result.current.lastReceipt?.invoice).toBe('NEW-2');
+    expect(view.result.current.receiptSaleId).toBe(newer.saleId);
+    await act(async()=>{await view.result.current.printReceipt();});
+    expect(mocks.basePrint).toHaveBeenCalledOnce();expect(mocks.build).not.toHaveBeenCalled();expect(mocks.charge).toHaveBeenCalledOnce();expect(mocks.directSale).toHaveBeenCalledOnce();
+  });
+  it('does not replace the confirmed linked receipt after a rejected direct sale',async()=>{
+    const view=await completed();await startDirect(view);
+    await act(async()=>{expect(await view.result.current.completeSale()).toBe(false);});
+    mocks.base.cart=[];view.rerender();
+    expect(view.result.current.lastReceipt?.invoice).toBe('OLD-1');
+    await act(async()=>{await view.result.current.printReceipt();});
+    expect(mocks.build).toHaveBeenCalledWith(expect.objectContaining({invoice:'OLD-1'}),input.effSettings,'en',false);
+    expect(mocks.charge).toHaveBeenCalledOnce();
+  });
+  it('the new confirmed direct receipt is visible before its optional printer side effect completes',async()=>{
+    const view=await completed();await startDirect(view);
+    let finish!: (value:boolean)=>void;
+    mocks.directSale.mockImplementationOnce(()=>{
+      mocks.base.lastReceipt=newer;mocks.base.receiptSaleId=newer.saleId;mocks.base.cart=[];
+      return new Promise<boolean>(r=>{finish=r;});
+    });
+    let pending!:Promise<boolean>;
+    act(()=>{pending=view.result.current.completeSale();});
+    view.rerender();
+    // Complete the pending fixture even when an assertion against the old code fails.
+    const observed=view.result.current.lastReceipt?.invoice;
+    const observedId=view.result.current.receiptSaleId;
+    await act(async()=>{finish(true);await pending;});
+    expect(observed).toBe('NEW-2');expect(observedId).toBe(newer.saleId);
   });
 });
