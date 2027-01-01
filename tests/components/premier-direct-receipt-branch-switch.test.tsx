@@ -94,3 +94,15 @@ it('retains known station-configuration refusal code and existing guard/message 
   expect(mocks.show).toHaveBeenCalledWith(expect.stringContaining('no valid prep station'),'error','KITCHEN_STATION_NOT_CONFIGURED');
   expect(mocks.charge).not.toHaveBeenCalled();
 });
+
+it('retains direct sale known refusal when the existing visible detail has precedence',async()=>{
+ const view=renderHook(usePosOrder,{initialProps:a});
+ act(()=>view.result.current.addToCart(product));
+ act(()=>view.result.current.setPaidAmount(10));
+ mocks.charge.mockResolvedValueOnce({result:{success:false,error:'PERMISSION_DENIED',detail:'PERMISSION_DENIED: pos.payment.take'},error:null});
+ await act(async()=>{expect(await view.result.current.completeSale()).toBe(false);});
+ expect(mocks.charge).toHaveBeenCalledOnce();
+ expect(mocks.show).toHaveBeenCalledWith('PERMISSION_DENIED: pos.payment.take','error','PERMISSION_DENIED');
+ expect(view.result.current.lastReceipt).toBeNull();
+ expect(mocks.print).not.toHaveBeenCalled();
+});
