@@ -13,7 +13,7 @@ import { getPinnedSaleWarehouse } from '@/core/offline/warehouseBinding';
 import { refreshVerifiedWarehouseStock } from '@/core/repositories/warehouseSnapshotRefresh';
 import type { OrderSettlementPreview } from '../services/settlementPreview';
 import { useScopedSettlementPreview } from './useScopedSettlementPreview';
-import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, EXPLICIT_PRINT_REQUIRED, sendAuthorizedCustomerReceipt, type ReceiptData } from '../utils/printing';
+import { customerReceiptWidthMm, printOpenReceiptLocally, buildReceiptFixedTemplate, buildReceiptHtml, buildReceiptThermalText, enqueueAutomaticReceiptPrint, EXPLICIT_PRINT_REQUIRED, sendAuthorizedCustomerReceipt, ReceiptPrintApprovalError, type ReceiptData } from '../utils/printing';
 import { enqueueCloudOpenOrderPrint } from '../services/cloudPrint';
 import { receiptPrintFailureMessage, supportsDesktopQueue } from '../services/desktopPrint';
 import { isCloudPrintConfiguredForBranch } from '../services/printMode';
@@ -50,6 +50,7 @@ export function usePosOrder(input: UsePosOrderInput) {
   const { user } = useAuth();
   const [offlineCompleting, setOfflineCompleting] = useState(false);
   const settlementLockRef = useRef(false);
+  const settledReceiptPrintLockRef = useRef(false);
   // Reuse the same financial operation key on an unresolved offline retry.
   // Never mint a fresh key merely because a local IndexedDB response was lost.
   const pendingOfflineOperationKeyRef = useRef<string | null>(null);
@@ -499,7 +500,7 @@ export function usePosOrder(input: UsePosOrderInput) {
   }, [base, buildSettlementReceipt, clearSettlementPreview, input.activeShift?.id, input.branchId, input.effSettings, isAr, isCurrentSettlementPreview, lang, loadSettlementPreview, offlineCompleting, show, t, user?.id]);
 
   const printReceipt = useCallback(async () => {
-    if (base.orderLoading) return;
+    if (base.orderLoading || settledReceiptPrintLockRef.current) return;
     if (!perms.canPrint) {
       show(isAr ? 'لا توجد صلاحية طباعة الإيصال.' : 'Receipt printing permission is required.', 'error');
       return;
@@ -511,10 +512,26 @@ export function usePosOrder(input: UsePosOrderInput) {
     }
 
     if (!base.activeOrderId) {
-      if (settlementReceipt) {
-        const html = await buildReceiptHtml(settlementReceipt, input.effSettings, lang, isAr);
-        const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(input.effSettings));
-        if (!result.success) show(receiptPrintFailureMessage(result.error, isAr), 'warning');
+      // A new, not-yet-persisted cart is an open check, not the last paid
+      // receipt. Keep the existing base order and print authorization path.
+      if (settlementReceipt && base.cart.length === 0) {
+        settledReceiptPrintLockRef.current = true;
+        try {
+          const html = await buildReceiptHtml(settlementReceipt, input.effSettings, lang, isAr);
+          const result = await sendAuthorizedCustomerReceipt(html, customerReceiptWidthMm(input.effSettings));
+          if (!result.success) show(receiptPrintFailureMessage(result.error, isAr), 'warning');
+        } catch (error) {
+          // Same pending-manager-approval response as the base receipt path.
+          if (error instanceof ReceiptPrintApprovalError && error.code === 'REPRINT_APPROVAL_PENDING') {
+            show(isAr
+              ? 'طلب إعادة الطباعة أُرسل للمدير أو ما زال قيد المراجعة. بعد الموافقة اضغط طباعة مرة أخرى.'
+              : 'The reprint request was sent to the manager or is still pending. After approval, press Print again.', 'success');
+          } else {
+            show(error instanceof Error ? error.message : (isAr ? 'تعذر طباعة الإيصال' : 'Could not print the receipt'), 'error');
+          }
+        } finally {
+          settledReceiptPrintLockRef.current = false;
+        }
         return;
       }
       await base.printReceipt();
