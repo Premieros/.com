@@ -60,13 +60,20 @@ export function telemetryMessageKey(code:string,visible:unknown):string {
  }
  return 'UNAVAILABLE';
 }
-export function resolveVisibleTelemetryCode(input:unknown,action:'toast_error'|'react_boundary',visible?:string):string {
+export function resolveVisibleTelemetryCode(input:unknown,action:'toast_error'|'react_boundary',visible?:string,diagnosticCode?:string):string {
  const raw=safeTelemetryCode(input);
  if(raw!=='UNCLASSIFIED')return raw;
- return action==='react_boundary'?'CLIENT_EXCEPTION':exactCatalogTelemetryCode(visible)||raw;
+ if(action==='react_boundary')return 'CLIENT_EXCEPTION';
+ // Only an exact already-allowlisted source from a localized caller can
+ // fill an unknown result. Raw known transport/RPC codes stay authoritative.
+ if(typeof diagnosticCode==='string'){
+  const diagnostic=safeTelemetryCode({code:diagnosticCode});
+  if(diagnostic!=='UNCLASSIFIED')return diagnostic;
+ }
+ return exactCatalogTelemetryCode(visible)||raw;
 }
-export function reportVisibleIssue(input:unknown,action:'toast_error'|'react_boundary',visible?:string){
+export function reportVisibleIssue(input:unknown,action:'toast_error'|'react_boundary',visible?:string,diagnosticCode?:string){
  if(!CONTROL_CENTER_ENABLED||typeof window==='undefined')return;
  // A diagnostic exception must not affect the user's action, even if event dispatch fails.
- try{const code=resolveVisibleTelemetryCode(input,action,visible);window.dispatchEvent(new CustomEvent(CONTROL_CENTER_EVENT,{detail:{code,action,messageKey:action==='toast_error'?telemetryMessageKey(code,visible):'UNAVAILABLE'}}));}catch{/* best effort */}
+ try{const code=resolveVisibleTelemetryCode(input,action,visible,diagnosticCode);window.dispatchEvent(new CustomEvent(CONTROL_CENTER_EVENT,{detail:{code,action,messageKey:action==='toast_error'?telemetryMessageKey(code,visible):'UNAVAILABLE'}}));}catch{/* best effort */}
 }
