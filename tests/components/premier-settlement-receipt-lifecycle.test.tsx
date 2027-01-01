@@ -2,7 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  base: {} as any, show: vi.fn(), build: vi.fn(), print: vi.fn(), basePrint: vi.fn(),
+  base: {} as { cart: Array<{product:{id:string;name:string};quantity:number}>; activeOrderId: string|null; [key:string]: unknown }, show: vi.fn(), build: vi.fn(), print: vi.fn(), basePrint: vi.fn(),
   charge: vi.fn(), review: vi.fn(), canPrint: true,
   ApprovalError: class extends Error { constructor(public code: string, message: string) { super(message); } },
 }));
