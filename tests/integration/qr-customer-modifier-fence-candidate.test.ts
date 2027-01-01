@@ -6,7 +6,7 @@ import { describe,expect,it } from 'vitest';
 const url=process.env.SUPABASE_DB_URL;
 const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
 (local?describe:describe.skip)('QR modifier candidate committed race (disposable only)',()=>{
-  it('serializes catalog mutations with actual staff review and duplicate guest intake, restores original SQL',async()=>{
+  it.each([false,true])('serializes catalog edits/staff review and duplicate guest intake, restores exact source (production CRLF=%s)',async(productionFormat)=>{
     const [seed,editor,staff,guestA,guestB,observe]=Array.from({length:6},()=>new Client({connectionString:url,statement_timeout:7000}));
     const clients=[seed,editor,staff,guestA,guestB,observe];
     const [org,branch,otherBranch,wh,admin,operator,product,group,option,t1,t2,t3,shift]=Array.from({length:13},()=>id());
@@ -64,6 +64,7 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       const staffPid=await pid(staff),editorPid=await pid(editor),guestAPid=await pid(guestA),guestBPid=await pid(guestB);
       original=await metadata();expect(original).toHaveLength(signatures.length);
       await seed.query('BEGIN');
+      if(productionFormat)await seed.query(readFileSync(new URL('../fixtures/qr-customer-modifier-production-format.sql',import.meta.url),'utf8'));
       await seed.query(readFileSync(new URL('../../docs/operations/qr-customer-modifiers-activation.sql',import.meta.url),'utf8'));
       const staged=await metadata();
       const permissions=(rows:Definition[])=>rows.map(m=>({fn:m.fn,acl:m.acl,owner:m.owner,config:m.config,secure:m.secure}));
