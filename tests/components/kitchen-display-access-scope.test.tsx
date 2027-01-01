@@ -4,7 +4,7 @@ import { KitchenDisplayPage } from '@/features/inventory/pages/KitchenDisplayPag
 
 const state = vi.hoisted(() => ({
   userId: 'cook-a',
-  branchId: 'branch-a',
+  branchId: 'branch-a' as string | null,
   canView: true,
   lang: 'en',
   rpc: vi.fn(),
@@ -267,4 +267,108 @@ it('retires a failed previous station while the newly selected station is loadin
   expect(screen.queryByText('No active orders in your allowed stations')).toBeNull();
   await act(async () => resolveBar?.({ data: [{ ...ticket('bar-order'), station: 'bar', display_context: {} }], error: null }));
   expect(screen.getByText('#bar-order')).toBeVisible();
+});
+
+
+it('shows an explicit unavailable state without branch/view access, and only says empty after a successful active read', async () => {
+  state.canView = false;
+  state.rpc.mockImplementation(async (name: string) => ({
+    data: name === 'get_kitchen_transfer_notices' ? { success: true, rows: [] } : [], error: null,
+  }));
+  const mounted = render(<KitchenDisplayPage />);
+  expect(await screen.findByTestId('kds-load-error')).toBeVisible();
+  expect(screen.queryByRole('status', { name: 'Loading kitchen orders' })).toBeNull();
+  expect(screen.queryByText('No active orders in your allowed stations')).toBeNull();
+  expect(state.rpc).not.toHaveBeenCalled();
+
+  state.canView = true;
+  state.branchId = null;
+  mounted.rerender(<KitchenDisplayPage />);
+  expect(await screen.findByTestId('kds-load-error')).toBeVisible();
+  expect(screen.queryByRole('status', { name: 'Loading kitchen orders' })).toBeNull();
+  expect(screen.queryByText('No active orders in your allowed stations')).toBeNull();
+  expect(state.rpc).not.toHaveBeenCalled();
+
+  state.branchId = 'branch-a';
+  mounted.rerender(<KitchenDisplayPage />);
+  expect(await screen.findByText('No active orders in your allowed stations')).toBeVisible();
+  expect(screen.queryByTestId('kds-load-error')).toBeNull();
+  expect(screen.queryByRole('status', { name: 'Loading kitchen orders' })).toBeNull();
+  expect(state.rpc).toHaveBeenCalledWith('get_kitchen_display_queue', { p_branch_id: 'branch-a', p_station: null });
+});
+
+it('starts a fresh A read after rapid A→B→A selection even while retired A and B requests remain unresolved', async () => {
+  let firstKit: ((value: unknown) => void) | undefined;
+  let firstBar: ((value: unknown) => void) | undefined;
+  let kitReads = 0;
+  state.rpc.mockImplementation((name: string, params: { p_station?: string }) => {
+    if (name === 'get_my_kitchen_stations') return Promise.resolve({ data: [
+      { code: 'kit', name_en: 'Hot kitchen', name_ar: 'المطبخ الساخن', is_active: true },
+      { code: 'bar', name_en: 'Bar', name_ar: 'البار', is_active: true },
+    ], error: null });
+    if (name === 'get_kitchen_display_queue') {
+      if (params.p_station === 'kit') {
+        if (++kitReads === 1) return new Promise(resolve => { firstKit = resolve; });
+        return Promise.resolve({ data: [{ ...ticket('fresh-kit'), display_context: {} }], error: null });
+      }
+      if (params.p_station === 'bar') return new Promise(resolve => { firstBar = resolve; });
+      return Promise.resolve({ data: [{ ...ticket('all-baseline'), display_context: {} }], error: null });
+    }
+    return Promise.resolve({ data: { success: true, rows: [] }, error: null });
+  });
+  render(<KitchenDisplayPage />);
+  expect(await screen.findByText('#all-baseline')).toBeVisible();
+  const station = screen.getByRole('combobox', { name: 'Kitchen station' });
+  fireEvent.change(station, { target: { value: 'kit' } });
+  await waitFor(() => expect(firstKit).toBeDefined());
+  fireEvent.change(station, { target: { value: 'bar' } });
+  await waitFor(() => expect(firstBar).toBeDefined());
+  fireEvent.change(station, { target: { value: 'kit' } });
+  expect(await screen.findByText('#fresh-kit')).toBeVisible();
+  expect(kitReads).toBe(2);
+  await act(async () => {
+    firstKit?.({ data: [{ ...ticket('retired-kit'), display_context: {} }], error: null });
+    firstBar?.({ data: [{ ...ticket('retired-bar'), station: 'bar', display_context: {} }], error: null });
+  });
+  expect(screen.getByText('#fresh-kit')).toBeVisible();
+  expect(screen.queryByText('#retired-kit')).toBeNull();
+  expect(screen.queryByText('#retired-bar')).toBeNull();
+  expect(kitReads).toBe(2);
+});
+
+
+it('keeps one in-flight queue request for the same station and coalesces repeated refreshes into one follow-up', async () => {
+  const finishes: Array<(value: unknown) => void> = [];
+  state.rpc.mockImplementation((name: string) => {
+    if (name === 'get_kitchen_display_queue') return new Promise(resolve => finishes.push(resolve));
+    return Promise.resolve({ data: name === 'get_kitchen_transfer_notices' ? { success: true, rows: [] } : [], error: null });
+  });
+  render(<KitchenDisplayPage />);
+  await waitFor(() => expect(finishes).toHaveLength(1));
+  const refresh = screen.getByRole('button', { name: 'Refresh' });
+  fireEvent.click(refresh);
+  fireEvent.click(refresh);
+  fireEvent.click(refresh);
+  expect(finishes).toHaveLength(1);
+  await act(async () => finishes[0]({ data: [{ ...ticket('first'), display_context: {} }], error: null }));
+  await waitFor(() => expect(finishes).toHaveLength(2));
+  await act(async () => finishes[1]({ data: [{ ...ticket('latest'), display_context: {} }], error: null }));
+  expect(screen.getByText('#latest')).toBeVisible();
+  expect(screen.queryByText('#first')).toBeNull();
+  expect(finishes).toHaveLength(2);
+});
+
+
+it('does not run the coalesced follow-up after leaving the kitchen screen', async () => {
+  const finishes: Array<(value: unknown) => void> = [];
+  state.rpc.mockImplementation((name: string) => {
+    if (name === 'get_kitchen_display_queue') return new Promise(resolve => finishes.push(resolve));
+    return Promise.resolve({ data: [], error: null });
+  });
+  const mounted = render(<KitchenDisplayPage />);
+  await waitFor(() => expect(finishes).toHaveLength(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  mounted.unmount();
+  await act(async () => finishes[0]({ data: [{ ...ticket('retired'), display_context: {} }], error: null }));
+  expect(finishes).toHaveLength(1);
 });

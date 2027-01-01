@@ -161,7 +161,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   const branchName = canViewKds ? branches.find((branch) => branch.id === branchFilter)?.name : undefined;
   const currentQueueScope = useRef(queueScope);
   currentQueueScope.current = queueScope;
-  useEffect(() => () => { loadSequence.current++; noticeSequence.current++; }, []);
+  useEffect(() => () => { loadSequence.current++; noticeSequence.current++; queueReads.current.clear(); }, []);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [orderContext, setOrderContext] = useState<Record<string, KitchenCardContext>>({});
   const previousKitchenOrders = useRef<Set<string> | null>(null);
@@ -352,10 +352,13 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
     read.promise = Promise.resolve().then(async () => {
       do {
         read.pending = false;
-        if (currentQueueScope.current !== queueScope) break;
+        if (currentQueueScope.current !== queueScope || queueReads.current.get(queueScope) !== read) break;
         await readKitchen();
       } while (read.pending);
-    }).finally(() => { queueReads.current.delete(queueScope); });
+    }).finally(() => {
+      // A retired A request must not remove the replacement A registration.
+      if (queueReads.current.get(queueScope) === read) queueReads.current.delete(queueScope);
+    });
     queueReads.current.set(queueScope, read);
     return read.promise;
   }, [queueScope, readKitchen]);
@@ -363,7 +366,11 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   useLayoutEffect(() => {
     // Retire same-scope and A→B→A late supplemental results; keep the
     // next station in a loading state rather than flashing an empty queue.
+    loadSequence.current++;
     noticeSequence.current++;
+    queueReads.current.clear();
+    setQueue(null);
+    setOrderContext({});
     previousKitchenOrders.current = null;
     previousQueueReadAt.current = null;
     setTransferNotices([]);
