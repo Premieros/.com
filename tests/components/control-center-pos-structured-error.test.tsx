@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 vi.hoisted(()=>{vi.stubEnv('VITE_CONTROL_CENTER_TELEMETRY','1');});
 import { ToastProvider,useToast } from '@/components/Toast';
 import { CONTROL_CENTER_EVENT } from '@/lib/controlCenterTelemetry';
@@ -8,7 +8,9 @@ function Fixture({message,diagnosticCode}:{message:unknown;diagnosticCode?:strin
  const {show}=useToast();
  return <button onClick={()=>show(message,'error',diagnosticCode)}>Emit</button>;
 }
-afterEach(()=>{cleanup();document.documentElement.lang='';});
+const originalLanguage=document.documentElement.lang;
+afterEach(()=>{cleanup();document.documentElement.lang=originalLanguage;});
+afterAll(()=>vi.unstubAllEnvs());
 function capture(message:unknown,diagnosticCode?:string){
  document.documentElement.lang='en';
  const received:unknown[]=[];
@@ -38,4 +40,10 @@ it('unknown optional source cannot export arbitrary text or classify an unknown 
 it('unknown optional source does not suppress the previously existing technical classification',()=>{
  const result=capture(new Error('Failed to fetch'),'local unrecognized source');
  expect(result.received).toEqual([{code:'NETWORK_TIMEOUT',action:'toast_error',messageKey:'NETWORK_TEXT:en'}]);
+});
+
+it('a conflicting optional source cannot override an explicit known transport code',()=>{
+ const result=capture({code:'57014',error:'PERMISSION_DENIED',detail:'ignored synthetic detail'},'ORDER_CLOSED');
+ expect(result.received[0]).toEqual(expect.objectContaining({code:'SQLSTATE_57014',action:'toast_error'}));
+ expect(Object.keys(result.received[0] as object).sort()).toEqual(['action','code','messageKey']);
 });
