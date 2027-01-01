@@ -131,7 +131,7 @@ describe('raw materials operational tab reads', () => {
     await screen.findByText('stock-branch-b-0');
     fireEvent.change(branchSelect, { target: { value: '' } });
     await screen.findByText('stock-branch-a,branch-b-0');
-    expect(fixture.calls.filter(c => c.table === 'raw_material_inventory').at(-1)?.branch).toEqual(['branch-a', 'branch-b']);
+    expect(fixture.calls.filter(c => c.table === 'raw_material_inventory').slice(-1)[0]?.branch).toEqual(['branch-a', 'branch-b']);
     fixture.branch = 'branch-b';
     view.rerender(<RawMaterialsPage />);
     await screen.findByText('stock-branch-b-0');
