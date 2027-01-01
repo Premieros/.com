@@ -49,6 +49,15 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
     const capture=<T>(p:Promise<T>)=>{const safe=p.then(value=>({value}),error=>({error:String(error?.message??error)}));captured.push(safe);return safe;};
     let original:Definition[]=[];
     let committed=false;
+    const restore=async()=>{
+      await seed.query('BEGIN');
+      try{
+        for(const old of original)await seed.query(old.def);
+        for(const fn of helpers)await seed.query('DROP FUNCTION '+fn);
+        expect(await metadata()).toEqual(original);
+        await seed.query('COMMIT');
+      }catch(error){await seed.query('ROLLBACK');throw error;}
+    };
     await Promise.all(clients.map(c=>c.connect()));
     try{
       expect((await seed.query('select auth.is_ci_stub() ok')).rows[0].ok).toBe(true);
@@ -142,13 +151,7 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       await Promise.allSettled(captured);
       try {
         if(committed){
-          await seed.query('BEGIN');
-          try{
-            for(const old of original)await seed.query(old.def);
-            for(const fn of helpers)await seed.query('DROP FUNCTION '+fn);
-            expect(await metadata()).toEqual(original);
-            await seed.query('COMMIT');
-          }catch(error){await seed.query('ROLLBACK');throw error;}
+          await restore();
           await seed.query("select set_config('app.user_id',$1,false),set_config('app.jwt',$2,false),set_config('request.jwt.claims',$2,false)",[admin,JSON.stringify({sub:admin,role:'authenticated'})]);
           const cleanup=await read(seed,"select public.super_admin_delete_organization($1,'CI modifier race','DELETE') result",[org]);
           expect(cleanup).toMatchObject({success:true});
