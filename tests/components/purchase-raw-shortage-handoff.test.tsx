@@ -9,7 +9,7 @@ const m=vi.hoisted(()=>({
  rice:'44444444-4444-4444-8444-444444444444',salt:'66666666-6666-4666-8666-666666666666',
  kg:'55555555-5555-4555-8555-555555555555',g:'77777777-7777-4777-8777-777777777777',
  supplier:'88888888-8888-4888-8888-888888888888',
- process:vi.fn(),resolve:vi.fn(),price:vi.fn(),show:vi.fn(),next:vi.fn(), wrongBranch:false,
+ process:vi.fn(),resolve:vi.fn(),price:vi.fn(),show:vi.fn(),next:vi.fn(), wrongBranch:false,largeCatalog:false,
 }));
 vi.mock('@/api',()=>{
  const fixtures={
@@ -24,9 +24,15 @@ vi.mock('@/api',()=>{
  };
  function from(table:string){
   const filters:Record<string,unknown>={};
+  const resultRows=()=> {
+    const rows=(fixtures[table as keyof typeof fixtures]||[]).filter(row=>!filters.branch_id||('branch_id' in row&&row.branch_id===filters.branch_id));
+    return table==='raw_materials'&&m.largeCatalog&&filters.branch_id===m.branch
+      ? [...Array.from({length:1001},(_,i)=>({id:'fixture-filler-'+i,name:'Filler '+i,code:'F-'+i,branch_id:m.branch,unit_id:m.kg,unit:{name:'kg',symbol:'kg'}})),...rows] : rows;
+  };
   const b={select:()=>b,eq:(k:string,v:unknown)=>{filters[k]=v;return b;},order:()=>b,lte:()=>b,limit:()=>b,
    maybeSingle:()=>m.price(),
-   then:(resolve:(v:unknown)=>unknown)=>Promise.resolve({data:(fixtures[table as keyof typeof fixtures]||[]).filter(row=>!filters.branch_id||('branch_id' in row&&row.branch_id===filters.branch_id)),error:null}).then(resolve)};
+   range:(from:number,to:number)=>Promise.resolve({data:resultRows().slice(from,to+1),error:null}),
+   then:(resolve:(v:unknown)=>unknown)=>Promise.resolve({data:resultRows().slice(0,1000),error:null}).then(resolve)};
   return b;
  }
  return {supabase:{from},trade:{processPurchase:m.process,guardPurchaseSave:(p:{p_action:string})=>p.p_action==='submit'?m.process(p):m.resolve(p),nextDocumentNumber:m.next}};
@@ -58,7 +64,7 @@ function advice(source:RawShortageAdvice['source']='before_send'):RawShortageAdv
  lines:[{rawMaterialId:m.rice,unitId:m.kg,quantity:2},{rawMaterialId:m.salt,unitId:m.g,quantity:.75}]};
 }
 beforeEach(()=>{
- vi.clearAllMocks();localStorage.clear();m.wrongBranch=false;
+ vi.clearAllMocks();localStorage.clear();m.wrongBranch=false;m.largeCatalog=false;
  m.process.mockResolvedValue({data:{status:'posted',invoice_number:'PUR-QA',purchase_id:'purchase'},error:null});
  m.next.mockResolvedValue({data:{success:true,number:'PUR-QA'},error:null});
  m.price.mockResolvedValue({data:{unit_cost:999},error:null});
@@ -100,6 +106,16 @@ describe('shortage handoff opens one existing authorized purchase invoice',()=>{
    ],
   })})));
   expect(m.process).toHaveBeenCalledOnce();
+ });
+ it('loads all pages so a valid shortage beyond the REST row cap still opens one complete draft',async()=>{
+  m.largeCatalog=true;
+  const opened=openRawShortagePurchaseWindow(advice(),()=>true);
+  expect(await opened).toBe(true);
+  const invoice=within(await screen.findByRole('dialog'));
+  expect(invoice.getByTestId('purchase-shortage-draft')).toBeInTheDocument();
+  expect(invoice.getByLabelText('quantity 1')).toHaveValue(2);
+  expect(invoice.getByLabelText('quantity 2')).toHaveValue(.75);
+  expect(m.process).not.toHaveBeenCalled();expect(m.next).not.toHaveBeenCalled();expect(m.price).not.toHaveBeenCalled();
  });
  it('cancels the complete draft without allocating an invoice or creating purchases',async()=>{
   const opened=openRawShortagePurchaseWindow(advice(),()=>true);

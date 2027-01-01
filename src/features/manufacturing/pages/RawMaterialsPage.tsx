@@ -106,7 +106,7 @@ export function RawMaterialsPage() {
   const [approvalNote, setApprovalNote] = useState('');
   const [approvingPrice, setApprovingPrice] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<RawMaterialInventory | null>(null);
-  const [adjustQty, setAdjustQty] = useState(0);
+  const [adjustQty, setAdjustQty] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
@@ -241,22 +241,28 @@ export function RawMaterialsPage() {
 
   const openAdjust = (inv: RawMaterialInventory) => {
     setAdjustTarget(inv);
-    setAdjustQty(Number(inv.quantity));
+    setAdjustQty(String(inv.quantity));
     setAdjustReason('');
   };
 
   const saveAdjust = async () => {
     if (!adjustTarget) return;
+    const enteredQuantity = adjustQty.trim();
+    const quantity = Number(enteredQuantity);
+    if (!enteredQuantity || !Number.isFinite(quantity)) {
+      show(isAr ? 'أدخل كمية فعلية صحيحة؛ الصفر مسموح عند إدخاله صراحة.' : 'Enter a valid actual quantity; explicit zero is allowed.', 'error');
+      return;
+    }
     const { data, error } = await api.inventory.adjustRawStock({
       p_raw_material_id: adjustTarget.raw_material_id,
       p_branch_id: adjustTarget.branch_id,
-      p_new_quantity: adjustQty,
+      p_new_quantity: quantity,
       p_reason: adjustReason || null,
     });
     if (error) { show(error.message, 'error'); return; }
     const result = data as RpcResult | null;
     if (!result?.success) { show(result?.detail || result?.error || t('error'), 'error'); return; }
-    await logAudit('update', 'raw_material_inventory', adjustTarget.id, { from: adjustTarget.quantity, to: adjustQty });
+    await logAudit('update', 'raw_material_inventory', adjustTarget.id, { from: adjustTarget.quantity, to: quantity });
     show(t('saveSuccess'), 'success');
     setAdjustTarget(null);
     void stockRows.refresh();
@@ -357,7 +363,7 @@ export function RawMaterialsPage() {
       </Modal>
 
       <Modal open={!!adjustTarget} onClose={() => setAdjustTarget(null)} title={t('adjustRawStock')} size="sm">
-        {adjustTarget && <div className="space-y-4"><div><p className="text-sm text-ui-subtle">{t('rawMaterial')}</p><p className="font-medium text-ui-text">{adjustTarget.raw_material?.name} <span className="text-xs text-ui-subtle">({unitLabel(adjustTarget.raw_material?.unit_id)})</span></p></div><div><p className="text-sm text-ui-subtle">{t('branch')}</p><p className="font-medium text-ui-text">{branchLabel(adjustTarget.branch_id)}</p></div><Input label={`${t('quantity')} (${unitLabel(adjustTarget.raw_material?.unit_id)})`} type="number" step="0.0001" value={adjustQty} onChange={(e) => setAdjustQty(parseFloat(e.target.value) || 0)} /><Input label={t('reason')} value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} placeholder={isAr ? 'مثال: جرد، تالف، تصحيح' : 'e.g. count, damaged, correction'} /><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setAdjustTarget(null)}>{t('cancel')}</Button><Button onClick={saveAdjust}>{t('save')}</Button></div></div>}
+        {adjustTarget && <div className="space-y-4"><div><p className="text-sm text-ui-subtle">{t('rawMaterial')}</p><p className="font-medium text-ui-text">{adjustTarget.raw_material?.name} <span className="text-xs text-ui-subtle">({unitLabel(adjustTarget.raw_material?.unit_id)})</span></p></div><div><p className="text-sm text-ui-subtle">{t('branch')}</p><p className="font-medium text-ui-text">{branchLabel(adjustTarget.branch_id)}</p></div><Input label={`${t('quantity')} (${unitLabel(adjustTarget.raw_material?.unit_id)})`} type="number" step="0.0001" value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} /><Input label={t('reason')} value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} placeholder={isAr ? 'مثال: جرد، تالف، تصحيح' : 'e.g. count, damaged, correction'} /><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setAdjustTarget(null)}>{t('cancel')}</Button><Button onClick={saveAdjust}>{t('save')}</Button></div></div>}
       </Modal>
 
       <ConfirmDialog open={!!deleteId} onClose={() => setDeleteId(null)} onConfirm={remove} title={t('delete')} message={t('confirmDelete')} confirmLabel={t('delete')} cancelLabel={t('cancel')} />

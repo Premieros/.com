@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RawMaterialsPage } from '@/features/manufacturing/pages/RawMaterialsPage';
@@ -10,13 +10,16 @@ const fixture = vi.hoisted(() => ({
   from: vi.fn(),
   calls: [] as { table: string; branch: unknown; from: number; to: number }[],
   fail: false,
+  allowAdjust: false,
+  adjust: vi.fn(),
+  show: vi.fn(),
   delay: null as null | ((result: unknown) => void),
 }));
-vi.mock('@/api', () => ({ supabase: { from: fixture.from } }));
+vi.mock('@/api', () => ({ supabase: { from: fixture.from }, inventory: { adjustRawStock: fixture.adjust } }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-a' } }) }));
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en', t: (key: string) => key }) }));
-vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: vi.fn() }) }));
-vi.mock('@/lib/permissions', () => ({ useCan: () => () => false }));
+vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: fixture.show }) }));
+vi.mock('@/lib/permissions', () => ({ useCan: () => () => fixture.allowAdjust }));
 vi.mock('@/lib/useBranchFilter', () => ({ useBranchFilter: () => fixture.branch }));
 vi.mock('@/hooks/useBranches', () => ({ useBranches: () => ({ branches: fixture.branches, loading: false }) }));
 vi.mock('@/lib/audit', () => ({ logAudit: vi.fn() }));
@@ -30,9 +33,9 @@ vi.mock('@/components/design', () => ({
   DesignPagination: ({hasMore, onLoadMore}: {hasMore?: boolean; onLoadMore: () => void}) => hasMore ? <button onClick={onLoadMore}>Load more</button> : null,
 }));
 vi.mock('@/components/DataTable', () => ({
-  DataTable: ({data, loading, error}: {data: {id: string}[]; loading?: boolean; error?: string | null}) => loading ? <p>Loading rows</p> : error ? <p role="alert">{error}</p> : <ul>{data.map((r) => <li key={r.id}>{r.id}</li>)}</ul>,
+  DataTable: ({data, columns, loading, error}: {data: {id: string}[]; columns: {key: string; render?: (row: {id: string}) => ReactNode}[]; loading?: boolean; error?: string | null}) => loading ? <p>Loading rows</p> : error ? <p role="alert">{error}</p> : <ul>{data.map((r) => <li key={r.id}>{r.id}{fixture.allowAdjust && columns.find(c => c.key === 'actions')?.render?.(r)}</li>)}</ul>,
 }));
-vi.mock('@/components/Modal', () => ({ Modal: () => null }));
+vi.mock('@/components/Modal', () => ({ Modal: ({open, title, children}: {open: boolean; title: string; children?: ReactNode}) => open ? <div role="dialog" aria-label={title}>{children}</div> : null }));
 vi.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
 
 function rows(table: string, branch: unknown, from: number, to: number) {
@@ -40,12 +43,13 @@ function rows(table: string, branch: unknown, from: number, to: number) {
   const prefix = table === 'raw_material_inventory' ? 'stock' : 'batch';
   const count = branch === 'branch-a' ? 205 : 1;
   return Array.from({ length: Math.max(0, Math.min(to + 1, count) - from) }, (_, i) => ({
-    id: prefix + '-' + branch + '-' + (from + i), branch_id: branch, created_at: '2026-12-01T00:00:00Z',
+    id: prefix + '-' + branch + '-' + (from + i), branch_id: branch, raw_material_id: 'fixture-material', quantity: 5, created_at: '2026-12-01T00:00:00Z',
   }));
 }
 beforeEach(() => {
   clearPaginatedRowsSessionCache();
   fixture.branch = 'branch-a'; fixture.fail = false; fixture.delay = null; fixture.calls = [];
+  fixture.allowAdjust = false; fixture.show.mockClear(); fixture.adjust.mockReset().mockResolvedValue({ data: { success: true }, error: null });
   fixture.from.mockReset().mockImplementation((table: string) => {
     let branch: unknown = null; let after = false;
     const q = {
@@ -98,6 +102,22 @@ describe('raw materials operational tab reads', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText('stock-branch-a-0');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('does not convert a cleared physical adjustment into zero, but accepts explicitly entered zero', async () => {
+    fixture.allowAdjust = true;
+    render(<RawMaterialsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'stockByBranch' }));
+    const first = await screen.findByText('stock-branch-a-0');
+    fireEvent.click(within(first).getByTitle('adjustRawStock'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'adjustRawStock' }));
+    const quantity = dialog.getByRole('spinbutton');
+    fireEvent.change(quantity, { target: { value: '' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'save' }));
+    expect(fixture.adjust).not.toHaveBeenCalled();
+    fireEvent.change(quantity, { target: { value: '0' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'save' }));
+    await waitFor(() => expect(fixture.adjust).toHaveBeenCalledWith(expect.objectContaining({ p_new_quantity: 0, p_branch_id: 'branch-a' })));
+    expect(fixture.adjust).toHaveBeenCalledOnce();
   });
   it('retires delayed previous-branch rows after a header change', async () => {
     fixture.delay = () => {};
