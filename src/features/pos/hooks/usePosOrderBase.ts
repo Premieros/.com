@@ -1114,7 +1114,7 @@ export function usePosOrder(input: UsePosOrderInput) {
           : saleError, 'error');
         return false;
       }
-      if (!result?.success) { show(result?.detail || result?.error || t('error'), 'error'); return false; }
+      if (!result?.success) { show(result?.detail || result?.error || t('error'), 'error', result?.error); return false; }
       pendingCheckoutRef.current = null;
       clearCheckoutAttempt(attemptStorage, attemptStorageKey, fingerprint, operationKey);
       const saleId = result.sale_id || '';
