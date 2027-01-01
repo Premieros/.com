@@ -1,6 +1,6 @@
 import { renderPremierDesktopTable } from '@/components/design/renderPremierDesktopTable';
 import { useMovementActors } from '@/hooks/useMovementActors';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Timer, Play, Square, Printer, FileText, CalendarCheck, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -34,6 +34,15 @@ import { enqueueAutomaticShiftZReport } from '../services/automaticShiftPrint';
 
 interface ShiftUserRow { id: string; full_name: string | null; email: string | null; }
 interface ActiveShiftPayload { open?: boolean; shift?: { id?: string; expected?: number }; }
+function recordedAmount(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}
+function verifiedExpected(data: unknown, shiftId: string): number | null {
+  const active = data as ActiveShiftPayload | null;
+  return active?.open === true && active.shift?.id === shiftId ? recordedAmount(active.shift.expected) : null;
+}
 interface ShiftCloseResult extends RpcResult {
   open_order_count?: number;
   open_table_count?: number;
@@ -100,12 +109,19 @@ export function ShiftsPage() {
   const targetBusinessDaySettings = targetBranchId ? branchSettingsMap[targetBranchId] : null;
   const closesShiftWithDay = targetBusinessDaySettings?.business_day_mode === 'fixed_time' && targetBusinessDaySettings?.auto_close_shift_at_day_end === true;
   const [users, setUsers] = useState<ShiftUserRow[]>([]);
-  const [liveExpectedByShift, setLiveExpectedByShift] = useState<Record<string, number>>({});
+  const [liveExpectedState, setLiveExpectedState] = useState<{ rows: Shift[]; generation: number; values: Record<string, number | null> } | null>(null);
 
   const [openModal, setOpenModal] = useState(false);
   const [openForm, setOpenForm] = useState({ opening_amount: 0, notes: '' });
   const [closeTarget, setCloseTarget] = useState<Shift | null>(null);
-  const [closeForm, setCloseForm] = useState({ actual_amount: 0, notes: '' });
+  const [closeForm, setCloseForm] = useState({ actual_amount: '', notes: '' });
+  const [closeExpected, setCloseExpected] = useState<number | null>(null);
+  const closeScopeRef = useRef<ReportPrintScope | null>(null);
+  const closeRequestRef = useRef(0);
+  const closeSubmitRef = useRef(false);
+  const closeAllowed = can('shifts.close');
+  const closeAllowedRef = useRef(closeAllowed);
+  closeAllowedRef.current = closeAllowed;
   const [closeBlock, setCloseBlock] = useState<CloseBlock | null>(null);
   const [closing, setClosing] = useState(false);
   const [printingId, setPrintingId] = useState<string | null>(null);
@@ -147,27 +163,36 @@ export function ShiftsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    const openItems = items.filter((shift) => shift.status === 'open' && shift.branch_id);
-    if (openItems.length === 0) {
-      setLiveExpectedByShift({});
-      return () => { cancelled = true; };
+    const generation = reportContext.current.generation;
+    const openItems = items.filter(shift => shift.status === 'open' && reportContext.current.branches.includes(shift.branch_id));
+    if (actorId && reportAllowed && openItems.length > 0) {
+      void Promise.all(openItems.map(async shift => {
+        try {
+          const { data, error } = await api.pos.getActiveShift({ p_branch_id: shift.branch_id });
+          return [shift.id, error ? null : verifiedExpected(data, shift.id)] as const;
+        } catch { return [shift.id, null] as const; }
+      })).then(entries => {
+        if (!cancelled && reportContext.current.generation === generation) {
+          setLiveExpectedState({ rows: items, generation, values: Object.fromEntries(entries) });
+        }
+      });
     }
-    void Promise.all(openItems.map(async (shift) => {
-      const fallback = Number(shift.expected_amount ?? shift.opening_amount ?? 0);
-      const { data, error: activeError } = await api.pos.getActiveShift({ p_branch_id: shift.branch_id });
-      const active = data as unknown as ActiveShiftPayload | null;
-      if (activeError || !active?.open || active.shift?.id !== shift.id) return [shift.id, fallback] as const;
-      return [shift.id, Number(active.shift.expected ?? fallback)] as const;
-    })).then((entries) => {
-      if (!cancelled) setLiveExpectedByShift(Object.fromEntries(entries));
-    });
     return () => { cancelled = true; };
-  }, [items]);
+  }, [items, actorId, reportAllowed, reportKey]);
 
-  const getExpectedAmount = (shift: Shift) => {
-    const stored = Number(shift.expected_amount ?? shift.opening_amount ?? 0);
-    return shift.status === 'open' ? (liveExpectedByShift[shift.id] ?? stored) : stored;
+  const getExpectedAmount = (shift: Shift): number | null => {
+    if (shift.status !== 'open') return recordedAmount(shift.expected_amount);
+    return liveExpectedState?.rows === items && liveExpectedState.generation === reportContext.current.generation
+      ? liveExpectedState.values[shift.id] ?? null : null;
   };
+  const unavailable = isAr ? 'غير متاح' : 'Unavailable';
+  const drawerValue = (value: number | null) => value === null ? unavailable : formatCurrency(value, currency, lang);
+  const actualCloseAmount = recordedAmount(closeForm.actual_amount);
+  const closeCurrent = Boolean(closeTarget && closeAllowed && closeScopeRef.current?.current());
+  const dismissClose = useCallback(() => { ++closeRequestRef.current; closeScopeRef.current = null; setCloseTarget(null); setCloseExpected(null); setCloseBlock(null); }, []);
+  useEffect(() => {
+    if (closeTarget && !closeCurrent) dismissClose();
+  }, [closeTarget, closeCurrent, dismissClose]);
 
   const joinedItems = useMemo(() => {
     const cashierById = new Map(users.map((u) => [u.id, u]));
@@ -207,18 +232,27 @@ export function ShiftsPage() {
   };
 
   const openCloseModal = async (shift: Shift) => {
-    let expected = getExpectedAmount(shift);
-    if (shift.status === 'open' && shift.branch_id) {
-      const { data, error: activeError } = await api.pos.getActiveShift({ p_branch_id: shift.branch_id });
-      const active = data as unknown as ActiveShiftPayload | null;
-      if (!activeError && active?.open && active.shift?.id === shift.id) {
-        expected = Number(active.shift.expected ?? expected);
-        setLiveExpectedByShift((current) => ({ ...current, [shift.id]: expected }));
-      }
+    if (!closeAllowed || closing || shift.status !== 'open' || !shift.branch_id) return;
+    const scope = scopeForReport(shift.branch_id);
+    if (!scope.current()) return;
+    const request = ++closeRequestRef.current;
+    let expected: number | null = null;
+    try {
+      const { data, error } = await api.pos.getActiveShift({ p_branch_id: shift.branch_id });
+      if (!error) expected = verifiedExpected(data, shift.id);
+    } catch { /* an unverified read is never a counted balance */ }
+    if (request !== closeRequestRef.current || !scope.current() || !closeAllowedRef.current) return;
+    setLiveExpectedState(current => ({ rows: items, generation: reportContext.current.generation,
+      values: { ...(current?.rows === items && current.generation === reportContext.current.generation ? current.values : {}), [shift.id]: expected } }));
+    if (expected === null) {
+      show(isAr ? 'تعذر التحقق من الوردية الحالية. حدّث البيانات ثم أعد محاولة الإغلاق.' : 'Could not verify the current shift. Refresh and try closing again.', 'error');
+      return;
     }
+    closeScopeRef.current = scope;
     setCloseTarget(shift);
+    setCloseExpected(expected);
     setCloseBlock(null);
-    setCloseForm({ actual_amount: expected, notes: '' });
+    setCloseForm({ actual_amount: '', notes: '' });
   };
 
   const finishClose = async (res: ShiftCloseResult, preservedOpenOrders: boolean, autoReportScope: ReportPrintScope) => {
@@ -258,20 +292,20 @@ export function ShiftsPage() {
         : t('shiftClosed'),
       'success',
     );
-    setCloseTarget(null);
-    setCloseBlock(null);
-    setCloseForm({ actual_amount: 0, notes: '' });
+    dismissClose();
+    setCloseForm({ actual_amount: '', notes: '' });
     reloadShifts();
   };
 
   const closeShift = async () => {
-    if (!closeTarget || closing) return;
+    if (!closeTarget || !closeCurrent || actualCloseAmount === null || closing || closeSubmitRef.current) return;
     const autoReportScope=scopeForReport(closeTarget.branch_id);
+    closeSubmitRef.current = true;
     setClosing(true);
     try {
       const { data, error: closeError } = await api.shifts.close({
         p_shift_id: closeTarget.id,
-        p_actual_amount: closeForm.actual_amount,
+        p_actual_amount: actualCloseAmount,
         p_notes: closeForm.notes || null,
       });
       if (closeError) { show(closeError.message, 'error'); return; }
@@ -296,18 +330,20 @@ export function ShiftsPage() {
       }
       await finishClose(res, false, autoReportScope);
     } finally {
+      closeSubmitRef.current = false;
       setClosing(false);
     }
   };
 
   const closeShiftWithOpenOrders = async () => {
-    if (!closeTarget || closing || !can('shifts.close') || !can('shifts.close_with_open_orders')) return;
+    if (!closeTarget || !closeCurrent || actualCloseAmount === null || closing || closeSubmitRef.current || !can('shifts.close_with_open_orders')) return;
     const autoReportScope=scopeForReport(closeTarget.branch_id);
+    closeSubmitRef.current = true;
     setClosing(true);
     try {
       const { data, error: closeError } = await api.shifts.closeWithOpenOrders({
         p_shift_id: closeTarget.id,
-        p_actual_amount: closeForm.actual_amount,
+        p_actual_amount: actualCloseAmount,
         p_notes: closeForm.notes || null,
       });
       if (closeError) { show(closeError.message, 'error'); return; }
@@ -318,6 +354,7 @@ export function ShiftsPage() {
       }
       await finishClose(res, true, autoReportScope);
     } finally {
+      closeSubmitRef.current = false;
       setClosing(false);
     }
   };
@@ -464,10 +501,10 @@ export function ShiftsPage() {
     { key: 'branch', header: t('branch'), render: (r) => <BranchBadge name={r.branch?.name || '-'} /> },
 
     { key: 'status', header: t('shiftStatus'), render: (r) => <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${r.status === 'open' ? 'bg-ui-success-soft text-ui-success' : 'bg-ui-page-alt text-ui-muted'}`}>{t(r.status === 'open' ? 'open' : 'closed')}</span> },
-    { key: 'opening_amount', header: t('openingAmount'), render: (r) => <span className="text-sm">{formatCurrency(r.opening_amount, currency, lang)}</span> },
-    { key: 'expected_amount', header: t('expectedAmount'), render: (r) => <span className="text-sm">{formatCurrency(getExpectedAmount(r), currency, lang)}</span> },
-    { key: 'actual_amount', header: t('actualAmount'), render: (r) => <span className="text-sm">{formatCurrency(r.actual_amount ?? 0, currency, lang)}</span> },
-    { key: 'difference', header: t('difference'), render: (r) => <span className={`text-sm font-semibold ${Math.abs(r.difference) > 0.009 ? 'text-ui-danger' : 'text-ui-success'}`}>{formatCurrency(r.difference, currency, lang)}</span> },
+    { key: 'opening_amount', header: t('openingAmount'), render: (r) => <span className="text-sm">{drawerValue(recordedAmount(r.opening_amount))}</span> },
+    { key: 'expected_amount', header: t('expectedAmount'), render: (r) => <span className="text-sm">{drawerValue(getExpectedAmount(r))}</span> },
+    { key: 'actual_amount', header: t('actualAmount'), render: (r) => <span className="text-sm">{r.status === 'open' ? (isAr ? 'لم يُعدّ' : 'Not counted') : drawerValue(recordedAmount(r.actual_amount))}</span> },
+    { key: 'difference', header: t('difference'), render: (r) => <span className={`text-sm font-semibold ${r.status === 'open' || recordedAmount(r.difference) === null ? 'text-ui-muted' : Math.abs(r.difference) > 0.009 ? 'text-ui-danger' : 'text-ui-success'}`}>{r.status === 'open' ? '—' : drawerValue(recordedAmount(r.difference))}</span> },
     { key: 'closed_at', header: t('closedAt'), render: (r) => r.closed_at ? <span className="text-sm text-ui-subtle">{formatDateTime(r.closed_at, lang)}</span> : '-' },
     { key: 'actions', header: t('actions'), render: (r) => (
       <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -527,7 +564,7 @@ export function ShiftsPage() {
       {openShifts.length > 0 && (
         <DesignPanel className="border-brand-200 dark:border-brand-800 bg-brand-50/50 dark:bg-brand-900/10" testId="shifts-open-banner">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-3"><Timer className="w-6 h-6 text-brand-600 dark:text-brand-400" /><div><p className="font-semibold text-brand-800 dark:text-brand-300">{t('open')} · {formatDateTime(openShifts[0].opened_at, lang)}</p><p className="text-sm text-brand-700 dark:text-brand-400">{t('expectedAmount')}: {formatCurrency(getExpectedAmount(openShifts[0]), currency, lang)}</p></div></div>
+            <div className="flex items-center gap-3"><Timer className="w-6 h-6 text-brand-600 dark:text-brand-400" /><div><p className="font-semibold text-brand-800 dark:text-brand-300">{t('open')} · {formatDateTime(openShifts[0].opened_at, lang)}</p><p className="text-sm text-brand-700 dark:text-brand-400">{t('expectedAmount')}: {drawerValue(getExpectedAmount(openShifts[0]))}</p></div></div>
             <div className="flex items-center gap-2">
               <Button size="sm" variant="outline" onClick={() => handlePrintZReport(openShifts[0], 'thermal')}><Printer className="w-4 h-4" /> {isAr ? 'إيصال Z-Report' : 'Thermal Z-Report'}</Button>
               {can('shifts.close') && <Button variant="danger" size="sm" onClick={() => { void openCloseModal(openShifts[0]); }}><Square className="w-4 h-4" /> {isAr ? 'إغلاق الوردية' : t('closeShift')}</Button>}
@@ -592,12 +629,12 @@ export function ShiftsPage() {
         </div>
       </Modal>
 
-      <Modal open={!!closeTarget} onClose={() => { if (!closing) { setCloseTarget(null); setCloseBlock(null); } }} title={isAr ? 'إغلاق الوردية' : t('closeShift')}>
+      <Modal open={closeCurrent} onClose={() => { if (!closing) dismissClose(); }} title={isAr ? 'إغلاق الوردية' : t('closeShift')}>
         {closeTarget && <div className="space-y-4">
           <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="p-3 bg-ui-page-alt rounded-lg"><p className="text-xs text-ui-subtle mb-1">{t('openingAmount')}</p><p className="font-semibold">{formatCurrency(closeTarget.opening_amount, currency, lang)}</p></div>
-            <div className="p-3 bg-ui-primary-soft rounded-lg"><p className="text-xs text-ui-subtle mb-1">{t('expectedAmount')}</p><p className="font-semibold text-ui-primary">{formatCurrency(getExpectedAmount(closeTarget), currency, lang)}</p></div>
-            <div className="p-3 bg-ui-page-alt rounded-lg"><p className="text-xs text-ui-subtle mb-1">{isAr ? 'صافي حركة الدرج' : 'Net drawer movement'}</p><p className="font-semibold">{formatCurrency(getExpectedAmount(closeTarget) - closeTarget.opening_amount, currency, lang)}</p></div>
+            <div className="p-3 bg-ui-page-alt rounded-lg"><p className="text-xs text-ui-subtle mb-1">{t('openingAmount')}</p><p className="font-semibold">{drawerValue(recordedAmount(closeTarget.opening_amount))}</p></div>
+            <div className="p-3 bg-ui-primary-soft rounded-lg"><p className="text-xs text-ui-subtle mb-1">{t('expectedAmount')}</p><p className="font-semibold text-ui-primary">{drawerValue(closeExpected)}</p></div>
+            <div className="p-3 bg-ui-page-alt rounded-lg"><p className="text-xs text-ui-subtle mb-1">{isAr ? 'صافي حركة الدرج' : 'Net drawer movement'}</p><p className="font-semibold">{drawerValue(closeExpected === null || recordedAmount(closeTarget.opening_amount) === null ? null : closeExpected - closeTarget.opening_amount)}</p></div>
           </div>
 
           {closeBlock && <div className="rounded-lg border border-ui-danger/30 bg-ui-danger-soft p-4 text-sm">
@@ -605,16 +642,16 @@ export function ShiftsPage() {
           </div>}
 
           <div className="flex gap-2"><Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => handlePrintZReport(closeTarget, 'thermal')}><Printer className="w-4 h-4" /> {isAr ? 'معاينة إيصال Z-Report' : 'Preview Thermal'}</Button><Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => handlePrintZReport(closeTarget, 'a4')}><FileText className="w-4 h-4" /> {isAr ? 'معاينة تقرير A4' : 'Preview A4'}</Button></div>
-          <Input type="number" step="0.01" label={isAr ? 'صافي رصيد الشفت الفعلي (يسمح بالسالب) *' : t('actualAmount')} value={String(closeForm.actual_amount)} onChange={(e) => setCloseForm({ ...closeForm, actual_amount: Number(e.target.value) })} />
+          <Input type="number" step="0.01" label={isAr ? 'رصيد الدرج الفعلي عند الإغلاق (يسمح بالسالب) *' : 'Actual drawer balance (negative allowed) *'} value={closeForm.actual_amount} onChange={(e) => setCloseForm({ ...closeForm, actual_amount: e.target.value })} />
           <Textarea label={isAr ? 'ملاحظات إغلاق الوردية' : t('notes')} value={closeForm.notes} onChange={(e) => setCloseForm({ ...closeForm, notes: e.target.value })} rows={2} />
           <div className="flex flex-wrap justify-end gap-2 pt-2">
-            <Button variant="secondary" disabled={closing} onClick={() => { setCloseTarget(null); setCloseBlock(null); }}>{t('cancel')}</Button>
+            <Button variant="secondary" disabled={closing} onClick={dismissClose}>{t('cancel')}</Button>
             {closeBlock && can('shifts.close') && can('shifts.close_with_open_orders') && (
-              <Button variant="outline" disabled={closing} onClick={closeShiftWithOpenOrders}>
+              <Button variant="outline" disabled={closing || actualCloseAmount === null} onClick={closeShiftWithOpenOrders}>
                 <Square className="w-4 h-4" /> {isAr ? 'إغلاق الوردية مع إبقاء الطلبات المفتوحة' : 'Close Shift & Keep Open Orders'}
               </Button>
             )}
-            <Button variant="danger" disabled={closing} onClick={closeShift}><Square className="w-4 h-4" /> {isAr ? 'تأكيد إغلاق الوردية' : t('closeShift')}</Button>
+            <Button variant="danger" disabled={closing || actualCloseAmount === null} onClick={closeShift}><Square className="w-4 h-4" /> {isAr ? 'تأكيد إغلاق الوردية' : t('closeShift')}</Button>
           </div>
         </div>}
       </Modal>

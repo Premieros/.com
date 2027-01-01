@@ -2,6 +2,10 @@ import { renderPremierDesktopTable } from '@/components/design/renderPremierDesk
 import { useServerListSearch } from '@/hooks/useServerListSearch';
 import { WorkspaceControls } from '@/components/WorkspaceToolbar';
 import { useEffect, useState } from 'react';
+import { useAuth } from '@/context/AuthContext';
+import { fetchAllReportRows } from '@/features/reporting/fetchAllReportRows';
+import { userFacingErrorMessage } from '@/lib/userFacingError';
+import { useBranches } from '@/hooks/useBranches';
 import { Plus, Edit2, Boxes, Layers, Trash2 } from 'lucide-react';
 import { supabase } from '@/api';
 import * as api from '@/api';
@@ -19,7 +23,7 @@ import { BranchBadge } from '@/components/BranchBadge';
 import { formatNumber, formatDate, formatRawMaterialQuantity, measurementUnitLabel } from '@/lib/format';
 import { logAudit } from '@/lib/audit';
 import { usePaginatedRows } from '@/hooks/usePaginatedRows';
-import type { RawMaterial, RawMaterialInventory, RawMaterialBatch, Unit, Branch, RpcResult } from '@/lib/types';
+import type { RawMaterial, RawMaterialInventory, RawMaterialBatch, Unit, RpcResult } from '@/lib/types';
 
 type Tab = 'materials' | 'stock' | 'batches';
 
@@ -57,13 +61,44 @@ export function RawMaterialsPage() {
     branch_id: branchFilter,
     search: { term: searchTerm, columns: ["name","code","category"] },
     pageSize: 100,
+    enabled: Boolean(branchFilter),
   });
-  const [inventory, setInventory] = useState<RawMaterialInventory[]>([]);
-  const [batches, setBatches] = useState<RawMaterialBatch[]>([]);
-  const [units, setUnits] = useState<Unit[]>([]);
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [stockBranch, setStockBranch] = useState(branchFilter || '');
+  const { branches: visibleBranches, loading: branchesLoading } = useBranches();
+  const branches = visibleBranches.filter(branch => branch.is_active);
+  const [stockSelection, setStockSelection] = useState<{ header: string | null; branch: string } | null>(null);
+  // The local read filter follows the active header on scope changes. Explicit
+  // aggregate reads remain available, but only within the current directory.
+  const stockBranch = stockSelection && stockSelection.header === branchFilter ? stockSelection.branch : branchFilter || '';
+  const visibleBranchIds = branches.map(branch => branch.id);
+  const stockScopeReady = Boolean(branchFilter) && !branchesLoading
+    && visibleBranchIds.includes(branchFilter!) && (!stockBranch || visibleBranchIds.includes(stockBranch));
+  const stockScope = { branch_id: stockBranch || null, branch_ids: stockBranch ? null : visibleBranchIds };
+  const stockRows = usePaginatedRows<RawMaterialInventory>({
+    table: 'raw_material_inventory', select: '*, raw_material:raw_materials(*), branch:branches(*)',
+    order: { column: 'id', ascending: true }, ...stockScope, pageSize: 100,
+    enabled: tab === 'stock' && stockScopeReady,
+  });
+  const batchRows = usePaginatedRows<RawMaterialBatch>({
+    table: 'raw_material_batches', select: '*, raw_material:raw_materials(*), branch:branches(*)',
+    createdAtIdKeyset: true, ...stockScope, pageSize: 100,
+    enabled: tab === 'batches' && stockScopeReady,
+  });
+  const { user } = useAuth();
+  useEffect(() => { setStockSelection(null); }, [branchFilter, user?.id]);
+  const [unitMeta, setUnitMeta] = useState<{ actor: string | undefined; rows: Unit[]; error: string | null; loading: boolean }>({ actor: undefined, rows: [], error: null, loading: true });
+  useEffect(() => {
+    let current = true;
+    const actor = user?.id;
+    setUnitMeta({ actor, rows: [], error: null, loading: Boolean(actor) });
+    if (actor) void fetchAllReportRows<Unit>(
+      supabase.from('measurement_units').select('*').eq('is_active', true).order('name').order('id'), 200,
+    ).then(rows => { if (current) setUnitMeta({ actor, rows, error: null, loading: false }); })
+      .catch(reason => { if (current) setUnitMeta({ actor, rows: [], error: userFacingErrorMessage(reason), loading: false }); });
+    return () => { current = false; };
+  }, [user?.id]);
+  const units = unitMeta.actor === user?.id ? unitMeta.rows : [];
+  const unitError = unitMeta.actor === user?.id ? unitMeta.error : null;
+  const unitsLoading = unitMeta.actor !== user?.id || unitMeta.loading;
 
   const [form, setForm] = useState<MaterialForm>(EMPTY_FORM);
   const [modalOpen, setModalOpen] = useState(false);
@@ -71,28 +106,9 @@ export function RawMaterialsPage() {
   const [approvalNote, setApprovalNote] = useState('');
   const [approvingPrice, setApprovingPrice] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<RawMaterialInventory | null>(null);
-  const [adjustQty, setAdjustQty] = useState(0);
+  const [adjustQty, setAdjustQty] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
-
-  async function loadMeta() {
-    setLoading(true);
-    try {
-      const [inv, b, u, br] = await Promise.all([
-        supabase.from('raw_material_inventory').select('*, raw_material:raw_materials(*), branch:branches(*)').order('updated_at', { ascending: false }),
-        supabase.from('raw_material_batches').select('*, raw_material:raw_materials(*), branch:branches(*)').order('created_at', { ascending: false }),
-        supabase.from('measurement_units').select('*').eq('is_active', true).order('name'),
-        supabase.from('branches').select('*').eq('is_active', true).order('name'),
-      ]);
-      setInventory((inv.data as RawMaterialInventory[]) || []);
-      setBatches((b.data as RawMaterialBatch[]) || []);
-      setUnits((u.data as Unit[]) || []);
-      setBranches((br.data as Branch[]) || []);
-    } finally {
-      setLoading(false);
-    }
-  }
-  useEffect(() => { loadMeta(); }, []);
 
   const branchLabel = (id: string | null | undefined) => branches.find((br) => br.id === id)?.name || '-';
   const unitForId = (id: string | null | undefined) => units.find((u) => u.id === id);
@@ -107,9 +123,6 @@ export function RawMaterialsPage() {
     const q = search.toLowerCase();
     return m.name.toLowerCase().includes(q) || (m.code || '').toLowerCase().includes(q) || (m.category || '').toLowerCase().includes(q);
   });
-
-  const filteredStock = inventory.filter((i) => !stockBranch || i.branch_id === stockBranch);
-  const filteredBatches = batches.filter((b) => !stockBranch || b.branch_id === stockBranch);
 
   const openAdd = () => { setForm({ ...EMPTY_FORM, branch_id: branchFilter || '' }); setModalOpen(true); };
   const openEdit = (m: RawMaterial) => {
@@ -228,25 +241,31 @@ export function RawMaterialsPage() {
 
   const openAdjust = (inv: RawMaterialInventory) => {
     setAdjustTarget(inv);
-    setAdjustQty(Number(inv.quantity));
+    setAdjustQty(String(inv.quantity));
     setAdjustReason('');
   };
 
   const saveAdjust = async () => {
     if (!adjustTarget) return;
+    const enteredQuantity = adjustQty.trim();
+    const quantity = Number(enteredQuantity);
+    if (!enteredQuantity || !Number.isFinite(quantity)) {
+      show(isAr ? 'أدخل كمية فعلية صحيحة؛ الصفر مسموح عند إدخاله صراحة.' : 'Enter a valid actual quantity; explicit zero is allowed.', 'error');
+      return;
+    }
     const { data, error } = await api.inventory.adjustRawStock({
       p_raw_material_id: adjustTarget.raw_material_id,
       p_branch_id: adjustTarget.branch_id,
-      p_new_quantity: adjustQty,
+      p_new_quantity: quantity,
       p_reason: adjustReason || null,
     });
     if (error) { show(error.message, 'error'); return; }
     const result = data as RpcResult | null;
     if (!result?.success) { show(result?.detail || result?.error || t('error'), 'error'); return; }
-    await logAudit('update', 'raw_material_inventory', adjustTarget.id, { from: adjustTarget.quantity, to: adjustQty });
+    await logAudit('update', 'raw_material_inventory', adjustTarget.id, { from: adjustTarget.quantity, to: quantity });
     show(t('saveSuccess'), 'success');
     setAdjustTarget(null);
-    loadMeta();
+    void stockRows.refresh();
   };
 
   const materialColumns: Column<RawMaterial>[] = [
@@ -298,23 +317,25 @@ export function RawMaterialsPage() {
 
       <div className="flex flex-wrap gap-2 mb-4">{tabs.map((tb) => <button key={tb.key} onClick={() => setTab(tb.key)} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200 ${tab === tb.key ? 'bg-ui-primary text-ui-primary-fg shadow-lg shadow-ui-primary/25 scale-[1.02]' : 'liquid-glass text-ui-text hover:border-ui-primary/40 hover:bg-ui-surface/90'}`}>{tb.icon}{tb.label}</button>)}</div>
 
-      {tab !== 'materials' && <DesignPanel testId="raw-materials-branch-panel"><div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center"><Select value={stockBranch} onChange={(e) => setStockBranch(e.target.value)} label={t('branch')} className="sm:w-64"><option value="">{t('all')} - {t('branches')}</option>{branches.map((br) => <option key={br.id} value={br.id}>{br.name}</option>)}</Select></div></DesignPanel>}
+      {tab !== 'materials' && <DesignPanel testId="raw-materials-branch-panel"><div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center"><Select value={stockBranch} onChange={(e) => setStockSelection({ header: branchFilter, branch: e.target.value })} label={t('branch')} className="sm:w-64"><option value="">{t('all')} - {t('branches')}</option>{branches.map((br) => <option key={br.id} value={br.id}>{br.name}</option>)}</Select></div></DesignPanel>}
       {tab === 'materials' && <WorkspaceControls><div data-testid="raw-materials-search-panel"><DesignSearch value={search} onChange={setSearch} onSubmitSearch={submitSearch} label={t('search')} placeholder={t('search')} testId="raw-materials-search" /></div></WorkspaceControls>}
 
       <DesignPanel testId="raw-materials-table-panel">
+        {unitError && <p role="alert" className="text-sm text-ui-danger">{unitError}</p>}
         {tab === 'materials' && <><DataTable renderDesktopTable={renderPremierDesktopTable} columns={materialColumns} data={filteredMaterials} loading={materialsLoading} error={error} emptyMessage={t('noData')} /><DesignPagination loaded={materials.length} total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} /></>}
-        {tab === 'stock' && <DataTable renderDesktopTable={renderPremierDesktopTable} columns={stockColumns} data={filteredStock} loading={loading} error={error} emptyMessage={t('noData')} />}
-        {tab === 'batches' && <DataTable renderDesktopTable={renderPremierDesktopTable} columns={batchColumns} data={filteredBatches} loading={loading} error={error} emptyMessage={t('noData')} />}
+        {tab === 'stock' && <><DataTable renderDesktopTable={renderPremierDesktopTable} columns={stockColumns} data={stockRows.rows} loading={stockRows.loading || branchesLoading} error={stockRows.error} emptyMessage={t('noData')} />{stockRows.error && <Button variant="secondary" onClick={() => void stockRows.refresh()}>{isAr ? 'إعادة المحاولة' : 'Retry'}</Button>}<DesignPagination loaded={stockRows.rows.length} total={stockRows.total} hasMore={stockRows.hasMore} loadingMore={stockRows.loadingMore} onLoadMore={stockRows.loadMore} /></>}
+        {tab === 'batches' && <><DataTable renderDesktopTable={renderPremierDesktopTable} columns={batchColumns} data={batchRows.rows} loading={batchRows.loading || branchesLoading} error={batchRows.error} emptyMessage={t('noData')} />{batchRows.error && <Button variant="secondary" onClick={() => void batchRows.refresh()}>{isAr ? 'إعادة المحاولة' : 'Retry'}</Button>}<DesignPagination loaded={batchRows.rows.length} total={batchRows.total} hasMore={batchRows.hasMore} loadingMore={batchRows.loadingMore} onLoadMore={batchRows.loadMore} /></>}
       </DesignPanel>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={form.id ? t('editRawMaterial') : t('addRawMaterial')} size="lg">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {unitError && <p role="alert" className="sm:col-span-2 text-sm text-ui-danger">{unitError}</p>}
           <Input label={t('materialName')} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <Input label={t('code')} required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="RM-001" />
           {form.id ? (
             <div data-testid="raw-material-measurement-unit-locked"><label className="block text-sm font-medium text-ui-muted mb-1">{isAr ? 'وحدة القياس' : 'Measurement unit'}</label><div className="min-h-11 flex items-center rounded-lg border border-ui-border bg-ui-page-alt px-3 text-sm font-semibold text-ui-text">{form.unit_id ? unitLabel(form.unit_id) : (isAr ? 'لم تُحدد وحدة القياس' : 'Measurement unit not assigned')}<span className="ms-2 text-xs font-normal text-ui-subtle">{isAr ? 'ثابتة' : 'locked'}</span></div></div>
           ) : (
-            <Select data-testid="raw-material-measurement-unit-create" label={isAr ? 'وحدة القياس' : 'Measurement unit'} value={form.unit_id} onChange={(e) => setForm({ ...form, unit_id: e.target.value })} required>
+            <Select disabled={unitsLoading || !!unitError} data-testid="raw-material-measurement-unit-create" label={isAr ? 'وحدة القياس' : 'Measurement unit'} value={form.unit_id} onChange={(e) => setForm({ ...form, unit_id: e.target.value })} required>
               <option value="">{isAr ? 'اختر وحدة القياس' : 'Select measurement unit'}</option>
               {units.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.symbol || u.code})</option>)}
             </Select>
@@ -342,7 +363,7 @@ export function RawMaterialsPage() {
       </Modal>
 
       <Modal open={!!adjustTarget} onClose={() => setAdjustTarget(null)} title={t('adjustRawStock')} size="sm">
-        {adjustTarget && <div className="space-y-4"><div><p className="text-sm text-ui-subtle">{t('rawMaterial')}</p><p className="font-medium text-ui-text">{adjustTarget.raw_material?.name} <span className="text-xs text-ui-subtle">({unitLabel(adjustTarget.raw_material?.unit_id)})</span></p></div><div><p className="text-sm text-ui-subtle">{t('branch')}</p><p className="font-medium text-ui-text">{branchLabel(adjustTarget.branch_id)}</p></div><Input label={`${t('quantity')} (${unitLabel(adjustTarget.raw_material?.unit_id)})`} type="number" step="0.0001" value={adjustQty} onChange={(e) => setAdjustQty(parseFloat(e.target.value) || 0)} /><Input label={t('reason')} value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} placeholder={isAr ? 'مثال: جرد، تالف، تصحيح' : 'e.g. count, damaged, correction'} /><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setAdjustTarget(null)}>{t('cancel')}</Button><Button onClick={saveAdjust}>{t('save')}</Button></div></div>}
+        {adjustTarget && <div className="space-y-4"><div><p className="text-sm text-ui-subtle">{t('rawMaterial')}</p><p className="font-medium text-ui-text">{adjustTarget.raw_material?.name} <span className="text-xs text-ui-subtle">({unitLabel(adjustTarget.raw_material?.unit_id)})</span></p></div><div><p className="text-sm text-ui-subtle">{t('branch')}</p><p className="font-medium text-ui-text">{branchLabel(adjustTarget.branch_id)}</p></div><Input label={`${t('quantity')} (${unitLabel(adjustTarget.raw_material?.unit_id)})`} type="number" step="0.0001" value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} /><Input label={t('reason')} value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} placeholder={isAr ? 'مثال: جرد، تالف، تصحيح' : 'e.g. count, damaged, correction'} /><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setAdjustTarget(null)}>{t('cancel')}</Button><Button onClick={saveAdjust}>{t('save')}</Button></div></div>}
       </Modal>
 
       <ConfirmDialog open={!!deleteId} onClose={() => setDeleteId(null)} onConfirm={remove} title={t('delete')} message={t('confirmDelete')} confirmLabel={t('delete')} cancelLabel={t('cancel')} />

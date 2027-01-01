@@ -89,7 +89,7 @@ export function ShiftModal({
 
   if (!isOpen) return null;
 
-  const expectedAmount = summary?.expectedAmount ?? (activeShift?.expected || activeShift?.opening_amount || 0);
+  const expectedAmount = summary?.expectedAmount ?? (activeShift?.expected ?? activeShift?.opening_amount ?? 0);
   const actualAmount = typeof closingCash === 'number' ? closingCash : 0;
   const difference = typeof closingCash === 'number' ? actualAmount - expectedAmount : 0;
 
@@ -467,7 +467,7 @@ export function ShiftModal({
               {/* Actual Cash Input */}
               <div>
                 <label className="mb-2 block text-xs font-black text-ui-muted">
-                  {isAr ? 'صافي رصيد الشفت الفعلي (يسمح بالسالب) *' : 'Actual Shift Net (negative allowed) *'}
+                  {isAr ? 'رصيد الدرج الفعلي عند الإغلاق (يسمح بالسالب) *' : 'Actual drawer balance (negative allowed) *'}
                 </label>
                 <input
                   type="number"
