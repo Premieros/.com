@@ -54,6 +54,7 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       await seed.query('BEGIN');
       try{
         for(const old of original)await seed.query(old.def);
+        for(const fn of helpers)await seed.query('REVOKE ALL ON FUNCTION '+fn+' FROM PUBLIC,anon,authenticated,service_role');
         expect(await metadata()).toEqual(original);
         await seed.query('COMMIT');
       }catch(error){await seed.query('ROLLBACK');throw error;}
@@ -87,7 +88,10 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       await seed.query("insert into public.branch_settings(branch_id,tax_enabled,tax_rate,allow_negative_stock) values($1,false,0,false) on conflict(branch_id) do update set tax_enabled=false,tax_rate=0,allow_negative_stock=false",[branch]);
       await seed.query("insert into public.warehouses(id,name,branch_id,is_active,is_default) values($1,'CI race stock',$2,true,true)",[wh,branch]);
       await seed.query('select public.seed_account_mappings($1)',[branch]);
-      await seed.query("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id) values($1,'CI race product',$2,5,20,20,true,'ready',$3)",[product,'SKU-'+marker,branch]);
+      const station=(await seed.query("select id from public.kitchen_stations where branch_id=$1 and code='drinks' and is_active",[branch])).rows[0]?.id;
+      expect(station).toBeTruthy();
+      const category=(await seed.query("insert into public.categories(name,branch_id,kitchen_station_id) values('CI race drinks',$1,$2) returning id",[branch,station])).rows[0].id;
+      await seed.query("insert into public.products(id,name,sku,cost_price,sale_price,wholesale_price,is_active,product_type,branch_id,category_id) values($1,'CI race product',$2,5,20,20,true,'ready',$3,$4)",[product,'SKU-'+marker,branch,category]);
       expect(await read(seed,"select public.process_purchase($1,null,$2,$3,40,0,0,40,40,'cash','completed','CI stock',jsonb_build_array(jsonb_build_object('product_id',$4::text,'quantity',8,'unit_cost',5,'unit_name','piece','batch_number',$5::text))) result",['PUR-'+marker,branch,wh,product,'LOT-'+marker])).toMatchObject({success:true});
       await seed.query("insert into public.product_modifier_groups(id,branch_id,name,name_en,min_selections,max_selections,is_active) values($1,$2,'الحجم','Size',1,1,true)",[group,branch]);
       await seed.query("insert into public.product_modifier_group_products(group_id,product_id,branch_id) values($1,$2,$3)",[group,product,branch]);
@@ -150,6 +154,65 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
       expect((await seed.query('select count(*)::int n from qr_private.requests where branch_id=$1 and request_key=$2',[branch,sharedKey])).rows[0].n).toBe(1);
       expect((await seed.query('select count(*)::int n from public.orders where branch_id=$1',[branch])).rows[0].n).toBe(1);
       expect((await seed.query("select count(*)::int n from public.sales where branch_id=$1",[branch])).rows[0].n).toBe(0);
+      // Post-COMMIT rollback proof: refuse unreviewed, running writer, and
+      // both actual selected requests and unknown/empty option-bearing rows.
+      const rollback=readFileSync(new URL('../../docs/operations/qr-customer-modifiers-rollback.sql',import.meta.url),'utf8');
+      const beginRollback=async()=>{
+        await observe.query('BEGIN');
+        await observe.query("select set_config('app.qr_modifier_rollback_reviewed','20270101124851',true),set_config('app.qr_modifier_rollback_quiesced','yes',true)");
+      };
+      await observe.query('BEGIN');
+      await expect(observe.query(rollback)).rejects.toThrow('QR_MODIFIER_ROLLBACK_REVIEW_REQUIRED');
+      await observe.query('ROLLBACK');
+      await editor.query('BEGIN');
+      await editor.query("select pg_advisory_xact_lock_shared(hashtextextended('premier_qr_modifiers_v1:'||$1::uuid::text,0))",[branch]);
+      await beginRollback();
+      await expect(observe.query(rollback)).rejects.toThrow('QR_MODIFIER_ROLLBACK_ACTIVE_WRITER');
+      await observe.query('ROLLBACK');await editor.query('ROLLBACK');
+      await beginRollback();
+      await expect(observe.query(rollback)).rejects.toThrow('QR_MODIFIER_ROLLBACK_PENDING_SELECTION');
+      await observe.query('ROLLBACK');
+      await beginRollback();
+      await observe.query("update qr_private.requests set items=jsonb_build_array(jsonb_build_object('modifier_option_ids','[]'::jsonb)),payload=jsonb_build_array(jsonb_build_object('modifier_option_ids','[]'::jsonb)) where branch_id=$1 and status='pending'",[branch]);
+      await expect(observe.query(rollback)).rejects.toThrow('QR_MODIFIER_ROLLBACK_PENDING_SELECTION');
+      await observe.query('ROLLBACK');
+      expect((await seed.query("select count(*)::int n from qr_private.requests where branch_id=$1 and status='pending'",[branch])).rows[0].n).toBe(2);
+      // Resolve only the synthetic pending requests via the legitimate staff
+      // rejection route. Then post the previously accepted real native bill.
+      await staff.query('BEGIN');await identity(staff,operator);
+      expect(await read(staff,'select public.qr_review($1,false,$2) result',[stale.id,t1])).toMatchObject({status:'rejected'});
+      expect(await read(staff,'select public.qr_review($1,false,$2) result',[first.id,t3])).toMatchObject({status:'rejected'});
+      expect(await read(staff,'select public.send_to_kitchen($1,null::uuid) result',[approval.order_id])).toMatchObject({success:true});
+      const preview=await read(staff,'select public.get_order_settlement_preview($1) result',[approval.order_id]);
+      expect(preview).toMatchObject({success:true,total:26});
+      const sale=await read(staff,"select public.process_sale_idempotent($1,$2,$3,$4,null,null,26,0,'amount',0,0,26,26,'cash','completed',$5::jsonb,$6,'dine_in',$7,$8,1) result",['sale:'+id(),'BILL-'+marker,branch,wh,JSON.stringify(preview.items),shift,t2,approval.order_id]);
+      expect(sale).toMatchObject({success:true,sale_id:expect.any(String)});
+      await staff.query('COMMIT');
+      const snapshot=()=>read(seed,`select jsonb_build_object(
+        'requests',(select jsonb_agg(to_jsonb(r) order by r.id) from qr_private.requests r where r.branch_id=$1),
+        'orders',(select jsonb_agg(to_jsonb(o) order by o.id) from public.orders o where o.branch_id=$1),
+        'order_items',(select jsonb_agg(to_jsonb(i) order by i.id) from public.order_items i where i.order_id=$2),
+        'sales',(select jsonb_agg(to_jsonb(s) order by s.id) from public.sales s where s.branch_id=$1),
+        'sale_items',(select jsonb_agg(to_jsonb(i) order by i.id) from public.sale_items i where i.sale_id=$3),
+        'journals',(select jsonb_agg(to_jsonb(j) order by j.id) from public.journal_entries j where j.branch_id=$1),
+        'journal_lines',(select jsonb_agg(to_jsonb(l) order by l.id) from public.journal_entry_lines l join public.journal_entries j on j.id=l.journal_entry_id where j.branch_id=$1),
+        'shift_ops',(select jsonb_agg(to_jsonb(o) order by o.id) from public.shift_operations o where o.shift_id=$4)
+        ) result`,[branch,approval.order_id,sale.sale_id,shift]);
+      const posted=await snapshot();
+      expect(posted.sale_items).toEqual(expect.arrayContaining([expect.objectContaining({modifier_option_ids:selected,modifiers_snapshot:expect.any(Array)})]));
+      const gl=(await seed.query("select coalesce(sum(l.debit-l.credit),0) balance from public.journal_entries j join public.journal_entry_lines l on l.journal_entry_id=j.id where j.branch_id=$1 and j.reference_type='sale' and j.reference_id=$2",[branch,sale.sale_id])).rows[0];
+      expect(Number(gl.balance)).toBeCloseTo(0,5);
+      expect((await seed.query("select count(*)::int n from qr_private.requests where branch_id=$1 and status='pending'",[branch])).rows[0].n).toBe(0);
+      await beginRollback();await observe.query(rollback);await observe.query('COMMIT');
+      expect(await snapshot()).toEqual(posted);
+      expect((await seed.query("select to_regprocedure('qr_private.customer_modifier_catalog_v1(uuid,uuid)') is null removed")).rows[0].removed).toBe(true);
+      await guestA.query('BEGIN');await identity(guestA,null);
+      const legacyMenu=await read(guestA,'select public.qr_public_catalog($1) result',[token]);
+      expect(legacyMenu.products).toEqual([]);
+      await guestA.query('COMMIT');
+      // The original migration-installed definitions and exact ACL are restored
+      // by the existing isolated test cleanup, not by applying production SQL.
+
     }finally{
       await Promise.all([editor,staff,guestA,guestB,observe].map(c=>c.query('ROLLBACK').catch(()=>{})));
       await Promise.allSettled(captured);
@@ -162,5 +225,5 @@ const local=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url)
         }else await seed.query('ROLLBACK').catch(()=>{});
       }finally{await Promise.all(clients.map(c=>c.end()));}
     }
-  },30000);
+  },45000);
 });
