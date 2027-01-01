@@ -94,6 +94,14 @@ describe('Premier receipt chronology after linked then direct sale',()=>{
     act(()=>{view.result.current.closeReceipt();});
     mocks.base.cart=[{...entry,product:{id:'next-item',name:'Next'}}];view.rerender();
   }
+  it('a new linked receipt supersedes a pre-existing direct receipt instead of treating it as new', async()=>{
+    mocks.base.lastReceipt={invoice:'OLDER-0',saleId:'older-direct-sale'};
+    const view=await completed();
+    expect(view.result.current.lastReceipt?.invoice).toBe('OLD-1');
+    await act(async()=>{await view.result.current.printReceipt();});
+    expect(mocks.build).toHaveBeenCalledWith(expect.objectContaining({invoice:'OLD-1'}),input.effSettings,'en',false);
+    expect(mocks.charge).toHaveBeenCalledOnce();
+  });
   it('a confirmed newer direct receipt supersedes the former linked receipt on screen and explicit print',async()=>{
     const view=await completed(); await startDirect(view);
     mocks.directSale.mockImplementationOnce(async()=>{
