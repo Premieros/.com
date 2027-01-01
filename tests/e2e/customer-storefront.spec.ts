@@ -79,6 +79,16 @@ for (const english of [false, true]) {
       const columns = await root.locator('.cafe-food-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
       expect(columns).toBe(width < 760 ? 2 : width < 1000 ? 3 : 4);
       expect(await categoryList.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+      const band = await root.locator('.storefront-head').boundingBox();
+      const searchBox = await root.locator('.customer-search').boundingBox();
+      const categoriesBox = await categoryList.boundingBox();
+      const bannerBox = await root.locator('.storefront-banner').boundingBox();
+      const firstCard = await root.locator('.cafe-food-card').first().boundingBox();
+      expect(band!.y + band!.height).toBeLessThanOrEqual(searchBox!.y + 1);
+      expect(searchBox!.y + searchBox!.height).toBeLessThanOrEqual(categoriesBox!.y + 1);
+      expect(categoriesBox!.y + categoriesBox!.height).toBeLessThanOrEqual(bannerBox!.y + 1);
+      expect(bannerBox!.y + bannerBox!.height).toBeLessThanOrEqual(firstCard!.y + 1);
+      if (width === 390) expect(firstCard!.y).toBeLessThan(navBox!.y);
       if (width === 390 || width === 1024) await test.info().attach(`storefront-${language}-${width}`, {
         body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
       });
@@ -102,10 +112,20 @@ for (const english of [false, true]) {
     await page.getByLabel(label('ملاحظات للموظف', 'Notes for our team')).fill('Synthetic note');
     await test.info().attach(`storefront-detail-${language}`, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     await page.getByRole('button', { name: english ? /Add to cart/ : /أضف إلى السلة/ }).click();
-    await page.getByRole('button', { name: english ? /View cart/ : /عرض السلة/ }).click();
+    const homeDock = page.getByRole('button', { name: english ? /View cart/ : /عرض السلة/ });
+    await expect(homeDock).toBeVisible();
+    const dockBox = await homeDock.boundingBox();
+    const bottomNavBox = await nav.boundingBox();
+    expect(dockBox!.y + dockBox!.height).toBeLessThanOrEqual(bottomNavBox!.y + 1);
+    await homeDock.click();
     await expect(page.getByRole('spinbutton', { name: label('كمية ', 'Quantity of ') + productNames[10] })).toHaveValue('2');
     await expect(page.getByLabel(label('ملاحظات', 'Notes'), { exact: true })).toHaveValue('Synthetic note');
-    await expect(root.locator('.storefront-cart-summary--dock')).toBeVisible();
+    const cartSummary = root.locator('.storefront-cart-summary--dock');
+    await expect(cartSummary).toBeVisible();
+    await cartSummary.scrollIntoViewIfNeeded();
+    const sumBox = await cartSummary.boundingBox();
+    const cartNavBox = await nav.boundingBox();
+    expect(sumBox!.y + sumBox!.height).toBeLessThanOrEqual(cartNavBox!.y + 1);
     await test.info().attach(`storefront-cart-${language}`, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     expect(writes).toHaveLength(0);
     await page.getByRole('button', { name: label('اختيار طريقة استلام الطلب', 'Choose how to receive your order') }).click();
