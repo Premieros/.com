@@ -11,6 +11,26 @@ SELECT p.oid AS oid,p.oid::regprocedure::text AS signature,p.proowner,p.proacl::
 DO $preflight$
 BEGIN
  IF (SELECT count(*) FROM pg_temp.qr_modifiers_v1_preflight)<>13 THEN RAISE EXCEPTION 'QR_MODIFIERS_RELEASE_SOURCE_DRIFT'; END IF;
+ -- Match the actual installed baseline from native CI before replacing any function.
+ IF EXISTS (
+  SELECT 1 FROM (VALUES
+   ('public.archive_modifier_group(uuid)'::regprocedure,'fc128272fb20ea84ff3cb7b9881351d2'),
+   ('qr_private.branch_customer_history(uuid)'::regprocedure,'f3dde827feb3952255d3e707311577f8'),
+   ('qr_private.configure(uuid,uuid[])'::regprocedure,'68901df2ae0f5ce100978ebb4caf8a1a'),
+   ('qr_private.decide_delivery(uuid,boolean)'::regprocedure,'2d4b1b2dbeb09da32c5b6f0e293b729b'),
+   ('qr_private.decide(uuid,boolean)'::regprocedure,'797fa770c5ba50f3d973b2f2b6d85868'),
+   ('qr_private.guest_place(text,text,uuid,jsonb,uuid)'::regprocedure,'b0a95ce17c06b89296bbb99ee216b32d'),
+   ('qr_private.menu_core_scoped(text,boolean)'::regprocedure,'03471ac5f9b732631e818bd6bb3c0fab'),
+   ('qr_private.save_settings(uuid,boolean,jsonb,text[])'::regprocedure,'c5b23b595a65892abcf0deaa846c4da3'),
+   ('qr_private.submit_selected_core(text,uuid,jsonb,uuid)'::regprocedure,'390350b9c41f5410b4b14f39c0d5e065'),
+   ('qr_private.track_core(text,text)'::regprocedure,'334891d46b989cba9c5966d93f2f2ec7'),
+   ('public.save_modifier_group(uuid,uuid,jsonb,jsonb)'::regprocedure,'1a62078168f6506954a798a8cafb6480'),
+   ('public.save_product_modifiers(uuid,jsonb)'::regprocedure,'b219826d7b12963e59a8a23f8774b3df'),
+   ('public.set_modifier_group_product_link(uuid,uuid,uuid,boolean)'::regprocedure,'fc4750dc649dca4b6a10952dd2982a9e')
+  ) AS expected(fn,digest)
+  JOIN pg_proc p ON p.oid=expected.fn
+  WHERE md5(p.prosrc) IS DISTINCT FROM expected.digest
+ ) THEN RAISE EXCEPTION 'QR_MODIFIERS_RELEASE_BASELINE_DRIFT'; END IF;
 END $preflight$;
 
 CREATE FUNCTION qr_private.customer_modifier_catalog_v1(p_branch uuid,p_product uuid)

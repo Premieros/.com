@@ -95,15 +95,15 @@ const disposable=Boolean(url&&['localhost','127.0.0.1','[::1]'].includes(new URL
         expect((await q("select has_function_privilege($1,'qr_private.customer_modifier_catalog_v1(uuid,uuid)','EXECUTE') ok",[role])).rows[0].ok).toBe(false);
       }
       expect((await q("select has_function_privilege('anon','public.resolve_product_modifiers(uuid,uuid,jsonb)','EXECUTE') ok")).rows[0].ok).toBe(false);
-      // The real public route is deliberately unchanged, including its mandatory guard.
+      // The exact release catalog exposes eligible configured choices, and no unrelated products.
       await q("select set_config('app.user_id','',true),set_config('app.jwt','{}',true),set_config('request.jwt.claims','{\"role\":\"anon\"}',true)");
       await q('SET LOCAL ROLE anon');
-      const oldCatalog=await rpc('select public.qr_public_catalog($1) result',[token]);
-      expect(oldCatalog.products.map((p:{id:string})=>p.id)).toEqual([optional]);
-      expect(oldCatalog.products[0]).not.toHaveProperty('modifier_groups');
+      const releaseCatalog=await rpc('select public.qr_public_catalog($1) result',[token]);
+      expect(releaseCatalog.products.map((p:{id:string})=>p.id).sort()).toEqual([product,optional].sort());
+      expect(releaseCatalog.products.find((p:{id:string})=>p.id===product).modifier_groups).toEqual(projection);
       await q('RESET ROLE');
       expect((await q('select count(*)::int n from qr_private.requests where branch_id=$1',[branch])).rows[0].n).toBe(0);
-      // This is native staff POS parity, NOT a claim that QR approval is connected.
+      // Confirm the native authorized staff POS resolver agrees with the exact server quote.
       await identity(cashier);
       await q('SET LOCAL ROLE authenticated');
       for(const candidate of [first,second]){
