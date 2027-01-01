@@ -14,6 +14,7 @@ import { useGuestVisit } from './useGuestVisit';
 import { CartFulfillment } from './CartFulfillment';
 import { customerItemKey, customerModifierGroups, customerModifierKey, customerModifierQuote, customerModifierText } from './customerModifiers';
 import { GuestVisitPanel } from './GuestVisitPanel';
+import { CustomerProductBuild } from './CustomerProductBuild';
 
 interface Draft { key: string; items: QrItem[]; table: string; session?: string; address?: string }
 interface Menu { table_name: string; table_id: string; branch_name: string; currency: string; appearance?: QrAppearance; tables: QrTable[]; products: QrProduct[] }
@@ -332,21 +333,26 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
   return <main dir={isBunker ? "ltr" : "rtl"} lang={isBunker ? "en" : "ar"} data-bunker-theme={isBunker ? bunkerMode : undefined} className={`customer-app customer-storefront customer-order-menu${page === 'home' && count > 0 && !detail ? ' customer-has-cart-dock' : ''}${isBunker ? " bunker-customer" : ""}`}>
     {detail ? <>
       <header className="customer-detail-header"><button aria-label={isBunker ? "Back to menu" : "العودة للمنيو"} onClick={() => setDetail(null)}>{isBunker ? <ChevronLeft size={22} /> : <ArrowRight size={22} />}</button><h1>{isBunker ? "Item details" : "تفاصيل الصنف"}</h1><button aria-label={isBunker ? 'Add to favorites' : 'إضافة للمفضلة'} aria-pressed={favorites.includes(detail.id)} onClick={() => setFavorites(f => f.includes(detail.id) ? f.filter(id => id !== detail.id) : [...f, detail.id])}><Heart size={22} fill={favorites.includes(detail.id) ? '#ff8a35' : 'none'} /></button><CustomerSupportLink token={token} english={isBunker} /></header>
+      <div className="customer-detail-stage"><div className="customer-detail-visual">
       <div className="customer-detail-image"><FoodImage key={detail.id} product={detail} large demo={demoPreview} /></div>
-      <div className="customer-detail-copy"><span className="customer-eyebrow">{detail.category_name || (isBunker ? 'BUNKER menu' : 'منيو الفرع')}</span><h2>{detail.name}</h2><strong className="customer-price">{Number(detailGroups ? detailQuote?.price ?? detail.price : detail.price).toFixed(2)} <small>{currency}</small></strong>
+      <div className="customer-detail-intro"><span className="customer-eyebrow">{detail.category_name || (isBunker ? 'BUNKER menu' : 'منيو الفرع')}</span><h2>{detail.name}</h2><strong className="customer-price">{Number(detailGroups ? detailQuote?.price ?? detail.price : detail.price).toFixed(2)} <small>{currency}</small></strong>
         {detail.description && <p>{detail.description}</p>}
+      </div>
+      {!!detailGroups?.length && detailQuote && <CustomerProductBuild groups={detailGroups} selected={detailQuote.snapshot} english={isBunker} />}
+      </div><div className="customer-detail-copy">
         {!detailGroups && <p role="alert" className="customer-alert">{isBunker ? 'These options cannot be loaded. Refresh the menu.' : 'تعذر تحميل إضافات الصنف. حدّث المنيو.'}</p>}
         {!!detailGroups?.length && <div className="customer-modifiers">{detailGroups.map(group => {
           const selected = group.options.filter(option => selectedModifierIds.includes(option.id)).length;
           const title = isBunker ? group.name_en || group.name : group.name;
+          const selectionRange = group.min_selections === group.max_selections ? String(group.min_selections) : `${group.min_selections}–${group.max_selections}`;
           return <fieldset key={group.id} className="customer-modifier-group" disabled={disabled}>
             <legend>{title}</legend><p>{group.min_selections > 0
-              ? (isBunker ? `Required · Choose ${group.min_selections}–${group.max_selections}` : `إلزامي · اختر ${group.min_selections}–${group.max_selections}`)
+              ? (isBunker ? `Required · Choose ${selectionRange}` : `إلزامي · اختر ${selectionRange}`)
               : (isBunker ? `Optional · Up to ${group.max_selections}` : `اختياري · حتى ${group.max_selections}`)}</p>
             {group.options.map(option => {
               const checked = selectedModifierIds.includes(option.id);
               const name = isBunker ? option.name_en || option.name : option.name;
-              return <label key={option.id} className="customer-modifier-option"><input type="checkbox" checked={checked}
+              return <label key={option.id} className={`customer-modifier-option${checked ? " is-selected" : ""}`}><input type="checkbox" checked={checked}
                 disabled={disabled || (!checked && group.max_selections > 1 && selected >= group.max_selections)}
                 onChange={() => toggleModifier(group.id, option.id)} /><span>{name}</span>
                 {option.price_delta !== 0 && <small dir="ltr">{option.price_delta > 0 ? '+' : ''}{option.price_delta.toFixed(2)} {currency}</small>}</label>;
@@ -356,7 +362,7 @@ export function PublicQrMenu({ token, identity: initialIdentity, session, onClos
         {detailChoiceError && <p role="alert" className="customer-alert">{detailChoiceError}</p>}
         <div className="customer-choice"><span>{isBunker ? 'Quantity' : 'الكمية'}</span><div className="customer-stepper"><button disabled={disabled || quantity <= 1} aria-label={isBunker ? 'Decrease quantity' : 'تقليل الكمية'} onClick={() => setQuantity(q => q - 1)}><Minus size={18} /></button><output>{quantity}</output><button disabled={disabled || quantity >= 99} aria-label={isBunker ? 'Increase quantity' : 'زيادة الكمية'} onClick={() => setQuantity(q => q + 1)}><Plus size={18} /></button></div></div>
         <label className="customer-note">{isBunker ? 'Notes for our team' : 'ملاحظات للموظف'}<textarea maxLength={300} placeholder={isBunker ? 'Any special requests?' : 'هل لديك طلب خاص؟'} value={note} disabled={disabled} onChange={e => setNote(e.target.value)} /></label>
-      </div><div className="customer-detail-action"><button className="customer-primary" disabled={disabled || !detailQuote?.valid} onClick={addProduct}>{isBunker ? 'Add to cart' : 'أضف إلى السلة'} <span>{((detailQuote?.price ?? detail.price) * quantity).toFixed(2)} {currency}</span></button></div>
+      <div className="customer-detail-action"><button className="customer-primary" disabled={disabled || !detailQuote?.valid} onClick={addProduct}>{isBunker ? 'Add to cart' : 'أضف إلى السلة'} <span>{((detailQuote?.price ?? detail.price) * quantity).toFixed(2)} {currency}</span></button></div></div></div>
     </> : <>
       <header className="customer-header storefront-head">
         <div className="customer-brand-icon">{appearance.logo_url ? <img src={appearance.logo_url} alt={isBunker ? 'BUNKER logo' : 'شعار الفرع'} /> : <UtensilsCrossed size={25} aria-hidden="true" />}</div>
