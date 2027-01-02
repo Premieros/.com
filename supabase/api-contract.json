@@ -85,6 +85,12 @@
       ]
     },
     {
+      "name": "audit_pos_barcode_guard",
+      "params": [
+        "branch_id"
+      ]
+    },
+    {
       "name": "authorize_open_drawer",
       "params": [
         "reason",
@@ -151,6 +157,14 @@
       "params": [
         "branch_id",
         "category_id",
+        "rows"
+      ]
+    },
+    {
+      "name": "create_manual_product_batch",
+      "params": [
+        "branch_id",
+        "request_id",
         "rows"
       ]
     },
@@ -459,6 +473,14 @@
         "count_id",
         "expected",
         "items"
+      ]
+    },
+    {
+      "name": "enable_pos_barcode_guard",
+      "params": [
+        "branch_id",
+        "confirm_branch_id",
+        "confirmation"
       ]
     },
     {
@@ -884,6 +906,12 @@
         "branch_id",
         "from_date",
         "to_date"
+      ]
+    },
+    {
+      "name": "get_pos_barcode_guard_state",
+      "params": [
+        "branch_id"
       ]
     },
     {
