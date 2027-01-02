@@ -58,6 +58,7 @@ export interface DayClosingReport {
     userId: string; displayName: string; invoiceCount: number; salesTotal: number; discounts: number; returns: number;
     expenses: number; cashPurchases: number;
   }>;
+  rawMaterialsStatus?: 'available' | 'unavailable';
   rawMaterials: Array<{
     materialId: string; materialName: string; unit: string; quantity: number;
     actualQuantity: number; estimatedQuantity: number;
@@ -79,28 +80,41 @@ export async function fetchDayClosingReportServer(branchId: string, businessDate
   const raw = data as Record<string, unknown> | null;
   if (!raw?.success) throw new Error(String(raw?.detail || raw?.error || 'Could not load day closing report'));
 
-  const rawMaterials: DayClosingReport['rawMaterials'] = [];
+  // This is a separately read current gross-cost view, not saved closing
+  // evidence. A failure must not block the authorized original day report,
+  // nor silently turn incomplete current cost information into zero.
+  let rawMaterials: DayClosingReport['rawMaterials'] = [];
+  let rawMaterialsStatus: NonNullable<DayClosingReport['rawMaterialsStatus']> = 'unavailable';
   const rawWindowStart = s(raw.window_start);
   const rawWindowEnd = s(raw.window_end);
   if (rawWindowStart && rawWindowEnd) {
-    const { data: rawCostRows, error: rawCostError } = await costingApi.getRawConsumptionCostBreakdown({
-      p_branch_id: branchId,
-      p_from: rawWindowStart,
-      p_to: rawWindowEnd,
-    });
-    if (rawCostError) throw new Error(`DAY_REPORT_RAW_COST_LOAD_FAILED: ${rawCostError.message}`);
-    for (const row of (rawCostRows || []) as Array<Record<string, unknown>>) {
-      rawMaterials.push({
-        materialId: s(row.raw_material_id),
-        materialName: s(row.raw_material_name),
-        unit: s(row.unit_name),
-        quantity: n(row.consumed_quantity),
-        actualQuantity: n(row.actual_quantity),
-        estimatedQuantity: n(row.estimated_quantity),
-        actualCost: n(row.actual_cost),
-        estimatedCost: n(row.estimated_cost),
-        displayedCost: n(row.displayed_cost),
+    try {
+      const { data: rawCostRows, error: rawCostError } = await costingApi.getRawConsumptionCostBreakdown({
+        p_branch_id: branchId,
+        p_from: rawWindowStart,
+        p_to: rawWindowEnd,
       });
+      if (rawCostError || !Array.isArray(rawCostRows)) throw new Error('DAY_REPORT_RAW_COST_LOAD_FAILED');
+      // Publish the supplementary view only after its entire result is read.
+      rawMaterials = (rawCostRows as Array<Record<string, unknown>>).map(row => {
+        const quantity = recordedAmount(row?.consumed_quantity);
+        const actualQuantity = recordedAmount(row?.actual_quantity);
+        const estimatedQuantity = recordedAmount(row?.estimated_quantity);
+        const actualCost = recordedAmount(row?.actual_cost);
+        const estimatedCost = recordedAmount(row?.estimated_cost);
+        const displayedCost = recordedAmount(row?.displayed_cost);
+        if (typeof row?.raw_material_id !== 'string' || !row.raw_material_id
+          || typeof row.raw_material_name !== 'string' || typeof row.unit_name !== 'string'
+          || quantity === null || actualQuantity === null || estimatedQuantity === null
+          || actualCost === null || estimatedCost === null || displayedCost === null)
+          throw new Error('DAY_REPORT_RAW_COST_INVALID_ROW');
+        return { materialId: row.raw_material_id, materialName: row.raw_material_name, unit: row.unit_name,
+          quantity, actualQuantity, estimatedQuantity, actualCost, estimatedCost, displayedCost };
+      });
+      rawMaterialsStatus = 'available';
+    } catch {
+      // The original authorized report still renders; explicitly disclose
+      // that this independent, current raw-cost section is unavailable.
     }
   }
 
@@ -188,6 +202,7 @@ export async function fetchDayClosingReportServer(branchId: string, businessDate
         discounts: n(r.discounts), returns: n(r.returns), expenses: n(r.expenses), cashPurchases: n(r.cash_purchases),
       };
     }) : [],
+    rawMaterialsStatus,
     rawMaterials,
   };
 }
@@ -273,7 +288,12 @@ ${recordedTestSaleAdjustmentHtml(report.recordedTestSaleAdjustments, lang, n => 
 <table><thead><tr><th>${isAr ? 'المستخدم' : 'User'}</th><th class="num">${isAr ? 'الفواتير' : 'Invoices'}</th><th class="num">${isAr ? 'المبيعات' : 'Sales'}</th><th class="num">${isAr ? 'الخصومات' : 'Discounts'}</th><th class="num">${isAr ? 'المرتجعات' : 'Returns'}</th><th class="num">${isAr ? 'المصروفات' : 'Expenses'}</th><th class="num">${isAr ? 'مشتريات كاش' : 'Cash purchases'}</th></tr></thead>
 <tbody>${report.users.map(x=>`<tr><td>${escapeHtml(x.displayName)}</td><td class="num">${x.invoiceCount}</td><td class="num">${money(x.salesTotal)}</td><td class="num">${money(x.discounts)}</td><td class="num">${money(x.returns)}</td><td class="num">${money(x.expenses)}</td><td class="num">${money(x.cashPurchases)}</td></tr>`).join('')}</tbody></table>
 
-${report.rawMaterials.length > 0 ? `
+${report.rawMaterialsStatus === 'unavailable' ? `
+<section data-day-raw-cost="unavailable">
+<h2>${isAr ? 'إجمالي صرف الخامات — عرض التكلفة الحالي' : 'Gross raw issues — current cost view'}</h2>
+<p role="status">${isAr ? 'عرض تكلفة صرف الخامات الحالي غير متاح. لم تُفترض كمية أو تكلفة؛ ' + (report.snapshot ? 'أرقام الإغلاق المحفوظة لم تتغير.' : 'أرقام معاينة اليوم لم تتغير.') : 'Current raw issue cost view unavailable. No quantity or cost was assumed; ' + (report.snapshot ? 'the saved closing figures are unchanged.' : 'the live day figures are unchanged.')}</p>
+</section>
+` : report.rawMaterials.length > 0 ? `
 <h2>${isAr ? 'إجمالي صرف الخامات — عرض التكلفة الحالي' : 'Gross raw issues — current cost view'}</h2>
 <table><thead><tr>
 <th>${isAr ? 'الخامة' : 'Material'}</th>
@@ -293,6 +313,11 @@ ${report.rawMaterials.map(x=>`<tr>
 <div style="font-size:10px;color:#6b7280;margin-top:-10px;margin-bottom:16px;">
 ${isAr ? 'هذا البيان الحالي من حركات صرف الخامات وليس جزءًا من نسخة الإغلاق المحفوظة. لم تُخصم مرتجعات الخامات. تكلفة الجزء السالب غير المسوّى تقديرية حتى تسوية FIFO.' : 'This is the current cost view of raw issue movements, not part of the saved closing snapshot. Returns are not deducted. Unsettled negative stock is separately estimated until FIFO settlement.'}
 </div>
+` : report.rawMaterialsStatus === 'available' ? `
+<section data-day-raw-cost="available">
+<h2>${isAr ? 'إجمالي صرف الخامات — عرض التكلفة الحالي' : 'Gross raw issues — current cost view'}</h2>
+<p>${isAr ? 'لا توجد صفوف صرف خامات إجمالية مسجلة في هذا العرض الحالي.' : 'No recorded gross raw issue rows in this current view.'}</p>
+</section>
 ` : ''}
 
 <h2>${isAr ? 'المصروفات — بدون إخفاء' : 'Expenses — full detail'}</h2>
