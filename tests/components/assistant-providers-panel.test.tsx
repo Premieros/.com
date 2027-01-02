@@ -73,3 +73,45 @@ it('labels NVIDIA as encrypted prototype only and never offers activation',async
  expect(screen.getByLabelText('Model')).toHaveValue('nvidia/nemotron-3-ultra-550b-a55b');
  expect(screen.getByText(/Encrypted storage only; no activation or data transfer/)).toBeInTheDocument();
 });
+
+it('changes only free model metadata, clears the active indicator and never auto-verifies',async()=>{
+ let row={id:'11111111-1111-4111-8111-111111111111',provider:'openrouter',account_id:'acct',label:'Free key',model:'openrouter/free',priority:100,version:1};
+ let active=true;
+ const f=vi.fn(async(path:string,options:RequestInit)=>{
+  const body=JSON.parse(String(options.body));
+  if(body.action==='list')return Response.json({success:true,rows:[row]});
+  if(body.action==='states')return Response.json({success:true,states:[{id:row.id,version:row.version,active}]});
+  if(path==='/api/assistant/providers'&&body.action==='set_model'){
+   expect(body.args).toEqual({id:row.id,version:1,model:'z-ai/glm-5.3:free'});
+   row={...row,version:2,model:body.args.model};active=false;
+   return Response.json({success:true,id:row.id,version:2,active:false});
+  }
+  throw Error('unexpected action');
+ });
+ vi.stubGlobal('fetch',f);render(<AssistantProvidersPanel ar={false}/>);
+ await screen.findByText('Active - free');fireEvent.click(screen.getByRole('button',{name:'Change model'}));
+ expect(screen.queryByLabelText('API key')).not.toBeInTheDocument();
+ fireEvent.change(screen.getByLabelText('Free model'),{target:{value:'paid/model'}});expect(screen.getByRole('button',{name:'Save model'})).toBeDisabled();
+ fireEvent.change(screen.getByLabelText('Free model'),{target:{value:'z-ai/glm-5.3:free'}});fireEvent.click(screen.getByRole('button',{name:'Save model'}));
+ await screen.findByText('Model changed without replacing the key; verification is required before use.');await screen.findByText('Awaiting verification');
+ expect(screen.queryByText('Active - free')).not.toBeInTheDocument();
+ expect(f.mock.calls.some(([,opts])=>['verify','deactivate'].includes(JSON.parse(String(opts.body)).action))).toBe(false);
+ expect(f.mock.calls.filter(([,opts])=>JSON.parse(String(opts.body)).action==='set_model')).toHaveLength(1);
+});
+it('refreshes stale or unknown model edit outcomes without automatic retry',async()=>{
+ const row={id:'11111111-1111-4111-8111-111111111111',provider:'openrouter',account_id:'acct',label:'Free key',model:'openrouter/free',priority:100,version:1};
+ const f=vi.fn(async(_path:string,opts:RequestInit)=>{
+   const body=JSON.parse(String(opts.body));
+   if(body.action==='list')return Response.json({success:true,rows:[row]});
+   if(body.action==='states')return Response.json({success:true,states:[]});
+   if(body.action==='set_model')return Response.json({success:false,error:'STALE_PROVIDER'},{status:409});
+   throw Error();
+ });
+ vi.stubGlobal('fetch',f);render(<AssistantProvidersPanel ar={false}/>);
+ await screen.findByText('Free key');fireEvent.click(screen.getByRole('button',{name:'Change model'}));
+ fireEvent.change(screen.getByLabelText('Free model'),{target:{value:'z-ai/glm-5.3:free'}});fireEvent.click(screen.getByRole('button',{name:'Save model'}));
+ await screen.findByText('Model change not confirmed. Refresh before trying again.');await screen.findByText('Free key');
+ expect(screen.queryByLabelText('Free model')).not.toBeInTheDocument();
+ expect(f.mock.calls.filter(([,opts])=>JSON.parse(String(opts.body)).action==='set_model')).toHaveLength(1);
+ expect(f.mock.calls.filter(([,opts])=>JSON.parse(String(opts.body)).action==='list')).toHaveLength(2);
+});

@@ -45,3 +45,26 @@ it('accepts only the exact NVIDIA prototype models and seals them without reachi
  const sent=JSON.parse(options.body).p_args;
  expect(await openProviderKey(env.PREMIER_ASSISTANT_VAULT_KEY,{id,provider:'nvidia',accountId:'test'},sent.envelope)).toBe(key);
 });
+
+it('updates only an existing free model revision without reading or returning the key',async()=>{
+  const a={id,version:3,model:'z-ai/glm-5.3:free'};
+  const f=vi.fn().mockResolvedValue(Response.json({success:true,id,version:4,active:false,envelope:{ciphertext:'synthetic-do-not-return'}}));vi.stubGlobal('fetch',f);
+  const r=await onRequest({request:req('set_model',a),env:{...env,PREMIER_ASSISTANT_VAULT_KEY:'not-a-real-master-key'}});
+  expect(r.status).toBe(200);expect(await r.json()).toEqual({success:true,id,version:4,active:false});
+  expect(f).toHaveBeenCalledTimes(1);expect(f.mock.calls[0][0]).toMatch(/\/rpc\/premier_assistant_provider_manage$/);
+  expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({p_action:'set_model',p_args:a});
+});
+it('fails closed for invalid model edits, stale revision, permission denial and unconfirmed mutation result',async()=>{
+  const a={id,version:3,model:'z-ai/glm-5.3:free'};
+  const f=vi.fn();vi.stubGlobal('fetch',f);
+  for(const invalid of [{...a,version:0},{...a,version:999999999},{...a,model:'paid/model'},{...a,model:'vendor/model:free;bad'},{...a,key:'synthetic'},{...a,envelope:{}},{...a,provider:'gemini'}])
+    expect((await onRequest({request:req('set_model',invalid),env})).status).toBe(400);
+  expect((await onRequest({request:req('set_model',a,'https://example.invalid'),env})).status).toBe(403);
+  expect(f).not.toHaveBeenCalled();
+  f.mockResolvedValueOnce(Response.json({success:false,error:'NOT_ALLOWED'}));expect((await onRequest({request:req('set_model',a),env})).status).toBe(403);
+  f.mockResolvedValueOnce(Response.json({success:false,error:'STALE_PROVIDER'}));expect((await onRequest({request:req('set_model',a),env})).status).toBe(409);
+  for(const invalid of [{id,version:3,active:false},{id,version:4,active:true},{id,version:4}]) {
+    f.mockResolvedValueOnce(Response.json({success:true,...invalid}));
+    expect((await onRequest({request:req('set_model',a),env})).status).toBe(503);
+  }
+});
