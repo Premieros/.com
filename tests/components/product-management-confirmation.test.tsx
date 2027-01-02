@@ -176,7 +176,7 @@ it('retires the manual batch modal intent when the authenticated operator change
   await waitFor(()=>expect(button).toBeEnabled());
   fireEvent.click(button);
   expect(screen.getByTestId('manual-product-batch')).toBeInTheDocument();
-  fireEvent.change(within(screen.getByTestId('manual-product-row-0')).getByLabel('Product name'),{target:{value:'Prior actor private draft'}});
+  fireEvent.change(within(screen.getByTestId('manual-product-row-0')).getByLabelText('Product name'),{target:{value:'Prior actor private draft'}});
   mock.actorId='other-fixture-operator';view.rerender(element());
   expect(screen.queryByTestId('manual-product-batch')).not.toBeInTheDocument();
   fireEvent.click(screen.getByTestId('products-add-batch'));
