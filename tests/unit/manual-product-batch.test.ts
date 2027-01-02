@@ -29,8 +29,8 @@ it('real isolated SQL validates whole batch, generates only blank, preserves sam
    CREATE FUNCTION public.create_product(p_name text,p_branch_id uuid,p_barcode text,p_category_id uuid,p_sale_price numeric,p_cost_price numeric,p_wholesale_price numeric,p_units jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$DECLARE v_id uuid;BEGIN IF p_name='Rejected' THEN RETURN '{"success":false}'::jsonb;END IF;
     INSERT INTO public.products(branch_id,barcode,name,category_id,price,cost) VALUES(p_branch_id,p_barcode,p_name,p_category_id,p_sale_price,p_cost_price) RETURNING id INTO v_id;
     INSERT INTO public.product_units VALUES(v_id,NULL,p_units->0->>'unit_name',(p_units->0->>'is_base')::boolean);RETURN jsonb_build_object('success',true,'product_id',v_id);END$$;`);
-  await db.exec(readFileSync(new URL('../../supabase/migrations/20261230104459_optional_pos_barcode_guard.sql',import.meta.url),'utf8'));
-  await db.exec(readFileSync(new URL('../../supabase/migrations/20261230104500_manual_product_batch.sql',import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('../../supabase/migrations/20270102101703_optional_pos_barcode_guard.sql',import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('../../supabase/migrations/20270102101716_manual_product_batch.sql',import.meta.url),'utf8'));
   const rows=[{name:'Water',price:5.7,category_id:category,barcode:'000123'},{name:'Milk',price:12.5,category_id:category2,barcode:null}];
   const run=async(items:unknown[]=rows,request=id,target=branch)=>(await db.query<{result: {success:boolean;error?:string;row?:number;rows?: {product_id:string;barcode:string}[]}}>('select public.create_manual_product_batch($1,$2,$3::jsonb) result',[target,request,JSON.stringify(items)])).rows[0].result;
   await db.exec('SET ROLE anon');await expect(run()).rejects.toThrow(/permission denied/);
@@ -48,7 +48,7 @@ it('real isolated SQL validates whole batch, generates only blank, preserves sam
   expect(await run(rows,id2)).toMatchObject({success:false,error:'DUPLICATE_BARCODE',row:1});
   await db.exec('RESET ROLE');expect((await db.query('select name,barcode,price::float8,category_id from public.products where branch_id=$1 and name in (\'Water\',\'Milk\') order by name',[branch])).rows).toEqual([{name:'Milk',barcode:result.rows?.[1].barcode,price:12.5,category_id:category2},{name:'Water',barcode:'000123',price:5.7,category_id:category}]);
   expect((await db.query('select count(*)::int n from private.manual_product_batch_receipts')).rows[0]).toEqual({n:1});
-  await db.exec(readFileSync(new URL('../../scripts/db/rollback/20261230104500_manual_product_batch_reverse.sql',import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('../../scripts/db/rollback/20270102101716_manual_product_batch_reverse.sql',import.meta.url),'utf8'));
   expect((await db.query("select to_regprocedure('public.create_manual_product_batch(uuid,uuid,jsonb)') is null removed")).rows[0]).toEqual({removed:true});
   expect((await db.query('select count(*)::int n from public.products')).rows[0]).toEqual({n:4});
  }finally{await db.close();}
