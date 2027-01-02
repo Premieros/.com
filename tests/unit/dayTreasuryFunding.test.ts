@@ -22,7 +22,10 @@ it('reads exact recorded deposit scope and prints separately without altering or
  const after=buildA4DayClosingReportHtml(report,'EGP','en',funding);
  const appendix=dayTreasuryFundingHtml(funding,'en');
  expect(after.replace(appendix,'')).toBe(before);
- expect(after).toContain(formatCurrency(-18000,'EGP','en'));
+ expect(after).toContain(`<tr><td>Net operating cash (before treasury funding)</td><td class="num strong">${formatCurrency(-18000,'EGP','en')}</td></tr>`);
+ const arabic=buildA4DayClosingReportHtml(report,'EGP','ar',funding);
+ expect(arabic).toContain(`<tr><td>صافي الكاش التشغيلي (قبل تمويل الخزينة)</td><td class="num strong">${formatCurrency(-18000,'EGP','ar')}</td></tr>`);
+ expect(arabic).toContain('إيداعات الخزينة المسجلة — بيان منفصل');
  expect(appendix).toContain('18546.80');
  expect(appendix).toContain('not sales, revenue or shift drawer cash');
  expect(appendix).toContain('not part of the saved closing snapshot');

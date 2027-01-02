@@ -271,7 +271,7 @@ ${report.historicalReconciled ? `<div style="margin-top:10px;padding:10px;border
 <tr><td>${isAr ? 'الصافي بعد المصروفات والمشتريات الكاش' : 'Net after expenses & cash purchases'}</td><td class="num strong">${correctedMoney(report.netAfterExpensesAndCashPurchases)}</td></tr>
 <tr><td>${isAr ? 'كاش المبيعات' : 'Cash sales'}</td><td class="num">${correctedMoney(report.cashSales)}</td></tr>
 <tr><td>${isAr ? 'مصروفات كاش' : 'Cash expenses'}</td><td class="num negative">-${money(report.cashExpenses)}</td></tr>
-<tr><td>${isAr ? 'الكاش بعد الخارج' : 'Cash after outflows'}</td><td class="num strong">${correctedMoney(report.cashAfterOutflows)}</td></tr>
+<tr><td>${isAr ? 'صافي الكاش التشغيلي (قبل تمويل الخزينة)' : 'Net operating cash (before treasury funding)'}</td><td class="num strong">${correctedMoney(report.cashAfterOutflows)}</td></tr>
 </tbody></table>
 
 ${dayPaymentMethodsHtml(report, currency, lang)}

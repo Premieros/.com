@@ -17,6 +17,9 @@ type TableFilter = 'all' | 'available' | 'occupied';
 
 interface PosTablesSidebarProps {
   branchId: string;
+  snapshotLoading?: boolean;
+  snapshotError?: string;
+  onRetrySnapshot?: () => void;
   tables: DiningTable[];
   areas: DiningArea[];
   ordersByTable: Record<string, Order[]>;
@@ -39,6 +42,9 @@ interface PosTablesSidebarProps {
 export function PosTablesSidebar(props: PosTablesSidebarProps) {
   const {
     branchId,
+    snapshotLoading = false,
+    snapshotError = '',
+    onRetrySnapshot,
     tables,
     areas,
     ordersByTable,
@@ -61,6 +67,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   const { show } = useToast();
   const can = useCan();
   const isAr = lang === 'ar';
+  const snapshotPending = snapshotLoading || Boolean(snapshotError);
   const canManageFloorPlan = can('floor_plan.manage');
   const [showMap, setShowMap] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -187,6 +194,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
   };
 
   const selectTable = (table: DiningTable) => {
+    if (snapshotPending) return;
     if (onSelectOrder && (ordersByTable[table.id] ?? []).length > 1) setBillSelectionTable(table);
     else onSelectTable(table);
   };
@@ -201,7 +209,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
           </div>
 
           {onOpenActiveOrders && (
-            <button type="button" data-testid="pos-tables-active-orders" onClick={onOpenActiveOrders}
+            <button type="button" data-testid="pos-tables-active-orders" disabled={snapshotPending} onClick={onOpenActiveOrders}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ui-border px-2.5 text-xs font-bold text-ui-text">
               <ListOrdered className="h-4 w-4" aria-hidden="true" />
               {isAr ? 'كل الطلبات النشطة' : 'All active orders'}
@@ -217,11 +225,11 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
             { type: 'drive_thru', icon: Car, ar: 'الدرايف ثرو', en: 'Drive thru', start: onStartDriveThru, testId: 'pos-tables-start-drive-thru' },
           ] as const).map(section => (
             <div key={section.type} className="flex min-w-0 items-stretch rounded-lg border border-ui-border bg-ui-page">
-              <button type="button" data-testid={`pos-browse-${section.type}`} onClick={() => onBrowseOrderType?.(section.type)}
+              <button type="button" data-testid={`pos-browse-${section.type}`} disabled={snapshotPending} onClick={() => onBrowseOrderType?.(section.type)}
                 className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-2 pe-1 text-start text-xs font-bold hover:bg-ui-page-alt">
                 <section.icon className="h-4 w-4 shrink-0 text-ui-primary" aria-hidden="true" />
                 <span className="min-w-0 truncate">{isAr ? section.ar : section.en}</span>
-                <span className="rounded bg-ui-surface px-1 text-[10px] tabular-nums text-ui-muted">{orderCounts[section.type]}</span>
+                <span className="rounded bg-ui-surface px-1 text-[10px] tabular-nums text-ui-muted">{snapshotPending ? '—' : orderCounts[section.type]}</span>
               </button>
               {'start' in section && section.start && (
                 <button type="button" data-testid={section.testId} onClick={section.start}
@@ -235,7 +243,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
           ))}
         </div>
 
-        {orderedAreas.length > 0 && (
+        {!snapshotPending && orderedAreas.length > 0 && (
           <div className="mt-2 flex items-center gap-1.5">
             <div data-testid="pos-table-area-tabs" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button type="button" aria-pressed={!selectedAreaId} onClick={() => setSelectedAreaId('')}
@@ -274,7 +282,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
           </div>
         )}
 
-        <div className="mt-2 flex flex-col gap-1.5 lg:flex-row lg:items-center">
+        {!snapshotPending && <div className="mt-2 flex flex-col gap-1.5 lg:flex-row lg:items-center">
           <div className="relative min-w-0 flex-1">
             <Search className="absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ui-muted" />
             <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={isAr ? 'ابحث برقم الطاولة أو الطلب...' : 'Search table or order...'} className="h-9 w-full rounded-xl border border-ui-border bg-ui-page ps-9 pe-3 text-xs font-bold text-ui-text outline-none focus:border-ui-primary sm:h-10 sm:text-sm" />
@@ -293,10 +301,16 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-y-contain p-3 sm:p-4">
+        {snapshotPending ? (
+          <div className="py-12 text-center text-sm font-bold text-ui-muted" role={snapshotError ? 'alert' : 'status'}>
+            {snapshotError ? (isAr ? 'تعذر تحميل حالة الطاولات والطلبات.' : 'Could not load table and order status.') : (isAr ? 'جارٍ تحميل حالة الطاولات والطلبات…' : 'Loading table and order status…')}
+            {snapshotError && onRetrySnapshot && <button type="button" className="ms-2 underline" onClick={onRetrySnapshot}>{isAr ? 'إعادة المحاولة' : 'Retry'}</button>}
+          </div>
+        ) : <>
         <ul aria-label={isAr ? 'حالات الطاولات' : 'Table statuses'} className="flex flex-wrap gap-x-2.5 gap-y-1 text-[10px] text-ui-muted sm:text-[11px]">
           {Object.entries(TABLE_TILE_STATES).map(([key, state]) => (
             <li key={key} className="flex items-center gap-1.5">
@@ -330,10 +344,11 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
             ))}
           </div>
         ) : <div className="py-12 text-center text-sm font-bold text-ui-muted">{isAr ? 'لا توجد طاولات مطابقة' : 'No matching tables'}</div>}
+        </>}
       </div>
 
       <Modal
-        open={!!billSelectionTable}
+        open={!!billSelectionTable && !snapshotPending}
         onClose={() => setBillSelectionTable(null)}
         title={billSelectionTable
           ? (isAr ? `حسابات طاولة ${billSelectionTable.name}` : `Bills on table ${billSelectionTable.name}`)
@@ -354,7 +369,7 @@ export function PosTablesSidebar(props: PosTablesSidebarProps) {
         </div>
       </Modal>
       <Modal
-        open={countModalOpen}
+        open={countModalOpen && !snapshotPending}
         onClose={() => setCountModalOpen(false)}
         title={isAr ? 'تعديل عدد طاولات المنطقة الأساسية' : 'Edit Main Area table count'}
         size="sm"

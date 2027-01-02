@@ -82,7 +82,9 @@ test('mobile WebKit scroll layout: Treasury saved day report opens a readable in
  await expect(funding).toContainText('TREASURY-FIXTURE-1');
  await expect(funding).toContainText('18546.8');
  await expect(funding).toContainText('ليست مبيعات أو إيرادات أو رصيد درج الوردية');
- await expect(content).toContainText(formatCurrency(108.45,'EGP','ar'));
+ const operatingCash=content.getByRole('row').filter({hasText:'صافي الكاش التشغيلي (قبل تمويل الخزينة)'});
+ await expect(operatingCash).toHaveCount(1);
+ await expect(operatingCash).toContainText(formatCurrency(108.45,'EGP','ar'));
  expect(fundingReads).toBe(1);
  await expect(dialog.getByRole('button',{name:'طباعة'})).toBeVisible();
  const closeButton=dialog.getByRole('button',{name:'إغلاق'});
@@ -95,7 +97,8 @@ test('mobile WebKit scroll layout: Treasury saved day report opens a readable in
  await button.click();
  await expect(dialog).toBeVisible();
  await expect(content).toContainText(day);
- await expect(content).toContainText(formatCurrency(108.45,'EGP','ar'));
+ await expect(operatingCash).toHaveCount(1);
+ await expect(operatingCash).toContainText(formatCurrency(108.45,'EGP','ar'));
  await expect(funding).toContainText('TREASURY-FIXTURE-1');
  await expect(funding).toContainText('18546.8');
  const unavailable=dialog.frameLocator('iframe').locator('[data-day-raw-cost="unavailable"]');

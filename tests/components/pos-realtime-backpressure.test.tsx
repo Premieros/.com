@@ -133,13 +133,14 @@ it('does not publish an old in-flight snapshot after A to B to A selection', asy
   let finishOld!: (value: PosRealtimeData) => void;
   let finishNew!: (value: PosRealtimeData) => void;
   mock.fetch.mockImplementationOnce(() => new Promise<PosRealtimeData>(resolve => { finishOld = resolve; }))
+    .mockResolvedValueOnce(snapshotFor('b', 'retired-b'))
     .mockImplementationOnce(() => new Promise<PosRealtimeData>(resolve => { finishNew = resolve; }));
   const hook = renderHook(({ branch }) => usePosRealtime(branch), { initialProps: { branch: 'a' } });
   hook.rerender({ branch: 'b' });
   hook.rerender({ branch: 'a' });
   await act(async () => { finishOld(snapshotFor('a', 'retired-order')); });
   expect(hook.result.current.data.watchedOrderIds).toEqual([]);
-  expect(mock.fetch.mock.calls.map(args => args[0])).toEqual(['a', 'a']);
+  expect(mock.fetch.mock.calls.map(args => args[0])).toEqual(['a', 'b', 'a']);
   expect(hook.result.current.loading).toBe(true);
   await act(async () => { finishNew(snapshotFor('a', 'fresh-order')); });
   expect(hook.result.current.data.watchedOrderIds).toEqual(['fresh-order']);
@@ -187,6 +188,7 @@ it('discards a retired in-flight error when returning to the same branch', async
   let fail!: (error: Error) => void;
   let finish!: (value: PosRealtimeData) => void;
   mock.fetch.mockImplementationOnce(() => new Promise<PosRealtimeData>((_, reject) => { fail = reject; }))
+    .mockResolvedValueOnce(snapshotFor('b', 'retired-b'))
     .mockImplementationOnce(() => new Promise<PosRealtimeData>(resolve => { finish = resolve; }));
   const hook = renderHook(({ branch }) => usePosRealtime(branch), { initialProps: { branch: 'a' } });
   hook.rerender({ branch: 'b' });
@@ -216,13 +218,13 @@ it('publishes current partial tables, not retired A tables on A→B→A or after
   expect(hook.result.current.data.tables).toEqual([]);
   await act(async () => { finish[0](empty); });
   expect(hook.result.current.loading).toBe(true);
-  act(() => onTables[1](tables('fresh-a')));
+  act(() => onTables[2](tables('fresh-a')));
   expect(hook.result.current.data.tables).toEqual(tables('fresh-a'));
-  await act(async () => { finish[1]({ ...empty, tables: tables('fresh-a') }); });
+  await act(async () => { finish[2]({ ...empty, tables: tables('fresh-a') }); });
   expect(hook.result.current.data.tables).toEqual(tables('fresh-a'));
   hook.unmount();
-  act(() => onTables[1](tables('retired-unmounted')));
-  expect(mock.fetch.mock.calls.map(args => args[0])).toEqual(['a', 'a']);
+  act(() => onTables[2](tables('retired-unmounted')));
+  expect(mock.fetch.mock.calls.map(args => args[0])).toEqual(['a', 'b', 'a']);
 });
 
 it('keeps manual refresh tied to the render scope and rejects stale refresh callbacks', async () => {
@@ -261,4 +263,65 @@ it('keeps the real active-order hook counters and table maps scoped on the first
   hook.rerender({branch:'b'});
   await act(async () => {});
   expect(observed.filter(row => row.branch==='b').every(row => row.count===0 && row.tables.length===0)).toBe(true);
+});
+
+it('finishes current branch while the retired branch is still unresolved', async () => {
+  let retire!: (value: PosRealtimeData) => void;
+  mock.fetch.mockImplementationOnce(() => new Promise<PosRealtimeData>(resolve => { retire = resolve; }))
+    .mockResolvedValueOnce(snapshotFor('b', 'fresh-b'));
+  const hook = renderHook(({ branch }) => usePosRealtime(branch), { initialProps: { branch: 'a' } });
+  hook.rerender({ branch: 'b' });
+  await act(async () => {});
+  expect(hook.result.current.loading).toBe(false);
+  expect(hook.result.current.data.watchedOrderIds).toEqual(['fresh-b']);
+  await act(async () => { retire(snapshotFor('a','old-a')); });
+  expect(hook.result.current.data.watchedOrderIds).toEqual(['fresh-b']);
+});
+it('does not claim empty before an initially hidden branch completes its actual snapshot', async () => {
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+  mock.fetch.mockResolvedValueOnce(snapshotFor('a','visible-order'));
+  const hook = renderHook(() => usePosRealtime('a'));
+  await act(async () => {});
+  expect(mock.fetch).not.toHaveBeenCalled();
+  expect(hook.result.current.loading).toBe(true);
+  Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(hook.result.current.loading).toBe(false);
+  expect(hook.result.current.data.watchedOrderIds).toEqual(['visible-order']);
+});
+
+it('keeps current A read coalesced while retired A and B finish in reverse order', async () => {
+  const finish: Array<(data: PosRealtimeData) => void> = [];
+  mock.fetch.mockImplementation(() => new Promise<PosRealtimeData>(resolve => finish.push(resolve)));
+  const hook = renderHook(({ branch }) => usePosRealtime(branch), { initialProps: { branch: 'a' } });
+  hook.rerender({ branch: 'b' });
+  hook.rerender({ branch: 'a' });
+  expect(mock.fetch.mock.calls.map(call => call[0])).toEqual(['a','b','a']);
+  await act(async () => { finish[1](snapshotFor('b','old-b')); finish[0](snapshotFor('a','old-a')); });
+  expect(hook.result.current.loading).toBe(true);
+  let queued!: Promise<void>;
+  act(() => { queued = hook.result.current.refresh(); });
+  expect(mock.fetch).toHaveBeenCalledTimes(3);
+  await act(async () => { finish[2](snapshotFor('a','new-a')); await queued; });
+  expect(hook.result.current.data.watchedOrderIds).toEqual(['new-a']);
+  expect(hook.result.current.loading).toBe(false);
+  hook.unmount();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(mock.fetch).toHaveBeenCalledTimes(3);
+});
+it('reconciles a hidden-tab notification once on resume and stops on signout', async () => {
+  mock.fetch.mockResolvedValueOnce(snapshotFor('a','before-hidden')).mockResolvedValueOnce(snapshotFor('a','after-hidden'));
+  const hook = renderHook(({branch})=>usePosRealtime(branch), {initialProps:{branch:'a'}});
+  await act(async()=>{});
+  Object.defineProperty(document,'hidden',{configurable:true,value:true});
+  await act(async()=>{ document.dispatchEvent(new Event('visibilitychange')); mock.wake.get('a')?.(); await vi.advanceTimersByTimeAsync(5000); });
+  expect(mock.fetch).toHaveBeenCalledTimes(1);
+  Object.defineProperty(document,'hidden',{configurable:true,value:false});
+  await act(async()=>{ document.dispatchEvent(new Event('visibilitychange')); document.dispatchEvent(new Event('visibilitychange')); });
+  expect(mock.fetch).toHaveBeenCalledTimes(2);
+  expect(hook.result.current.data.watchedOrderIds).toEqual(['after-hidden']);
+  hook.rerender({branch:''});
+  await act(async()=>{document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(5000);});
+  expect(mock.fetch).toHaveBeenCalledTimes(2);
+  expect(hook.result.current.loading).toBe(false);
 });
