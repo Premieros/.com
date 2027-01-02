@@ -1,5 +1,5 @@
 import { WorkspaceScrollRow } from '@/components/WorkspaceToolbar';
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { RefreshCw, ChefHat, CheckCircle2, UtensilsCrossed, Volume2, VolumeX, AlertTriangle, User, Clock, ShoppingBag, Truck, Maximize2, Minimize2 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
@@ -151,6 +151,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   const sessionRecovery = useRef<Promise<boolean> | null>(null);
   const legacyQueue = useRef(false);
   const loadSequence = useRef(0);
+  const noticeSequence = useRef(0);
   const queueReads = useRef(new Map<string, { pending: boolean; promise: Promise<void> }>());
   const queueScope = JSON.stringify([branchFilter, station, canViewKds]);
   const visibleQueue = queue?.scope === queueScope ? queue : null;
@@ -160,7 +161,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   const branchName = canViewKds ? branches.find((branch) => branch.id === branchFilter)?.name : undefined;
   const currentQueueScope = useRef(queueScope);
   currentQueueScope.current = queueScope;
-  useEffect(() => () => { loadSequence.current++; }, []);
+  useEffect(() => () => { loadSequence.current++; noticeSequence.current++; queueReads.current.clear(); }, []);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [orderContext, setOrderContext] = useState<Record<string, KitchenCardContext>>({});
   const previousKitchenOrders = useRef<Set<string> | null>(null);
@@ -168,6 +169,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   const [transferNotices, setTransferNotices] = useState<KitchenTransferNotice[]>([]);
   const [noticeError, setNoticeError] = useState(false);
   const [newOrderSignal, setNewOrderSignal] = useState(0);
+  const [arrivalNotice, setArrivalNotice] = useState(false);
   const bell = useQrNotificationTone(newOrderSignal, soundEnabled && canViewKds, 'once', queueScope);
   const statusWritesRef = useRef(new Set<string>());
   const [pendingStatusWrites, setPendingStatusWrites] = useState<ReadonlySet<string>>(new Set());
@@ -191,6 +193,8 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
   }, [ar, branchFilter, canViewKds]);
 
   const loadNotices = useCallback(async () => {
+    const sequence = ++noticeSequence.current;
+    const current = () => sequence === noticeSequence.current && currentQueueScope.current === queueScope;
     if (!branchFilter || !canViewKds) {
       setTransferNotices([]);
       setNoticeError(false);
@@ -202,7 +206,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
         p_station: station || null,
         p_limit: 24,
       });
-      if (currentQueueScope.current !== queueScope) return;
+      if (!current()) return;
       if (error) throw error;
       const result = data as { success?: boolean; rows?: KitchenTransferNotice[] } | null;
       if (!result?.success || !Array.isArray(result.rows)) throw new Error('KDS_TRANSFER_NOTICES_UNAVAILABLE');
@@ -211,7 +215,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
     } catch {
       // Notices are supplemental; a failure must not disguise the main KDS
       // queue or erase already-sent work.
-      if (currentQueueScope.current === queueScope) setNoticeError(true);
+      if (current()) setNoticeError(true);
     }
   }, [branchFilter, canViewKds, queueScope, station]);
 
@@ -262,6 +266,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
       const currentIds = kitchenSentLineKeys(newItems);
       if (hasGenuinelyNewKitchenSend(previousKitchenOrders.current, newItems, previousQueueReadAt.current)) {
         setNewOrderSignal(signal => signal + 1);
+        setArrivalNotice(true);
       }
       // Sent-at survives reassignment and quantity splitting. A new order ID
       // alone must never cause another cooking bell or printer dispatch.
@@ -347,19 +352,34 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
     read.promise = Promise.resolve().then(async () => {
       do {
         read.pending = false;
-        if (currentQueueScope.current !== queueScope) break;
+        if (currentQueueScope.current !== queueScope || queueReads.current.get(queueScope) !== read) break;
         await readKitchen();
       } while (read.pending);
-    }).finally(() => { queueReads.current.delete(queueScope); });
+    }).finally(() => {
+      // A retired A request must not remove the replacement A registration.
+      if (queueReads.current.get(queueScope) === read) queueReads.current.delete(queueScope);
+    });
     queueReads.current.set(queueScope, read);
     return read.promise;
   }, [queueScope, readKitchen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Retire same-scope and A→B→A late supplemental results; keep the
+    // next station in a loading state rather than flashing an empty queue.
+    loadSequence.current++;
+    noticeSequence.current++;
+    queueReads.current.clear();
+    setQueue(null);
+    setOrderContext({});
     previousKitchenOrders.current = null;
     previousQueueReadAt.current = null;
     setTransferNotices([]);
-  }, [branchFilter, station]);
+    setNoticeError(false);
+    setArrivalNotice(false);
+    setLoadError('');
+    setRefreshInterrupted(false);
+    setLoading(true);
+  }, [queueScope]);
 
   useEffect(() => { void loadStations(); }, [loadStations]);
   useEffect(() => { void load(); }, [load]);
@@ -480,6 +500,12 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
       )}
 
       <div className="space-y-4">
+        {canViewKds && arrivalNotice && (
+          <section data-testid="kds-new-send-notice" className="flex items-center justify-between gap-3 rounded-xl border border-ui-info/40 bg-ui-info-soft p-3 text-ui-text">
+            <p role="status" className="text-sm font-bold">{ar ? 'وصل إرسال جديد للمطبخ' : 'New kitchen send received'}</p>
+            <Button variant="outline" size="sm" onClick={() => setArrivalNotice(false)} aria-label={ar ? 'إخفاء إشعار الوصول' : 'Dismiss arrival notice'}>{ar ? 'تم' : 'Dismiss'}</Button>
+          </section>
+        )}
         {view === 'active' && canViewKds && transferNotices.length > 0 && (
           <section data-testid="kds-transfer-notices" className="rounded-xl border border-ui-info/30 bg-ui-info-soft p-3">
             <h3 className="mb-2 text-xs font-black text-ui-text">
@@ -530,7 +556,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
           </div>
         )}
 
-        {loading && !items.length && !loadError && !refreshInterrupted && <div role="status" aria-label={ar ? 'جارٍ تحميل طلبات المطبخ' : 'Loading kitchen orders'} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {view === 'active' && (loading || !visibleQueue) && !items.length && !loadError && !refreshInterrupted && <div role="status" aria-label={ar ? 'جارٍ تحميل طلبات المطبخ' : 'Loading kitchen orders'} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 3 }, (_, index) => <div key={index} aria-hidden="true" className="h-32 motion-safe:animate-pulse rounded-2xl border border-ui-border bg-ui-surface p-4">
             <div className="mb-4 h-4 w-1/2 rounded bg-ui-page-alt" /><div className="h-3 w-3/4 rounded bg-ui-page-alt" />
           </div>)}
@@ -601,7 +627,7 @@ function KitchenDisplay({ branchFilter, canViewKds, canUpdateKds }: {
           })}
         </WorkspaceScrollRow>}
 
-        {view === 'active' && !loading && !items.length && !loadError && !refreshInterrupted && <div className="text-center py-16 text-ui-muted"><ChefHat className="h-12 w-12 mx-auto mb-3 opacity-30" /><div className="text-lg">{ar ? 'لا توجد طلبات نشطة ضمن المحطات المسموح بها' : 'No active orders in your allowed stations'}</div></div>}
+        {view === 'active' && visibleQueue && !loading && !items.length && !loadError && !refreshInterrupted && <div className="text-center py-16 text-ui-muted"><ChefHat className="h-12 w-12 mx-auto mb-3 opacity-30" /><div className="text-lg">{ar ? 'لا توجد طلبات نشطة ضمن المحطات المسموح بها' : 'No active orders in your allowed stations'}</div></div>}
       </div>
     </DesignSurface>
   );
