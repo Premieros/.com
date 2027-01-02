@@ -31,74 +31,64 @@ export function usePosRealtime(branchId: string): UsePosRealtimeResult {
   const eventRefreshTimerRef = useRef<number | null>(null);
   const lastReadStartedAtRef = useRef(0);
   const mountedRef = useRef(false);
+  const refreshOnVisibleRef = useRef(false);
 
   const isCurrent = useCallback((requestedScope: Scope, generation: number) =>
     mountedRef.current && activeScopeRef.current === requestedScope && generationRef.current === generation, []);
 
   const load = useCallback((requestedScope: Scope, generation: number): Promise<void> => {
-    if (!requestedScope.branchId || !isCurrent(requestedScope, generation) ||
-        (typeof document !== 'undefined' && document.hidden)) return Promise.resolve();
+    if (!requestedScope.branchId || !isCurrent(requestedScope, generation)) return Promise.resolve();
+    if (typeof document !== 'undefined' && document.hidden) {
+      refreshOnVisibleRef.current = true;
+      return Promise.resolve();
+    }
 
-    // A kitchen send/order update can emit several Realtime events together.
-    // Return the same in-flight promise when coalescing so branch-change loading
-    // cannot finish before the queued snapshot for the new branch completes.
+    // Coalesce notifications only within the active scope generation. A
+    // retired unresolved read must not delay the newly selected table list.
     if (inFlightRef.current && loadCyclePromiseRef.current) {
       trailingRefreshRef.current = true;
       return loadCyclePromiseRef.current;
     }
 
     inFlightRef.current = true;
+    trailingRefreshRef.current = false;
+    lastReadStartedAtRef.current = Date.now();
+    const revision = mutationRevisionRef.current;
     const cycle = (async () => {
-      let targetScope = requestedScope;
-      let targetGeneration = generation;
       try {
-        while (targetScope.branchId && isCurrent(targetScope, targetGeneration)) {
-          trailingRefreshRef.current = false;
-          lastReadStartedAtRef.current = Date.now();
-          const revision = mutationRevisionRef.current;
-          const readScope = targetScope;
-          const readGeneration = targetGeneration;
-          try {
-            // Premier intentionally exposes available tables before the
-            // remaining snapshot completes. Use this read's immutable scope,
-            // generation and mutation revision rather than a mutable branch.
-            const snapshot = await fetchActiveOrders(readScope.branchId, tables => {
-              if (isCurrent(readScope, readGeneration) && revision === mutationRevisionRef.current) {
-                setState(current => current.scope === readScope && isCurrent(readScope, readGeneration) && revision === mutationRevisionRef.current
-                  ? { ...current, data: { ...current.data, tables } } : current);
-              }
-            });
-            if (isCurrent(readScope, readGeneration) && revision === mutationRevisionRef.current) {
-              watchedOrderIdsRef.current = new Set(snapshot.watchedOrderIds);
-              visibleItemIdsRef.current = new Set(snapshot.orderItems.map((item) => item.id));
-              setState(current => current.scope === readScope && isCurrent(readScope, readGeneration) && revision === mutationRevisionRef.current
-                ? { ...current, data: snapshot, error: '' } : current);
-            }
-          } catch (err) {
-            if (isCurrent(readScope, readGeneration) && revision === mutationRevisionRef.current) {
-              setState(current => current.scope === readScope && isCurrent(readScope, readGeneration) && revision === mutationRevisionRef.current
-                ? { ...current, error: err instanceof Error ? err.message : String(err) } : current);
-            }
+        const snapshot = await fetchActiveOrders(requestedScope.branchId, tables => {
+          if (isCurrent(requestedScope, generation) && revision === mutationRevisionRef.current) {
+            setState(current => current.scope === requestedScope && isCurrent(requestedScope, generation) && revision === mutationRevisionRef.current
+              ? { ...current, data: { ...current.data, tables } } : current);
           }
-
-          const nextScope = activeScopeRef.current;
-          if (!trailingRefreshRef.current || !mountedRef.current || !nextScope?.branchId || document.hidden) break;
-          // Same-generation events keep the existing backpressure. A branch
-          // transition (including A→B→A) must finish its own fresh read.
-          if (readScope === nextScope && readGeneration === generationRef.current) break;
-          targetScope = nextScope;
-          targetGeneration = generationRef.current;
+        });
+        if (isCurrent(requestedScope, generation) && revision === mutationRevisionRef.current) {
+          watchedOrderIdsRef.current = new Set(snapshot.watchedOrderIds);
+          visibleItemIdsRef.current = new Set(snapshot.orderItems.map((item) => item.id));
+          setState(current => current.scope === requestedScope && isCurrent(requestedScope, generation) && revision === mutationRevisionRef.current
+            ? { ...current, data: snapshot, loading: false, error: '' } : current);
+        }
+      } catch (err) {
+        if (isCurrent(requestedScope, generation) && revision === mutationRevisionRef.current) {
+          setState(current => current.scope === requestedScope && isCurrent(requestedScope, generation) && revision === mutationRevisionRef.current
+            ? { ...current, loading: false, error: err instanceof Error ? err.message : String(err) } : current);
         }
       } finally {
-        inFlightRef.current = false;
-        const nextScope = activeScopeRef.current;
-        const nextGeneration = generationRef.current;
-        if (trailingRefreshRef.current && mountedRef.current && nextScope?.branchId && !document.hidden && eventRefreshTimerRef.current === null) {
-          eventRefreshTimerRef.current = window.setTimeout(() => {
-            if (!isCurrent(nextScope, nextGeneration)) return;
-            eventRefreshTimerRef.current = null;
-            void load(nextScope, nextGeneration);
-          }, Math.max(150, SNAPSHOT_REFRESH_MIN_INTERVAL_MS - (Date.now() - lastReadStartedAtRef.current)));
+        // A retired read must never release the replacement read's lock or
+        // timer, even when its branch identifier happens to match again.
+        if (isCurrent(requestedScope, generation)) {
+          inFlightRef.current = false;
+          if (revision !== mutationRevisionRef.current) trailingRefreshRef.current = true;
+          if (trailingRefreshRef.current) {
+            if (document.hidden) refreshOnVisibleRef.current = true;
+            else if (eventRefreshTimerRef.current === null) {
+              eventRefreshTimerRef.current = window.setTimeout(() => {
+                if (!isCurrent(requestedScope, generation)) return;
+                eventRefreshTimerRef.current = null;
+                void load(requestedScope, generation);
+              }, Math.max(150, SNAPSHOT_REFRESH_MIN_INTERVAL_MS - (Date.now() - lastReadStartedAtRef.current)));
+            }
+          }
         }
       }
     })();
@@ -115,17 +105,24 @@ export function usePosRealtime(branchId: string): UsePosRealtimeResult {
     activeScopeRef.current = scope;
     const generation = ++generationRef.current;
     trailingRefreshRef.current = false;
+    inFlightRef.current = false;
+    loadCyclePromiseRef.current = null;
+    refreshOnVisibleRef.current = false;
+    lastReadStartedAtRef.current = 0;
     watchedOrderIdsRef.current = new Set();
     visibleItemIdsRef.current = new Set();
     setState(emptyState(scope));
     let unsubscribe: (() => void) | undefined;
 
     if (scope.branchId) {
-      void load(scope, generation).finally(() => {
-        if (isCurrent(scope, generation)) setState(current => current.scope === scope && isCurrent(scope, generation) ? { ...current, loading: false } : current);
-      });
+      void load(scope, generation);
       const scheduleRefresh = () => {
-        if (!isCurrent(scope, generation) || eventRefreshTimerRef.current !== null) return;
+        if (!isCurrent(scope, generation)) return;
+        if (document.hidden) {
+          refreshOnVisibleRef.current = true;
+          return;
+        }
+        if (eventRefreshTimerRef.current !== null) return;
         eventRefreshTimerRef.current = window.setTimeout(() => {
           if (!isCurrent(scope, generation)) return;
           eventRefreshTimerRef.current = null;
@@ -139,7 +136,24 @@ export function usePosRealtime(branchId: string): UsePosRealtimeResult {
           posRealtimeEventMatchesWatchedOrders(event, watchedOrderIdsRef.current, visibleItemIdsRef.current),
       });
     }
+    // Realtime does not replay hidden-tab notifications. Resume one scoped
+    // snapshot when becoming visible, without introducing polling.
+    const onVisibility = () => {
+      if (!isCurrent(scope, generation) || !scope.branchId) return;
+      if (document.hidden) {
+        refreshOnVisibleRef.current = true;
+      } else if (refreshOnVisibleRef.current) {
+        refreshOnVisibleRef.current = false;
+        if (eventRefreshTimerRef.current !== null) {
+          window.clearTimeout(eventRefreshTimerRef.current);
+          eventRefreshTimerRef.current = null;
+        }
+        void load(scope, generation);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       mountedRef.current = false;
       activeScopeRef.current = null;
       generationRef.current += 1;

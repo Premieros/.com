@@ -707,6 +707,7 @@ export function PosWorkspacePage() {
   };
 
   const startOrderAtTable = (tableId: string) => {
+    if (live.loading || live.error) return;
     if (pos.completing || pos.kitchenSending) return;
     if (!perms.canCreateOrder) return;
     if (pos.activeOrderId || pos.cart.length > 0) {
@@ -721,6 +722,7 @@ export function PosWorkspacePage() {
   };
 
   const handleStartOrder = (opts: StartOrderOptions) => {
+    if (opts.orderType === 'dine_in' && (live.loading || live.error)) return;
     if (pos.completing || pos.kitchenSending) return;
     if (!perms.canCreateOrder) return;
     pos.resetWorkspace();
@@ -890,6 +892,7 @@ export function PosWorkspacePage() {
     && !orderIdParam && !pos.activeOrderId && !pos.cart.length && !isCheckout;
 
   const handleSidebarSelectTable = (table: DiningTable) => {
+    if (live.loading || live.error) return;
     const tableOrders = ordersByTable[table.id] || [];
     if (tableOrders.length > 0) {
       const ord = tableOrders[0];
@@ -1144,6 +1147,9 @@ export function PosWorkspacePage() {
         <div data-testid="pos-tables-landing-shell" className="flex h-full min-w-0 flex-1">
           <PosTablesSidebar
             branchId={effectiveBranch}
+            snapshotLoading={live.loading}
+            snapshotError={live.error}
+            onRetrySnapshot={() => void live.refresh()}
             tables={tables}
             areas={diningAreas}
             ordersByTable={ordersByTable}
