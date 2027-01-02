@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProductsPage } from '@/features/catalog/pages/ProductsPage';
 
 const mock = vi.hoisted(() => ({
-  notice: vi.fn(), log: vi.fn(), rpc: vi.fn(), invalidate: vi.fn(), refresh: vi.fn(), create: vi.fn(), edit: vi.fn(), listing: vi.fn(), rawComponents: vi.fn(),
+  actorId: 'fixture-operator', notice: vi.fn(), log: vi.fn(), rpc: vi.fn(), invalidate: vi.fn(), refresh: vi.fn(), create: vi.fn(), edit: vi.fn(), listing: vi.fn(), rawComponents: vi.fn(),
 }));
 vi.mock('@/api', () => ({
   supabase: { rpc: mock.rpc, from: (table: string) => {
@@ -23,6 +23,7 @@ vi.mock('@/api', () => ({
     getProductOperationalComposition: async () => ({ data: null, error: null }),
     getProductDirectRawComponents: mock.rawComponents, },
 }));
+vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user:{ id:mock.actorId, role:'owner' } }) }));
 vi.mock('@/context/LanguageContext', () => ({ useLanguage: () => ({ lang: 'en', t: (s: string) => s }) }));
 vi.mock('@/context/SettingsContext', () => ({ useSettings: () => ({ effectiveSettings: () => ({ currency: 'EGP' }) }) }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ show: mock.notice }) }));
@@ -55,7 +56,7 @@ function remove() {
   fireEvent.click(screen.getAllByTitle('delete')[0]);
   fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }));
 }
-beforeEach(() => { vi.resetAllMocks(); mock.rawComponents.mockResolvedValue({items:[],yield_quantity:1,recipe_version:null}); });
+beforeEach(() => { mock.actorId='fixture-operator'; vi.resetAllMocks(); mock.rawComponents.mockResolvedValue({items:[],yield_quantity:1,recipe_version:null}); });
 afterEach(cleanup);
 
 it('does not confirm a failed delete and archives a referenced item through the guarded RPC', async () => {
@@ -166,4 +167,19 @@ it('retains the draft on rejection and returns to original product only after co
   expect(await screen.findByTestId('returned-detail')).toHaveTextContent('/products/p');
   expect(mock.edit).toHaveBeenCalledTimes(2);
   expect(mock.edit).toHaveBeenLastCalledWith(expect.objectContaining({p_product_id:'p',p_branch_id:'branch',p_units:null,p_items:null,p_links:null,p_legacy:null}));
+});
+
+it('retires the manual batch modal intent when the authenticated operator changes', async () => {
+  const element=()=> <MemoryRouter><ProductsPage /></MemoryRouter>;
+  const view=render(element());
+  const button=await screen.findByTestId('products-add-batch');
+  await waitFor(()=>expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(screen.getByTestId('manual-product-batch')).toBeInTheDocument();
+  fireEvent.change(within(screen.getByTestId('manual-product-row-0')).getByLabel('Product name'),{target:{value:'Prior actor private draft'}});
+  mock.actorId='other-fixture-operator';view.rerender(element());
+  expect(screen.queryByTestId('manual-product-batch')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('products-add-batch'));
+  expect(screen.queryByDisplayValue('Prior actor private draft')).not.toBeInTheDocument();
+  expect(mock.create).not.toHaveBeenCalled();
 });
