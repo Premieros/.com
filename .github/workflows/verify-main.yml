@@ -133,6 +133,14 @@ jobs:
         run: |
           set -o pipefail
           npm run test:integration -- tests/integration/carton-production-native-posting.test.ts 2>&1 | tee -a integration-test.log
+      - name: Prove native barcode serialization with committed fixtures after baseline
+        if: matrix.schema == 'baseline'
+        shell: bash
+        env:
+          POS_BARCODE_NATIVE_COMMIT_FIXTURES_CI_ONLY: 'true'
+        run: |
+          set -o pipefail
+          npm run test:integration -- tests/integration/manual-product-batch-native-race.test.ts 2>&1 | tee -a integration-test.log
       - name: Upload integration failure log
         if: always()
         uses: actions/upload-artifact@v4

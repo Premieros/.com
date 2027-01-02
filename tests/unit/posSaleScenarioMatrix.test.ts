@@ -17,6 +17,7 @@ describe('POS financial scenario matrix - checkout totals',()=>{
   ['percent discount',{discountType:'percent' as const,discountAmount:10,paidAmount:102.6},{discountValue:10,taxableAmount:90,taxAmount:12.6,total:102.6,change:0}],
   ['fixed discount',{discountAmount:20,paidAmount:100},{discountValue:20,taxableAmount:80,taxAmount:11.2,total:91.2,change:8.8}],
   ['tax off',{taxEnabled:false,paidAmount:100},{taxAmount:0,total:100,change:0}],
+  ['ordinary cash over-tender is change before any retained-credit feature',{taxEnabled:false,paidAmount:120},{subtotal:100,total:100,change:20}],
   ['credit sale',{paymentMethod:'credit' as const,paidAmount:300},{total:114,change:0}],
   ['full discount',{discountType:'percent' as const,discountAmount:100,paidAmount:0},{discountValue:100,total:0,change:0}],
   ['out-of-range percent',{discountType:'percent' as const,discountAmount:250,paidAmount:0},{discountValue:100,total:0}],
