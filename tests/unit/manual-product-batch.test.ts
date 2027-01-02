@@ -36,7 +36,7 @@ it('real isolated SQL validates whole batch, generates only blank, preserves sam
   await db.exec('SET ROLE anon');await expect(run()).rejects.toThrow(/permission denied/);
   await db.exec('SET ROLE authenticated');await expect(run()).rejects.toThrow('MANUAL_BATCH_NOT_AUTHORIZED');await db.exec("SET test.allowed='yes'");await expect(run(rows,id,other)).rejects.toThrow('MANUAL_BATCH_NOT_AUTHORIZED');
   expect(await run()).toMatchObject({success:false,error:'BARCODE_GUARD_REQUIRED'});
-  expect((await db.query('SELECT public.enable_pos_barcode_guard($1,$1,\'ENABLE_POS_BARCODE_GUARD\') result',[branch])).rows[0].result).toMatchObject({success:true,enabled:true});
+  expect((await db.query<{result:{success:boolean;enabled:boolean}}>('SELECT public.enable_pos_barcode_guard($1,$1,\'ENABLE_POS_BARCODE_GUARD\') result',[branch])).rows[0].result).toMatchObject({success:true,enabled:true});
   expect(await run([rows[0],{...rows[1],category_id:''}])).toMatchObject({success:false,error:'CATEGORY_REQUIRED',row:2});
   expect(await run([rows[0],{...rows[1],category_id:foreign}])).toMatchObject({success:false,error:'INVALID_CATEGORY',row:2});
   for(const barcode of ['000123','900001','900002','900003'])expect(await run([rows[0],{...rows[1],barcode}])).toMatchObject({success:false,error:'DUPLICATE_BARCODE',row:2});
