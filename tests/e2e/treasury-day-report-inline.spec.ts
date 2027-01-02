@@ -18,7 +18,7 @@ test('mobile WebKit scroll layout: Treasury saved day report opens a readable in
  historical_reconciled:false,business_day_mode:'fixed_time',window_start:day+'T00:00:00Z',window_end:day+'T22:00:00Z',gross_sales:123.45,net_sales:123.45,
  cash_sales:123.45,expenses:10,cash_purchases:5,net_after_expenses:113.45,net_after_expenses_and_cash_purchases:108.45,cash_expenses:10,cash_after_outflows:108.45,
  invoice_count:1,shift_count:1,payment_methods:[],shifts:[],sales_details:[],expense_details:[],cash_purchase_details:[],users:[]};
- const requested:unknown[]=[];let writes=0;let fundingReads=0;
+ const requested:unknown[]=[];let writes=0;let fundingReads=0;let rawCostFailure=false;
  await page.addInitScript(branchId=>{
   localStorage.setItem('pos_lang','ar');localStorage.setItem('pos_lang_preference_locked','1');
   localStorage.setItem('premier_active_branch',branchId);localStorage.setItem('premier_branch_scope_v1',JSON.stringify({mode:'selected',selectedIds:[branchId]}));
@@ -46,7 +46,8 @@ test('mobile WebKit scroll layout: Treasury saved day report opens a readable in
   if(url.pathname.endsWith('/get_accessible_treasury_accounts'))return json([{id:'00000000-0000-4000-8000-000000000424',branch_id:branch,scope:'branch',account_type:'cash',kind:'cash',balance:108.45,account_name:'Cash fixture'}]);
   if(url.pathname.endsWith('/get_branch_treasury_day_close_reconciliation'))return json({success:true,rows:[close]});
   if(url.pathname.endsWith('/get_day_closing_report')){requested.push(request.postDataJSON());await new Promise(resolve=>setTimeout(resolve,150));return json(report);}
-  if(url.pathname.endsWith('/get_raw_consumption_cost_breakdown'))return json([]);
+  if(url.pathname.endsWith('/get_raw_consumption_cost_breakdown'))return rawCostFailure
+    ? route.fulfill({status:503,json:{message:'Synthetic supplemental raw cost unavailable',code:'57014'}}) : json([]);
   if(url.pathname.endsWith('/treasury_transactions')&&url.searchParams.get('transaction_type')==='eq.deposit'){
     fundingReads++;
     expect(request.method()).toBe('GET');
@@ -88,7 +89,21 @@ test('mobile WebKit scroll layout: Treasury saved day report opens a readable in
  await expect(closeButton).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
  await closeButton.click();await expect(dialog).toBeHidden();
- expect(requested).toEqual([{p_branch_id:branch,p_day:day}]);
+ // The optional current-cost request can fail without suppressing the fixed
+ // saved-day report or the separately recorded deposit on its real button.
+ rawCostFailure=true;
+ await button.click();
+ await expect(dialog).toBeVisible();
+ await expect(content).toContainText(day);
+ await expect(content).toContainText(formatCurrency(108.45,'EGP','ar'));
+ await expect(funding).toContainText('TREASURY-FIXTURE-1');
+ await expect(funding).toContainText('18546.8');
+ const unavailable=dialog.frameLocator('iframe').locator('[data-day-raw-cost="unavailable"]');
+ await expect(unavailable).toContainText('عرض تكلفة صرف الخامات الحالي غير متاح');
+ await expect(unavailable.locator('table')).toHaveCount(0);
+ await closeButton.click();await expect(dialog).toBeHidden();
+ expect(requested).toEqual([{p_branch_id:branch,p_day:day},{p_branch_id:branch,p_day:day}]);
+ expect(fundingReads).toBe(2);
  expect(await page.evaluate(()=>(window as Window & {popupAttempts?:number}).popupAttempts)).toBe(0);
  expect(writes).toBe(0);
 });
