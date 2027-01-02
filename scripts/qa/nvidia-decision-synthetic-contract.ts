@@ -5,7 +5,7 @@ const MODEL='nvidia/nemotron-3.5-decision-8b';
 const ENDPOINT='https://integrate.api.nvidia.com/v1/systemone';
 type Obj=Record<string,unknown>;
 const object=(v:unknown):Obj|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Obj:null;
-const exact=(o:Obj|null,names:string[])=>!!o&&Object.keys(o).length===names.length&&names.every(n=>Object.hasOwn(o,n));
+const exact=(o:Obj|null,names:string[])=>!!o&&Object.keys(o).length===names.length&&names.every(n=>Object.prototype.hasOwnProperty.call(o,n));
 const probability=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1;
 const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 const close=(x:number,y:number)=>Math.abs(x-y)<=1e-6;
